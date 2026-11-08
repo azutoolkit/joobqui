@@ -20,7 +20,8 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     def down
-      schema.licensed_enrollment_codes.drop!
+      # Raw SQL: the table left the schema mapping (20261108000004 drops it).
+      schema.exec("DROP TABLE IF EXISTS licensed_enrollment_codes")
     end
   end
 end

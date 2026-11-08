@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import type { LicenseStatus, ProKey } from '../composables/useLicensing'
-const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null })
-const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: [] }>()
+import type { EnrollmentToken, EnrollmentTokenInput, LicenseStatus, ProKey } from '../composables/useLicensing'
+const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
+const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: []; createToken: [input: EnrollmentTokenInput]; revokeToken: [id: string]; copyToken: [] }>()
+// Servers whose licence showed copy signals in the last day (more instances at once than the limit, several networks).
+const flagged = computed(() => (props.data?.deployments ?? []).filter(d => !d.disabled && (d.anomaly_flags?.length ?? 0) > 0))
+const signalText = (flag: string) => flag === 'instance_limit_exceeded' ? `more than ${props.data?.max_instances || 'the allowed number of'} instances at once` : flag === 'multiple_networks' ? 'check-ins from more than one network' : flag
+const tokenForm = reactive({ name: '', allowed_origin: '', expires_in_hours: 24, max_uses: 1 })
+function createToken() {
+  emit('createToken', { name: tokenForm.name.trim(), allowed_origin: tokenForm.allowed_origin.trim() || null, expires_in_hours: Number(tokenForm.expires_in_hours) || 24, max_uses: Number(tokenForm.max_uses) || 1 })
+}
 const selectedTier = ref('starter')
 const tierOptions = [
   { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
@@ -37,6 +44,15 @@ const proKeyTtl = computed(() => {
     </div>
     <p v-if="error" class="alert alert-error text-xs" role="alert">{{ error }}<button class="link" @click="emit('refresh')">Retry</button></p>
     <p v-if="notice" role="status" class="rounded-lg border border-success/25 bg-success/10 p-3 text-xs text-success">{{ notice }}</p>
+    <div v-if="flagged.length" role="alert" class="alert alert-warning text-xs" data-testid="anomaly-banner">
+      <div>
+        <p class="font-semibold">A licence of this organization is used more widely than expected.</p>
+        <ul class="mt-1 list-disc pl-4">
+          <li v-for="deployment in flagged" :key="deployment.id"><strong>{{ deployment.name || deployment.origin }}</strong>: {{ deployment.anomaly_flags!.map(signalText).join(', ') }} in the last hour.</li>
+        </ul>
+        <p class="mt-1">Replicas and blue/green deploys can explain it; a copy of the server's data volume can too. If it is not yours, disable the server below and connect it again.</p>
+      </div>
+    </div>
     <div v-if="pending && !data" class="skeleton h-40 w-full" aria-label="Loading license" />
     <div v-else class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -97,7 +113,37 @@ const proKeyTtl = computed(() => {
     </div>
     <div v-if="data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" data-testid="connect-howto">
       <h2 class="text-sm font-semibold">Connect a self-hosted server</h2>
-      <p class="console-muted mt-2 text-xs">Start the self-hosted image, open it in a browser and choose <strong>Sign in with JoobQ</strong> (an organization admin). The server registers itself here and fetches its licence: there is no key to copy. Signing in again from a server at the same address reconnects it.</p>
+      <p class="console-muted mt-2 text-xs">Start the self-hosted image and open it in a browser (or run <code>joobqui-selfhosted connect</code>): it shows a short code. Open <NuxtLink to="/connect" class="link">Connect a server</NuxtLink> here as an organization admin and approve the code. The server fetches its licence itself: there is no key to copy. Connecting again from a server at the same address reconnects it. Only approve a code your own server shows you.</p>
+      <p v-if="data?.max_instances" class="console-muted mt-2 text-xs">Running more than {{ data.max_instances }} instances under one licence at the same time is flagged here and mailed to the admins, never refused.</p>
+    </div>
+    <div v-if="data?.eligible && canAdmin" class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-3" data-testid="enrollment-tokens">
+      <h2 class="text-sm font-semibold">Enrollment tokens</h2>
+      <p class="console-muted text-xs">For unattended installs: a server started with <code>JOOBQUI_ENROLLMENT_TOKEN</code> connects itself, with no sign-in. A token is a secret: it works once by default, for 24 hours (at most 7 days, at most 10 uses), and can only connect servers to this organization. Every use is mailed to the admins.</p>
+      <form class="grid gap-2 sm:grid-cols-5" @submit.prevent="createToken">
+        <label class="sm:col-span-2 text-[11px]">Name<input v-model="tokenForm.name" class="input input-bordered input-sm mt-1 w-full" maxlength="100" placeholder="eu-west fleet" /></label>
+        <label class="sm:col-span-3 text-[11px]">Only for this address (optional)<input v-model="tokenForm.allowed_origin" class="input input-bordered input-sm mt-1 w-full font-mono" placeholder="https://jobs.example.com" /></label>
+        <label class="text-[11px]">Valid for (hours)<input v-model.number="tokenForm.expires_in_hours" type="number" min="1" max="168" class="input input-bordered input-sm mt-1 w-full" /></label>
+        <label class="text-[11px]">Uses<input v-model.number="tokenForm.max_uses" type="number" min="1" max="10" class="input input-bordered input-sm mt-1 w-full" /></label>
+        <div class="flex items-end sm:col-span-3"><button class="btn btn-primary btn-sm" type="submit" :disabled="pending">Create token</button></div>
+      </form>
+      <div v-if="createdToken" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="enrollment-token-created">
+        <p class="text-[11px] font-medium">Your enrollment token · shown once · expires {{ new Date(createdToken.enrollment_token.expires_at).toLocaleString() }}</p>
+        <input class="input input-sm w-full font-mono text-[11px]" type="text" :value="createdToken.token" readonly autocomplete="off" aria-label="Enrollment token" />
+        <button class="btn btn-primary btn-xs" type="button" @click="emit('copyToken')">Copy token</button>
+      </div>
+      <table v-if="tokens.length" class="table table-sm">
+        <thead><tr><th>Token</th><th>Address</th><th>Uses</th><th>Expires</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          <tr v-for="token in tokens" :key="token.id">
+            <td><div class="text-xs font-medium">{{ token.name || '—' }}</div><div class="font-mono text-[11px] console-muted">{{ token.hint }}…</div></td>
+            <td class="font-mono text-[11px]">{{ token.allowed_origin || 'any' }}</td>
+            <td class="font-mono text-xs">{{ token.uses }} / {{ token.max_uses }}</td>
+            <td class="font-mono text-[11px]">{{ new Date(token.expires_at).toLocaleString() }}</td>
+            <td><span class="badge badge-xs" :class="token.active ? 'badge-success' : 'badge-ghost'">{{ token.revoked ? 'Revoked' : token.active ? 'Active' : token.uses >= token.max_uses ? 'Used' : 'Expired' }}</span></td>
+            <td class="text-right"><button v-if="token.active" class="btn btn-ghost btn-xs text-error" :disabled="pending" @click="emit('revokeToken', token.id)">Revoke</button></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
     <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
       <table class="table table-sm">
@@ -106,7 +152,7 @@ const proKeyTtl = computed(() => {
         <tbody>
           <tr v-for="deployment in data?.deployments ?? []" :key="deployment.id">
             <td><div v-if="deployment.name" class="text-xs font-medium">{{ deployment.name }}</div><div class="font-mono text-xs console-muted">{{ deployment.origin }}</div></td>
-            <td><span class="badge badge-xs" :class="deployment.disabled ? 'badge-error' : 'badge-success'">{{ deployment.disabled ? 'Disabled' : 'Active' }}</span></td>
+            <td><span class="badge badge-xs" :class="deployment.disabled ? 'badge-error' : 'badge-success'">{{ deployment.disabled ? 'Disabled' : 'Active' }}</span><span v-if="!deployment.disabled && deployment.anomaly_flags?.length" class="badge badge-warning badge-xs ml-1">Flagged</span><span v-if="deployment.signed_checkins" class="badge badge-ghost badge-xs ml-1" title="Check-ins are signed with the server's own key">Signed</span></td>
             <td class="font-mono text-xs">{{ deployment.reported_users ?? 0 }} / {{ (data?.max_users ?? 5) === 0 ? '∞' : (data?.max_users ?? 5) }}</td>
             <td class="font-mono text-xs">{{ deployment.reported_version || '—' }}</td>
             <td class="font-mono text-xs">{{ deployment.last_heartbeat_at ? new Date(deployment.last_heartbeat_at).toLocaleString() : 'Awaiting heartbeat' }}</td>

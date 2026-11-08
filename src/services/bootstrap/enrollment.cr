@@ -1,0 +1,104 @@
+require "base64"
+require "random/secure"
+require "../bootstrap"
+require "./connector"
+
+module JoobQUI::Bootstrap
+  # Connecting without the wizard: with an enrollment token from the environment (unattended installs) or from the
+  # command line (`joobqui-selfhosted connect`, device code). Both save the licence and the installation key in the
+  # bootstrap file, as the wizard does. Standard library only, like the wizard.
+  module Enrollment
+    TOKEN_ENV = "JOOBQUI_ENROLLMENT_TOKEN"
+    # Replicas sharing one data volume connect once: the first takes this lock, the others find its licence.
+    LOCK_FILE = "joobqui.connect.lock"
+
+    # The address the licence is issued for: `JOOBQUI_PUBLIC_URL` from the environment or what the wizard saved.
+    def self.public_url(env : Hash(String, String) | ENV.class, document : Document?) : String?
+      env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence) || document.try(&.values["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence))
+    end
+
+    # Connects with *token* and saves what the server needs to start: the licence, the installation key, the secrets it
+    # generates for itself (unless the environment sets them) and the public address. When another process sharing the
+    # data directory connected meanwhile (its licence is not *previous_license*), that one is kept and the token is not
+    # used. Raises `Connector::Refused` or `Invalid`.
+    def self.enroll(store : Store, connector : Connector, token : String, origin : String, name : String,
+                    env : Hash(String, String) | ENV.class, previous_license : String? = nil) : Document
+      locked(store) do
+        current = store.load
+        if (saved = current) && (license = saved.license) && license != previous_license
+          next saved
+        end
+        seed = current.try(&.installation_seed) || Random::Secure.random_bytes(32)
+        connected = connector.enroll(token, origin, name, connector.public_key(seed))
+        values = current.try(&.values.dup) || {} of String => String
+        Bootstrap.secrets_to_generate(env).each { |key, value| values[key] ||= value }
+        values["JOOBQUI_PUBLIC_URL"] ||= connected.origin unless Bootstrap.set?(env, "JOOBQUI_PUBLIC_URL")
+        store.save(values, connected.license_key, Base64.strict_encode(seed))
+      end
+    end
+
+    # `joobqui-selfhosted connect [--url https://...] [--reconnect]`: the device-code connect without a browser on this
+    # host. Prints the code and the link, waits for the admin to approve it on the portal, saves the licence.
+    def self.connect_command(args : Array(String), store : Store, connector : Connector, env : Hash(String, String) | ENV.class,
+                             stdout : IO = STDOUT, stderr : IO = STDERR,
+                             pause : Proc(Time::Span, Nil) = ->(span : Time::Span) { sleep span; nil }) : Int32
+      document = store.load
+      url = option(args, "--url") || public_url(env, document)
+      unless url
+        stderr.puts "ERROR: give the public https address the console is opened at: joobqui-selfhosted connect --url https://jobs.example.com (or set JOOBQUI_PUBLIC_URL)."
+        return 2
+      end
+      if document.try(&.license) && !args.includes?("--reconnect")
+        stderr.puts "This server is already connected to JoobQ. Run it with --reconnect to connect it again (the server at this address gets new credentials)."
+        return 1
+      end
+      seed = document.try(&.installation_seed) || Random::Secure.random_bytes(32)
+      authorization = connector.authorize(url, env["JOOBQUI_DEPLOYMENT_NAME"]? || "", connector.public_key(seed))
+      DeviceSession.announce(authorization, stdout)
+      stdout.puts "Waiting for the code to be approved (Ctrl-C to stop)..."
+      stdout.flush
+      session = DeviceSession.new(connector, authorization, url, seed, pause)
+      connected = nil.as(Connector::Connected?)
+      session.run do |result|
+        locked(store) do
+          current = store.load
+          store.save(current.try(&.values) || {} of String => String, result.license_key, Base64.strict_encode(seed))
+        end
+        connected = result
+      end
+      if result = connected
+        name = result.organization_name.presence || result.organization_id
+        stdout.puts "Connected to JoobQ (organization #{name}, #{result.tier} licence). The licence is saved in #{store.path}."
+        return 0
+      end
+      stderr.puts(case session.status
+      when "denied"  then "The code was denied on the portal. Run connect again for a new code."
+      when "expired" then "The code expired before it was approved. Run connect again for a new code."
+      else                "Connecting to JoobQ failed (#{session.error || session.status})."
+      end)
+      1
+    rescue ex : Connector::Refused
+      stderr.puts "ERROR: connecting to JoobQ failed: #{ex.message} (#{ex.code})"
+      1
+    rescue ex : Invalid
+      stderr.puts "ERROR: #{ex.message}"
+      1
+    end
+
+    private def self.option(args : Array(String), name : String) : String?
+      if index = args.index(name)
+        return args[index + 1]?
+      end
+      args.find(&.starts_with?("#{name}=")).try(&.lchop("#{name}="))
+    end
+
+    private def self.locked(store : Store, & : -> Document) : Document
+      Dir.mkdir_p(store.dir, 0o700) unless Dir.exists?(store.dir)
+      File.open(File.join(store.dir, LOCK_FILE), "w", perm: 0o600) do |file|
+        file.flock_exclusive { yield }
+      end
+    rescue ex : File::Error
+      raise Invalid.new("#{store.dir} is not writable (set #{Store::DIR_ENV} to a writable directory, such as a mounted volume)")
+    end
+  end
+end

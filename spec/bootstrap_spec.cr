@@ -1,6 +1,7 @@
 require "spec"
 require "file_utils"
 require "../src/services/bootstrap/setup_server"
+require "../src/services/bootstrap/enrollment"
 
 private alias B = JoobQUI::Bootstrap
 
@@ -28,10 +29,17 @@ private def call(server : B::SetupServer, method : String, path : String, body :
   HTTP::Client::Response.from_io(io)
 end
 
-# The cookie a connect start sets on the browser, as that browser sends it back with the portal's callback.
-private def connect_cookie(response : HTTP::Client::Response) : String
-  "#{B::SetupServer::CONNECT_COOKIE}=#{response.cookies[B::SetupServer::CONNECT_COOKIE].value}"
+# Waits (briefly) until the wizard's connect fiber reached *status*.
+private def wait_for(server : B::SetupServer, cookie : String, status : String) : JSON::Any
+  50.times do
+    state = JSON.parse(call(server, "GET", "/api/v1/setup", cookie: cookie).body)
+    return state if state["connect"].as_h?.try(&.["status"]?) == status
+    sleep 10.milliseconds
+  end
+  raise "connect never reached #{status}"
 end
+
+private NO_PAUSE = ->(_span : Time::Span) { Fiber.yield; nil }
 
 private def session_cookie(response : HTTP::Client::Response) : String?
   response.cookies[B::SetupCode::COOKIE]?.try(&.value)
@@ -366,98 +374,222 @@ describe JoobQUI::Bootstrap::SetupServer do
     end
   end
 
-  it "connects with JoobQ before it saves, keeps the licence out of the environment, and reconnects keeping the rest" do
+  it "connects by device code before it saves, keeps the licence and key out of the environment, and reconnects keeping the rest" do
     with_dir do |dir|
-      connector = FakeConnector.new
+      connector = FakeConnector.new([:pending, :slow_down, :approve])
       code = B::SetupCode.new("ABCD-EFGH-JKLM")
       store = B::Store.new(dir, {} of String => String)
-      server = B::SetupServer.new(store, {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true)
+      server = B::SetupServer.new(store, {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true, pause: NO_PAUSE)
       cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
       body = {redis: redis_values, database_url: database_url, public_url: "https://q.example"}.to_json
       response = call(server, "POST", "/api/v1/setup/complete", body, cookie: cookie)
       response.status_code.should eq(422)
       JSON.parse(response.body)["error"]["code"].should eq("connect_required")
 
-      call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example").status_code.should eq(401)
-      started = call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
-      started.status_code.should eq(303)
-      started.headers["Location"].should start_with("https://portal.example/ui/connect?")
-      state = URI.parse(started.headers["Location"]).query_params["state"]
+      # The code and the CSRF header first.
+      call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json).status_code.should eq(401)
+      call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie, csrf: false).status_code.should eq(403)
+      call(server, "POST", "/api/v1/setup/connect", {public_url: "http://q.example"}.to_json, cookie: cookie).status_code.should eq(422)
+      # Without the setup code the page learns nothing about a connect in progress.
+      started = call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie)
+      started.status_code.should eq(200)
+      shown = JSON.parse(started.body)["connect"]
+      shown["user_code"].should eq("WDJB-MJHT")
+      shown["verification_uri_complete"].should eq("https://portal.example/ui/connect?user_code=WDJB-MJHT")
+      started.body.includes?(FakeConnector::DEVICE_CODE).should be_false
+      JSON.parse(call(server, "GET", "/api/v1/setup").body)["connect"].raw.should be_nil
+      connector.origin.should eq("https://q.example")
+      connector.public_keys.size.should eq(1)
 
-      browser = connect_cookie(started)
-      # A state this process did not make, and a refused code, send the browser back with a reason.
-      call(server, "GET", "/api/v1/license/connect/callback?code=x&state=#{"z" * 43}", browser: browser).headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
-      # The right state from a browser that did not start the connect (it was copied, or the code was sent elsewhere)
-      # is refused, and the admin's own attempt still works.
-      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
-      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: "#{B::SetupServer::CONNECT_COOKIE}=#{"x" * 43}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
-      connector.verifier_seen.should be_nil
-      back = call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: browser)
-      back.headers["Location"].should eq("/ui/setup")
-      connector.verifier_seen.should eq(connector.verifier)
-      # The state works once.
-      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: browser).headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
-      JSON.parse(call(server, "GET", "/api/v1/setup", cookie: cookie).body)["connected"]["tier"].should eq("team")
-      # The licence is kept at once: a wizard left half-way (or restarted) does not lose it.
-      store.load.not_nil!.license.should eq("jq_lic_fake")
+      connected = wait_for(server, cookie, "connected")
+      connected["connected"]["tier"].should eq("team")
+      connected["connected"]["organization_name"].should eq("Acme")
+      connector.polls.should eq(3)
+      # The licence and the installation key are kept at once: a wizard left half-way (or restarted) does not lose them.
+      kept = store.load.not_nil!
+      kept.license.should eq("jq_lic_fake")
+      kept.installation_seed.should_not be_nil
+      connector.public_keys.first.should eq(Base64.strict_encode(kept.installation_seed.not_nil!))
       restarted = B::SetupServer.new(store, {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true)
       JSON.parse(call(restarted, "GET", "/api/v1/setup", cookie: cookie).body)["connected"]["tier"].should eq("team")
 
       call(server, "POST", "/api/v1/setup/complete", body, cookie: cookie).status_code.should eq(202)
       saved = store.load.not_nil!
       saved.license.should eq("jq_lic_fake")
-      saved.values.values.any?(&.includes?("jq_lic_")).should be_false
+      saved.installation_key.should eq(kept.installation_key)
+      saved.values.values.any? { |value| value.includes?("jq_lic_") || value == kept.installation_key }.should be_false
       saved.values["JOOBQUI_PUBLIC_URL"].should eq("https://q.example")
 
-      # Disconnected later: the saved settings stay, only the licence is asked for again.
+      # Disconnected later: the saved settings stay, only the licence is asked for again; the key is reused.
       store.save(saved.values, nil)
       env = {} of String => String
       B.apply(store.load.not_nil!, env)
-      again = B::SetupServer.new(store, env, code: code, restart: -> { }, connector: connector, license_required: true)
-      started = call(again, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
-      call(again, "GET", "/api/v1/license/connect/callback?code=good&state=#{URI.parse(started.headers["Location"]).query_params["state"]}", browser: connect_cookie(started))
+      again_connector = FakeConnector.new([:approve])
+      again = B::SetupServer.new(store, env, code: code, restart: -> { }, connector: again_connector, license_required: true, pause: NO_PAUSE)
+      call(again, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie).status_code.should eq(200)
+      wait_for(again, cookie, "connected")
+      again_connector.public_keys.should eq(connector.public_keys)
       call(again, "POST", "/api/v1/setup/complete", {redis: {} of String => String, public_url: "https://q.example"}.to_json, cookie: cookie).status_code.should eq(202)
       reconnected = store.load.not_nil!
       reconnected.license.should eq("jq_lic_fake")
+      reconnected.installation_key.should eq(kept.installation_key)
       reconnected.values["SESSION_SECRET"].should eq(saved.values["SESSION_SECRET"])
       reconnected.values["DATABASE_URL"].should eq(database_url)
     end
   end
 
-  it "shows why connecting failed" do
+  it "shows a denied or expired code, and a new code replaces the old one" do
     with_dir do |dir|
-      connector = FakeConnector.new(refuse: "paid_license_required")
+      connector = FakeConnector.new([:denied])
       code = B::SetupCode.new("ABCD-EFGH-JKLM")
-      server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true)
+      store = B::Store.new(dir, {} of String => String)
+      server = B::SetupServer.new(store, {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true, pause: NO_PAUSE)
       cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
-      started = call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
-      state = URI.parse(started.headers["Location"]).query_params["state"]
-      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: connect_cookie(started)).headers["Location"].should eq("/ui/setup?connect_error=paid_license_required")
+      call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie)
+      wait_for(server, cookie, "denied")
+      store.load.should be_nil
+      connector.script = [:expired]
+      call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie)
+      wait_for(server, cookie, "expired")
+      connector.script = [:refuse]
+      call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie)
+      wait_for(server, cookie, "failed")["connect"]["error"].should eq("paid_license_required")
+    end
+  end
+
+  it "shows why connecting could not start" do
+    with_dir do |dir|
+      connector = FakeConnector.new([:approve], refuse_authorize: "too_many_pending_requests")
+      code = B::SetupCode.new("ABCD-EFGH-JKLM")
+      server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true, enrollment_problem: "Connecting with JOOBQUI_ENROLLMENT_TOKEN failed: expired")
+      cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
+      refused = call(server, "POST", "/api/v1/setup/connect", {public_url: "https://q.example"}.to_json, cookie: cookie)
+      JSON.parse(refused.body)["error"]["code"].should eq("too_many_pending_requests")
+      JSON.parse(call(server, "GET", "/api/v1/setup", cookie: cookie).body)["enrollment_error"].as_s.should contain("JOOBQUI_ENROLLMENT_TOKEN")
+      JSON.parse(call(server, "GET", "/api/v1/setup").body)["enrollment_error"].raw.should be_nil
+    end
+  end
+
+  it "no longer answers the old redirect connect" do
+    with_dir do |dir|
+      server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, restart: -> { }, connector: FakeConnector.new([:approve]), license_required: true)
+      call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example").status_code.should eq(405)
+      call(server, "GET", "/api/v1/license/connect/callback?code=x&state=y").status_code.should eq(503)
+    end
+  end
+end
+
+describe JoobQUI::Bootstrap::Enrollment do
+  it "connects with a token unattended: saves the licence, the installation key, the secrets and the address" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      connector = FakeConnector.new([:approve])
+      env = {"DATABASE_URL" => "postgres://db/x"}
+      document = B::Enrollment.enroll(store, connector, "jq_enroll_token", "https://q.example", "Edge", env)
+      document.license.should eq("jq_lic_fake")
+      document.installation_seed.should_not be_nil
+      document.values["SESSION_SECRET"].size.should eq(64)
+      document.values["JOOBQUI_PUBLIC_URL"].should eq("https://q.example")
+      document.values.has_key?("DATABASE_URL").should be_false
+      connector.tokens.should eq(["jq_enroll_token"])
+      connector.public_keys.should eq([Base64.strict_encode(document.installation_seed.not_nil!)])
+      # With the connections in the environment and a licence saved, there is no wizard.
+      B.setup_required?(document, [] of String, env, license_required: true).should be_false
+      # Another process sharing the volume finds the licence and does not spend the token again.
+      B::Enrollment.enroll(store, connector, "jq_enroll_token", "https://q.example", "Edge", env).license.should eq("jq_lic_fake")
+      connector.tokens.size.should eq(1)
+    end
+  end
+
+  it "passes the portal's refusal on and saves nothing" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      expect_raises(B::Connector::Refused, "refused") do
+        B::Enrollment.enroll(store, FakeConnector.new([:approve], refuse_enroll: "invalid_enrollment_token"), "jq_enroll_bad", "https://q.example", "", {} of String => String)
+      end
+      store.load.should be_nil
+    end
+  end
+
+  it "connects from the command line: prints the code and the link, waits, saves" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      printed, err = IO::Memory.new, IO::Memory.new
+      connector = FakeConnector.new([:pending, :approve])
+      B::Enrollment.connect_command(["--url", "https://q.example"], store, connector, {} of String => String, printed, err, NO_PAUSE).should eq(0)
+      printed.to_s.should contain("WDJB-MJHT")
+      printed.to_s.should contain("https://portal.example/ui/connect?user_code=WDJB-MJHT")
+      printed.to_s.should contain("Acme")
+      printed.to_s.includes?(FakeConnector::DEVICE_CODE).should be_false
+      store.load.not_nil!.license.should eq("jq_lic_fake")
+      # Connected: again only with --reconnect.
+      B::Enrollment.connect_command(["--url", "https://q.example"], store, connector, {} of String => String, printed, err, NO_PAUSE).should eq(1)
+      err.to_s.should contain("--reconnect")
+      denied = FakeConnector.new([:denied])
+      B::Enrollment.connect_command(["--reconnect"], store, denied, {"JOOBQUI_PUBLIC_URL" => "https://q.example"}, printed, err, NO_PAUSE).should eq(1)
+      err.to_s.should contain("denied")
+      B::Enrollment.connect_command([] of String, B::Store.new(File.join(dir, "other"), {} of String => String), connector, {} of String => String, printed, err, NO_PAUSE).should eq(2)
+    end
+  end
+
+  it "keeps the installation key when a later save does not give one" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      store.save({"A" => "1"}, "jq_lic_x", Base64.strict_encode(Bytes.new(32, 9_u8)))
+      store.save({"A" => "2"}, nil)
+      store.load.not_nil!.installation_seed.should eq(Bytes.new(32, 9_u8))
     end
   end
 end
 
 class FakeConnector < JoobQUI::Bootstrap::Connector
-  getter verifier : String = Random::Secure.urlsafe_base64(48)
-  getter verifier_seen : String? = nil
+  DEVICE_CODE = "device-code-#{"d" * 32}"
 
-  def initialize(@refuse : String? = nil)
+  property script : Array(Symbol)
+  getter polls = 0
+  getter origin : String? = nil
+  getter public_keys = [] of String
+  getter tokens = [] of String
+
+  def initialize(@script : Array(Symbol), @refuse_authorize : String? = nil, @refuse_enroll : String? = nil)
   end
 
-  def start(origin : String, name : String) : Started
-    state = Random::Secure.urlsafe_base64(32, padding: false)
-    Started.new("https://portal.example/ui/connect?#{URI::Params{"origin" => origin, "state" => state}}", state, @verifier)
+  def public_key(seed : Bytes) : String
+    Base64.strict_encode(seed)
+  end
+
+  def authorize(origin : String, name : String, public_key : String) : Authorization
+    if refusal = @refuse_authorize
+      raise Refused.new(refusal, "refused")
+    end
+    @origin = origin
+    @public_keys << public_key
+    Authorization.new(DEVICE_CODE, "WDJB-MJHT", "https://portal.example/ui/connect", "https://portal.example/ui/connect?user_code=WDJB-MJHT", 600, 5)
+  end
+
+  def poll(device_code : String, origin : String) : Connected?
+    raise "wrong device code" unless device_code == DEVICE_CODE
+    @polls += 1
+    case @script.shift? || :pending
+    when :approve   then Connected.new("jq_lic_fake", UUID.random.to_s, "team", origin, "Acme")
+    when :slow_down then raise Refused.new("slow_down", "slow down")
+    when :denied    then raise Refused.new("access_denied", "denied")
+    when :expired   then raise Refused.new("expired_token", "expired")
+    when :refuse    then raise Refused.new("paid_license_required", "refused")
+    else                 nil
+    end
+  end
+
+  def enroll(token : String, origin : String, name : String, public_key : String) : Connected
+    if refusal = @refuse_enroll
+      raise Refused.new(refusal, "refused")
+    end
+    @tokens << token
+    @public_keys << public_key
+    Connected.new("jq_lic_fake", UUID.random.to_s, "team", origin, "Acme")
   end
 
   def describe(license_key : String) : Connected?
     license_key == "jq_lic_fake" ? Connected.new(license_key, "org", "team", "https://q.example") : nil
-  end
-
-  def finish(code : String, verifier : String, origin : String) : Connected
-    @verifier_seen = verifier
-    if refusal = @refuse
-      raise Refused.new(refusal, "refused")
-    end
-    Connected.new("jq_lic_fake", UUID.random.to_s, "team", origin)
   end
 end

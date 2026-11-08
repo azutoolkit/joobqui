@@ -255,6 +255,8 @@ export interface JoobqApi {
     test(connections: SetupConnections): Promise<SetupTestResult>
     /** Tests again, saves, and restarts the server into normal mode (202). 422 `setup_invalid` names the fields to fix in `details`. */
     complete(input: SetupInput): Promise<void>
+    /** "Sign in with JoobQ": asks the portal for a device code for `public_url` (a new one replaces a pending one) and answers the status with `connect` (the user code to approve on the portal). The server polls the portal itself; read `status()` until `connect.status` is no longer `pending`. 422 `invalid_public_url`; 502 with the portal's code when it refused. */
+    connect(publicUrl: string): Promise<SetupStatus>
   }
   workflows: WorkflowsApi
   workflowAttributes: WorkflowAttributesApi

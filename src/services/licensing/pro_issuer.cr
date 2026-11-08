@@ -5,7 +5,8 @@ module JoobQUI::Licensing
   # computes claims and mints. `nil` when the portal has no signing key (then no Pro token is distributed and the
   # deployment runs Core only, exactly as an unlicensed one).
   class ProIssuer
-    DEFAULT_TTL_DAYS =   30
+    # The licence's offline grace (7 days) plus one: a copy that ignores refusals keeps Pro only that long.
+    DEFAULT_TTL_DAYS =    8
     MIN_TTL_DAYS     =    1
     MAX_TTL_DAYS     = 3650
 

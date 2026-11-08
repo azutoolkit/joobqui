@@ -1,4 +1,33 @@
 module JoobQUI::Identity
+  # Rate limits of the OAuth back channel (`/oauth/token`, `/oauth/introspect`): per client id and caller address, and
+  # per address alone. Behind a proxy that does not pass the caller's address (`JOOBQUI_CLIENT_IP_HEADER`) every caller
+  # shares one address, so the client id keeps one deployment's calls from spending another's.
+  module OAuthLimits
+    # Set by the portal (`ControlPlane.register_licensing`): whether a call of this flow may go ahead. Unset (specs,
+    # self-hosted builds that link these endpoints) everything goes ahead.
+    class_property check : Proc(HTTP::Server::Context, String, Bool)? = nil
+
+    # {per client and address, per address} a minute. Introspection runs for every console request of a self-hosted
+    # server (cached 5 seconds per token), so its limits are high: they stop floods, not busy deployments.
+    LIMITS = {"token" => {300, 1200}, "introspect" => {6000, 20000}}
+
+    def self.allow?(context : HTTP::Server::Context, flow : String) : Bool
+      @@check.try(&.call(context, flow)) != false
+    end
+
+    # The client id the call names (Basic credentials, else the form's `client_id`), bounded; "-" when none.
+    def self.client_id(context : HTTP::Server::Context) : String
+      header = context.request.headers["Authorization"]?.to_s
+      if header.starts_with?("Basic ")
+        decoded = Base64.decode_string(header.lchop("Basic ").strip) rescue ""
+        return decoded.split(':', 2).first.byte_slice(0, 200)
+      end
+      (context.request.form_params["client_id"]? || "-").byte_slice(0, 200)
+    rescue
+      "-"
+    end
+  end
+
   struct OAuthTokenEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse))
 
@@ -12,6 +41,9 @@ module JoobQUI::Identity
     end
 
     def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse)
+      unless OAuthLimits.allow?(context, "token")
+        return JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse).new({error: "rate_limited"}.to_json, status: 429, headers: {"Retry-After" => "60"})
+      end
       params = context.request.form_params
       grant_type = params.fetch("grant_type", "")
       raise Authly::Error.unsupported_grant_type unless Authly.config.grant_types.includes?(grant_type)
@@ -148,6 +180,9 @@ module JoobQUI::Identity
     end
 
     def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse)
+      unless OAuthLimits.allow?(context, "introspect")
+        return JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse).new({error: "rate_limited"}.to_json, status: 429, headers: {"Retry-After" => "60"})
+      end
       client_id = Authly::ClientAuthentication.authenticate(context)
       halt!(context.response.status_code) unless client_id
       token = context.request.form_params["token"]? || ""

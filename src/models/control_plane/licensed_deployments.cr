@@ -12,6 +12,9 @@ module JoobQUI::ControlPlane::Records
     getter last_heartbeat_at : Time?
     getter reported_users : Int32
     getter reported_version : String?
+    getter installation_key : String?
+    getter anomaly_flags : String?
+    getter anomaly_seen_at : Time?
 
     def disabled? : Bool
       !@disabled_at.nil?

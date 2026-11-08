@@ -77,6 +77,17 @@ module JoobQUI::Licensing
       end
     end
 
+    # The soft limit of instances running under one licence at the same time (distinct instance ids that checked in
+    # within the last hour): replicas and blue/green deploys fit under it; 0 is unlimited. Above it the portal flags
+    # and notifies; it refuses nothing unless the platform turns enforcement on (`JOOBQUI_INSTANCE_LIMIT_ENFORCE`).
+    def default_max_instances : Int32
+      case self
+      in Starter    then 2
+      in Team       then 5
+      in Enterprise then 0
+      end
+    end
+
     def default_sso_allowed : Bool
       case self
       in Starter    then false
@@ -107,7 +118,9 @@ module JoobQUI::Licensing
     end
   end
 
-  record Actor, organization_id : UUID, account_id : Int64, role : String, restricted : Bool = false
+  # `restricted`: an environment-scoped credential. `person`: a person signed in themselves (a console session or their
+  # own token), not a machine client acting for them.
+  record Actor, organization_id : UUID, account_id : Int64, role : String, restricted : Bool = false, person : Bool = true
   # `arrears_since` is set only for a subscription whose renewal failed (past_due) without a refund or dispute: the start
   # of the unpaid period, from which the grace period is counted.
   record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter", arrears_since : Time? = nil
@@ -120,7 +133,9 @@ module JoobQUI::Licensing
     name : String = "",
     last_heartbeat_at : Time? = nil,
     reported_users : Int32 = 0,
-    reported_version : String? = nil do
+    reported_version : String? = nil,
+    anomaly_flags : Array(String) = [] of String,
+    signed_checkins : Bool = false do
     def callback : String
       "#{origin}/api/v1/saas/callback"
     end
@@ -377,7 +392,7 @@ module JoobQUI::Licensing
     abstract def disable(actor : Actor, id : UUID) : Nil
     abstract def deployment(actor : Actor, id : UUID) : Deployment
     abstract def rotate_secret(actor : Actor, id : UUID) : {Deployment, String, String}
-    abstract def heartbeat(deployment_id : UUID, secret : String, origin : String, active_users : Int32, version : String, instance_id : String? = nil, worker_count : Int32 = 0, pro_features : String = "", source_ip : String? = nil) : Entitlement
+    abstract def heartbeat(deployment_id : UUID, secret : String, origin : String, active_users : Int32, version : String, instance_id : String? = nil, worker_count : Int32 = 0, pro_features : String = "", source_ip : String? = nil, signature : CheckinSignature? = nil) : Entitlement
   end
 
   module AuthorizationStore
@@ -410,13 +425,6 @@ module JoobQUI::Licensing
   end
 
   # Exact origins: callbacks cannot smuggle credentials, a path, query or fragment.
-  # Where a self-hosted server receives the portal's one-time code after its admin signed in with JoobQ (connect).
-  CONNECT_CALLBACK_PATH = "/api/v1/license/connect/callback"
-
-  def self.connect_callback(origin : String) : String
-    "#{origin}#{CONNECT_CALLBACK_PATH}"
-  end
-
   def self.origin(value : String) : String
     raise Failure.new(422, "https_origin_required") if value.bytesize > 500
     uri = URI.parse(value)

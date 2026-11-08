@@ -60,9 +60,30 @@ describe "CQL migrations" do
   it "builds the control-plane profile without self-hosted tables" do
     with_migration_database do |db|
       2.times { JoobQUI::ControlPlane::Migrations.run(db) }
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(19)
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(20)
       db.query_one("SELECT to_regclass('tokens')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organization_memberships')::text", as: String?).should eq("organization_memberships")
+    end
+  end
+
+  it "upgrades a control-plane database left at an earlier version, in a new process, and rolls back again" do
+    mapping = JoobQUI::ControlPlane::Records::SCHEMA
+    config = CQL::MigratorConfig.new(auto_sync: false, migration_namespace: "JoobQUI::ControlPlane::Migrations::")
+    {20261108000002_i64, 20261108000003_i64}.each do |version|
+      with_migration_database do |db|
+        CQL::Migrator.new(mapping.bind(db), config).up_to(version)
+        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should eq("licensed_enrollment_codes")
+        # Each step runs in a migrator of its own, as a new release does: no migration may rely on a table the mapping
+        # no longer declares.
+        CQL::Migrator.new(mapping.bind(db), config).up
+        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should be_nil
+        db.query_one("SELECT to_regclass('licensed_device_requests')::text", as: String?).should eq("licensed_device_requests")
+        CQL::Migrator.new(mapping.bind(db), config).down_to(version)
+        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should eq("licensed_enrollment_codes")
+        db.query_one("SELECT to_regclass('licensed_device_requests')::text", as: String?).should be_nil
+        CQL::Migrator.new(mapping.bind(db), config).down
+        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should be_nil
+      end
     end
   end
 
@@ -84,7 +105,7 @@ describe "CQL migrations" do
   it "rolls each profile down from a new migrator and reapplies it without changing model mappings" do
     profiles = {
       {JOOBQ_DB, "JoobQUI::Migrations::", 11},
-      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 19},
+      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 20},
     }
     profiles.each do |mapping, namespace, count|
       with_migration_database do |db|

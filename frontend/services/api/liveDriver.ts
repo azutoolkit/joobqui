@@ -61,6 +61,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       verifyCode: (code) => post<SetupStatus>('/setup/code', { code }),
       test: (connections) => post<SetupTestResult>('/setup/test', connections),
       complete: (input) => post('/setup/complete', input),
+      connect: (publicUrl) => post<SetupStatus>('/setup/connect', { public_url: publicUrl }),
     },
     workflows: {
       list: (q = {}) => http<WorkflowPage>('GET', v1('/workflows'), { query: { ...q } }),

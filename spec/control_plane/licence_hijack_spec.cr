@@ -1,7 +1,7 @@
 require "./support"
 
 # The portal's half of keeping a licence with the server it was issued to: a reconnect changes the running server's
-# credentials only once the new server redeemed its code, an admin cannot reach another organization's deployment,
+# credentials only once the new server collected its licence, an admin cannot reach another organization's deployment,
 # a deployment the platform disabled stays disabled, and the usage report flags instances running at the same time
 # rather than every instance a deployment ever had.
 module LicenceHijackSpec
@@ -27,9 +27,16 @@ module LicenceHijackSpec
     end
   end
 
-  def self.pkce : {String, String}
-    verifier = Random::Secure.urlsafe_base64(48, padding: false)
-    {verifier, Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)}
+  # A device-code connect approved by *actor*, not yet redeemed: the device code.
+  def self.approved(ledger, actor, origin : String, public_key : String? = nil) : String
+    grant = ledger.device_authorize(origin, "Prod", "1", public_key, "198.51.100.1")
+    ledger.device_decide(actor, grant.user_code, true)
+    grant.device_code
+  end
+
+  # A device-code connect from start to licence.
+  def self.connect(ledger, actor, origin : String, public_key : String? = nil) : L::SmartToken
+    L::SmartToken.parse?(ledger.device_token(approved(ledger, actor, origin, public_key))[0].license_key, nil, verify: false).not_nil!
   end
 end
 
@@ -52,34 +59,30 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       {org.id, LHJ::L::Actor.new(org.id, account, "admin")}
     end
 
-    it "keeps the running server's credentials until a reconnect's code is redeemed" do
+    it "keeps the running server's credentials until a reconnect is redeemed" do
       _, actor = organization.call("reconnect")
       ledger = LHJ::L::Ledger.new(db)
       origin = "https://reconnect-#{Random::Secure.hex(4)}.example"
-      verifier, challenge = LHJ.pkce
-      running = LHJ::L::SmartToken.parse?(ledger.redeem_enrollment(ledger.enroll(actor, origin, "Prod", challenge), verifier), nil, verify: false).not_nil!
+      running = LHJ.connect(ledger, actor, origin)
       id = running.claims.deployment_id
 
-      # Connect pages opened for the same address but never finished (a crafted link, an abandoned tab, a code sent
-      # back to a server that is not waiting for it) leave the running server licensed.
-      3.times { ledger.enroll(actor, origin, "Prod", LHJ.pkce[1]) }
-      _, other_challenge = LHJ.pkce
-      unredeemed = ledger.enroll(actor, origin, "Prod", other_challenge)
-      expect_raises(LHJ::L::Failure, "invalid_enrollment_code") { ledger.redeem_enrollment(unredeemed, verifier) } # wrong verifier
+      # Approved requests for the same address that are never redeemed (a phished approval, an abandoned server) leave
+      # the running server licensed.
+      3.times { LHJ.approved(ledger, actor, origin) }
       ledger.heartbeat(id, running.secret, origin, 1, "1").status.should eq("active")
 
-      # Redeemed, the reconnect takes over: the old credentials stop, and the rotation is audited under the admin.
-      replacement = LHJ::L::SmartToken.parse?(ledger.redeem_enrollment(ledger.enroll(actor, origin, "Prod", challenge), verifier), nil, verify: false).not_nil!
+      # Redeemed, the reconnect takes over: the old credentials stop, and the reconnect is audited under the approver.
+      replacement = LHJ.connect(ledger, actor, origin)
       replacement.claims.deployment_id.should eq(id)
       expect_raises(LHJ::L::Failure, "unauthorized") { ledger.heartbeat(id, running.secret, origin, 1, "1") }
       ledger.heartbeat(id, replacement.secret, origin, 1, "1").status.should eq("active")
-      db.query_one("SELECT count(*) FROM control_audit WHERE actor=$1 AND action=$2", "account:#{actor.account_id}", "license.deployment.rotate_secret:#{id}", as: Int64).should eq(1)
-      db.query_one("SELECT count(*) FROM licensed_enrollment_codes WHERE secret_hash=$1", Digest::SHA256.hexdigest(replacement.secret), as: Int64).should eq(0)
+      db.query_one("SELECT count(*) FROM control_audit WHERE actor=$1 AND action=$2", "account:#{actor.account_id}", "license.deployment.reconnect:#{id}", as: Int64).should eq(1)
 
-      # A reconnect code of a deployment disabled meanwhile is refused.
-      pending = ledger.enroll(actor, origin, "Prod", challenge)
-      db.exec("UPDATE licensed_deployments SET disabled_at=now() WHERE id=$1", id)
-      expect_raises(LHJ::L::Failure, "invalid_enrollment_code") { ledger.redeem_enrollment(pending, verifier) }
+      # An approved reconnect of a deployment the platform disabled meanwhile is refused at redemption.
+      pending = LHJ.approved(ledger, actor, origin)
+      ledger.platform_set_deployment_disabled(id, true)
+      expect_raises(LHJ::L::Failure, "deployment_disabled") { ledger.device_token(pending) }
+      ledger.platform_set_deployment_disabled(id, false)
     end
 
     it "does not let an admin disable another organization's deployment or end its sign-ins" do
@@ -107,7 +110,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.platform_set_deployment_disabled(deployment.id, true)
 
       expect_raises(LHJ::L::Failure, "deployment_disabled") { ledger.register(actor, origin, "prod") }
-      expect_raises(LHJ::L::Failure, "deployment_disabled") { ledger.enroll(actor, origin, "prod", LHJ.pkce[1]) }
+      expect_raises(LHJ::L::Failure, "deployment_disabled") { ledger.device_decide(actor, ledger.device_authorize(origin, "prod", "1", nil, nil).user_code, true) }
       db.query_one("SELECT disabled_at IS NOT NULL FROM licensed_deployments WHERE id=$1", deployment.id, as: Bool).should be_true
 
       # Disabled by the organization itself, it can still be connected again.

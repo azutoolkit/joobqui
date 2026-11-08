@@ -10,8 +10,9 @@ module JoobQUI::Bootstrap
 
   # What the setup wizard saved: the settings a process needs before it can reach PostgreSQL or Redis (the
   # connections, the public URL, the generated secrets) as environment names and values, and the licence key the
-  # server got by signing in with JoobQ (`license`, never put in the environment). `config_version` grows with every
-  # save, so a `--worker` that joined by token can tell its copy is stale.
+  # server got by connecting to JoobQ (`license`, never put in the environment), and the private seed of the
+  # installation's Ed25519 key (`installation_key`, base64), which signs its licence check-ins. `config_version` grows
+  # with every save, so a `--worker` that joined by token can tell its copy is stale.
   struct Document
     include JSON::Serializable
 
@@ -19,8 +20,17 @@ module JoobQUI::Bootstrap
     getter config_version : Int64
     getter values : Hash(String, String)
     getter license : String? = nil
+    getter installation_key : String? = nil
 
-    def initialize(@values : Hash(String, String), @config_version : Int64 = 1_i64, @license : String? = nil)
+    def initialize(@values : Hash(String, String), @config_version : Int64 = 1_i64, @license : String? = nil, @installation_key : String? = nil)
+    end
+
+    # The installation key's seed (32 bytes), or nil when there is none or it is malformed.
+    def installation_seed : Bytes?
+      bytes = Base64.decode(@installation_key || return nil)
+      bytes.size == 32 ? bytes : nil
+    rescue Base64::Error
+      nil
     end
 
     def inspect(io : IO) : Nil
@@ -67,10 +77,13 @@ module JoobQUI::Bootstrap
       raise Invalid.new("#{path} cannot be read")
     end
 
-    # Writes *values* and *license* (atomically, mode 0600), with the next config version. Returns the saved document.
-    def save(values : Hash(String, String), license : String? = nil) : Document
-      previous = load.try(&.config_version) || 0_i64
-      document = Document.new(values, previous + 1, license)
+    # Writes *values* and *license* (atomically, mode 0600), with the next config version. The installation key is
+    # *installation_key* when given, else the one already saved: a save never drops it, since the portal may require
+    # check-ins signed with it. Returns the saved document.
+    def save(values : Hash(String, String), license : String? = nil, installation_key : String? = nil) : Document
+      current = load
+      previous = current.try(&.config_version) || 0_i64
+      document = Document.new(values, previous + 1, license, installation_key || current.try(&.installation_key))
       Dir.mkdir_p(@dir, 0o700) unless Dir.exists?(@dir)
       key = read_key || create_key
       write_private(path, seal(document, key))

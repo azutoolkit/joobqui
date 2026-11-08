@@ -1,13 +1,12 @@
 require "base64"
-require "digest/sha256"
 require "http/client"
 require "json"
-require "random/secure"
 require "./setup_server"
 
 module JoobQUI::Bootstrap
-  # "Sign in with JoobQ" against the licence portal: PKCE + state out, the one-time code back, the licence key fetched
-  # over the back channel and verified against the keys compiled into this binary before it is kept.
+  # Connecting to the licence portal: by device code (`authorize`, then `poll` until the admin approved the user code
+  # on the portal) or by enrollment token (`enroll`). The licence key the portal hands out is verified against the keys
+  # compiled into this binary, and must be issued for the address this server asked for, before it is kept.
   class JoobQConnect < Connector
     PORTAL     = "https://app.joobq.io"
     PORTAL_ENV = "JOOBQUI_PORTAL_URL"
@@ -21,7 +20,8 @@ module JoobQUI::Bootstrap
       PORTAL
     end
 
-    def initialize(@portal : String = JoobQConnect.portal, @public_keys : Hash(String, String)? = JoobQConnect.trusted_keys)
+    def initialize(@portal : String = JoobQConnect.portal, @public_keys : Hash(String, String)? = JoobQConnect.trusted_keys,
+                   @version : String = JoobQUI::VERSION)
     end
 
     def self.trusted_keys : Hash(String, String)?
@@ -30,18 +30,52 @@ module JoobQUI::Bootstrap
       nil
     end
 
-    def start(origin : String, name : String) : Started
-      state = Random::Secure.urlsafe_base64(32, padding: false)
-      verifier = Random::Secure.urlsafe_base64(48, padding: false)
-      challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
-      params = URI::Params{"origin" => origin, "challenge" => challenge, "state" => state}
-      params["name"] = name[0, 100] unless name.empty?
-      Started.new("#{@portal}/ui/connect?#{params}", state, verifier)
+    def public_key(seed : Bytes) : String
+      Licensing::InstallationKey.public_key(seed)
     end
 
-    def finish(code : String, verifier : String, origin : String) : Connected
-      raise Refused.new("invalid_enrollment_code", "The portal sent no usable code.") unless /\A[A-Za-z0-9_-]{43}\z/.matches?(code)
-      key = redeem(code, verifier)
+    def authorize(origin : String, name : String, public_key : String) : Authorization
+      body = request("/v1/licensing/device/authorize", {origin: origin, name: name[0, Math.min(name.size, 100)], software_version: @version, public_key: public_key}.to_json)
+      authorization = Authorization.new(body["device_code"].as_s, body["user_code"].as_s, body["verification_uri"].as_s,
+        body["verification_uri_complete"].as_s, body["expires_in"].as_i, body["interval"].as_i)
+      # The portal's page, nowhere else: a link the wizard shows must not send the admin to another site.
+      unless same_portal?(authorization.verification_uri) && same_portal?(authorization.verification_uri_complete)
+        raise Refused.new("license_service_unavailable", "The JoobQ portal answered with an unexpected address.")
+      end
+      authorization
+    rescue ex : KeyError | TypeCastError
+      raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
+    end
+
+    def poll(device_code : String, origin : String) : Connected?
+      body = request("/v1/licensing/device/token", {device_code: device_code, grant_type: "urn:ietf:params:oauth:grant-type:device_code"}.to_json)
+      verified(body["license_key"].as_s, origin, body["organization_name"]?.try(&.as_s?) || "")
+    rescue ex : Refused
+      return nil if ex.code == "authorization_pending"
+      raise ex
+    rescue ex : KeyError | TypeCastError
+      raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
+    end
+
+    def enroll(token : String, origin : String, name : String, public_key : String) : Connected
+      body = request("/v1/licensing/enroll", {token: token, origin: origin, name: name[0, Math.min(name.size, 100)], software_version: @version, public_key: public_key}.to_json)
+      verified(body["license_key"].as_s, origin, body["organization_name"]?.try(&.as_s?) || "")
+    rescue ex : KeyError | TypeCastError
+      raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
+    end
+
+    # A saved licence this binary verifies, described; nil otherwise (then the admin connects again).
+    def describe(license_key : String) : Connected?
+      keys = @public_keys || return nil
+      settings = Licensing::Settings.from_smart_token(license_key, source: "joobq", public_keys: keys)
+      return nil unless settings.verified?
+      Connected.new(license_key, settings.organization_id.to_s, settings.smart_token.not_nil!.claims.tier, settings.origin)
+    rescue Licensing::Failure
+      nil
+    end
+
+    # Keeps *key* only when it verifies against the compiled-in keys and was issued for *origin*.
+    private def verified(key : String, origin : String, organization_name : String) : Connected
       keys = @public_keys || raise Refused.new("untrusted_license_signer", "This binary has no licence verification key.")
       settings = begin
         Licensing::Settings.from_smart_token(key, source: "joobq", public_keys: keys)
@@ -52,47 +86,54 @@ module JoobQUI::Bootstrap
       unless settings.origin == Licensing.origin(origin)
         raise Refused.new("license_origin_mismatch", "The licence was issued for another address.")
       end
-      claims = settings.smart_token.not_nil!.claims
-      Connected.new(key, settings.organization_id.to_s, claims.tier, settings.origin)
+      Connected.new(key, settings.organization_id.to_s, settings.smart_token.not_nil!.claims.tier, settings.origin, organization_name[0, Math.min(organization_name.size, 200)])
     rescue ex : Licensing::Failure
       raise Refused.new(ex.code, "The licence could not be verified.")
     end
 
-    # A saved licence this binary verifies, described; nil otherwise (then the admin signs in again).
-    def describe(license_key : String) : Connected?
-      keys = @public_keys || return nil
-      settings = Licensing::Settings.from_smart_token(license_key, source: "joobq", public_keys: keys)
-      return nil unless settings.verified?
-      Connected.new(license_key, settings.organization_id.to_s, settings.smart_token.not_nil!.claims.tier, settings.origin)
-    rescue Licensing::Failure
-      nil
+    private def same_portal?(url : String) : Bool
+      target, base = URI.parse(url), URI.parse(@portal)
+      target.scheme == base.scheme && target.host == base.host && target.port == base.port
+    rescue URI::Error
+      false
     end
 
-    private def redeem(code : String, verifier : String) : String
+    MESSAGES = {
+      "authorization_pending"     => "Waiting for an admin to approve the code.",
+      "slow_down"                 => "Asking too often; waiting longer.",
+      "access_denied"             => "The code was denied on the portal.",
+      "expired_token"             => "The code expired. Get a new one.",
+      "invalid_grant"             => "The code was already used or is unknown. Get a new one.",
+      "invalid_enrollment_token"  => "The enrollment token is not valid: it is unknown, expired, revoked, used up, or not for this address.",
+      "paid_license_required"     => "Your organization needs an active paid self-hosted licence.",
+      "deployment_disabled"       => "The JoobQ team disabled this organization's server at this address. Contact support.",
+      "deployment_limit_reached"  => "Your organization has connected as many servers as its licence allows. Disable one on the licensing page.",
+      "https_origin_required"     => "The public address must be an https address without a path.",
+      "invalid_installation_key"  => "The portal refused this server's installation key.",
+      "too_many_pending_requests" => "Too many connect requests from this network. Wait ten minutes.",
+      "rate_limited"              => "The portal asked to slow down. Try again in a minute.",
+    }
+
+    # POSTs JSON to the portal; the parsed answer on 2xx, else `Refused` with the portal's error code.
+    private def request(path : String, body : String) : JSON::Any
       uri = URI.parse(@portal)
       client = HTTP::Client.new(uri)
       client.connect_timeout = 5.seconds
       client.read_timeout = 10.seconds
       begin
-        response = client.post("/v1/licensing/enrollments/token",
-          HTTP::Headers{"Content-Type" => "application/json", "Accept" => "application/json"},
-          {code: code, code_verifier: verifier}.to_json)
-        case response.status_code
-        when 200
-          JSON.parse(response.body)["license_key"].as_s
-        when 400, 404, 422
-          raise Refused.new("invalid_enrollment_code", "The sign-in expired or was already used. Start again.")
-        when 402
-          raise Refused.new("paid_license_required", "Your organization needs an active paid self-hosted licence.")
-        else
-          raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
-        end
+        response = client.post(path, HTTP::Headers{"Content-Type" => "application/json", "Accept" => "application/json"}, body)
+        parsed = JSON.parse(response.body.byte_slice(0, 65536)) rescue JSON.parse("{}")
+        return parsed if response.status_code.in?(200..299)
+        code = parsed["error"]?.try { |error| error["code"]?.try(&.as_s?) || error.as_s? }
+        code = "license_service_unavailable" unless code && MESSAGES.has_key?(code)
+        code = "slow_down" if code == "rate_limited" && path.ends_with?("/token")
+        raise Refused.new(code, MESSAGES[code]? || "The JoobQ portal could not be reached.")
       ensure
         client.close
       end
     rescue ex : Refused
       raise ex
-    rescue ex : IO::Error | Socket::Error | JSON::ParseException | KeyError | TypeCastError | OpenSSL::Error
+    rescue ex : IO::Error | Socket::Error | OpenSSL::Error | URI::Error
       raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
     end
   end

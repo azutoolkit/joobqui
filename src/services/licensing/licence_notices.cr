@@ -1,0 +1,108 @@
+require "html"
+
+module JoobQUI::Licensing
+  # Mails an organization's admins (and, for copy signals, the platform admins) when something happens to the
+  # organization's licence that they should be able to stop: a server connected, reconnected (its credentials replaced)
+  # or enrolled by token, an enrollment token made, more instances running under one licence than its tier expects.
+  #
+  # Best effort: the action is already committed when a notice goes out, and a mail that cannot be sent is logged as one
+  # line without addresses or secrets and never fails it. Sent from a fiber unless `async` is false (specs).
+  class LicenceNotices
+    Log = ::Log.for("joobqui.licensing.notices")
+    alias R = JoobQUI::ControlPlane::RecoveryMail
+
+    record Notice, kind : String, organization_id : UUID, facts : Array({String, String}), platform : Bool = false
+
+    SUBJECTS = {
+      "connected"     => "A self-hosted server was connected to your JoobQ licence",
+      "reconnected"   => "A self-hosted server was reconnected to your JoobQ licence",
+      "enrolled"      => "A self-hosted server connected with an enrollment token",
+      "token_created" => "An enrollment token was created for your JoobQ licence",
+      "anomaly"       => "More instances than expected are running under a JoobQ licence",
+    }
+
+    INTROS = {
+      "connected"     => "A self-hosted server was connected to {organization}. It can now check in under the organization's licence, and its users can sign in with JoobQ.",
+      "reconnected"   => "A self-hosted server was reconnected to {organization}. It received new credentials: the server that ran at this address before stops being licensed.",
+      "enrolled"      => "A self-hosted server connected itself to {organization} with an enrollment token.",
+      "token_created" => "An enrollment token was created for {organization}. Any server that has it can connect itself to the organization's licence until it expires or is used up.",
+      "anomaly"       => "The licence of a server of {organization} is used by more instances at the same time than its tier expects, or from more than one network. Replicas and blue/green deploys can explain it; a copy of the server's data volume can too.",
+    }
+
+    getter mailer : JoobQUI::SmtpClient?
+
+    def initialize(@db : DB::Database, @mailer : JoobQUI::SmtpClient?, @portal : String, @support : String = "noreply@joobqui.example", @async : Bool = true)
+    end
+
+    # From `SMTP_*`, like the account mails; nil when no SMTP host is configured (notices are then not sent).
+    def self.from_env(db : DB::Database, portal : String, env = ENV) : LicenceNotices?
+      host = env["SMTP_HOST"]?.try(&.strip.presence) || return nil
+      support = env["SMTP_FROM"]? || "noreply@joobqui.example"
+      mailer = JoobQUI::SmtpClient.new(host, (env["SMTP_PORT"]? || "587").to_i, JoobQUI::Identity::Settings.secret(env, "SMTP_USERNAME"),
+        JoobQUI::Identity::Settings.secret(env, "SMTP_PASSWORD"), support, "JoobQ")
+      new(db, mailer, portal, support)
+    end
+
+    def notify(notice : Notice) : Nil
+      if @async
+        spawn(name: "joobqui-licence-notice") { deliver(notice) }
+      else
+        deliver(notice)
+      end
+    end
+
+    def deliver(notice : Notice) : Nil
+      mailer = @mailer || return
+      organization = @db.query_one?("SELECT name FROM organizations WHERE id=$1", notice.organization_id, as: String) || "your organization"
+      recipients = admins(notice.organization_id)
+      recipients.concat(platform_admins) if notice.platform
+      subject = SUBJECTS[notice.kind]? || return
+      html, text = render(notice, organization)
+      failures = 0
+      recipients.uniq.each do |email|
+        begin
+          mailer.deliver(email, subject, html, text)
+        rescue JoobQUI::SmtpClient::Error | IO::Error | Socket::Error
+          failures += 1
+        end
+      end
+      Log.warn { "licence_notice_delivery_failed kind=#{notice.kind} failures=#{failures}" } if failures > 0
+    rescue ex
+      # Never fails the action: one line, no addresses.
+      Log.warn { "licence_notice_failed kind=#{notice.kind} (#{ex.class.name})" }
+    end
+
+    private def admins(org : UUID) : Array(String)
+      @db.query_all(
+        "SELECT a.email FROM organization_memberships m JOIN accounts a ON a.id=m.account_id " \
+        "WHERE m.organization_id=$1 AND m.role='admin' AND a.active=true ORDER BY a.id LIMIT 50",
+        org, as: String)
+    end
+
+    private def platform_admins : Array(String)
+      @db.query_all("SELECT email FROM accounts WHERE platform_admin=true AND active=true ORDER BY id DESC LIMIT 20", as: String)
+    end
+
+    def render(notice : Notice, organization : String) : {String, String}
+      subject = SUBJECTS[notice.kind]
+      intro = INTROS[notice.kind].sub("{organization}", organization)
+      link = "#{@portal}/ui/licensing"
+      rows = notice.facts.join do |label, value|
+        %(<tr><td style="padding:4px 12px 4px 0;font:400 13px/1.5 #{R::FONT};color:#{R::FAINT};white-space:nowrap">#{HTML.escape(label)}</td>) +
+          %(<td style="padding:4px 0;font:400 13px/1.5 #{R::MONO};color:#{R::INK};word-break:break-all">#{HTML.escape(value)}</td></tr>)
+      end
+      card = <<-HTML
+         <p style="margin:0 0 10px;font:600 12px/1.4 #{R::FONT};letter-spacing:.08em;text-transform:uppercase;color:#{R::ACCENT}">Self-hosted licence</p>
+         <h1 style="margin:0 0 14px;font:700 22px/1.3 #{R::FONT};color:#{R::INK}">#{HTML.escape(subject)}</h1>
+         <p style="margin:0 0 20px;font:400 15px/1.6 #{R::FONT};color:#{R::MUTED}">#{HTML.escape(intro)}</p>
+         <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px">#{rows}</table>
+         #{R.button(link, "Review connected servers", 240)}
+        HTML
+      note = %(<strong style="color:#{R::INK}">Not you?</strong> #{HTML.escape("Disable the server on the licensing page (#{link}); it stops checking in at once. Then tell your team.")})
+      html = R.layout(subject, intro, card, note, @support)
+      facts = notice.facts.join("\n") { |label, value| "#{label}: #{value}" }
+      text = "#{subject}\n\n#{intro}\n\n#{facts}\n\nReview connected servers: #{link}\n\nNot you? Disable the server on the licensing page; it stops checking in at once.\n"
+      {html, text}
+    end
+  end
+end

@@ -14,7 +14,7 @@ license_settings = begin
   (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? (JoobQUI::Licensing::Settings.from_store rescue nil) : JoobQUI::Licensing::Settings.from_store
 rescue ex : JoobQUI::Licensing::Failure
   # One line naming what is wrong (no stack trace, no secret).
-  STDERR.puts(ex.code == "license_not_connected" ? "ERROR: this server is not connected to JoobQ. Start it without JOOBQUI_SETUP=off and sign in with JoobQ in the setup page." : "ERROR: the saved licence cannot be used (#{ex.code}). Start the server and sign in with JoobQ again in the setup page.")
+  STDERR.puts(ex.code == "license_not_connected" ? "ERROR: this server is not connected to JoobQ. Run `joobqui-selfhosted connect`, start it with JOOBQUI_ENROLLMENT_TOKEN, or start it without JOOBQUI_SETUP=off and sign in with JoobQ in the setup page." : "ERROR: the saved licence cannot be used (#{ex.code}). Start the server and sign in with JoobQ again in the setup page.")
   exit 1
 end
 if ls = license_settings

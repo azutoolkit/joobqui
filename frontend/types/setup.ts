@@ -12,10 +12,29 @@ export interface SetupStatus {
   locked: string[]
   /** The server needs a licence: the admin signs in with JoobQ before saving. */
   license_required: boolean
-  /** This build can connect to JoobQ (GET /api/v1/setup/connect). */
+  /** This build can connect to JoobQ (POST /api/v1/setup/connect). */
   connect_available: boolean
-  /** The organization the sign-in connected this server to, once done. */
-  connected: { organization_id: string; tier: string; origin: string } | null
+  /** The organization the server was connected to, once done (`organization_name` is empty for a licence saved earlier). */
+  connected: { organization_id: string; organization_name?: string; tier: string; origin: string } | null
+  /** The device-code connect in progress (after the setup code was entered), or null. */
+  connect?: SetupConnect | null
+  /** Why connecting with JOOBQUI_ENROLLMENT_TOKEN failed at start-up, or null. */
+  enrollment_error?: string | null
+}
+
+/**
+ * A device-code connect: the admin opens `verification_uri` (or `verification_uri_complete`), signs in to JoobQ and
+ * approves `user_code`; the server polls the portal meanwhile. `status`: `pending`, `connected`, `denied` (an admin
+ * denied it), `expired` (not approved within ten minutes), `failed` (`error` says why) or `cancelled` (replaced).
+ */
+export interface SetupConnect {
+  status: 'pending' | 'connected' | 'denied' | 'expired' | 'failed' | 'cancelled'
+  user_code: string
+  verification_uri: string
+  verification_uri_complete: string
+  /** Seconds the code has left. */
+  expires_in: number
+  error: string | null
 }
 
 /** Redis by URL (redis://, rediss://, unix://) or by host and port. */

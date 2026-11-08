@@ -457,8 +457,29 @@
         ],
         "type": "object"
       },
+      "JoobQUI.ControlPlane.Views.LicensingConnected": {
+        "properties": {
+          "license_key": {
+            "type": "string"
+          },
+          "organization_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "license_key",
+          "organization_name"
+        ],
+        "type": "object"
+      },
       "JoobQUI.ControlPlane.Views.LicensingDeploymentSummary": {
         "properties": {
+          "anomaly_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "disabled": {
             "type": "boolean"
           },
@@ -482,6 +503,9 @@
           },
           "reported_version": {
             "type": "string"
+          },
+          "signed_checkins": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -489,41 +513,172 @@
           "origin",
           "disabled",
           "name",
-          "reported_users"
+          "reported_users",
+          "anomaly_flags",
+          "signed_checkins"
         ],
         "type": "object"
       },
-      "JoobQUI.ControlPlane.Views.LicensingEnrollment": {
+      "JoobQUI.ControlPlane.Views.LicensingDeviceAuthorization": {
         "properties": {
-          "callback_uri": {
+          "device_code": {
             "type": "string"
+          },
+          "expires_in": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "interval": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "type": "string"
+          },
+          "verification_uri_complete": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_in",
+          "interval"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingDeviceRequest": {
+        "properties": {
+          "client_ip": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
           },
           "eligible": {
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           },
           "origin": {
             "type": "string"
           },
           "reconnect": {
             "type": "boolean"
-          }
-        },
-        "required": [
-          "origin",
-          "eligible",
-          "reconnect",
-          "callback_uri"
-        ],
-        "type": "object"
-      },
-      "JoobQUI.ControlPlane.Views.LicensingEnrollmentToken": {
-        "properties": {
-          "license_key": {
+          },
+          "reconnect_name": {
+            "type": "string"
+          },
+          "software_version": {
+            "type": "string"
+          },
+          "user_code": {
             "type": "string"
           }
         },
         "required": [
-          "license_key"
+          "user_code",
+          "origin",
+          "name",
+          "software_version",
+          "expires_at",
+          "reconnect",
+          "eligible",
+          "disabled"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingEnrollmentTokenCreated": {
+        "properties": {
+          "enrollment_token": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollmentTokenSummary"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "enrollment_token"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingEnrollmentTokenSummary": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "allowed_origin": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "max_uses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "uses": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hint",
+          "max_uses",
+          "uses",
+          "expires_at",
+          "revoked",
+          "active",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingEnrollmentTokens": {
+        "properties": {
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollmentTokenSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens"
         ],
         "type": "object"
       },
@@ -662,6 +817,10 @@
             "format": "int32",
             "type": "integer"
           },
+          "max_instances": {
+            "format": "int32",
+            "type": "integer"
+          },
           "max_users": {
             "format": "int32",
             "type": "integer"
@@ -708,7 +867,8 @@
           "manual_override",
           "self_serve_tiers",
           "billing_portal",
-          "pro_key_type"
+          "pro_key_type",
+          "max_instances"
         ],
         "type": "object"
       },
@@ -3158,15 +3318,15 @@
         "x-required-role": "admin"
       }
     },
-    "/v1/licensing/enrollment": {
+    "/v1/licensing/device": {
       "get": {
-        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentReadEndpoint",
+        "operationId": "JoobQUI.ControlPlane.LicensingDeviceReadEndpoint",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollment"
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeviceRequest"
                 }
               }
             },
@@ -3187,7 +3347,7 @@
             ]
           }
         ],
-        "summary": "Preview connecting a self-hosted server at an address (eligibility, whether it reconnects one)",
+        "summary": "What a pending connect request declares, for the admin about to approve or deny its user code",
         "tags": [
           "ControlPlane"
         ],
@@ -3197,68 +3357,40 @@
         "x-required-role": "admin"
       }
     },
-    "/v1/licensing/enrollments": {
+    "/v1/licensing/device/approve": {
       "post": {
-        "operationId": "JoobQUI.ControlPlane.LicensingEnrollEndpoint",
+        "operationId": "JoobQUI.ControlPlane.LicensingDeviceApproveEndpoint",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
-                  "challenge": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "origin": {
-                    "type": "string"
-                  },
-                  "state": {
+                  "user_code": {
                     "type": "string"
                   }
                 },
-                "required": [
-                  "origin",
-                  "challenge",
-                  "state"
-                ],
                 "type": "object"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
                 "properties": {
-                  "challenge": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "origin": {
-                    "type": "string"
-                  },
-                  "state": {
+                  "user_code": {
                     "type": "string"
                   }
                 },
-                "required": [
-                  "origin",
-                  "challenge",
-                  "state"
-                ],
                 "type": "object"
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingRedirect"
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeviceRequest"
                 }
               }
             },
@@ -3285,7 +3417,7 @@
             ]
           }
         ],
-        "summary": "Connect a self-hosted server: register or reconnect its deployment and return the redirect with a one-time code",
+        "summary": "Approve a self-hosted server's user code: it connects to this organization when it next polls",
         "tags": [
           "ControlPlane"
         ],
@@ -3295,54 +3427,58 @@
         "x-required-role": "admin"
       }
     },
-    "/v1/licensing/enrollments/token": {
+    "/v1/licensing/device/authorize": {
       "post": {
-        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentTokenEndpoint",
+        "operationId": "JoobQUI.ControlPlane.LicensingDeviceAuthorizeEndpoint",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
-                  "code": {
+                  "name": {
                     "type": "string"
                   },
-                  "code_verifier": {
+                  "origin": {
+                    "type": "string"
+                  },
+                  "public_key": {
+                    "type": "string"
+                  },
+                  "software_version": {
                     "type": "string"
                   }
                 },
-                "required": [
-                  "code",
-                  "code_verifier"
-                ],
                 "type": "object"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
                 "properties": {
-                  "code": {
+                  "name": {
                     "type": "string"
                   },
-                  "code_verifier": {
+                  "origin": {
+                    "type": "string"
+                  },
+                  "public_key": {
+                    "type": "string"
+                  },
+                  "software_version": {
                     "type": "string"
                   }
                 },
-                "required": [
-                  "code",
-                  "code_verifier"
-                ],
                 "type": "object"
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollmentToken"
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeviceAuthorization"
                 }
               }
             },
@@ -3356,10 +3492,403 @@
           }
         },
         "security": [],
-        "summary": "Redeem a connect code for the self-hosted server's licence key (once, within 60 seconds, with the PKCE verifier)",
+        "summary": "A self-hosted server asks to be connected: answers a device code (kept by the server) and a user code its admin approves",
         "tags": [
           "ControlPlane"
         ]
+      }
+    },
+    "/v1/licensing/device/deny": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingDeviceDenyEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "user_code": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "user_code": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeviceRequest"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Deny a self-hosted server's user code: its next poll answers access_denied",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/device/token": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingDeviceTokenEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "device_code": {
+                    "type": "string"
+                  },
+                  "grant_type": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "device_code": {
+                    "type": "string"
+                  },
+                  "grant_type": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingConnected"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "The server polls with its device code: authorization_pending, slow_down, access_denied, expired_token, or its licence once",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/v1/licensing/enroll": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingTokenEnrollEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "public_key": {
+                    "type": "string"
+                  },
+                  "software_version": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "public_key": {
+                    "type": "string"
+                  },
+                  "software_version": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingConnected"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "A self-hosted server connects itself with an enrollment token and receives its licence",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/v1/licensing/enrollment-tokens": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentTokensEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollmentTokens"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List this organization's enrollment tokens (never the tokens themselves)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentTokenCreateEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "allowed_origin": {
+                    "type": "string"
+                  },
+                  "expires_in_hours": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "max_uses": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "allowed_origin": {
+                    "type": "string"
+                  },
+                  "expires_in_hours": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "max_uses": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollmentTokenCreated"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Create an enrollment token for unattended installs (shown once; 24 hours and one use by default)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/enrollment-tokens/{id}/revoke": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentTokenRevokeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke an enrollment token: servers can no longer connect with it",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
       }
     },
     "/v1/licensing/heartbeat": {
@@ -3943,6 +4472,91 @@
         ],
         "x-required-permissions": [
           "console:read"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/platform/organizations/{id}/instance-limit": {
+      "patch": {
+        "operationId": "JoobQUI.ControlPlane.PlatformInstanceLimitEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "max_instances": {
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "max_instances": {
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Set a customer organization's soft limit of instances per licence, or null for the tier default (platform admin only)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
         ],
         "x-required-role": "admin"
       }

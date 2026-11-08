@@ -22,27 +22,58 @@ const databaseUrl = ref('')
 const checks = ref<{ redis: SetupCheck; database: SetupCheck } | null>(null)
 const restarting = ref(false)
 
-const route = useRoute()
+// Why a device-code connect did not complete, by the code the server or the portal gave.
 const connectErrors: Record<string, string> = {
-  invalid_login_state: 'That sign-in expired or was started elsewhere. Sign in again.',
-  invalid_enrollment_code: 'That sign-in expired or was already used. Sign in again.',
   paid_license_required: 'Your organization needs an active paid self-hosted licence.',
-  untrusted_license_signer: 'The licence could not be verified by this server. Update the server, then sign in again.',
-  license_origin_mismatch: 'The licence was issued for another address. Check the public address and sign in again.',
-  license_service_unavailable: 'The JoobQ portal could not be reached. Try again.',
+  untrusted_license_signer: 'The licence could not be verified by this server. Update the server, then get a new code.',
+  license_origin_mismatch: 'The licence was issued for another address. Check the public address and get a new code.',
+  license_service_unavailable: 'The JoobQ portal could not be reached. Check this server\'s outbound network, then get a new code.',
+  deployment_disabled: 'The JoobQ team disabled your organization\'s server at this address. Contact support.',
+  deployment_limit_reached: 'Your organization has connected as many servers as its licence allows. Disable one on the licensing page, then get a new code.',
+  too_many_pending_requests: 'Too many connect requests from this network. Wait ten minutes, then get a new code.',
   connect_unavailable: 'This build cannot connect to JoobQ.',
+  data_dir_not_writable: 'Connected, but the licence could not be saved: the data directory is not writable.',
 }
-const connectError = computed(() => {
-  const code = String(route.query.connect_error ?? '')
-  return code ? (connectErrors[code] ?? 'Signing in with JoobQ did not complete. Try again.') : null
-})
+const connectMessage = (code: string | null | undefined) => (code ? (connectErrors[code] ?? 'Connecting to JoobQ did not complete. Get a new code.') : null)
 // The connect step comes first when a licence is needed; the connections after it.
 const needsConnect = computed(() => !!status.value?.license_required && !status.value?.connected)
+const connect = computed(() => status.value?.connect ?? null)
+const connectPending = computed(() => connect.value?.status === 'pending')
+const connectOutcome = computed(() => {
+  switch (connect.value?.status) {
+    case 'denied': return 'The code was denied on the JoobQ portal. If that was not you, tell your organization\'s admins.'
+    case 'expired': return 'The code expired before it was approved.'
+    case 'failed': return connectMessage(connect.value.error)
+    default: return null
+  }
+})
+const minutesLeft = computed(() => Math.max(1, Math.ceil((connect.value?.expires_in ?? 0) / 60)))
+let statusPoll: ReturnType<typeof setInterval> | undefined
 
-function signInWithJoobQ() {
-  const base = String(useRuntimeConfig().public.apiBase ?? '')
-  window.location.href = `${base}/api/v1/setup/connect?${new URLSearchParams({ public_url: publicUrl.value.trim() })}`
+// "Sign in with JoobQ": the server asks the portal for a code and polls it; this page shows the code and re-reads the
+// status every two seconds until the code was approved (the licence is then saved) or denied, or expired.
+async function startConnect() {
+  busy.value = true
+  error.value = null
+  try {
+    status.value = await api().setup.connect(publicUrl.value.trim())
+    watchConnect()
+  } catch (e) {
+    error.value = e instanceof ApiError ? (connectMessage(e.code) ?? e.message) : messageOf(e)
+  } finally {
+    busy.value = false
+  }
 }
+function watchConnect() {
+  if (statusPoll) clearInterval(statusPoll)
+  statusPoll = setInterval(async () => {
+    try {
+      status.value = await api().setup.status()
+    } catch { /* the server is restarting or briefly away: try again */ }
+    if (!connectPending.value && statusPoll) { clearInterval(statusPoll); statusPoll = undefined }
+  }, 2000)
+}
+onBeforeUnmount(() => { if (statusPoll) clearInterval(statusPoll) })
 
 const locked = (name: string) => status.value?.locked.includes(name) ?? false
 const redisLocked = computed(() => ['REDIS_URL', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_PASS'].some(locked))
@@ -51,6 +82,7 @@ onMounted(async () => {
   publicUrl.value = window.location.origin
   try {
     status.value = await api().setup.status()
+    if (connectPending.value) watchConnect()
   } catch (e) {
     // A server that is set up has no setup routes: there is nothing to do here.
     notSetupMode.value = e instanceof ApiError && (e.status === 404 || e.status === 401)
@@ -67,6 +99,7 @@ async function submitCode() {
   error.value = null
   try {
     status.value = await api().setup.verifyCode(code.value.trim())
+    if (connectPending.value) watchConnect()
   } catch (e) {
     error.value = messageOf(e)
   } finally {
@@ -168,19 +201,33 @@ async function waitForServer() {
         </form>
 
         <div v-else-if="status && needsConnect" class="grid gap-5">
-          <section class="grid gap-1.5">
-            <Label for="public-url">Public address</Label>
-            <Input id="public-url" v-model="publicUrl" :disabled="locked('JOOBQUI_PUBLIC_URL')" required placeholder="https://jobs.example.com" />
-            <p class="text-xs text-muted-foreground">The https address people open the console at. JoobQ sends you back here after you sign in, and the licence is issued for it.</p>
-          </section>
-          <p v-if="connectError" class="text-sm text-danger" role="alert">{{ connectError }}</p>
-          <Button type="button" :disabled="!status?.connect_available || !publicUrl.trim()" @click="signInWithJoobQ">Sign in with JoobQ</Button>
-          <p class="text-xs text-muted-foreground">You need to be an admin of an organization with a paid self-hosted licence. No licence key to copy: the server fetches it.</p>
+          <p v-if="status.enrollment_error" class="rounded border border-warning/40 p-3 text-sm text-warning" role="alert">{{ status.enrollment_error }}</p>
+          <template v-if="connectPending && connect">
+            <section class="grid gap-3 rounded-lg border p-4 text-center" aria-live="polite" data-testid="device-code">
+              <p class="text-sm text-muted-foreground">Open the JoobQ portal, signed in as an admin of your organization, and enter this code:</p>
+              <p class="select-all font-mono text-4xl font-bold tracking-[0.2em]" aria-label="Connect code">{{ connect.user_code }}</p>
+              <a :href="connect.verification_uri_complete" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">Open JoobQ</a>
+              <p class="text-xs text-muted-foreground">or go to <span class="font-mono">{{ connect.verification_uri }}</span>. The code is also in the server's log, works once and expires in {{ minutesLeft }} minute{{ minutesLeft === 1 ? '' : 's' }}.</p>
+              <p class="flex items-center justify-center gap-2 text-xs" role="status"><Loader2 class="size-4 animate-spin" /> Waiting for the code to be approved…</p>
+            </section>
+            <Button type="button" variant="outline" :disabled="busy" @click="startConnect">Get a new code</Button>
+          </template>
+          <template v-else>
+            <section class="grid gap-1.5">
+              <Label for="public-url">Public address</Label>
+              <Input id="public-url" v-model="publicUrl" :disabled="locked('JOOBQUI_PUBLIC_URL')" required placeholder="https://jobs.example.com" />
+              <p class="text-xs text-muted-foreground">The https address people open the console at. The licence is issued for it, and JoobQ sign-ins return to it.</p>
+            </section>
+            <p v-if="connectOutcome" class="text-sm text-danger" role="alert">{{ connectOutcome }}</p>
+            <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
+            <Button type="button" :disabled="busy || !status?.connect_available || !publicUrl.trim()" @click="startConnect">{{ connect ? 'Get a new code' : 'Sign in with JoobQ' }}</Button>
+            <p class="text-xs text-muted-foreground">You get a short code to approve on the JoobQ portal as an admin of an organization with a paid self-hosted licence. Only approve a code this page shows you. No licence key to copy: the server fetches it.</p>
+          </template>
         </div>
 
         <form v-else-if="status" class="grid gap-5" @submit.prevent="finish">
           <p v-if="status.connected" class="flex items-center gap-2 rounded border border-success/40 p-3 text-sm" role="status">
-            <CheckCircle2 class="size-4 shrink-0 text-success" /> Connected to JoobQ ({{ status.connected.tier }} licence) for {{ status.connected.origin }}.
+            <CheckCircle2 class="size-4 shrink-0 text-success" /> Connected to JoobQ<template v-if="status.connected.organization_name"> as <strong>{{ status.connected.organization_name }}</strong></template> ({{ status.connected.tier }} licence) for {{ status.connected.origin }}. Not your organization? Disable the server on the JoobQ licensing page and connect again.
           </p>
           <p v-if="!status.data_dir_writable" class="rounded border border-danger/40 p-3 text-sm text-danger" role="alert">
             {{ status.data_dir }} cannot be written. Mount a volume there (or set JOOBQUI_DATA_DIR) and restart the server.

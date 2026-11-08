@@ -124,6 +124,10 @@ module JoobQUI::ControlPlane
       getter last_heartbeat_at : Time?
       getter reported_users : Int32
       getter reported_version : String?
+      # Copy signals seen in the last day (`instance_limit_exceeded`, `multiple_networks`); empty when none.
+      getter anomaly_flags : Array(String)
+      # The server registered an installation key: its check-ins are signed.
+      getter signed_checkins : Bool
 
       def initialize(
         @id : UUID,
@@ -133,6 +137,8 @@ module JoobQUI::ControlPlane
         @last_heartbeat_at : Time? = nil,
         @reported_users : Int32 = 0,
         @reported_version : String? = nil,
+        @anomaly_flags : Array(String) = [] of String,
+        @signed_checkins : Bool = false,
       )
       end
     end
@@ -159,6 +165,8 @@ module JoobQUI::ControlPlane
       getter pro_key_type : String
       # Preview of the Pro key's expiry (never stored; recomputed each renewal). Null when Pro is off.
       getter pro_key_expires_at : Time?
+      # The soft limit of instances per licence (0 = unlimited): above it the server is flagged, not refused.
+      getter max_instances : Int32
 
       def initialize(
         @eligible : Bool,
@@ -175,6 +183,7 @@ module JoobQUI::ControlPlane
         @pro_key_ttl_days : Int32? = nil,
         @pro_key_type : String = "none",
         @pro_key_expires_at : Time? = nil,
+        @max_instances : Int32 = 0,
       )
       end
     end
@@ -277,25 +286,92 @@ module JoobQUI::ControlPlane
       end
     end
 
-    struct LicensingEnrollment
+    # What a server gets back when it asks to be connected (RFC 8628 §3.2).
+    struct LicensingDeviceAuthorization
       include JSON::Serializable
 
-      getter origin : String
-      getter eligible : Bool
-      # This organization already has an active deployment at this address: connecting replaces its credentials.
-      getter reconnect : Bool
-      getter callback_uri : String
+      getter device_code : String
+      getter user_code : String
+      getter verification_uri : String
+      getter verification_uri_complete : String
+      getter expires_in : Int32
+      getter interval : Int32
 
-      def initialize(@origin : String, @eligible : Bool, @reconnect : Bool, @callback_uri : String)
+      def initialize(@device_code : String, @user_code : String, @verification_uri : String, @verification_uri_complete : String, @expires_in : Int32, @interval : Int32)
       end
     end
 
-    struct LicensingEnrollmentToken
+    # The licence a server collects once (device code or enrollment token), and the organization it joined.
+    struct LicensingConnected
       include JSON::Serializable
 
       getter license_key : String
+      getter organization_name : String
 
-      def initialize(@license_key : String)
+      def initialize(@license_key : String, @organization_name : String)
+      end
+    end
+
+    # What the approval page shows about a pending connect request.
+    struct LicensingDeviceRequest
+      include JSON::Serializable
+
+      getter user_code : String
+      getter origin : String
+      getter name : String
+      getter software_version : String
+      getter client_ip : String?
+      getter expires_at : Time
+      # This organization already has an active server at this address: approving replaces its credentials.
+      getter reconnect : Bool
+      getter reconnect_name : String?
+      getter eligible : Bool
+      # The platform disabled this organization's server at this address: it cannot be connected again.
+      getter disabled : Bool
+
+      def initialize(@user_code : String, @origin : String, @name : String, @software_version : String, @client_ip : String?,
+                     @expires_at : Time, @reconnect : Bool, @reconnect_name : String?, @eligible : Bool, @disabled : Bool)
+      end
+    end
+
+    struct LicensingEnrollmentTokenSummary
+      include JSON::Serializable
+
+      getter id : UUID
+      getter name : String
+      # The token's first characters, to recognise it (`jq_enroll_ab12…`); never the token.
+      getter hint : String
+      getter allowed_origin : String?
+      getter max_uses : Int32
+      getter uses : Int32
+      getter expires_at : Time
+      getter revoked : Bool
+      getter active : Bool
+      getter created_at : Time
+      getter last_used_at : Time?
+
+      def initialize(@id : UUID, @name : String, @hint : String, @allowed_origin : String?, @max_uses : Int32, @uses : Int32,
+                     @expires_at : Time, @revoked : Bool, @active : Bool, @created_at : Time, @last_used_at : Time?)
+      end
+    end
+
+    struct LicensingEnrollmentTokens
+      include JSON::Serializable
+
+      getter tokens : Array(LicensingEnrollmentTokenSummary)
+
+      def initialize(@tokens : Array(LicensingEnrollmentTokenSummary))
+      end
+    end
+
+    # A new enrollment token: the token itself is in this answer only.
+    struct LicensingEnrollmentTokenCreated
+      include JSON::Serializable
+
+      getter token : String
+      getter enrollment_token : LicensingEnrollmentTokenSummary
+
+      def initialize(@token : String, @enrollment_token : LicensingEnrollmentTokenSummary)
       end
     end
 

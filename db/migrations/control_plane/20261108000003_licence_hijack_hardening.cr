@@ -4,10 +4,8 @@ module JoobQUI::ControlPlane::Migrations
   # the platform enables it again: an organization admin cannot bring it back by connecting it anew.
   class LicenceHijackHardening < CQL::Migration(20261108000003_i64)
     def up
-      schema.alter :licensed_enrollment_codes do
-        add_column :secret_hash, String, null: true, sql_type: :text
-        add_column :account_id, Int64, null: true
-      end
+      # Raw SQL: the table left the schema mapping (20261108000004 drops it), so `schema.alter` cannot name it.
+      schema.exec("ALTER TABLE licensed_enrollment_codes ADD COLUMN secret_hash TEXT, ADD COLUMN account_id BIGINT")
 
       schema.alter :licensed_deployments do
         add_column :platform_disabled_at, Time, null: true, sql_type: :timestamptz
@@ -19,10 +17,7 @@ module JoobQUI::ControlPlane::Migrations
         drop_column :platform_disabled_at
       end
 
-      schema.alter :licensed_enrollment_codes do
-        drop_column :account_id
-        drop_column :secret_hash
-      end
+      schema.exec("ALTER TABLE licensed_enrollment_codes DROP COLUMN account_id, DROP COLUMN secret_hash")
     end
   end
 end

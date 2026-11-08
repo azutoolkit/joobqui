@@ -118,7 +118,7 @@ module JoobQUI::ControlPlane
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
     CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
-    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
+    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       command = args.first? || "serve"
@@ -132,7 +132,7 @@ module JoobQUI::ControlPlane
         return 0
       end
       unless COMMANDS.includes?(command)
-        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|platform:clear-override ORG|platform:pro-key-ttl ORG DAYS|platform:revoke-pro DEPLOYMENT|platform:restore-pro DEPLOYMENT|billing:attach-customer ORG CUSTOMER_ID|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
+        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|platform:clear-override ORG|platform:pro-key-ttl ORG DAYS|platform:instance-limit ORG N|platform:revoke-pro DEPLOYMENT|platform:restore-pro DEPLOYMENT|billing:attach-customer ORG CUSTOMER_ID|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
       config = Configuration.new
@@ -162,6 +162,11 @@ module JoobQUI::ControlPlane
           days = args[2].downcase.in?("default", "clear", "none") ? nil : args[2].to_i? || raise ArgumentError.new("DAYS must be 1..3650 or 'default'")
           JoobQUI::Licensing::Ledger.new(db).platform_set_pro_key_ttl(UUID.new(args[1]), days, "cli:platform")
           stdout.puts({organization_id: args[1], pro_key_ttl_days: days}.to_json)
+        when "platform:instance-limit"
+          raise ArgumentError.new("platform:instance-limit requires ORGANIZATION_UUID N (0 = unlimited, or 'default' for the tier's)") unless args.size == 3
+          limit = args[2].downcase.in?("default", "clear", "none") ? nil : args[2].to_i? || raise ArgumentError.new("N must be 0..1000 or 'default'")
+          JoobQUI::Licensing::Ledger.new(db).platform_set_instance_limit(UUID.new(args[1]), limit, "cli:platform")
+          stdout.puts({organization_id: args[1], max_instances: limit}.to_json)
         when "platform:revoke-pro"
           raise ArgumentError.new("platform:revoke-pro requires DEPLOYMENT_UUID") unless args.size == 2
           JoobQUI::Licensing::Ledger.new(db).platform_set_pro_revoked(UUID.new(args[1]), true, "cli:platform")
@@ -412,6 +417,14 @@ module JoobQUI::ControlPlane
       end
     end
 
+    # In production, without `JOOBQUI_CLIENT_IP_HEADER`, every caller behind a reverse proxy has the proxy's address:
+    # the per-address rate limits (sign-in, the connect flows, the OAuth back channel) then put everyone in one bucket.
+    def self.client_ip_warning(env) : String?
+      return nil unless JoobQUI::Licensing::ProSigningKey.production?(env)
+      return nil if env["JOOBQUI_CLIENT_IP_HEADER"]?.try(&.strip.presence)
+      "JOOBQUI_CLIENT_IP_HEADER is not set: behind a reverse proxy every caller then counts as one address for rate limiting (sign-in, connecting servers, enrollment tokens, OAuth). Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
+    end
+
     private def self.serve(db : DB::Database, config : Configuration, identity : Identity::Runtime?) : Nil
       raise ArgumentError.new("Schema is not current; run migrate before serve") unless Migrations.ready?(db)
       formatter = Log::Formatter.new do |entry, io|
@@ -420,6 +433,9 @@ module JoobQUI::ControlPlane
       # LOG_LEVEL (default warn): info lines are routine; set LOG_LEVEL=info to see them while debugging.
       level = Log::Severity.parse?(ENV["LOG_LEVEL"]? || "warn") || Log::Severity::Warn
       Log.setup(level, Log::IOBackend.new(formatter: formatter))
+      if warning = client_ip_warning(ENV)
+        Log.warn { warning }
+      end
       app = Azu::App.new
       app.config.port = config.port
       app.config.host = ENV["HOST"]? || "0.0.0.0"

@@ -1,5 +1,6 @@
 require "./pro_issuer"
-require "./enrollment_seal"
+require "./installation_key"
+require "./licence_notices"
 
 module JoobQUI::Licensing
   # One bounded control-plane pool. All ownership predicates are explicit;
@@ -22,8 +23,12 @@ module JoobQUI::Licensing
     getter pro_issuer : ProIssuer?
     getter pro_ttl_default : Int32
 
+    # Platform setting `JOOBQUI_INSTANCE_LIMIT_ENFORCE` (off by default): instances above a licence's limit get no Pro key.
+    property enforce_instance_limit : Bool
+
     def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil, @grace_days : Int32 = 7, pro_issuer : ProIssuer? = nil, env = ENV)
       raise Failure.new(503, "invalid_deployment_limit") unless (1..100).includes?(@max_deployments)
+      @enforce_instance_limit = %w[1 true yes on].includes?(env["JOOBQUI_INSTANCE_LIMIT_ENFORCE"]?.try(&.strip.downcase))
       raise Failure.new(503, "invalid_grace_period") unless (0..30).includes?(@grace_days)
       @identity_runtime = identity || JoobQUI::Identity::Runtime.default(@db)
       @pro_ttl_default = ProIssuer.default_ttl_days(env)
@@ -259,8 +264,11 @@ module JoobQUI::Licensing
         exp: paid_until.to_unix,
       )
       smart_token = SmartToken.mint(claims, secret, @identity_runtime.settings.signing_key, @identity_runtime.settings.key_id)
+      deployment = Deployment.new(id, actor.organization_id, normalized, false, name)
+      email = @db.query_one?("SELECT email FROM accounts WHERE id=$1", actor.account_id, as: String) || "account #{actor.account_id}"
+      notify(Connection.new(deployment, smart_token, false), "connected", nil, "#{email} (registered by API)")
 
-      {Deployment.new(id, actor.organization_id, normalized, false, name), secret, smart_token}
+      {deployment, secret, smart_token}
     rescue CQL::Postgres::UniqueViolation
       raise Failure.new(409, "deployment_already_registered")
     end
@@ -271,7 +279,7 @@ module JoobQUI::Licensing
 
     # New credentials for deployment *id*: the secret and the licence key minted with it. With *apply* the deployment
     # switches to them now (the old secret stops working); without, nothing changes yet (a reconnect applies them when
-    # its code is redeemed, `redeem_enrollment`).
+    # the server collects its licence, `connect_deployment`).
     private def rotation(actor : Actor, id : UUID, apply : Bool) : {Deployment, String, String}
       admin(actor)
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
@@ -334,86 +342,31 @@ module JoobQUI::Licensing
       {Deployment.new(id, actor.organization_id, origin, false, name), new_secret, smart_token}
     end
 
-    # "Sign in with JoobQ" from a self-hosted server that has no licence yet: registers the deployment for *origin* (or,
-    # when this organization already has an active one there, prepares new credentials for it: the server is being
-    # reconnected, and the old credentials stop working once the code is redeemed) and returns a one-time code the
-    # server redeems for its licence key with the PKCE verifier of *challenge* (`redeem_enrollment`). The key itself
-    # never travels in the browser.
-    def enroll(actor : Actor, origin : String, name : String, challenge : String) : String
-      raise Failure.new(422, "invalid_enrollment_request") unless /\A[A-Za-z0-9_-]{43}\z/.matches?(challenge)
-      normalized = Licensing.origin(origin)
-      admin(actor)
-      existing = @db.query_one?(
-        "SELECT id FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NULL",
-        actor.organization_id, normalized, as: UUID
-      )
-      # A reconnect keeps the running server's credentials until the code is redeemed: a connect that is never
-      # finished (a crafted link, an abandoned tab, a code sent to a server that is not waiting for it) changes nothing.
-      deployment, secret, license_key = existing ? rotation(actor, existing, apply: false) : register(actor, normalized, name)
-      pending_secret = existing ? sha(secret) : nil
-      code = Random::Secure.urlsafe_base64(32, padding: false)
-      @db.transaction do |tx|
-        c = tx.connection
-        c.exec("DELETE FROM licensed_enrollment_codes WHERE expires_at < now()")
-        c.exec(
-          "INSERT INTO licensed_enrollment_codes(code_hash, organization_id, deployment_id, challenge, sealed_license, expires_at, secret_hash, account_id) VALUES ($1, $2, $3, $4, $5, now() + interval '60 seconds', $6, $7)",
-          sha(code), actor.organization_id, deployment.id, challenge, EnrollmentSeal.seal(license_key, code), pending_secret, actor.account_id
-        )
-        audit(c, actor, existing ? "license.deployment.reconnect" : "license.deployment.enroll", deployment.id.to_s)
-      end
-      code
-    end
-
-    # What the connect page shows before the admin confirms: the normalized address and whether this organization
-    # already has an active deployment there (connecting then replaces its credentials).
-    def enrollment_preview(actor : Actor, origin : String) : {String, Bool}
-      raise Failure.new(403, "organization_credential_required") if actor.restricted
-      normalized = Licensing.origin(origin)
-      reconnect = @db.query_one(
-        "SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NULL",
-        actor.organization_id, normalized, as: Int64
-      ) > 0
-      {normalized, reconnect}
-    end
-
-    # A deployment turning itself off ("Disconnect" in its console), authenticated by its own credentials.
-    def self_disable(deployment_id : UUID, secret : String) : Nil
-      row = @db.query_one?("SELECT organization_id, secret_hash FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", deployment_id, as: {UUID, String})
+    # A deployment turning itself off ("Disconnect" in its console), authenticated by its own credentials (and its
+    # installation key's signature once it registered one).
+    def self_disable(deployment_id : UUID, secret : String, signature : CheckinSignature? = nil) : Nil
+      row = @db.query_one?("SELECT organization_id, secret_hash, installation_key FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", deployment_id, as: {UUID, String, String?})
       raise Failure.new(401, "unauthorized") unless row && Crypto::Subtle.constant_time_compare(sha(secret), row[1])
+      verify_signature!(deployment_id, row[2], "/v1/licensing/self/disable", signature)
       @db.transaction do |tx|
         c = tx.connection
         c.exec("UPDATE licensed_deployments SET disabled_at=now() WHERE id=$1", deployment_id)
         c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", deployment_id.to_s)
-        c.exec("DELETE FROM licensed_enrollment_codes WHERE deployment_id=$1", deployment_id)
         Records::ControlAudit.insert(c).values(organization_id: row[0].to_s, actor: "deployment:#{deployment_id}", action: "license.deployment.self_disable:#{deployment_id}", outcome: "success").commit
       end
     end
 
-    # The licence key for a code from `enroll`, once, within 60 seconds, for the holder of the PKCE verifier.
-    def redeem_enrollment(code : String, verifier : String) : String
-      invalid = Failure.new(400, "invalid_enrollment_code")
-      raise invalid unless /\A[A-Za-z0-9_-]{43}\z/.matches?(code) && /\A[A-Za-z0-9_-]{43,128}\z/.matches?(verifier)
-      # Deleted first, on its own: a wrong verifier spends the code too.
-      row = @db.query_one?(
-        "DELETE FROM licensed_enrollment_codes WHERE code_hash=$1 RETURNING challenge, sealed_license, expires_at > now(), organization_id, deployment_id, secret_hash, account_id",
-        sha(code), as: {String, String, Bool, UUID, UUID, String?, Int64?}
-      ) || raise invalid
-      challenge, sealed, fresh, org, deployment, pending_secret, account = row
-      expected = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
-      raise invalid unless fresh && Crypto::Subtle.constant_time_compare(expected, challenge)
-      license_key = EnrollmentSeal.open(sealed, code) || raise invalid
-      if pending_secret
-        # The reconnect happens now: the new server holds the key, so the old credentials stop working.
-        @db.transaction do |tx|
-          c = tx.connection
-          c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74822))", org.to_s)
-          active = c.query_one?("SELECT true FROM licensed_deployments WHERE id=$1 AND organization_id=$2 AND disabled_at IS NULL FOR UPDATE", deployment, org, as: Bool)
-          raise invalid unless active
-          switch_secret(c, deployment, pending_secret)
-          Records::ControlAudit.insert(c).values(organization_id: org.to_s, actor: account ? "account:#{account}" : "deployment:#{deployment}", action: "license.deployment.rotate_secret:#{deployment}", outcome: "success").commit
-        end
+    # A deployment that registered an installation key must sign its check-ins with it: a stolen secret alone no longer
+    # checks in. Without a key (a server connected by an older version) the secret alone still does, until it reconnects.
+    private def verify_signature!(deployment_id : UUID, public_key : String?, path : String, signature : CheckinSignature?) : Nil
+      key = public_key || return
+      if reason = InstallationKey.refusal(key, deployment_id.to_s, path, signature)
+        raise Failure.new(401, reason)
       end
-      license_key
+      sig = signature.not_nil!
+      @db.exec("DELETE FROM licensed_checkin_nonces WHERE deployment_id=$1 AND seen_at < now() - interval '15 minutes'", deployment_id)
+      fresh = @db.exec("INSERT INTO licensed_checkin_nonces(deployment_id, nonce) VALUES ($1,$2) ON CONFLICT DO NOTHING", deployment_id, sig.nonce).rows_affected == 1
+      raise Failure.new(401, "signature_replayed") unless fresh
     end
 
     # Makes *secret_hash* the deployment's credential; sign-ins made under the old one end.
@@ -433,16 +386,18 @@ module JoobQUI::Licensing
       worker_count : Int32 = 0,
       pro_features : String = "",
       source_ip : String? = nil,
+      signature : CheckinSignature? = nil,
     ) : Entitlement
       dep_row = @db.query_one?(
-        "SELECT organization_id, origin, secret_hash, disabled_at, name, pro_revoked_at FROM licensed_deployments WHERE id=$1",
+        "SELECT organization_id, origin, secret_hash, disabled_at, name, pro_revoked_at, installation_key FROM licensed_deployments WHERE id=$1",
         deployment_id,
-        as: {UUID, String, String, Time?, String, Time?}
+        as: {UUID, String, String, Time?, String, Time?, String?}
       )
       raise Failure.new(401, "unauthorized") if dep_row.nil?
 
       # Constant-time comparison against SHA-256 hash
       raise Failure.new(401, "unauthorized") unless Crypto::Subtle.constant_time_compare(sha(secret), dep_row[2])
+      verify_signature!(deployment_id, dep_row[6], "/v1/licensing/heartbeat", signature)
       raise Failure.new(403, "deployment_disabled") unless dep_row[3].nil?
 
       org_id = dep_row[0]
@@ -458,9 +413,9 @@ module JoobQUI::Licensing
 
       # Check billing account state & subscription
       billing_row = @db.query_one?(
-        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days FROM billing_accounts WHERE organization_id=$1",
+        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days, max_instances FROM billing_accounts WHERE organization_id=$1",
         org_id,
-        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?}
+        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?, Int32?}
       )
       raise Failure.new(402, "subscription_unpaid") if billing_row.nil?
 
@@ -472,6 +427,7 @@ module JoobQUI::Licensing
       max_deployments = billing_row[5] > 0 ? billing_row[5] : @max_deployments
       sso_allowed = billing_row[6]
       pro_ttl_days = billing_row[7] || @pro_ttl_default
+      instance_limit = billing_row[8] || (Tier.parse?(tier).try(&.default_max_instances) || 0)
 
       if financial_hold || paid_until.nil? || paid_until <= now || state != "active"
         raise Failure.new(402, "subscription_unpaid")
@@ -496,8 +452,11 @@ module JoobQUI::Licensing
       # Mint the Pro token for an eligible, non-revoked deployment. `servers` is the licensed deployment count;
       # `exp` follows the org's TTL, capped at paid_until + grace. A revoked deployment, or a portal with no
       # signing key, gets no Pro token (Core keeps working).
+      over_limit = instance_over_limit?(deployment_id, instance_id, instance_limit)
       pro_token = nil.as(String?)
-      if !pro_revoked && (issuer = @pro_issuer)
+      # Hard enforcement (a platform setting, off by default): an instance above the limit keeps its licence but gets no
+      # Pro key. Off, it is only flagged and notified (replicas and blue/green deploys must keep working).
+      if !pro_revoked && !(over_limit && @enforce_instance_limit) && (issuer = @pro_issuer)
         pro_token = issuer.mint_paid(
           subject: org_id.to_s,
           deployment: deployment_id.to_s,
@@ -511,6 +470,7 @@ module JoobQUI::Licensing
       end
 
       record_pro_usage(org_id, deployment_id, instance_id, worker_count, pro_features, source_ip, pro_active: !pro_token.nil?)
+      watch_instances(org_id, deployment_id, dep_row[4], dep_row[1], instance_limit) if instance_id
 
       Entitlement.new(
         eligible: true,
@@ -541,6 +501,47 @@ module JoobQUI::Licensing
       # Non-fatal: a telemetry write must not break a licence renewal.
     end
 
+    # Whether *instance_id* would be one more than *limit* instances of this deployment running at the same time
+    # (checked in within `CONCURRENT_WINDOW`). Instances already running keep their place.
+    private def instance_over_limit?(deployment_id : UUID, instance_id : String?, limit : Int32) : Bool
+      return false if limit <= 0 || instance_id.nil?
+      running = @db.query_all(
+        "SELECT instance_id FROM pro_usage_reports WHERE deployment_id=$1 AND reported_at > now() - make_interval(secs => $2) GROUP BY instance_id ORDER BY min(reported_at) LIMIT $3",
+        deployment_id, CONCURRENT_WINDOW.total_seconds, limit, as: String)
+      running.size >= limit && !running.includes?(instance_id)
+    rescue
+      false
+    end
+
+    # The copy signals of one deployment over the last hour: more instances than its limit, or more than one network.
+    # Recorded on the deployment for its organization's licensing page, and mailed to the organization's admins and the
+    # platform admins at most once a day per deployment. Best effort: never fails a check-in.
+    private def watch_instances(org : UUID, deployment_id : UUID, name : String, origin : String, limit : Int32) : Nil
+      instances, networks = @db.query_one(
+        "SELECT count(DISTINCT instance_id), count(DISTINCT source_ip) FROM pro_usage_reports WHERE deployment_id=$1 AND reported_at > now() - make_interval(secs => $2)",
+        deployment_id, CONCURRENT_WINDOW.total_seconds, as: {Int64, Int64})
+      flags = [] of String
+      flags << "instance_limit_exceeded" if limit > 0 && instances > limit
+      flags << "multiple_networks" if networks > 1
+      return if flags.empty?
+      @db.exec("UPDATE licensed_deployments SET anomaly_flags=$2, anomaly_seen_at=now() WHERE id=$1", deployment_id, flags.join(','))
+      claimed = @db.exec(
+        "UPDATE licensed_deployments SET anomaly_notified_at=now() WHERE id=$1 AND (anomaly_notified_at IS NULL OR anomaly_notified_at < now() - interval '1 day')",
+        deployment_id).rows_affected == 1
+      return unless claimed
+      notices.try &.notify(LicenceNotices::Notice.new("anomaly", org, [
+        {"Server", name.presence || "(no name)"},
+        {"Address", origin},
+        {"Instances in the last hour", instances.to_s},
+        {"Instance limit", limit > 0 ? limit.to_s : "unlimited"},
+        {"Networks in the last hour", networks.to_s},
+        {"Signals", flags.join(", ")},
+        {"Time", Time.utc.to_s("%Y-%m-%d %H:%M UTC")},
+      ], platform: true))
+    rescue ex
+      Log.warn { "instance_watch_failed (#{ex.class.name})" }
+    end
+
     def deployments(org : UUID) : Array(Deployment)
       Records::LicensedDeployment.on(@db).where(organization_id: org.to_s).order(created_at: :desc).limit(25).all.map do |record|
         Deployment.new(
@@ -552,6 +553,8 @@ module JoobQUI::Licensing
           last_heartbeat_at: record.last_heartbeat_at,
           reported_users: record.reported_users,
           reported_version: record.reported_version,
+          anomaly_flags: (seen = record.anomaly_seen_at) && seen > Time.utc - 1.day ? record.anomaly_flags.to_s.split(',').reject(&.empty?) : [] of String,
+          signed_checkins: !record.installation_key.nil?,
         )
       end
     end
@@ -564,7 +567,6 @@ module JoobQUI::Licensing
         changed = c.exec("UPDATE licensed_deployments SET disabled_at=COALESCE(disabled_at, now()) WHERE id=$1 AND organization_id=$2", id, actor.organization_id).rows_affected
         raise Failure.new(404, "deployment_not_found") if changed.zero?
         c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
-        c.exec("DELETE FROM licensed_enrollment_codes WHERE deployment_id=$1", id)
         audit(c, actor, "license.deployment.disable", id.to_s)
       end
     end
@@ -755,7 +757,6 @@ module JoobQUI::Licensing
         if disabled
           c.exec("UPDATE licensed_deployments SET disabled_at=COALESCE(disabled_at, now()), platform_disabled_at=now() WHERE id=$1", id)
           c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
-          c.exec("DELETE FROM licensed_enrollment_codes WHERE deployment_id=$1", id)
         else
           c.exec("UPDATE licensed_deployments SET disabled_at=NULL, platform_disabled_at=NULL WHERE id=$1", id)
         end
@@ -778,6 +779,18 @@ module JoobQUI::Licensing
           "INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.pro_key_ttl', $3)",
           org_id, actor, days.nil? ? "cleared" : days.to_s
         )
+      end
+    end
+
+    # Sets (or clears, with nil: the tier's default) an organization's soft limit of instances per licence; 0 is
+    # unlimited. Platform-admin only; audited.
+    def platform_set_instance_limit(org_id : UUID, limit : Int32?, actor : String = "platform-admin") : Nil
+      raise Failure.new(422, "invalid_instance_limit") if limit && !(0..1000).includes?(limit)
+      @db.transaction do |tx|
+        c = tx.connection
+        changed = c.exec("UPDATE billing_accounts SET max_instances=$2 WHERE organization_id=$1", org_id, limit).rows_affected
+        raise Failure.new(404, "organization_not_found") if changed.zero?
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.instance_limit', $3)", org_id, actor, limit.nil? ? "cleared" : limit.to_s)
       end
     end
 
@@ -835,11 +848,11 @@ module JoobQUI::Licensing
         SELECT DISTINCT ON (r.deployment_id, r.instance_id)
                r.id, r.organization_id, o.name, r.deployment_id, COALESCE(d.name, ''),
                r.instance_id, r.worker_count, r.features, r.source_ip, r.pro_active, r.reported_at,
-               COALESCE(d.max_deployments_hint, 0)
+               COALESCE(d.max_deployments_hint, 0), COALESCE(d.tier, 'starter'), d.max_instances
         FROM pro_usage_reports r
         JOIN organizations o ON o.id = r.organization_id
         LEFT JOIN (
-          SELECT ld.id, ld.name, COALESCE(b.max_deployments, 1) AS max_deployments_hint
+          SELECT ld.id, ld.name, COALESCE(b.max_deployments, 1) AS max_deployments_hint, b.tier, b.max_instances
           FROM licensed_deployments ld
           LEFT JOIN billing_accounts b ON b.organization_id = ld.organization_id
         ) d ON d.id = r.deployment_id
@@ -860,6 +873,8 @@ module JoobQUI::Licensing
           pro_active:      rs.read(Bool),
           reported_at:     rs.read(Time),
           servers:         rs.read(Int32),
+          tier:            rs.read(String),
+          max_instances:   rs.read(Int32?),
         }
       end
 
@@ -875,6 +890,8 @@ module JoobQUI::Licensing
         flags = [] of String
         flags << "instances_exceed_servers" if r[:servers] > 0 && instance_count > r[:servers]
         flags << "multiple_networks" if network_count > 1
+        limit = r[:max_instances] || (Tier.parse?(r[:tier]).try(&.default_max_instances) || 0)
+        flags << "instance_limit_exceeded" if limit > 0 && instance_count > limit
         # The deployment reported Pro feature usage although the portal issued no Pro token (revoked / lapsed).
         flags << "pro_without_entitlement" if !r[:pro_active] && !r[:features].split(',').reject(&.empty?).empty?
         Records::ProUsageReport.new(
@@ -907,3 +924,5 @@ module JoobQUI::Licensing
     end
   end
 end
+
+require "./ledger_connect"

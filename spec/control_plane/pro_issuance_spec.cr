@@ -62,14 +62,22 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     end
 
     it "caps the Pro token exp at paid_until + grace and honours a shorter per-customer TTL" do
-      paid_until = Time.utc + 2.days
-      _, dep, secret, ledger, ring = register.call(paid_until, nil) # default TTL (30) > cap
+      paid_until = Time.utc + 12.hours
+      _, dep, secret, ledger, ring = register.call(paid_until, nil) # default TTL (8 days) > cap (7.5 days)
       claims = PI::L::ProToken.verify?(ledger.heartbeat(deployment_id: dep, secret: secret, origin: "https://x.example", active_users: 0, version: "1").pro_license_key, ring).not_nil!
       claims.expires_at.should be_close(paid_until + 7.days, 3.seconds)
 
       _, dep2, secret2, ledger2, ring2 = register.call(Time.utc + 365.days, 5) # TTL 5 days < cap
       claims2 = PI::L::ProToken.verify?(ledger2.heartbeat(deployment_id: dep2, secret: secret2, origin: "https://x.example", active_users: 0, version: "1").pro_license_key, ring2).not_nil!
       ((claims2.expires_at - Time.utc).total_days).round.should eq(5)
+    end
+
+    it "issues Pro keys for 8 days by default: the licence's 7-day grace plus one" do
+      PI::L::ProIssuer.default_ttl_days({} of String => String).should eq(8)
+      PI::L::ProIssuer.default_ttl_days({"JOOBQUI_PRO_KEY_TTL_DAYS" => "30"}).should eq(30)
+      _, dep, secret, ledger, ring = register.call(Time.utc + 365.days, nil)
+      claims = PI::L::ProToken.verify?(ledger.heartbeat(deployment_id: dep, secret: secret, origin: "https://x.example", active_users: 0, version: "1").pro_license_key, ring).not_nil!
+      ((claims.expires_at - Time.utc).total_days).round.should eq(8)
     end
 
     it "applies a TTL change only to newly issued keys" do

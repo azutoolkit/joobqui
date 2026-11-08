@@ -1,8 +1,9 @@
 require "./spec_helper"
 require "../src/services/bootstrap/joobq_connect"
+require "../src/services/bootstrap/enrollment"
 
-# The real connector against a stub portal: the code goes out with the verifier, and only a licence this binary can
-# verify, issued for the address the admin chose, is kept.
+# The real connector against a stub portal: device code and enrollment token. Only a licence this binary can verify,
+# issued for the address the server asked for, is kept; the device code never leaves the process except to the portal.
 module JoobQConnectSpec
   alias L = JoobQUI::Licensing
   RSA  = OpenSSL::PKey::RSA.new(2048)
@@ -15,14 +16,16 @@ module JoobQConnectSpec
     L::SmartToken.mint(claims, "a" * 64, key.to_pem)
   end
 
-  # Answers POST /v1/licensing/enrollments/token with *status* and *body*, and records what it was sent.
-  def self.portal(status : Int32, body : String, & : String, Array(JSON::Any) ->)
-    seen = [] of JSON::Any
+  # Answers each path with the {status, body} given for it (a proc may compute it), and records what it was sent.
+  def self.portal(routes : Hash(String, Proc(String, {Int32, String})), & : String, Array({String, JSON::Any}) ->)
+    seen = [] of {String, JSON::Any}
     server = HTTP::Server.new do |context|
-      seen << JSON.parse(context.request.body.try(&.gets_to_end) || "{}") if context.request.path == "/v1/licensing/enrollments/token"
+      body = context.request.body.try(&.gets_to_end) || "{}"
+      seen << {context.request.path, JSON.parse(body.presence || "{}")}
+      status, answer = routes[context.request.path]?.try(&.call(body)) || {404, %({"error":{"code":"not_found"}})}
       context.response.status_code = status
       context.response.content_type = "application/json"
-      context.response.print(body)
+      context.response.print(answer)
     end
     address = server.bind_tcp("127.0.0.1", 0)
     spawn { server.listen rescue nil }
@@ -32,65 +35,103 @@ module JoobQConnectSpec
       server.close
     end
   end
+
+  def self.answer(status : Int32, body : String) : Proc(String, {Int32, String})
+    ->(_body : String) { {status, body} }
+  end
+
+  def self.error(status : Int32, code : String) : Proc(String, {Int32, String})
+    answer(status, {error: {code: code}}.to_json)
+  end
+
+  def self.authorization(url : String) : String
+    {device_code: "d" * 43, user_code: "WDJB-MJHT", verification_uri: "#{url}/ui/connect", verification_uri_complete: "#{url}/ui/connect?user_code=WDJB-MJHT", expires_in: 600, interval: 5}.to_json
+  end
 end
 
 alias JC = JoobQConnectSpec
 
 describe JoobQUI::Bootstrap::JoobQConnect do
-  code = "c" * 43
+  seed = Bytes.new(32, 3_u8)
 
-  it "sends the browser to the portal's connect page with a PKCE challenge, never the verifier" do
-    connector = JoobQUI::Bootstrap::JoobQConnect.new("https://portal.example", JC::KEYS)
-    started = connector.start("https://q.example", "Prod")
-    uri = URI.parse(started.url)
-    uri.path.should eq("/ui/connect")
-    params = uri.query_params
-    params["origin"].should eq("https://q.example")
-    params["state"].should eq(started.state)
-    params["challenge"].should eq(Base64.urlsafe_encode(Digest::SHA256.digest(started.verifier), padding: false))
-    started.url.includes?(started.verifier).should be_false
-    started.inspect.includes?(started.verifier).should be_false
+  it "asks for a device code with the address, name, version and installation public key" do
+    routes = {} of String => Proc(String, {Int32, String})
+    JC.portal(routes) do |url, seen|
+      routes["/v1/licensing/device/authorize"] = JC.answer(200, JC.authorization(url))
+      connector = JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS, "9.9.9")
+      Base64.decode(connector.public_key(seed)).size.should eq(32)
+      connector.public_key(seed).should eq(JoobQUI::Licensing::InstallationKey.public_key(seed))
+      grant = connector.authorize("https://q.example", "Prod", connector.public_key(seed))
+      grant.user_code.should eq("WDJB-MJHT")
+      grant.interval.should eq(5)
+      grant.inspect.includes?(grant.device_code).should be_false
+      sent = seen.first[1]
+      sent["origin"].should eq("https://q.example")
+      sent["name"].should eq("Prod")
+      sent["software_version"].should eq("9.9.9")
+      sent["public_key"].should eq(connector.public_key(seed))
+      sent.as_h.has_key?("device_code").should be_false
+    end
   end
 
-  it "keeps a licence it verifies, issued for the chosen address, and sends the verifier with the code" do
+  it "refuses a verification link that points away from the portal" do
+    routes = {} of String => Proc(String, {Int32, String})
+    JC.portal(routes) do |url, _|
+      routes["/v1/licensing/device/authorize"] = JC.answer(200, JC.authorization("https://evil.example"))
+      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).authorize("https://q.example", "", "k") }
+      ex.code.should eq("license_service_unavailable")
+    end
+  end
+
+  it "polls: nil while pending, the portal's refusals by code, and a verified licence for the right address" do
+    {"slow_down" => 400, "access_denied" => 400, "expired_token" => 400, "invalid_grant" => 400, "paid_license_required" => 402, "deployment_disabled" => 403}.each do |code, status|
+      JC.portal({"/v1/licensing/device/token" => JC.error(status, code)}) do |url, _|
+        ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).poll("d" * 43, "https://q.example") }
+        ex.code.should eq(code)
+      end
+    end
+    JC.portal({"/v1/licensing/device/token" => JC.error(400, "authorization_pending")}) do |url, seen|
+      JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).poll("d" * 43, "https://q.example").should be_nil
+      seen.first[1]["device_code"].should eq("d" * 43)
+    end
     key = JC.licence("https://q.example")
-    JC.portal(200, {license_key: key}.to_json) do |url, seen|
-      connected = JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).finish(code, "v" * 64, "https://q.example")
+    JC.portal({"/v1/licensing/device/token" => JC.answer(200, {license_key: key, organization_name: "Acme"}.to_json)}) do |url, _|
+      connected = JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).poll("d" * 43, "https://q.example").not_nil!
       connected.license_key.should eq(key)
+      connected.organization_name.should eq("Acme")
       connected.tier.should eq("team")
       connected.inspect.includes?(key).should be_false
-      seen.first["code"].should eq(code)
-      seen.first["code_verifier"].should eq("v" * 64)
     end
   end
 
   it "refuses a licence for another address, one signed by another key, and any when it trusts no key" do
-    JC.portal(200, {license_key: JC.licence("https://elsewhere.example")}.to_json) do |url, _|
-      expect_raises(JoobQUI::Bootstrap::Connector::Refused, "another address") { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).finish(code, "v" * 64, "https://q.example") }
+    {JC.licence("https://elsewhere.example") => "license_origin_mismatch", JC.licence("https://q.example", OpenSSL::PKey::RSA.new(2048)) => "untrusted_license_signer"}.each do |key, reason|
+      JC.portal({"/v1/licensing/device/token" => JC.answer(200, {license_key: key}.to_json)}) do |url, _|
+        ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).poll("d" * 43, "https://q.example") }
+        ex.code.should eq(reason)
+      end
     end
-    JC.portal(200, {license_key: JC.licence("https://q.example", OpenSSL::PKey::RSA.new(2048))}.to_json) do |url, _|
-      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).finish(code, "v" * 64, "https://q.example") }
-      ex.code.should eq("untrusted_license_signer")
-    end
-    JC.portal(200, {license_key: JC.licence("https://q.example")}.to_json) do |url, _|
-      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, nil).finish(code, "v" * 64, "https://q.example") }
+    JC.portal({"/v1/licensing/enroll" => JC.answer(200, {license_key: JC.licence("https://q.example")}.to_json)}) do |url, _|
+      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, nil).enroll("jq_enroll_x", "https://q.example", "", "k") }
       ex.code.should eq("untrusted_license_signer")
     end
   end
 
-  it "names the portal's refusals, and refuses a malformed code without asking" do
-    {400 => "invalid_enrollment_code", 402 => "paid_license_required", 500 => "license_service_unavailable"}.each do |status, reason|
-      JC.portal(status, "{}") do |url, _|
-        ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).finish(code, "v" * 64, "https://q.example") }
-        ex.code.should eq(reason)
-      end
+  it "enrolls with a token, sending the token only to the portal's enroll route" do
+    key = JC.licence("https://q.example")
+    JC.portal({"/v1/licensing/enroll" => JC.answer(200, {license_key: key, organization_name: "Acme"}.to_json)}) do |url, seen|
+      connector = JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS)
+      connector.enroll("jq_enroll_secret", "https://q.example", "Edge", connector.public_key(seed)).license_key.should eq(key)
+      seen.size.should eq(1)
+      seen.first[0].should eq("/v1/licensing/enroll")
+      seen.first[1]["token"].should eq("jq_enroll_secret")
     end
-    JC.portal(200, "{}") do |url, seen|
-      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).finish("bad code", "v" * 64, "https://q.example") }
-      ex.code.should eq("invalid_enrollment_code")
-      seen.should be_empty
+    JC.portal({"/v1/licensing/enroll" => JC.error(401, "invalid_enrollment_token")}) do |url, _|
+      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).enroll("jq_enroll_secret", "https://q.example", "", "k") }
+      ex.code.should eq("invalid_enrollment_token")
+      ex.message.to_s.includes?("jq_enroll_secret").should be_false
     end
-    ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new("http://127.0.0.1:1", JC::KEYS).finish(code, "v" * 64, "https://q.example") }
+    ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new("http://127.0.0.1:1", JC::KEYS).enroll("t", "https://q.example", "", "k") }
     ex.code.should eq("license_service_unavailable")
   end
 
@@ -105,5 +146,47 @@ describe JoobQUI::Bootstrap::JoobQConnect do
     JoobQUI::Bootstrap::JoobQConnect.portal({"JOOBQUI_PORTAL_URL" => "https://dev.example/"}).should eq(
       JoobQUI::Licensing::TrustedKeys::OVERRIDE_ALLOWED ? "https://dev.example" : "https://app.joobq.io")
     JoobQUI::Bootstrap::JoobQConnect.portal({} of String => String).should eq("https://app.joobq.io")
+  end
+end
+
+describe "Signed check-ins (self-hosted)" do
+  key = JC.licence("https://q.example")
+
+  it "signs check-ins with the installation key saved in the bootstrap file, verifiably and once per nonce" do
+    seed = JoobQUI::Licensing::InstallationKey.generate_seed
+    document = JoobQUI::Bootstrap::Document.new({} of String => String, 1_i64, key, Base64.strict_encode(seed))
+    settings = JoobQUI::Licensing::Settings.from_store(document, public_keys: JC::KEYS)
+    settings.installation_seed.should eq(seed)
+    http = JoobQUI::Licensing::SaaSHTTP.new(settings)
+    body = %({"origin":"https://q.example"})
+    first = http.checkin_headers("/v1/licensing/heartbeat", body)
+    second = http.checkin_headers("/v1/licensing/heartbeat", body)
+    first["Authorization"].should start_with("Basic ")
+    first["X-JoobQ-Nonce"].should_not eq(second["X-JoobQ-Nonce"])
+    signature = JoobQUI::Licensing::CheckinSignature.new(first["X-JoobQ-Timestamp"], first["X-JoobQ-Nonce"], first["X-JoobQ-Signature"], "/v1/licensing/heartbeat", body)
+    public_key = JoobQUI::Licensing::InstallationKey.public_key(seed)
+    JoobQUI::Licensing::InstallationKey.refusal(public_key, settings.client_id.to_s, "/v1/licensing/heartbeat", signature).should be_nil
+    JoobQUI::Licensing::InstallationKey.refusal(public_key, settings.client_id.to_s, "/v1/licensing/heartbeat", signature.copy_with(body: "{}")).should eq("signature_invalid")
+    JoobQUI::Licensing::InstallationKey.refusal(public_key, UUID.random.to_s, "/v1/licensing/heartbeat", signature).should eq("signature_invalid")
+  end
+
+  it "signs nothing for a server connected by an older version (no key saved): Basic alone" do
+    settings = JoobQUI::Licensing::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, 1_i64, key), public_keys: JC::KEYS)
+    settings.installation_seed.should be_nil
+    headers = JoobQUI::Licensing::SaaSHTTP.new(settings).checkin_headers("/v1/licensing/heartbeat", "{}")
+    headers["X-JoobQ-Signature"]?.should be_nil
+    headers["Authorization"].should start_with("Basic ")
+  end
+
+  it "uses the portal's clock after the portal said the host's is off" do
+    seed = JoobQUI::Licensing::InstallationKey.generate_seed
+    settings = JoobQUI::Licensing::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, 1_i64, key, Base64.strict_encode(seed)), public_keys: JC::KEYS)
+    http = JoobQUI::Licensing::SaaSHTTP.new(settings)
+    ahead = Time.utc + 20.minutes
+    http.follow_portal_clock(ahead)
+    signed = http.checkin_headers("/v1/licensing/heartbeat", "{}")["X-JoobQ-Timestamp"].to_i64
+    signed.should be_close(ahead.to_unix, 2)
+    sig = JoobQUI::Licensing::CheckinSignature.new(signed.to_s, "a" * 32, "x", "/v1/licensing/heartbeat", "{}")
+    JoobQUI::Licensing::InstallationKey.refusal(JoobQUI::Licensing::InstallationKey.public_key(seed), settings.client_id.to_s, "/v1/licensing/heartbeat", sig).should eq("signature_clock_skew")
   end
 end

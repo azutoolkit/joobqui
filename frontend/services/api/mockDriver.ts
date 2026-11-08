@@ -111,6 +111,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
         database: /^postgres(ql)?:\/\//.test(connections.database_url) ? { ok: true, message: 'Connected to PostgreSQL 16.4.' } : { ok: false, message: 'The PostgreSQL URL must start with postgres:// or postgresql://.' },
       })),
       complete: () => read(() => undefined),
+      // The mock has no portal to connect to (`connect_available` is false).
+      connect: () => read(() => { throw new ApiError('connect_unavailable', 'This build does not connect to JoobQ.', 404) }),
     },
     workflows: {
       list: (query) => read(() => features.list(query)),

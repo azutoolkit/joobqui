@@ -12,6 +12,9 @@ module JoobQUI::Licensing
     # True only for a licence key whose signature was checked against the trusted keys: its organization and deployment
     # ids are the portal's. A licence that was not verified names ids anyone could type.
     getter? verified : Bool
+    # The installation key's private seed from the bootstrap file: check-ins are signed with it (the portal requires it
+    # once the server registered the public key at connect). Nil for a server connected by an older version.
+    property installation_seed : Bytes? = nil
 
     def initialize(
       issuer : String,
@@ -65,7 +68,9 @@ module JoobQUI::Licensing
     def self.from_store(document : Bootstrap::Document? = Bootstrap.document, env = ENV,
                         public_keys : Hash(String, String) | String? = TrustedKeys.resolve(env)) : Settings
       if key = document.try(&.license)
-        return from_smart_token(key, source: "joobq", public_keys: public_keys)
+        settings = from_smart_token(key, source: "joobq", public_keys: public_keys)
+        settings.installation_seed = document.try(&.installation_seed)
+        return settings
       end
 
       if dev_bypass?(env)
@@ -139,13 +144,36 @@ module JoobQUI::Licensing
       end
     end
 
+    # How far the portal's clock is ahead of this host's, learnt from its `Date` header when it refused a signature for
+    # the clock: signed check-ins then use the portal's time, so a host clock that drifted does not lose the licence.
+    @clock_offset = Time::Span.zero
+
     def post_json(path : String, body : String) : JSON::Any
+      post_signed(path, body, retry: true)
+    end
+
+    # The headers of a check-in to *path* with *body*: the deployment's Basic credentials and, once the server has an
+    # installation key, its signature (at the portal's time, when the portal said this host's clock is off).
+    def checkin_headers(path : String, body : String) : HTTP::Headers
       headers = HTTP::Headers{
         "Authorization" => "Basic #{Base64.strict_encode("#{@settings.client_id}:#{@settings.secret}")}",
         "Content-Type"  => "application/json",
       }
-      request do |client|
-        result = nil.as(JSON::Any?)
+      if seed = @settings.installation_seed
+        InstallationKey.headers(seed, @settings.client_id.to_s, path, body, Time.utc + @clock_offset).each { |name, value| headers[name] = value }
+      end
+      headers
+    end
+
+    def follow_portal_clock(portal_time : Time) : Nil
+      @clock_offset = portal_time - Time.utc
+    end
+
+    private def post_signed(path : String, body : String, retry : Bool) : JSON::Any
+      headers = checkin_headers(path, body)
+      skew = nil.as(Time?)
+      result = request do |client|
+        answer = nil.as(JSON::Any?)
         client.post(path, headers, body) do |response|
           text = IO::Memory.new
           IO.copy(response.body_io, text, 65537)
@@ -154,13 +182,22 @@ module JoobQUI::Licensing
           elsif response.status_code == 403
             raise Failure.new(403, "deployment_disabled")
           elsif response.status_code == 401
+            if retry && text.to_s.includes?("signature_clock_skew") && (date = response.headers["Date"]?)
+              skew = HTTP.parse_time(date)
+              next
+            end
             raise Failure.new(401, "invalid_license_credentials")
           end
           raise Failure.new(503, "license_service_unavailable") unless response.status_code.in?(200..299) && text.size <= 65536
-          result = JSON.parse(text.to_s)
+          answer = JSON.parse(text.to_s)
         end
-        result.not_nil!
+        answer || JSON::Any.new(nil)
       end
+      if portal_time = skew
+        follow_portal_clock(portal_time)
+        return post_signed(path, body, retry: false)
+      end
+      result
     end
 
     private def request(& : HTTP::Client -> JSON::Any) : JSON::Any

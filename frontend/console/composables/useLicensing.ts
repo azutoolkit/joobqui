@@ -9,7 +9,26 @@ export interface LicensedDeployment {
   last_heartbeat_at?: string | null
   reported_users?: number
   reported_version?: string | null
+  /** Copy signals of the last day: `instance_limit_exceeded` (more instances than the licence's limit at once), `multiple_networks`. */
+  anomaly_flags?: string[]
+  /** The server registered an installation key: its check-ins are signed. */
+  signed_checkins?: boolean
 }
+/** An enrollment token for unattended installs (never the token itself, only its first characters). */
+export interface EnrollmentToken {
+  id: string
+  name: string
+  hint: string
+  allowed_origin: string | null
+  max_uses: number
+  uses: number
+  expires_at: string
+  revoked: boolean
+  active: boolean
+  created_at: string
+  last_used_at: string | null
+}
+export interface EnrollmentTokenInput { name: string; allowed_origin: string | null; expires_in_hours: number; max_uses: number }
 export interface LicenseStatus {
   eligible: boolean
   status: string
@@ -30,6 +49,8 @@ export interface LicenseStatus {
   pro_key_type?: string
   /** Preview of the Pro key's expiry; recomputed each renewal, never stored. */
   pro_key_expires_at?: string | null
+  /** Soft limit of instances per licence at the same time (0 = unlimited); above it a server is flagged, not refused. */
+  max_instances?: number
 }
 /** After Stripe Checkout returns (`?checkout=complete`), how often and how long the status is re-read. */
 export const CHECKOUT_POLL_MS = 2000
@@ -44,6 +65,9 @@ export interface ProKey {
 export function useLicensing() {
   const scope = useEnvironment(), data = ref<LicenseStatus | null>(null)
   const proKey = ref<ProKey | null>(null)
+  const tokens = ref<EnrollmentToken[]>([])
+  // A token just made: shown once, here only.
+  const createdToken = ref<{ token: string; enrollment_token: EnrollmentToken } | null>(null)
   const error = ref(''), pending = ref(false), notice = ref(''), confirming = ref(false)
   // The plan picked on the website before sign-up, offered first at checkout until one starts.
   const preferredPlan = ref<SelfServePlan | null>(import.meta.client ? readPlan() : null)
@@ -68,7 +92,14 @@ export function useLicensing() {
       pending.value = false
       return
     }
-    try { const result = await scope.api<LicenseStatus>('/v1/licensing'); if (id === request && generation === scope.generation()) { data.value = result; if (result.eligible) { forgetPlan(); preferredPlan.value = null } } }
+    try {
+      const result = await scope.api<LicenseStatus>('/v1/licensing')
+      if (id === request && generation === scope.generation()) { data.value = result; if (result.eligible) { forgetPlan(); preferredPlan.value = null } }
+      if (canAdmin.value) {
+        const list = await scope.api<{ tokens: EnrollmentToken[] }>('/v1/licensing/enrollment-tokens').catch(() => ({ tokens: [] as EnrollmentToken[] }))
+        if (id === request && generation === scope.generation()) tokens.value = list.tokens ?? []
+      }
+    }
     catch (e) { if (id === request && generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (id === request) pending.value = false }
   }
@@ -99,6 +130,38 @@ export function useLicensing() {
     } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (generation === scope.generation()) pending.value = false }
   }
+  async function createToken(input: EnrollmentTokenInput) {
+    if (!canAdmin.value || pending.value) return
+    const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''; createdToken.value = null
+    try {
+      const result = await scope.api<{ token: string; enrollment_token: EnrollmentToken }>('/v1/licensing/enrollment-tokens', { method: 'POST', body: JSON.stringify(input) })
+      if (generation === scope.generation()) {
+        createdToken.value = result
+        tokens.value = [result.enrollment_token, ...tokens.value]
+        notice.value = 'Enrollment token created. Copy it now: it is not shown again. Treat it as a secret.'
+      }
+    } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
+    finally { if (generation === scope.generation()) pending.value = false }
+  }
+  async function revokeToken(id: string) {
+    if (!canAdmin.value || pending.value) return
+    const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
+    try {
+      await scope.api(`/v1/licensing/enrollment-tokens/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: '{}' })
+      if (generation === scope.generation()) {
+        tokens.value = tokens.value.map(t => (t.id === id ? { ...t, revoked: true, active: false } : t))
+        if (createdToken.value?.enrollment_token.id === id) createdToken.value = null
+        notice.value = 'Enrollment token revoked.'
+      }
+    } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
+    finally { if (generation === scope.generation()) pending.value = false }
+  }
+  async function copyToken() {
+    if (createdToken.value) {
+      await navigator.clipboard.writeText(createdToken.value.token)
+      notice.value = 'Enrollment token copied. Pass it to the server as JOOBQUI_ENROLLMENT_TOKEN (a secret).'
+    }
+  }
   async function copyProKey() {
     if (proKey.value) {
       await navigator.clipboard.writeText(proKey.value.token)
@@ -123,8 +186,8 @@ export function useLicensing() {
     }
     await tick()
   }
-  watch([scope.organization, scope.identity, scope.demo], () => { ++request; proKey.value = null; data.value = null; notice.value = ''; void refresh() })
+  watch([scope.organization, scope.identity, scope.demo], () => { ++request; proKey.value = null; createdToken.value = null; tokens.value = []; data.value = null; notice.value = ''; void refresh() })
   onMounted(() => { if (!scope.demo.value && new URLSearchParams(window.location.search).get('checkout') === 'complete') void confirmCheckout(); else void refresh() })
   onScopeDispose(() => { ++request; clearTimeout(poll) })
-  return { scope, data, proKey, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copyProKey }
+  return { scope, data, proKey, tokens, createdToken, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copyProKey, createToken, revokeToken, copyToken }
 }

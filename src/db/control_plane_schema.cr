@@ -164,6 +164,8 @@ module JoobQUI::ControlPlane::Records
       integer :pro_key_ttl_days, null: true
       # When this organisation's one-time Pro trial token was issued (NULL ⇒ not yet used).
       timestamp :pro_trial_issued_at, null: true, sql_type: :timestamptz
+      # Platform override of the tier's soft limit of instances per licence (0 = unlimited, NULL = tier default).
+      integer :max_instances, null: true
     end
 
     table :billing_events do
@@ -192,6 +194,14 @@ module JoobQUI::ControlPlane::Records
       timestamp :pro_revoked_at, null: true, sql_type: :timestamptz
       # When the platform admin disabled it. Only the platform enables it again; the organization cannot reconnect it.
       timestamp :platform_disabled_at, null: true, sql_type: :timestamptz
+      # The installation's Ed25519 public key (base64), registered when the server connected: its check-ins must be
+      # signed with the matching private key. NULL for a server connected by an older version (Basic only).
+      text :installation_key, null: true, sql_type: :text
+      # Concurrent-instance / copy signals seen at the last check-ins (comma-separated), when, and when the admins
+      # were last mailed about them (at most daily).
+      text :anomaly_flags, null: true, sql_type: :text
+      timestamp :anomaly_seen_at, null: true, sql_type: :timestamptz
+      timestamp :anomaly_notified_at, null: true, sql_type: :timestamptz
     end
 
     # Per-renewal Pro usage telemetry, for the platform admin's anomaly detection (advisory only, never blocking).
@@ -208,22 +218,6 @@ module JoobQUI::ControlPlane::Records
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
       check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
       index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
-    end
-
-    table :licensed_enrollment_codes do
-      primary :code_hash, String, auto_increment: false, sql_type: :text
-      column :organization_id, UUID
-      column :deployment_id, UUID
-      text :challenge, sql_type: :text
-      text :sealed_license, sql_type: :text
-      timestamp :expires_at, sql_type: :timestamptz
-      foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "licensed_enrollment_codes_deployment_fkey"
-      check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
-      check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
-      index [:expires_at], name: "licensed_enrollment_codes_expiry"
-      # A reconnect's new secret (hash), applied when the code is redeemed, and the admin who asked for it.
-      text :secret_hash, null: true, sql_type: :text
-      bigint :account_id, null: true
     end
 
     table :licensed_oauth_codes do

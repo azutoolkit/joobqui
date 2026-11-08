@@ -271,49 +271,106 @@ module JoobQUI::ControlPlane
     end
   end
 
-  # "Sign in with JoobQ" from a self-hosted server: the portal registers (or reconnects) the deployment at `origin`
-  # and sends the browser back to it with a one-time code for the PKCE `challenge`.
-  struct LicensingEnrollRequest
-    include Azu::Request
-    include JSON::Serializable::Strict
-
-    getter origin : String = ""
-    getter name : String = ""
-    getter challenge : String = ""
-    getter state : String = ""
-
-    def initialize(@origin : String = "", @name : String = "", @challenge : String = "", @state : String = "")
-    end
-
-    validate origin, required: true, message: "invalid_enrollment_request"
-    validate challenge, required: true, message: "invalid_enrollment_request"
-    validate state, required: true, message: "invalid_enrollment_request"
-
-    def self.from_payload(body : JSON::Any) : self
-      keys = body.as_h.keys
-      raise ApiFailure.new(422, "invalid_enrollment_request") unless (keys - %w[origin name challenge state]).empty?
-      req = from_json(body.to_json)
-      raise ApiFailure.new(422, "invalid_enrollment_request") unless req.valid? && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(req.state) && req.name.size <= 100
-      req
-    rescue ex : ApiFailure
-      raise ex
-    rescue JSON::ParseException | TypeCastError | KeyError
-      raise ApiFailure.new(422, "invalid_enrollment_request")
+  # Bodies of the connect flows. Each is read with `from_context` (bounded, `application/json`, unknown keys refused);
+  # a malformed body is the one 422 `code` given.
+  module ConnectBody
+    macro included
+      def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+        raw = RequestBoundedBody.read(context, "application/json", 4096, pre_read)
+        from_json(raw.presence || "{}")
+      rescue JSON::ParseException | TypeCastError | KeyError
+        raise ApiFailure.new(422, "invalid_connect_request")
+      end
     end
   end
 
-  # The server's back-channel half of the connect flow: the code from the redirect and the PKCE verifier.
-  struct LicensingEnrollmentTokenRequest
+  # `POST /v1/licensing/device/authorize`: a self-hosted server asking to be connected (RFC 8628 §3.1). `public_key` is
+  # its installation key (base64 Ed25519), which its check-ins will be signed with.
+  struct LicensingDeviceAuthorizeRequest
     include Azu::Request
-    include JSON::Serializable
+    include JSON::Serializable::Strict
+    include ConnectBody
 
-    getter code : String = ""
-    getter code_verifier : String = ""
+    getter origin : String = ""
+    getter name : String = ""
+    getter software_version : String = ""
+    getter public_key : String? = nil
 
-    def initialize(@code : String = "", @code_verifier : String = "")
+    def initialize(@origin : String = "", @name : String = "", @software_version : String = "", @public_key : String? = nil)
+    end
+  end
+
+  # `POST /v1/licensing/device/token`: the server polling with its device code (RFC 8628 §3.4).
+  struct LicensingDeviceTokenRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+    include ConnectBody
+
+    getter device_code : String = ""
+    getter grant_type : String? = nil
+
+    def initialize(@device_code : String = "", @grant_type : String? = nil)
+    end
+  end
+
+  # `POST /v1/licensing/device/approve|deny`: the code the admin read on their server.
+  struct LicensingDeviceDecisionRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+    include ConnectBody
+
+    getter user_code : String = ""
+
+    def initialize(@user_code : String = "")
+    end
+  end
+
+  # `POST /v1/licensing/enrollment-tokens`: an enrollment token for unattended installs. `expires_in_hours` 1–168
+  # (default 24), `max_uses` 1–10 (default 1), `allowed_origin` optional (the only address it may connect).
+  struct LicensingEnrollmentTokenCreateRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+    include ConnectBody
+
+    getter name : String = ""
+    getter allowed_origin : String? = nil
+    getter expires_in_hours : Int32 = 24
+    getter max_uses : Int32 = 1
+
+    def initialize(@name : String = "", @allowed_origin : String? = nil, @expires_in_hours : Int32 = 24, @max_uses : Int32 = 1)
+    end
+  end
+
+  # `POST /v1/licensing/enroll`: a server presenting an enrollment token.
+  struct LicensingTokenEnrollRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+    include ConnectBody
+
+    getter token : String = ""
+    getter origin : String = ""
+    getter name : String = ""
+    getter software_version : String = ""
+    getter public_key : String? = nil
+
+    def initialize(@token : String = "", @origin : String = "", @name : String = "", @software_version : String = "", @public_key : String? = nil)
     end
 
-    validate code, required: true, message: "invalid_enrollment_code"
-    validate code_verifier, required: true, message: "invalid_enrollment_code"
+    def inspect(io : IO) : Nil
+      io << "LicensingTokenEnrollRequest([redacted])"
+    end
+  end
+
+  # `PATCH /v1/platform/organizations/:id/instance-limit`: the soft limit of instances per licence (0 = unlimited), or
+  # null for the tier's default.
+  struct PlatformInstanceLimitRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+    include ConnectBody
+
+    getter max_instances : Int32? = nil
+
+    def initialize(@max_instances : Int32? = nil)
+    end
   end
 end

@@ -51,9 +51,15 @@ module JoobQUI::ControlPlane
       endpoint LicensingDisableDeploymentEndpoint.new(nil, nil, nil)
       endpoint LicensingAuthorizationReadEndpoint.new(nil, nil, nil)
       endpoint LicensingAuthorizeEndpoint.new(nil, nil, nil)
-      endpoint LicensingEnrollmentReadEndpoint.new(nil, nil, nil)
-      endpoint LicensingEnrollEndpoint.new(nil, nil, nil)
-      endpoint LicensingEnrollmentTokenEndpoint.new(nil, nil)
+      endpoint LicensingDeviceAuthorizeEndpoint.new(nil, nil)
+      endpoint LicensingDeviceTokenEndpoint.new(nil, nil)
+      endpoint LicensingDeviceReadEndpoint.new(nil, nil, nil)
+      endpoint LicensingDeviceApproveEndpoint.new(nil, nil, nil)
+      endpoint LicensingDeviceDenyEndpoint.new(nil, nil, nil)
+      endpoint LicensingEnrollmentTokensEndpoint.new(nil, nil, nil)
+      endpoint LicensingEnrollmentTokenCreateEndpoint.new(nil, nil, nil)
+      endpoint LicensingEnrollmentTokenRevokeEndpoint.new(nil, nil, nil)
+      endpoint LicensingTokenEnrollEndpoint.new(nil, nil, nil)
       endpoint LicensingSelfDisableEndpoint.new(nil, nil)
       endpoint LicensingStripeWebhookEndpoint.new(nil, nil, nil, nil)
       endpoint LicensingProTokenEndpoint.new(nil)
@@ -66,6 +72,7 @@ module JoobQUI::ControlPlane
       endpoint PlatformProRevokeEndpoint.new(nil)
       endpoint PlatformProRestoreEndpoint.new(nil)
       endpoint PlatformProUsageEndpoint.new(nil)
+      endpoint PlatformInstanceLimitEndpoint.new(nil)
     end
     app
   end
