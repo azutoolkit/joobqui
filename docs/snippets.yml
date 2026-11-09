@@ -28,6 +28,7 @@ groups:
   - job-options
   - job-unique-mode
   - rate-limit
+  - batch
   - schedule
   - client-reads
   - middleware
@@ -72,6 +73,7 @@ missing:
     job-options: "Gateway-mediated enqueue options (expires/timeout/unique): a Crystal job sets `@expires` and JoobQ Pro's unique jobs itself."
     job-unique-mode: "Gateway-mediated Pro unique_mode: Crystal uses JoobQ Pro's `UniqueJobs` library directly."
     rate-limit: "Gateway-mediated Pro rate limiter: Crystal calls `JoobQPro::RateLimiter` directly."
+    batch: "Gateway-mediated Pro batches: Crystal uses `JoobQPro::Batch` directly."
     schedule: "Gateway-mediated schedule registration: Crystal uses JoobQ's own YAML schedulers."
     client-reads: "Gateway-mediated workflow client reads: Crystal uses `JoobQPro::Workflows::Client` directly."
     wf-update-client: "Gateway-mediated update_workflow: Crystal sends updates with `JoobQPro::Workflows::Client#update` directly."

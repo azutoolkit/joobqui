@@ -36,9 +36,15 @@ module JoobQUI::Api
     def initialize(@redis : ::Redis::PooledClient, @notifier : SdkNotify)
     end
 
+    # A Pro batch's record (`SdkBatches`), written in the same pipeline as its members and before them, so a member
+    # that finishes always finds its batch.
+    record BatchRecord, key : String, fields : Hash(String, String), ttl_ms : Int64
+
     # Stores every job in one pipeline and wakes the polls waiting on their queues. Returns the per-job views and the
-    # queues that received a ready (non-delayed) job.
-    def store_jobs(jobs : Array(Tuple(Endpoints::Sdk::EnqueueJobRequest, String))) : Written
+    # queues that received a ready (non-delayed) job. With `batch_id`, each job document carries it (`SdkBatches#record`
+    # counts the job when it ends); `batch` is that batch's record, written first in the same pipeline.
+    def store_jobs(jobs : Array(Tuple(Endpoints::Sdk::EnqueueJobRequest, String)), batch_id : String? = nil,
+                   batch : BatchRecord? = nil) : Written
       now = Time.utc.to_unix_ms
       views = [] of Views::SdkJobEnqueued
       ready = [] of Tuple(String, String)
@@ -58,7 +64,7 @@ module JoobQUI::Api
           end
         end
         keys ||= payload_keys(req) unless req.encrypt_fields.empty?
-        raw = job_document(req, jid, now, keys)
+        raw = job_document(req, jid, now, keys, batch_id)
         delay = req.effective_delay_ms(now)
         if delay > 0
           delayed << {now + delay, raw}
@@ -68,10 +74,14 @@ module JoobQUI::Api
           views << Views::SdkJobEnqueued.new(jid, req.queue, "enqueued")
         end
       end
-      return Written.new(views, [] of String) if ready.empty? && delayed.empty?
+      return Written.new(views, [] of String) if ready.empty? && delayed.empty? && batch.nil?
 
       announced = ready.map(&.[0]).uniq!
       @redis.pipelined do |pipe|
+        if batch
+          pipe.hset(batch.key, batch.fields)
+          pipe.pexpire(batch.key, batch.ttl_ms)
+        end
         delayed.each { |at, raw| pipe.zadd(JoobQ::RedisStore::DELAYED_SET, at, raw) }
         ready.each { |queue, raw| pipe.rpush(queue, raw) }
         announced.each { |queue| @notifier.announce(pipe, queue) }
@@ -85,7 +95,8 @@ module JoobQUI::Api
         raise Invalid.new("encrypt_fields requested, but JOOBQUI_PAYLOAD_KEYS is not configured")
     end
 
-    def job_document(req : Endpoints::Sdk::EnqueueJobRequest, jid : String, now : Int64, keys : JoobQ::Encryption::Keys?) : String
+    def job_document(req : Endpoints::Sdk::EnqueueJobRequest, jid : String, now : Int64, keys : JoobQ::Encryption::Keys?,
+                     batch_id : String? = nil) : String
       payload_hash = req.payload.as_h?.try(&.dup) || {"value" => req.payload}
       if keys
         req.encrypt_fields.each do |field|
@@ -125,6 +136,8 @@ module JoobQUI::Api
         job_doc["unique_lock"] = JSON::Any.new(SdkJobWriter.unique_lock_key(req.queue, uk))
         job_doc["unique_mode"] = JSON::Any.new(req.unique_mode)
       end
+      # A Pro batch member: the gateway counts it in its batch when it completes or is dead-lettered.
+      job_doc["batch_id"] = JSON::Any.new(batch_id) if batch_id
       JSON::Any.new(job_doc).to_json
     end
   end

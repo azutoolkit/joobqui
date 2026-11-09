@@ -228,6 +228,48 @@ final class RateLimitJob extends ConfJob
 }
 // #endregion rate-limit
 
+final class BatchMemberJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.batchmember'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        if (!empty($p['fail'])) {
+            throw new \RuntimeException('batch member failed on purpose');
+        }
+        return ['n' => $p['n'] ?? null];
+    }
+}
+
+// #region batch
+final class ProduceBatchJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.produce_batch'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $members = [];
+        foreach ([1, 2, 3] as $n) {
+            $members[] = ['queue' => QUEUE, 'job_type' => 'conf.batchmember',
+                'payload' => ['probe' => $p['probe'], 'n' => $n, 'fail' => $n === 3], 'max_retries' => 0];
+        }
+        $done = ['queue' => QUEUE, 'job_type' => 'conf.batchdone', 'payload' => ['probe' => $p['probe']]];
+        $res = $ctx->createBatch($members, ['on_complete' => $done, 'on_failure' => $done, 'description' => 'conformance ' . $p['probe']]);
+        return report($ctx, 'produce_batch', $p, ['batch_id' => $res['batch_id'] ?? null, 'total' => $res['total'] ?? null]);
+    }
+}
+
+final class BatchDoneJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.batchdone'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $batch = $p['batch']; // [id, kind, total, succeeded, failed]
+        $status = $ctx->getBatch($batch['id'])['status'] ?? null;
+        return report($ctx, 'batchdone', $p, ['kind' => $batch['kind'], 'total' => $batch['total'],
+            'succeeded' => $batch['succeeded'], 'failed' => $batch['failed'], 'status' => $status]);
+    }
+}
+// #endregion batch
+
 // #region client-reads
 final class WfClientJob extends ConfJob
 {
@@ -569,7 +611,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class, WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, BatchMemberJob::class, ProduceBatchJob::class, BatchDoneJob::class, SlowJob::class, WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

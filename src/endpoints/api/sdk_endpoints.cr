@@ -83,6 +83,39 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  struct CreateBatchEndpoint
+    include Azu::Endpoint(CreateBatchRequest, Azu::Response::Json(Views::SdkBatchCreated))
+    include Served
+
+    post "/sdk/batches"
+    require_role :operator
+    success_status 201
+    summary "Create a Pro batch of jobs with completion callbacks, filled and sealed in one call (Pro)"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkBatchCreated)
+      status 201
+      Azu::Response::Json.new(@gateway.create_batch(create_batch_request, api))
+    end
+  end
+
+  struct BatchStatusEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::SdkBatchStatus))
+    include Served
+
+    get "/sdk/batches/:id"
+    summary "Read a Pro batch's progress: pending, succeeded and failed members (Pro)"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkBatchStatus)
+      Azu::Response::Json.new(@gateway.batch_status(params["id"]))
+    end
+  end
+
   struct SignalWorkflowEndpoint
     include Azu::Endpoint(SignalWorkflowRequest, Azu::Response::Json(Views::SdkWorkflowSignaled))
     include Served

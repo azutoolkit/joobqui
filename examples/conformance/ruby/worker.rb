@@ -185,6 +185,46 @@ class RateLimitJob
 end
 # endregion rate-limit
 
+class BatchMemberJob
+  include JoobQ::Job
+  job_name "conf.batchmember"
+  queue QUEUE
+  def self.perform(p, _ctx)
+    raise "batch member failed on purpose" if p["fail"]
+
+    { n: p["n"] }
+  end
+end
+
+# region batch
+class ProduceBatchJob
+  include JoobQ::Job
+  job_name "conf.produce_batch"
+  queue QUEUE
+  def self.perform(p, ctx)
+    probe = p["probe"]
+    members = [1, 2, 3].map do |n|
+      { queue: QUEUE, job_type: "conf.batchmember", payload: { probe: probe, n: n, fail: n == 3 }, max_retries: 0 }
+    end
+    done = { queue: QUEUE, job_type: "conf.batchdone", payload: { probe: probe } }
+    res = ctx.create_batch(members, on_complete: done, on_failure: done, description: "conformance #{probe}")
+    report(ctx, "produce_batch", p, batch_id: res["batch_id"], total: res["total"])
+  end
+end
+
+class BatchDoneJob
+  include JoobQ::Job
+  job_name "conf.batchdone"
+  queue QUEUE
+  def self.perform(p, ctx)
+    batch = p["batch"] # {id, kind, total, succeeded, failed}
+    status = ctx.get_batch(batch["id"])["status"]
+    report(ctx, "batchdone", p, kind: batch["kind"], total: batch["total"], succeeded: batch["succeeded"],
+                                failed: batch["failed"], status: status)
+  end
+end
+# endregion batch
+
 # region client-reads
 class WfClientJob
   include JoobQ::Job
@@ -484,7 +524,7 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
  OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
- UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob, WfClientJob, WfUpdateJob, MwJob, MwSkipJob].each { |j| worker.register_job(j) }
+ UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, BatchMemberJob, ProduceBatchJob, BatchDoneJob, SlowJob, WfClientJob, WfUpdateJob, MwJob, MwSkipJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.use(&M1).use(&M2) # first registered = outermost
 worker.start

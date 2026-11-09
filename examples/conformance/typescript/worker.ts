@@ -128,6 +128,23 @@ const jobs = [
     return report(ctx, 'ratelimit', p, { allowed1: r1.allowed, allowed2: r2.allowed, allowed3: r3.allowed, retry3: r3.retryAfterMs })
   } }),
   // #endregion rate-limit
+  defineJob<App>({ name: 'conf.batchmember', queue: QUEUE, perform: async (p) => {
+    if (p.fail) throw new Error('batch member failed on purpose')
+    return { n: p.n }
+  } }),
+  // #region batch
+  defineJob<App>({ name: 'conf.produce_batch', queue: QUEUE, perform: async (p, ctx) => {
+    const members = [1, 2, 3].map((n) => ({ queue: QUEUE, jobType: 'conf.batchmember', payload: { probe: p.probe, n, fail: n === 3 }, maxRetries: 0 }))
+    const done = { queue: QUEUE, jobType: 'conf.batchdone', payload: { probe: p.probe } }
+    const res = await ctx.createBatch(members, { onComplete: done, onFailure: done, description: `conformance ${p.probe}` })
+    return report(ctx, 'produce_batch', p, { batch_id: res.batchId, total: res.total })
+  } }),
+  defineJob<App>({ name: 'conf.batchdone', queue: QUEUE, perform: async (p, ctx) => {
+    const batch = p.batch // {id, kind, total, succeeded, failed}
+    const status = (await ctx.getBatch(batch.id)).status
+    return report(ctx, 'batchdone', p, { kind: batch.kind, total: batch.total, succeeded: batch.succeeded, failed: batch.failed, status })
+  } }),
+  // #endregion batch
   // #region client-reads
   defineJob<App>({ name: 'conf.wfclient', queue: QUEUE, perform: async (p, ctx) => {
     const wf = p.wf_id

@@ -133,7 +133,8 @@ export function gatedGatewayRoutes() {
     grew = false;
     for (const [n, body] of Object.entries(bodies)) {
       if (gated.has(n)) continue;
-      if ([...gated].some((g) => new RegExp(`\\b${g.replace(/[!?]/g, '\\$&')}\\(`).test(body))) {
+      // a call, with or without parentheses (`require_batches!` is a call; `foo` inside `foo_bar` is not)
+      if ([...gated].some((g) => new RegExp(`\\b${g.replace(/[!?]/g, '\\$&')}(?![\\w!?])`).test(body))) {
         gated.add(n);
         grew = true;
       }

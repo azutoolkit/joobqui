@@ -15,7 +15,7 @@ JoobQ Pro can be tried with one 14-day trial key per organization.
 ```mermaid
 flowchart TD
   request["A request to the server"] --> sdk(["Under /api/v1/sdk?"])
-  sdk -- "yes: SDK gateway" --> proRoute(["A Pro route? workflows, blueprints,<br/>rate-limit, unique release modes,<br/>workflow schedule"])
+  sdk -- "yes: SDK gateway" --> proRoute(["A Pro route? workflows, blueprints,<br/>rate-limit, batches, unique release modes,<br/>workflow schedule"])
   proRoute -- "no" --> core["Served: Core"]
   proRoute -- "yes" --> proKey(["Pro key valid?"])
   proKey -- "yes" --> pro["Served: Pro"]
@@ -39,7 +39,7 @@ gateway never need the deployment licence.</p>
 | Jobs: enqueue, [batch enqueue](/develop/batches), delays, `run_at_ms`, `expires_ms`, `timeout_ms`, retries with backoff, non-retryable errors | [Workflows](/develop/workflows/): steps conducted by the engine, sagas, signals, timers, queries, client reads, step options |
 | [Unique jobs](/develop/unique-jobs) with `while_locked` (a `unique_key` held for `unique_ttl_ms`) | Unique jobs with `until_executing` and `until_executed` |
 | [Queue throttling](/develop/throttling), pause, resume, concurrency | [Rate limiting](/develop/rate-limiting) (`rate_limit(key, limit, period_ms)`) |
-| [Dead letters](/develop/dead-letters), [payload encryption](/develop/encryption), [worker middleware](/develop/middleware) | [Batches with completion callbacks](/develop/batches) (Crystal) |
+| [Dead letters](/develop/dead-letters), [payload encryption](/develop/encryption), [worker middleware](/develop/middleware) | [Batches with completion callbacks](/develop/batches) (`create_batch`, and `JoobQPro::Batch` in Crystal) |
 | [Job schedules](/develop/schedules) (cron or every, from code or YAML) | [Workflow schedules](/develop/schedules#workflow-schedules) |
 | Accounts, roles, tokens, two-factor authentication, single sign-on, audit log, retention, `/metrics` | [Alert rules](/develop/alerts) and their notifications |
 | | Search attributes, run history and archive, worker build ids, bulk workflow actions |
@@ -51,7 +51,7 @@ The full list, with the exact routes and fields, is the [Pro features index](/re
 - It **boots** and serves every Core route. `GET /api/v1/capabilities` reports `features.pro: false` (and the workflow
   features off), so the console hides the Pro pages.
 - The **SDK gateway's Pro routes** answer `402 Payment Required` with the error code `pro_required`: starting,
-  signalling and reading workflows, registering blueprints, `rate-limit`, a `workflow` schedule, and an enqueue with
+  signalling and reading workflows, registering blueprints, `rate-limit`, batches, a `workflow` schedule, and an enqueue with
   `unique_mode` `until_executing` or `until_executed`. A plain enqueue, poll and ack of jobs never are.
 - The **console's Pro routes** (`/api/v1/workflows*`, `/api/v1/workflow-*`, `/api/v1/alerts*`) are not registered.
 
@@ -61,7 +61,7 @@ The server turns its Pro features on **when it starts**, with the key it has the
 
 - a key that arrives later, for example on the first check-in of a new deployment, serves the Pro routes after the next
   restart;
-- when a key expires, `rate-limit` and the unique release modes answer `402`, and the next start comes up without Pro;
+- when a key expires, `rate-limit`, batches and the unique release modes answer `402`, and the next start comes up without Pro;
 - when the deployment is unpaid or its Pro entitlement is revoked, the server drops its Pro key, so Pro is off at the next
   start. Core keeps working throughout.
 

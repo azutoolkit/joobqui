@@ -237,6 +237,40 @@ func main() {
 			})
 		}),
 		// #endregion rate-limit
+		joobq.DefineJob[*App]("conf.batchmember", opts, func(p map[string]any, ec *EC) (any, error) {
+			if fail, _ := p["fail"].(bool); fail {
+				// non-retryable: the member is dead at once (MaxRetries 0 is not sent, so the gateway's default would retry)
+				return nil, joobq.NewNonRetryableError("batch member failed on purpose")
+			}
+			return map[string]any{"n": p["n"]}, nil
+		}),
+		// #region batch
+		joobq.DefineJob[*App]("conf.produce_batch", opts, func(p map[string]any, ec *EC) (any, error) {
+			probe := p["probe"]
+			members := []joobq.EnqueueJobInput{}
+			for n := 1; n <= 3; n++ {
+				members = append(members, joobq.EnqueueJobInput{Queue: queue, JobType: "conf.batchmember",
+					Payload: map[string]any{"probe": probe, "n": n, "fail": n == 3}})
+			}
+			done := &joobq.EnqueueJobInput{Queue: queue, JobType: "conf.batchdone", Payload: map[string]any{"probe": probe}}
+			res, err := ec.CreateBatch(members, joobq.BatchOptions{OnComplete: done, OnFailure: done,
+				Description: fmt.Sprintf("conformance %v", probe)})
+			if err != nil {
+				return nil, err
+			}
+			return report(ec, "produce_batch", p, map[string]any{"batch_id": res.BatchID, "total": res.Total})
+		}),
+		joobq.DefineJob[*App]("conf.batchdone", opts, func(p map[string]any, ec *EC) (any, error) {
+			batch, _ := p["batch"].(map[string]any) // {id, kind, total, succeeded, failed}
+			id, _ := batch["id"].(string)
+			status, err := ec.GetBatch(id)
+			if err != nil {
+				return nil, err
+			}
+			return report(ec, "batchdone", p, map[string]any{"kind": batch["kind"], "total": batch["total"],
+				"succeeded": batch["succeeded"], "failed": batch["failed"], "status": status.Status})
+		}),
+		// #endregion batch
 		// #region client-reads
 		joobq.DefineJob[*App]("conf.wfclient", opts, func(p map[string]any, ec *EC) (any, error) {
 			wf, _ := p["wf_id"].(string)

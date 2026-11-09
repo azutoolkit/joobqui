@@ -106,6 +106,7 @@ module JoobQUI::Api::Resources
     getter blueprints : SdkBlueprints
     getter notifier : SdkNotify
     getter writer : SdkJobWriter
+    getter batches : SdkBatches
     getter schedule_store : JoobQUI::Schedules::SdkStore
 
     # `client` and `workflow_schedules` are present only with a valid Pro licence; without one the gateway still serves
@@ -121,6 +122,7 @@ module JoobQUI::Api::Resources
       @blueprints = blueprints || SdkBlueprints.new(@redis)
       @notifier = notifier || SdkNotify.new(@redis, -> { RedisConfig.current.client })
       @writer = SdkJobWriter.new(@redis, @notifier)
+      @batches = SdkBatches.new(@redis, @writer)
       @schedule_store = schedule_store || JoobQUI::Schedules::SdkStore.new(@redis)
       @queue_throttles = QueueThrottles.new(@redis)
     end
@@ -150,6 +152,8 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::StartWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterScheduleEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RateLimitEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::CreateBatchEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::BatchStatusEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::SignalWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::UpdateWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::DescribeWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
@@ -180,6 +184,71 @@ module JoobQUI::Api::Resources
         raise Invalid.new(ex.message.to_s)
       end
       Views::SdkRateLimit.new(permit.allowed, permit.retry_after_ms)
+    end
+
+    # Pro batches need a licence that covers them (402 pro_required otherwise).
+    private def require_batches! : Nil
+      Pro.require!
+      return if JoobQPro::Licensing.feature_available?("batches")
+      raise ProRequired.new("This JoobQ Pro licence does not cover batches. Get a key that does at https://app.joobq.io")
+    end
+
+    # Creates a Pro batch: validates every member and callback (all or nothing, as `enqueue_jobs`), then writes the
+    # record and the members (`SdkBatches#create`). A member may not set `unique_key`: one deduplicated would never
+    # finish, and neither would its batch. A callback may not seal fields: it waits in the batch record, in plain text,
+    # until it fires.
+    def create_batch(req : Endpoints::Sdk::CreateBatchRequest, api_req : Request) : Views::SdkBatchCreated
+      require_batches!
+      unless 1 <= req.jobs.size <= SdkBatches::MAX_MEMBERS
+        raise Invalid.new("jobs must hold 1 to #{SdkBatches::MAX_MEMBERS} jobs")
+      end
+      if (text = req.description) && text.size > 500
+        raise Invalid.new("description must be at most 500 characters")
+      end
+      req.jobs.each_with_index do |job, index|
+        if job.unique_key.try(&.strip.presence)
+          raise BatchMemberUnique.new("jobs[#{index}]: a batch member may not set unique_key (a deduplicated member would never finish)")
+        end
+        begin
+          job.errors
+          SdkGateway.refuse_engine_queue!(job.queue)
+          guard_unique_mode(job)
+        rescue ex : Invalid
+          raise Invalid.new("jobs[#{index}]: #{ex.message}")
+        end
+      end
+      req.callbacks.each do |kind, cb|
+        begin
+          cb.errors
+          SdkGateway.refuse_engine_queue!(cb.queue)
+          guard_unique_mode(cb)
+          raise Invalid.new("a callback may not set encrypt_fields") unless cb.encrypt_fields.empty?
+        rescue ex : Invalid
+          raise Invalid.new("#{kind}: #{ex.message}")
+        end
+      end
+      members = req.jobs.map { |job| {job, job_id(job)} }
+      if members.map(&.[1]).uniq!.size != members.size
+        raise Invalid.new("jobs: two members have the same jid")
+      end
+      queues = req.jobs.map(&.queue).uniq!
+      api_req.audit("sdk.batch.create", "#{req.jobs.size} jobs", "queues #{Api.clean(queues.first(5).join(", "), 200)}#{queues.size > 5 ? ", ..." : ""}")
+      @batches.create(req, members)
+    end
+
+    # A Pro batch's progress; 404 for an unknown batch.
+    def batch_status(id : String) : Views::SdkBatchStatus
+      require_batches!
+      @batches.status(id) || raise NotFound.new("Batch #{Api.clean(id, 64).inspect} does not exist")
+    end
+
+    # Counts a batch member that just ended (`completed` or `dead`) in its batch. Raises when Redis does: the caller keeps
+    # the job's outcome retryable, and the count is idempotent (a jid counts once).
+    private def count_in_batch(doc : Hash(String, JSON::Any)?, outcome : String) : Nil
+      return unless doc
+      batch_id = doc["batch_id"]?.try(&.as_s?) || return
+      jid = doc["jid"]?.try(&.as_s?) || return
+      @batches.record(batch_id, jid, outcome)
     end
 
     # Validates `unique_mode` and gates the two release modes behind a Pro licence (basic `while_locked` dedup is Core).
@@ -659,6 +728,10 @@ module JoobQUI::Api::Resources
         return settle_engine_step(lease, token, recorded ? "completed" : "stale", now, touch)
       end
       claim_lease!(lease)
+      doc = JSON.parse(lease.raw_job).as_h? rescue nil
+      # A Pro batch member is counted before its lease ends: if that fails the lease is put back, so the worker's retry
+      # of this call counts it (once) instead of a 404.
+      restoring_lease(lease) { count_in_batch(doc, SdkBatches::COMPLETED); true }
 
       duration_sec = Math.max(0.001, (now - lease.started_at) / 1000.0)
       @redis.pipelined do |pipe|
@@ -668,7 +741,7 @@ module JoobQUI::Api::Resources
       release_lease(lease)
       # `until_executed`: the uniqueness lock is held until the job completes successfully, then released here so an
       # identical job can be enqueued again. Owner-checked.
-      if (doc = JSON.parse(lease.raw_job).as_h?) && doc["unique_mode"]?.try(&.as_s?) == "until_executed"
+      if doc && doc["unique_mode"]?.try(&.as_s?) == "until_executed"
         if (lk = doc["unique_lock"]?.try(&.as_s?)) && (owner = doc["jid"]?.try(&.as_s?))
           SdkJobWriter.release_unique(@redis, lk, owner)
         end
@@ -743,6 +816,8 @@ module JoobQUI::Api::Resources
         reenqueue_with_backoff(parsed, lease.queue, lease.attempt, now)
         outcome_status = "retrying"
       else
+        # counted before the dead letter, with the lease put back on failure: the retry counts it once and adds one entry
+        restoring_lease(lease) { count_in_batch(parsed, SdkBatches::DEAD); true }
         parsed["retries"] = JSON::Any.new(0_i64)
         parsed["status"] = JSON::Any.new("dead")
         JoobQ::DeadLetterQueue.add(@redis, now, [JSON::Any.new(parsed).to_json])
@@ -842,6 +917,7 @@ module JoobQUI::Api::Resources
         @redis.rpush(lease.queue, JSON::Any.new(doc).to_json)
         @notifier.notify(lease.queue)
       else
+        count_in_batch(doc, SdkBatches::DEAD) # a Redis error keeps the lease due: the next sweep counts it (once)
         doc["retries"] = JSON::Any.new(0_i64)
         doc["status"] = JSON::Any.new("dead")
         JoobQ::DeadLetterQueue.add(@redis, now, [JSON::Any.new(doc).to_json])
@@ -1059,7 +1135,9 @@ module JoobQUI::Api::Resources
         "retryable"    => JSON::Any.new(false),
         "sdk_language" => JSON::Any.new("gateway"),
       })
-      # dead letter first, then free the lease: a failure in between leaves a duplicate, never a lost job
+      # counted in its Pro batch, then dead letter, then free the lease: a failure in between leaves a duplicate (counted
+      # once), never a lost job
+      count_in_batch(doc, SdkBatches::DEAD)
       JoobQ::DeadLetterQueue.add(@redis, now, [JSON::Any.new(doc).to_json])
       release_lease(lease)
       # the job never ran: its uniqueness lock (either release mode) is freed, owner-checked

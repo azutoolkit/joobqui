@@ -81,6 +81,37 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
   Pro licence answers `402 pro_required`. Developers call it to pace their own enqueues; it does not itself enqueue or
   block.
 
+## Batches (Pro)
+
+A **Pro batch** is a group of jobs with callback jobs enqueued when the group reaches a point. (`POST /sdk/jobs/batch`
+is the Core bulk enqueue, a different thing.)
+
+- **Create** one with `POST /sdk/batches` (`create_batch` / `createBatch` / `CreateBatch`): `{description?, jobs: [...],
+  on_complete?, on_success?, on_failure?}`. `jobs` holds 1 to 1000 members, each what `POST /sdk/jobs` takes; each
+  `on_*` is a callback job of the same shape (queue, job_type, payload, max_retries and the other options). One call
+  creates, fills and seals the batch: no member can be added later. The answer is `201 {batch_id, total, jobs: [{jid,
+  queue, status}]}`. Validation is all or nothing, as for `/sdk/jobs/batch` (`jobs[3]: ...`, `on_failure: ...`). A
+  member may not set `unique_key` (`422 batch_member_unique`: a deduplicated member would never finish, and neither
+  would its batch), two members may not share a `jid`, and a callback may not set `encrypt_fields` (it waits in the
+  batch record, unsealed, until it fires). One audit row (`sdk.batch.create`).
+- **Counting:** a member counts once, when it completes or is dead-lettered (a failure with no retry left, a
+  non-retryable error, a lease that expired with no retry left, a job that expired before it ran). A retry is not an
+  outcome. An outcome reported twice (at-least-once delivery) counts once.
+- **Callbacks:** `on_failure` is enqueued at the first dead member, `on_complete` when every member is counted, and
+  `on_success` then too when no member is dead. Each is enqueued once. It is an ordinary job that any worker of its
+  queue runs, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload (a payload that is not an
+  object is kept under `value`) and the jid `batch-<sha256 of "<batch id>:<kind>">`. When several are due at once they
+  are enqueued `on_failure`, `on_success`, `on_complete`; when they run is up to the workers.
+- **Read** the progress with `GET /sdk/batches/:id` (`get_batch` / `getBatch` / `GetBatch`): `{batch_id, description,
+  status, total, pending, succeeded, failed, created_at, finished_at}`; `status` is `pending`, then `success` (none
+  dead) or `complete`. An unknown batch answers 404. A handler has both on its context (`ctx.create_batch`, ...): the
+  members and callbacks carry its `ctx.context`.
+- Both routes are Pro: without a licence that covers batches they answer `402 pro_required`.
+- **Limits:** a batch is kept 30 days after its last outcome. A dead member that the console re-drives does not change
+  a batch that already counted it; a member deleted from its queue in the console never reports, so its batch stays
+  `pending`. A callback whose write fails (Redis) is not marked as enqueued: the next outcome, or a read of the batch,
+  enqueues it. Crystal code uses `JoobQPro::Batch` directly.
+
 ## Schedules
 
 - **Register** a cron or recurring job schedule with `POST /sdk/schedules` (`register_schedule` / `registerSchedule` /

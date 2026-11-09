@@ -39,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
-    "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
+    "schedule_recurring", "job_rate_limited", "job_unique_mode", "job_batch", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
     "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout",
     "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_scope", "wf_update", "wf_change_gate", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
@@ -500,6 +500,36 @@ class Suite:
         check(1 in ns, f"the first unique job did not run: {ns!r}")
         check(2 not in ns, f"the duplicate was not deduplicated while the lock was held: {ns!r}")
         check(3 in ns, f"the re-enqueue after completion did not run (lock not released on complete): {ns!r}")
+
+    def job_batch(self) -> None:
+        # Pro batches are gateway-mediated (POST /sdk/batches); Crystal uses JoobQPro::Batch directly.
+        if self.native:
+            raise NotApplicable("gateway-mediated Pro batches (Crystal uses JoobQPro::Batch)")
+        probe = self.probe("job_batch")
+        self.enqueue("conf.produce_batch", {"probe": probe})
+        produced = self.result("produce_batch", probe)["payload"]
+        batch_id = produced.get("batch_id")
+        check(isinstance(batch_id, str) and batch_id and produced.get("total") == 3, f"create_batch answered {produced!r}")
+
+        def kinds() -> Dict[str, List[dict]]:
+            out: Dict[str, List[dict]] = {}
+            for item in self.results_for("batchdone", probe):
+                p = (item.get("job") or {}).get("payload") or {}
+                out.setdefault(p.get("kind"), []).append(p)
+            return out
+        wait_for("the on_failure and on_complete callbacks", lambda: {"on_failure", "on_complete"} <= set(kinds()), 40)
+        time.sleep(2)  # a second delivery of a callback would land by now
+        got = kinds()
+        check(set(got) == {"on_failure", "on_complete"}, f"callbacks ran: {sorted(k for k in got if k)!r}")
+        check(len(got["on_failure"]) == 1 and len(got["on_complete"]) == 1,
+              f"a callback ran more than once: {[(k, len(v)) for k, v in got.items()]!r}")
+        failure, complete = got["on_failure"][0], got["on_complete"][0]
+        check(failure.get("failed") == 1 and failure.get("total") == 3, f"on_failure saw {failure!r}")
+        check(complete.get("succeeded") == 2 and complete.get("failed") == 1, f"on_complete saw {complete!r}")
+        check(complete.get("status") == "complete", f"get_batch in on_complete answered {complete.get('status')!r}")
+        status = self.api.call("GET", f"/api/v1/sdk/batches/{urllib.parse.quote(batch_id, safe='')}", sdk=True)
+        check(status.get("status") == "complete" and status.get("pending") == 0 and status.get("succeeded") == 2
+              and status.get("failed") == 1, f"GET /sdk/batches/:id answered {status!r}")
 
     def worker_middleware(self) -> None:
         # SDK worker middleware: `use(mw)`, mw(ctx, next), first registered outermost, wrapping the handler of the task.
