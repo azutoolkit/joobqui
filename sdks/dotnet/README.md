@@ -7,7 +7,7 @@ JoobQUI version 0.1.0; an SDK talks to a server of its own version or later.
 - Requirements: .NET 8 or newer; no dependencies outside the base class library.
 - Use: the namespace `JoobQ`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
-- Documentation: https://joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
+- Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
 
 This package is generated from `templates/sdks/dotnet` in https://github.com/azutoolkit/joobqui by
 `joobqui-selfhosted sdk:generate`: change the templates, not the generated files.

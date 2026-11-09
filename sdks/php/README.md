@@ -7,7 +7,7 @@ JoobQUI version 0.1.0; an SDK talks to a server of its own version or later.
 - Requirements: PHP 8.1 or newer with the `curl` and `json` extensions; `pcntl` for graceful shutdown.
 - Use: the namespace `JoobQ` (PSR-4, `src/`).
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
-- Documentation: https://joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
+- Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
 
 This package is generated from `templates/sdks/php` in https://github.com/azutoolkit/joobqui by
 `joobqui-selfhosted sdk:generate`: change the templates, not the generated files.

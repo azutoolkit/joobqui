@@ -42,7 +42,8 @@ const READERS = {
   "local-development.md": { roles: ["creator"], minutes: 8 },
   "control-plane-operations.md": { roles: ["creator"], minutes: 15 },
   "tenant-operations.md": { roles: ["creator"], minutes: 12 },
-  "paid-self-hosted.md": { roles: ["creator"], minutes: 12 }
+  "paid-self-hosted.md": { roles: ["creator"], minutes: 12 },
+  "sdk-publishing.md": { roles: ["creator"], minutes: 8 }
 };
 const DEFAULT_ROLES = {
   overview: ['developer', 'operator', 'admin'],

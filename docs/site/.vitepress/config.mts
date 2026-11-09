@@ -32,7 +32,7 @@ const workflows = [
 
 // The website (website/) serves this site at /docs (website/scripts/build-docs.mjs sets DOCS_BASE=/docs/). The
 // "joobq.io" nav link goes back to the website's root, outside this site's base.
-const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://joobq.io').replace(/\/?$/, '/')
+const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://www.joobq.io').replace(/\/?$/, '/')
 
 export default defineConfig({
   title: 'JoobQ',

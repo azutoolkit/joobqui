@@ -11,7 +11,7 @@
     <Authors>azutoolkit</Authors>
     <Description>JoobQ worker and producer SDK for the JoobQUI SDK gateway</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://joobq.io/docs/develop/</PackageProjectUrl>
+    <PackageProjectUrl>https://www.joobq.io/docs/develop/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/azutoolkit/joobqui</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>joobq;jobs;queue;workflows</PackageTags>

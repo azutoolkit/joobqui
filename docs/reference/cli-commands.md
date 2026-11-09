@@ -20,7 +20,7 @@ layout:
 
 *Reference · JoobQUI*
 
-Self-hosted JoobQUI is one binary, `joobqui-selfhosted` (built from `src/self_hosted.cr`; in the container image `./joobqui` is the same file). JoobQ itself ships no CLI; the Azu CLI's `azu jobs:*` commands are in [Azu CLI and terminal dashboard](https://joobq-website.onrender.com/docs/reference/azu-cli-and-terminal).
+Self-hosted JoobQUI is one binary, `joobqui-selfhosted` (built from `src/self_hosted.cr`; in the container image `./joobqui` is the same file). JoobQ itself ships no CLI; the Azu CLI's `azu jobs:*` commands are in [Azu CLI and terminal dashboard](https://www.joobq.io/docs/reference/azu-cli-and-terminal).
 
 ## How it runs
 

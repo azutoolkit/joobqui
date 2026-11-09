@@ -12,7 +12,7 @@ icon: plug
 ## Prerequisites
 
 - A self-hosted JoobQUI reachable over HTTPS from the worker, with `JOOBQUI_SDK_TOKEN` set on the server (in production the server refuses one shorter than 32 characters; use `openssl rand -hex 32`).
-- The SDK for your language, from `sdks/<language>` in the joobqui repository at your release; see [Install the SDKs](https://joobq-website.onrender.com/docs/reference/sdk-installation) (registry packages: **Roadmap**).
+- The SDK for your language, from `sdks/<language>` in the joobqui repository at your release; see [Install the SDKs](https://www.joobq.io/docs/reference/sdk-installation) (registry packages: **Roadmap**).
 
 ## Steps
 

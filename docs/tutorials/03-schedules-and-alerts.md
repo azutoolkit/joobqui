@@ -88,6 +88,6 @@ You have scheduled jobs from JoobQUI's configuration, operated them from the con
 
 ## Next steps
 
-- [Cron and recurring jobs](https://joobq-website.onrender.com/docs/explanation/delayed-and-recurring-jobs): which schedules go through a queue.
+- [Cron and recurring jobs](https://www.joobq.io/docs/explanation/delayed-and-recurring-jobs): which schedules go through a queue.
 - [Operate workflows in production](../how-to/operate-workflows-in-production.md): workflow schedules, for your own workflows.
 - [Configuration and environment variables](../reference/configuration-and-env-vars.md): `JOOBQ_CONFIG_FILE` and the rest.

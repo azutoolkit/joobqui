@@ -14,7 +14,7 @@ const docs = join(website, '..', 'docs');
 const dist = join(website, 'dist');
 const out = join(dist, 'docs');
 const base = (process.env.BASE_PATH ?? '/').replace(/\/?$/, '/');
-const site = (process.env.SITE_URL ?? 'https://joobq.io').replace(/\/$/, '');
+const site = (process.env.SITE_URL ?? 'https://www.joobq.io').replace(/\/$/, '');
 
 function run(command, args) {
   console.log(`build-docs: ${command} ${args.join(' ')}`);

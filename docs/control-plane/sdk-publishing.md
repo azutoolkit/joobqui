@@ -1,3 +1,10 @@
+---
+description: >-
+  Maintainer runbook for publishing the generated SDKs to npm, PyPI, crates.io,
+  RubyGems, Maven Central and NuGet, plus the Go and Packagist steps.
+icon: box
+---
+
 # Publishing the SDKs to package registries
 
 > **Audience:** maintainers. Customers read `docs/site/develop/` (which says the SDKs are not on a registry yet: change

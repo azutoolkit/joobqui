@@ -4,7 +4,7 @@
   "description": "JoobQ worker and producer SDK for the JoobQUI SDK gateway",
   "license": "MIT",
   "author": "azutoolkit",
-  "homepage": "https://joobq.io/docs/develop/",
+  "homepage": "https://www.joobq.io/docs/develop/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/azutoolkit/joobqui.git",

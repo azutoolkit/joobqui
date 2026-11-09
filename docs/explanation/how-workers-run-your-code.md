@@ -97,6 +97,6 @@ With a JoobQ Pro key, SDK workflows are conducted by the joobq-pro engine on the
 
 ## Next steps
 
-- [Install the SDKs](https://joobq-website.onrender.com/docs/reference/sdk-installation): one page with every install command.
+- [Install the SDKs](https://www.joobq.io/docs/reference/sdk-installation): one page with every install command.
 - [Worker SDKs](../reference/worker-sdk.md): the SDK reference.
 - [Connect your workers and environment](../how-to/connect-your-environment.md): the setup task.

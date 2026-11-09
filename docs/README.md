@@ -112,7 +112,7 @@ flowchart LR
 | Need | Where to start |
 | :--- | :--- |
 | **Typed jobs, queues, concurrency controls, and dead-letter redrive** | [Quick Start](tutorials/01-first-10-minutes.md) · works with JoobQ Core |
-| **Multi-step workflows, signals, timers, child workflows, and Sagas** | [First Workflow](tutorials/02-your-first-durable-workflow.md) & [Workflows and sagas](https://joobq-website.onrender.com/docs/develop/workflows/) · JoobQ Pro |
+| **Multi-step workflows, signals, timers, child workflows, and Sagas** | [First Workflow](tutorials/02-your-first-durable-workflow.md) & [Workflows and sagas](https://www.joobq.io/docs/develop/workflows/) · JoobQ Pro |
 | **Zero-downtime build promotion (`build_id`) and archive replay** | [Worker Builds](how-to/zero-downtime-worker-builds.md) & [Operate Workflows](how-to/operate-workflows-in-production.md) |
 | **REST API (`/api/v1`), live WebSockets (`/api/v1/stream`), and `/metrics`** | [REST API & Webhooks](reference/api-and-webhooks.md) |
 | **Role permissions (`viewer`, `operator`, `admin`) across every screen** | [Roles & Permissions](reference/console-and-rbac-matrix.md) |

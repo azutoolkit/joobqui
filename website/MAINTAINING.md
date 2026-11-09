@@ -87,7 +87,7 @@ The output is plain files in `dist/`. Two environment variables control URLs at 
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `SITE_URL` | `https://joobq.io` | Canonical origin |
+| `SITE_URL` | `https://www.joobq.io` | Canonical origin |
 | `BASE_PATH` | `/` | Sub-path the site is served from |
 
 - **Render** (the live host): the `joobq-website` static site in `render.yaml` at the repository root. Render rebuilds

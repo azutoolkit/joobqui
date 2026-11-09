@@ -6,9 +6,9 @@ Gem::Specification.new do |spec|
   spec.description = "A thin client for the JoobQ SDK gateway of a self-hosted JoobQUI server: jobs, workflow blueprints, workers and producers."
   spec.authors = ["azutoolkit"]
   spec.license = "MIT"
-  spec.homepage = "https://joobq.io/docs/develop/"
+  spec.homepage = "https://www.joobq.io/docs/develop/"
   spec.metadata = {
-    "homepage_uri" => "https://joobq.io/docs/develop/",
+    "homepage_uri" => "https://www.joobq.io/docs/develop/",
     "source_code_uri" => "https://github.com/azutoolkit/joobqui/tree/master/sdks/ruby",
     "bug_tracker_uri" => "https://github.com/azutoolkit/joobqui/issues",
   }

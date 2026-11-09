@@ -7,7 +7,7 @@ icon: graduation-cap
 
 # Tutorials
 
-Each tutorial has one outcome and numbered steps, with the output you should see after each one. The JoobQ website lists them with the Core and Pro tutorials, starting with [Your first background job](https://joobq-website.onrender.com/docs/tutorials/first-background-job).
+Each tutorial has one outcome and numbered steps, with the output you should see after each one. The JoobQ website lists them with the Core and Pro tutorials, starting with [Your first background job](https://www.joobq.io/docs/tutorials/first-background-job).
 
 | Tutorial | Uses | What you do |
 | --- | --- | --- |

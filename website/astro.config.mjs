@@ -3,7 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 // Deployment target. Render (render.yaml) serves the site from the domain root;
 // set BASE_PATH only when hosting under a sub-path (e.g. GitHub Pages: /joobqui).
-const site = process.env.SITE_URL ?? 'https://joobq.io';
+const site = process.env.SITE_URL ?? 'https://www.joobq.io';
 const base = process.env.BASE_PATH ?? '/';
 
 // /docs is not an Astro route: scripts/build-docs.mjs builds the VitePress site in ../docs/site into dist/docs after
