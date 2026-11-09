@@ -15,6 +15,14 @@ if ARGV == ["version"]
   exit 0
 end
 
+# `joobqui-selfhosted settings:catalog --json`: the settings the console offers, as the configuration reference reads them
+# (docs/reference-data/settings.json is this output). Nothing is loaded or connected.
+require "./services/settings/catalog"
+if ARGV == ["settings:catalog", "--json"]
+  print JoobQUI::Settings::Catalog.document
+  exit 0
+end
+
 # The self-hosted configuration supports Docker secret files (*_FILE).
 require "./initializers/secret_files"
 JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SDK_TOKEN JOOBQUI_ENROLLMENT_TOKEN JOOBQUI_JOIN_TOKEN]).try { |problem| abort problem }

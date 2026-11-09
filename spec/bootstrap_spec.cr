@@ -316,6 +316,27 @@ describe JoobQUI::Bootstrap::SetupServer do
     end
   end
 
+  it "suggests the addresses the operator named, without a password, once the code was entered" do
+    with_dir do |dir|
+      env = {"JOOBQUI_SETUP_SUGGEST_REDIS_URL"    => "redis://redis:6379",
+             "JOOBQUI_SETUP_SUGGEST_DATABASE_URL" => "postgres://joobqui:pg-very-secret@postgres:5432/joobqui?password=also-secret"}
+      code = B::SetupCode.new("ABCD-EFGH-JKLM")
+      server = B::SetupServer.new(B::Store.new(dir, {} of String => String), env, code: code, restart: -> { })
+      before = call(server, "GET", "/api/v1/setup")
+      JSON.parse(before.body)["suggested"].raw.should be_nil
+      cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
+      status = call(server, "GET", "/api/v1/setup", cookie: cookie)
+      JSON.parse(status.body)["suggested"].should eq(JSON.parse(%({"redis_url":"redis://redis:6379","database_url":"postgres://joobqui@postgres:5432/joobqui"})))
+      status.body.should_not contain("secret")
+      # Nothing to suggest for what the environment sets, or for a value of the wrong kind.
+      locked = B::SetupServer.new(B::Store.new(dir, {} of String => String), env.merge({"DATABASE_URL" => database_url, "JOOBQUI_SETUP_SUGGEST_REDIS_URL" => "https://redis"}), code: code, restart: -> { })
+      locked.suggested.should eq({redis_url: nil, database_url: nil})
+      # Saving takes what the admin sent, not the suggestion.
+      B::SetupServer.new(B::Store.new(dir, {} of String => String), env, code: code, restart: -> { })
+        .connection_values(JSON.parse(%({"database_url":"postgres://other/x"})))["DATABASE_URL"].should eq("postgres://other/x")
+    end
+  end
+
   it "hides where it saves until the code was entered" do
     with_dir do |dir|
       server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {"DATABASE_URL" => ""} of String => String, restart: -> { })

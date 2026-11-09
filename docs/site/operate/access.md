@@ -32,21 +32,26 @@ worker builds). The table of every route and its role is [Roles and permissions]
   `:viewer`, `:operator` (the default) or `:admin`. They belong to no account, so they cannot create tokens or change
   users (`403 env_token_admin`) unless the token is an admin one and `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`. Leave that
   off: what such a token creates cannot be revoked through an account.
-- **The SDK token** (`JOOBQUI_SDK_TOKEN`) is separate: it is accepted on `/api/v1/sdk/*` only. Rotating it means
-  restarting the workers with the new value.
+- **The SDK token** (**Settings → Security**, or `JOOBQUI_SDK_TOKEN`) is separate: it is accepted on `/api/v1/sdk/*`
+  only. Saved in the console it applies within seconds; rotating it means restarting the workers with the new value.
 
 ## Two-factor authentication
 
-TOTP with recovery codes. `JOOBQUI_MFA_REQUIRED_ROLES` (for example `admin,operator`) makes those roles enrol at their next
+TOTP with recovery codes. Set it up on the console's **Settings → Sign-in & SSO** page (**Roles that need two-factor**,
+`JOOBQUI_MFA_REQUIRED_ROLES`; the variable still works and then shows there as set by the environment). The roles listed
+(for example `admin,operator`) enrol at their next
 sign-in; until they have, they can do nothing else (`403 mfa_enrolment_required`). A right password for an account with a
 second factor answers `401 mfa_required` with a challenge, finished by `POST /api/v1/session/mfa`. In production the
-second factor needs `JOOBQUI_SECRETS_KEY` (`503 secrets_key_required` otherwise). A lost phone:
+second factor needs `JOOBQUI_SECRETS_KEY`, which the setup page generates (`503 secrets_key_required` without one). A lost phone:
 `./joobqui accounts:mfa:reset EMAIL` (ends the account's sessions and revokes its tokens).
 
 ## Single sign-on (OpenID Connect)
 
-Set `JOOBQUI_OIDC_ISSUER`, `JOOBQUI_OIDC_CLIENT_ID`, `JOOBQUI_OIDC_CLIENT_SECRET` and `JOOBQUI_PUBLIC_URL` (all four, or the
-server stops naming the missing one) and register `JOOBQUI_PUBLIC_URL/api/v1/auth/oidc/callback` at the provider. The ID
+Configure it on the console's **Settings → Sign-in & SSO** page: the issuer, the client id and secret the provider gave
+you, and the options below. Each field is also an environment variable (`JOOBQUI_OIDC_*`); one set in the environment
+wins and shows there as set by the environment. The issuer, the client id, the client secret and the public address
+(`JOOBQUI_PUBLIC_URL`, saved by the setup page) are needed together: the console refuses to save an incomplete set, and
+set in the environment an incomplete set stops the server, naming the missing one. Register `JOOBQUI_PUBLIC_URL/api/v1/auth/oidc/callback` at the provider. The ID
 token must be signed RS256 or ES256 and carry a true `email_verified`.
 
 - **Roles** come from the groups claim (`JOOBQUI_OIDC_GROUPS_CLAIM`, default `groups`) through `JOOBQUI_OIDC_ROLE_MAP`, for

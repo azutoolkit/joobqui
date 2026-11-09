@@ -58,7 +58,7 @@ module LicHardeningSpec
     L::SmartToken.mint(claims(tier: "enterprise"), SECRET, OTHER_KEYPAIR.to_pem, KID)
   end
 
-  # Settings built from legacy SAAS_* client credentials carry no token at all.
+  # The settings of a server whose saved licence is *token*, verified against the spec ring.
   def self.stored(token : String) : L::Settings
     L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: token), {"JOOBQUI_LICENSE_PUBLIC_KEYS" => PUBLIC_KEYS_JSON})
   end
@@ -134,7 +134,7 @@ describe "Self-hosted licence hardening" do
     expect_raises(LH::L::Failure) { LH.stored(LH.wrong_key_token) }
   end
 
-  it "ignores the removed licence variables: a server is licensed only by signing in with JoobQ" do
+  it "takes no licence from the environment (the old licence variables are no longer read): only a saved one counts" do
     env = {"JOOBQUI_LICENSE" => LH.valid_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON, "JOOBQUI_SAAS_CLIENT_SECRET" => LH::SECRET}
     expect_raises(LH::L::Failure, "license_not_connected") { LH::L::Settings.from_store(nil, env) }
   end

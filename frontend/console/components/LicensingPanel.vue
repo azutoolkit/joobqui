@@ -95,7 +95,7 @@ const proKeyTtl = computed(() => {
         <h2 class="text-sm font-semibold">Pro entitlement key</h2>
         <span class="badge badge-sm" :class="proActive ? 'badge-success' : 'badge-ghost'">{{ proActive ? 'Active' : 'Off' }}</span>
       </div>
-      <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; workers get it from the web process when they run with the same licence key.</p>
+      <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; the server's workers get it from their server: those that joined with a join token (Settings → Workers on the server) in what they fetch, those that share its data volume through Redis.</p>
       <dl class="grid gap-3 text-xs sm:grid-cols-3">
         <div><dt class="console-muted">Type</dt><dd class="font-mono">{{ proKeyType }}</dd></div>
         <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'starter' }}</dd></div>

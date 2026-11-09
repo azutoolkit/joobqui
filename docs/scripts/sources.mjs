@@ -273,6 +273,9 @@ export function errorCodes() {
 
 export const features = () => yaml('docs/features.yml');
 export const referenceData = () => yaml('docs/reference-data.yml');
+// The settings the console offers: the output of `joobqui-selfhosted settings:catalog --json`, committed (a spec keeps
+// it current), so the docs build needs no Crystal toolchain.
+export const settingsCatalog = () => JSON.parse(read('docs/reference-data/settings.json'));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The conformance matrix: the scenarios script/sdk-conformance runs, and the ones it marks n/a for the Crystal reference.

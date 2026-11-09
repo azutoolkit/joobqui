@@ -14,7 +14,7 @@
 
 In short: Crystal workers, then the server, then the SDK workers.
 
-1. Back up PostgreSQL (see [Backups and retention](./retention.md)).
+1. Back up PostgreSQL and the `/data` volume together (see [Backups](#backups) and [Backups and retention](./retention.md)).
 2. Upgrade the workers that conduct workflows (Crystal workers with joobq-pro).
 3. Run the new server's migrations (`./joobqui migrate`, or let the first instance apply them at start: the migrator holds a
    PostgreSQL advisory lock, so several instances starting at once do not race).
@@ -26,3 +26,31 @@ In short: Crystal workers, then the server, then the SDK workers.
 
 - An SDK workflow run keeps the blueprint version it started with: a worker that registers a changed blueprint gets a new
   content hash, and only runs started after that use it.
+
+## Backups
+
+Back up the server's `/data` volume with PostgreSQL, at the same time. It holds `joobqui.conf`, the settings file the
+setup page and the Settings page write, encrypted: the connections, the public address, the licence, the server's own
+key that signs its check-ins, and the secrets the server generated for itself (`SESSION_SECRET`,
+`JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`). Its key is `joobqui.key` beside it, or `JOOBQUI_BOOTSTRAP_KEY` if you
+set that: then keep a copy of the variable too, since the file cannot be opened without it. Restore the volume and the
+database together, with the server stopped.
+
+The generated secrets are not rotated by the console, and the settings file is not meant to be edited. To manage one
+yourself, set its variable in the environment of every process: it wins over the saved value from then on (see
+[Configuration](/reference/configuration)). Changing `SESSION_SECRET` signs everybody out; changing
+`JOOBQUI_SECRETS_KEY` makes the secrets sealed with the old key unreadable; payload keys are rotated by putting the new
+key first and keeping the old one after it until no job sealed with it is left.
+
+Lost the volume, or its key? See [Troubleshooting](/troubleshooting/#the-server-stops-cannot-be-opened-with-this-key-or-its-key-is-missing).
+
+## Moving to the Compose file with the setup page
+
+Earlier Compose files passed `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET` and `JOOBQUI_SDK_TOKEN` as Docker secrets and
+ran a `migrate` service. The current `selfhosted.compose.yml` passes none of them: the setup page asks for the
+connections and the server migrates at start. For a deployment that already runs, either keep your earlier file, or
+move to the new one and keep the secrets it already has: set `SESSION_SECRET` (and `JOOBQUI_SECRETS_KEY` and
+`JOOBQUI_PAYLOAD_KEYS` if you set them) on the `app` service as before. The setup page generates only the secrets the
+environment does not set; new ones would sign everybody out and leave the secrets sealed with the old keys unreadable.
+Enter the same PostgreSQL and Redis on the setup page (or keep their variables too), and save the SDK token on the
+**Settings → Security** page.

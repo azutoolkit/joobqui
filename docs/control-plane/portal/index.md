@@ -1,15 +1,18 @@
 # Control plane
 
 > Maintainer documentation: these pages describe the portal (app.joobq.io) and are not published on the website. They
-> were moved here from `docs/site/control-plane/`; the public site keeps one sentence on getting a licence key.
+> were moved here from `docs/site/control-plane/`; the public site describes only what a customer does on their own
+> server (the setup page and Sign in with JoobQ).
 
 The control plane is the JoobQ portal, **[app.joobq.io](https://app.joobq.io/ui/)** (the console calls itself the License
-Portal). It is where you buy a licence for self-hosted JoobQUI, register the deployments it covers, and get their keys.
+Portal). It is where you buy a licence for self-hosted JoobQUI and approve the servers that connect to it: a server
+connects itself (Sign in with JoobQ on its setup page or Licence card, a device code an admin approves on `/ui/connect`,
+or an enrollment token), and nobody copies a key.
 Your console, API, workers, Redis and data stay on your servers: the portal only issues and renews licences and Pro keys,
 and each licensed server checks in with it every 15 minutes.
 
 The portal's pages are **Overview**, **Deployments & licensing**, **Members**, **Audit**, **Security** and
-**Settings**. What you do with the keys on your own server is in [Self-hosted server](../../site/operate/index.md) and
+**Settings**. What happens on your own server (the setup page, connecting, the Pro key) is in [Self-hosted server](../../site/operate/index.md) and
 [Licence and Pro key](../../site/operate/licence.md).
 
 ::: info
@@ -54,7 +57,7 @@ check-in, not a table.</p>
 | Page | What it covers |
 |---|---|
 | [Account and organization](./account.md) | Sign up, verify your email, sign in, choose an organization |
-| [Licences and deployments](./deployments.md) | Buy a licence, register a deployment's origin, copy, rotate or disable its key |
+| [Licences and deployments](./deployments.md) | Buy a licence, approve a server's connect code, make enrollment tokens, disable a server |
 | [Trial and paid Pro keys](./pro-keys.md) | Where a JoobQ Pro key comes from, how it is bound to a licence, and how to use the trial key |
 | [Admins, settings and audit](./organization.md) | The organization's admins, its name, its audit trail |
 | [Portal security](./security.md) | Two-factor authentication for your portal account, automation clients |

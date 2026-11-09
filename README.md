@@ -166,35 +166,45 @@ The Docker build also passes `--static`.
 
 ### Docker Deployment
 
-`azutoolkit/joobq-pro` is a private repository, so building needs a token that can read it. It is passed as a
-BuildKit secret and is never stored in the image. The image builds the console and the server; the demo worker is not part of it. It runs `./joobqui` as the unprivileged user `joobqui` in `/app`, sets `TZ=America/New_York` and `CRYSTAL_ENV=production` (so the production start-up checks apply), and listens on `PORT` (4000 unless you set it).
+The self-hosted product is the image built from `Dockerfile.selfhosted` (published as
+`ghcr.io/azutoolkit/joobqui-selfhosted`). It needs nothing but a volume at `/data`: started without configuration, it
+prints a one-time setup code in its log and serves a setup page that connects its licence (**Sign in with JoobQ**), asks
+for Redis and PostgreSQL, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`),
+keeps everything encrypted on the volume and restarts into the console. Everything else is set on the console's Settings
+page; an environment variable still wins over a saved value. The image runs `./joobqui-selfhosted` (also `./joobqui`) as
+UID 10001 in `/app`, sets `TZ=UTC` and `CRYSTAL_ENV=production`, listens on `PORT` (4000), and its health check
+(`/joobq/health/check`) passes in setup mode too.
 
 ```bash
-# Build Docker image
+# Build (azutoolkit/joobq-pro is private: the token is a BuildKit secret, never stored in the image)
 export GITHUB_TOKEN=...   # read access to azutoolkit/joobq-pro
-docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
+docker build -f Dockerfile.selfhosted --secret id=github_token,env=GITHUB_TOKEN -t joobqui-selfhosted .
 
-# Run container (the server listens on PORT, 4000 unless you set it; production mode needs a SESSION_SECRET of 32+ characters)
-docker run -p 8080:8080 \
-  -e PORT=8080 \
-  -e REDIS_HOST=redis \
-  -e DATABASE_URL=postgresql://user:pass@db:5432/joobqui \
-  -e SESSION_SECRET="$(openssl rand -hex 32)" \
-  joobqui
+# Run it alone (bring your own Redis and PostgreSQL; the setup page asks for them)
+docker run -d -p 4000:4000 -v joobqui-data:/data joobqui-selfhosted
 
-# A queue worker from the same image
-docker run -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui --worker
+# Or with its own PostgreSQL and Redis: the only input is the database password
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/.env
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env up -d
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app   # the setup code
 ```
 
-The image ships `config/` next to the binary (the working directory is `/app`) and runs in production mode, so JoobQ reads `config/joobq.production.yml` and the production checks apply: `SESSION_SECRET` of at least 32 characters, and `JOOBQUI_SECRETS_KEY` before anyone turns on two-factor authentication. To run the image with JoobQ's defaults instead, pass `-e CRYSTAL_ENV=development`, or point `JOOBQ_CONFIG_FILE` at another file.
+`deploy/selfhosted.compose.yml` starts PostgreSQL and Redis on an internal network and offers them to the setup page
+(`JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL`, without a password); profiles add Caddy for
+HTTPS (`https`), an example SDK worker (`worker`) and a Crystal `--worker` that joined by token (`join-worker`).
+`deploy/selfhosted.env.example` lists every optional override. The walkthrough is
+[docs/how-to/deploy-licensed-self-hosted.md](docs/how-to/deploy-licensed-self-hosted.md); backups and secret rotation are
+in [OPERATIONS.md](OPERATIONS.md).
 
-A new deployment has no accounts, and sign-up is closed by default, so nobody can sign in until you make one. Run the task inside the container, with the same environment (the binary is `./joobqui` in the image's working directory):
+Members of the organization the server is connected to sign in with **Sign in with JoobQ**. Local accounts work beside
+it; sign-up is closed by default, and the first account made from the command line is an admin:
 
 ```bash
-docker run --rm -it -e CRYSTAL_ENV=production -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui accounts:create you@example.com yourname
+docker compose -f deploy/selfhosted.compose.yml exec app ./joobqui accounts:create you@example.com yourname
 ```
 
-Or set `JOOBQUI_SIGNUP=invite` (and hand out `./joobqui invites:create` codes) or `JOOBQUI_SIGNUP=open`.
+The SaaS control plane has its own image (`Dockerfile`, `joobqui-control-plane serve`) and configuration:
+[docs/control-plane/deployment.md](docs/control-plane/deployment.md).
 
 ### Fly.io Deployment
 
@@ -458,12 +468,18 @@ Queues come from `config/joobq.production.yml`, and each queue's `job_class` mus
 
 ### Environment Variables
 
-Required environment variables:
+**The self-hosted server requires none.** Its setup page saves the PostgreSQL and Redis connections and generates
+`SESSION_SECRET` (and the secrets key and payload keys) on the data volume; every variable below is an optional override.
+To manage them yourself instead (the setup page then does not ask for them):
 
 ```bash
 DATABASE_URL=postgresql://user:pass@host:5432/dbname
 SESSION_SECRET=your-long-random-secret       # production: at least 32 characters, not one repeated
 ```
+
+The SaaS control plane (`joobqui-control-plane`, `src/control.cr`) is configured only from its environment: it requires
+`DATABASE_URL` and the identity and key variables of [docs/control-plane/deployment.md](docs/control-plane/deployment.md)
+(it has no sessions secret of this kind).
 
 **Precedence and the Settings page.** On the self-hosted server an admin can change most of these in the console
 (Settings, Server section): the connections and the public address are saved in the encrypted bootstrap file on the data
@@ -498,6 +514,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
 | `JOOBQUI_DATA_DIR` | `/data` | Where the setup wizard saves its encrypted settings (`joobqui.conf`: the connections, the generated secrets, the licence and the installation key that signs check-ins) and, without `JOOBQUI_BOOTSTRAP_KEY`, their key (`joobqui.key`). The self-hosted server starts the setup wizard when nothing is saved and nothing configures it, or whenever it has no licence yet |
+| `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | Addresses the setup page prefills in its Redis and PostgreSQL fields (`deploy/selfhosted.compose.yml` names its own services). Sent to the page only after the setup code, without the URL's password, query or fragment, and not for a connection the environment sets; never saved unless the admin saves the form |
 | `JOOBQUI_BOOTSTRAP_KEY` | generated | Key of the saved settings (base64, 32 bytes); keeps it off the data volume |
 | `JOOBQUI_SETUP` | on | The setup page opens when the server has no licence yet (to connect it by device code, unless `JOOBQUI_ENROLLMENT_TOKEN` connected it) or when nothing is saved and neither `DATABASE_URL`, `REDIS_URL` nor `REDIS_HOST` is set; `off` skips it (a server without a licence then refuses to start) |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
@@ -537,7 +554,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | `warn`, `2000` | Control plane only: the lowest request-log level printed. `error` lines are 5xx answers; `warn` lines are 4xx other than 404, and requests slower than the slow threshold; `info` is everything; `off` prints none |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.io`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 and 4 |
-| `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE` | | A JoobQ Pro key set by hand. A self-hosted deployment gets its paid Pro key with the licence check-in (the web process stores it in Redis; `--worker` processes, which need the same `JOOBQUI_DATA_DIR` volume and environment, re-read it every 15 minutes). The self-hosted server, web and `--worker` alike, honours a Pro key only if it was issued to the licence's organization, and a paid key only to the licence's deployment; in practice a key set here is the organization's 14-day trial key. Any other key, and every developer key, is ignored with a log line |
+| `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE` | | A JoobQ Pro key set by hand. A self-hosted deployment gets its paid Pro key with the licence check-in (the web process stores it in Redis; `--worker` processes that share the `JOOBQUI_DATA_DIR` volume re-read it every 15 minutes, and those that joined by token get it in their bundle). The self-hosted server, web and `--worker` alike, honours a Pro key only if it was issued to the licence's organization, and a paid key only to the licence's deployment; in practice a key set here is the organization's 14-day trial key. Any other key, and every developer key, is ignored with a log line |
 | `JOOBQ_PRO_LICENSE_SIGNING_KEY`, `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE` | none | Control plane only: the Ed25519 PKCS#8 private key (PEM) the portal signs Pro entitlement tokens with. Absent ⇒ no Pro token is issued (deployments run Core only); an invalid key is refused and no token is minted. `generate: openssl genpkey -algorithm ed25519`. Never commit it |
 | `JOOBQ_PRO_LICENSE_SIGNING_KID` | `joobq-pro-2026-11` | Control plane only: the `kid` naming the public half of the Pro signing key (must match an embedded `ProTrustedKeys`/joobq-pro public key) |
 | `JOOBQ_PRO_PUBLIC_KEYS` | none (baked) | Development, test and CI builds only: JSON `{kid => base64url}` replacing the embedded Ed25519 Pro verification keys; ignored by a release build |

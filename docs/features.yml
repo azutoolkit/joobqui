@@ -471,6 +471,42 @@
   conformance: []
   source: 'OPERATIONS.md (Several instances and leader leases), CLAUDE.md (Leader leases)'
 
+- id: setup-wizard
+  name: 'Setup page: first start with only a /data volume (setup code, connections, generated secrets)'
+  tier: core
+  page: operate/index.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'src/services/bootstrap/setup_server.cr, src/services/bootstrap/store.cr, src/services/bootstrap.cr (GENERATED), frontend/pages/setup.vue'
+
+- id: sign-in-with-joobq
+  name: 'Sign in with JoobQ: connect the server to its licence by device code, and members sign in with their JoobQ account'
+  tier: core
+  page: operate/licence.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'src/services/bootstrap/joobq_connect.cr, src/services/bootstrap/enrollment.cr (connect_command), frontend/pages/login.vue (Sign in with JoobQ)'
+
+- id: console-settings
+  name: 'Settings in the console (connections, sign-in, mail, security, retention; the environment wins)'
+  tier: core
+  page: operate/configuration.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'src/services/settings/catalog.cr, src/services/settings/admin.cr, docs/reference-data/settings.json'
+
+- id: worker-join-tokens
+  name: 'Worker join tokens: a --worker on another host starts with only the server address and a token'
+  tier: core
+  page: operate/workers.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'src/services/api/resources/worker_join.cr, src/services/bootstrap/join.cr, frontend/components/settings/WorkerJoinTokens.vue'
+
 - id: cli
   name: 'Command-line tasks of the self-hosted binary'
   tier: core

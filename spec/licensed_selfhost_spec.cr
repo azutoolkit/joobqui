@@ -446,7 +446,7 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
 end
 
 describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limits" do
-  it "resolves smart tokens from JOOBQUI_LICENSE and baked license files, unblocks local identity, gates SSO by tier, and enforces seat limits" do
+  it "verifies the saved licence against the baked keys, unblocks local identity, gates SSO by tier, and enforces seat limits" do
     rsa = OpenSSL::PKey::RSA.new(2048)
     secret = "a" * 64
     org_id = UUID.random

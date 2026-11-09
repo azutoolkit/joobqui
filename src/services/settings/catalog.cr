@@ -1,3 +1,4 @@
+require "json"
 require "uri"
 
 module JoobQUI::Settings
@@ -229,7 +230,8 @@ module JoobQUI::Settings
     # Names read in `src/` that the console does not edit, by reason.
     EXEMPT = {
       # What the server makes or needs before anything else: changing them here would lock the data out.
-      "bootstrap" => %w[JOOBQUI_DATA_DIR JOOBQUI_BOOTSTRAP_KEY JOOBQUI_SETUP JOOBQUI_ENROLLMENT_TOKEN JOOBQUI_URL JOOBQUI_JOIN_TOKEN SESSION_SECRET
+      "bootstrap" => %w[JOOBQUI_DATA_DIR JOOBQUI_BOOTSTRAP_KEY JOOBQUI_SETUP JOOBQUI_SETUP_SUGGEST_REDIS_URL JOOBQUI_SETUP_SUGGEST_DATABASE_URL
+        JOOBQUI_ENROLLMENT_TOKEN JOOBQUI_URL JOOBQUI_JOIN_TOKEN SESSION_SECRET
         JOOBQUI_SECRETS_KEY JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY],
       # Development and CI only, never offered in the console.
       "development" => %w[JOOBQUI_PORTAL_URL JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS
@@ -276,6 +278,51 @@ module JoobQUI::Settings
     # Every name a join bundle may carry, in the order it is sent; a worker applies no other name from it.
     def self.worker_names : Array(String)
       (ENTRIES.select(&.worker).map(&.name) + WORKER_EXTRA) - NEVER_TO_WORKERS
+    end
+
+    DOCUMENT_PATH = "docs/reference-data/settings.json"
+
+    # The catalogue as the documentation's configuration reference reads it: `joobqui-selfhosted settings:catalog --json`
+    # prints it, and it is committed as `DOCUMENT_PATH` (`spec/settings/catalog_spec.cr` fails when that copy is stale).
+    # Names and wording only: no value of this server.
+    def self.document : String
+      JSON.build(2) do |json|
+        json.object do
+          json.field "v", 1
+          json.field "source", "src/services/settings/catalog.cr (joobqui-selfhosted settings:catalog --json)"
+          json.field "groups" do
+            json.array do
+              Group.values.each do |group|
+                json.object do
+                  json.field "id", group.wire
+                  json.field "label", group.label
+                end
+              end
+            end
+          end
+          json.field "settings" do
+            json.array do
+              ENTRIES.each do |entry|
+                json.object do
+                  json.field "name", entry.name
+                  json.field "group", entry.group.wire
+                  json.field "label", entry.label
+                  json.field "kind", entry.kind.wire
+                  json.field "store", entry.store.to_s.downcase
+                  json.field "apply", entry.apply.to_s.downcase
+                  json.field "secret", entry.secret?
+                  json.field "worker", worker_names.includes?(entry.name)
+                  json.field "default", entry.default
+                  json.field "min", entry.min if entry.min
+                  json.field "max", entry.max if entry.max
+                  json.field "options", entry.options unless entry.options.empty?
+                  json.field "help", entry.help
+                end
+              end
+            end
+          end
+        end
+      end + "\n"
     end
 
     def self.live_names : Array(String)

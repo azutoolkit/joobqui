@@ -20,17 +20,11 @@ queue as `LeaseExpired`. Delivery is at least once.
 A Crystal application runs JoobQ's queue workers (`JoobQ.forge`) and JoobQ Pro's workflow `Worker` against the same Redis.
 `joobqui-selfhosted --worker` runs the queues of the Crystal job classes the server itself defines and the schedule runner;
 it serves no HTTP. The first worker to claim a schedule's tick in Redis enqueues it, so more workers never double a job.
+A `--worker` gets its configuration, licence included, in one of two ways: with a join token (the usual way, from
+anywhere), or by sharing the web process's `/data` volume.
 
-**For JoobQ Pro run each `--worker` process with the same `/data` volume and environment as the web process**: it reads
-the saved settings, licence included. The web process keeps the deployment's current Pro key in Redis and each worker reads it from
-there: within a minute while it has no key yet, then every 15 minutes, so a first key, renewals and revocations reach
-running workers without a restart. A worker without the saved licence,
-or with another deployment's, runs Core only; a Pro key set by hand in `JOOBQ_PRO_LICENSE` is used only if it belongs to
-the licence (see [Licence and Pro key](/operate/licence#the-joobq-pro-key)).
+### Join tokens
 
-## Crystal workers on other hosts: join tokens
-
-A `--worker` that cannot share the web process's `/data` volume (another host, another cluster) joins by token instead.
 In the console open **Settings → Workers**, name a token, choose its lifetime (1 to 365 days, 90 by default, or
 **Never expires**) and copy the command it shows. The token is shown once; the server keeps only its SHA-256.
 
@@ -41,7 +35,9 @@ docker run -d --name joobq-worker --restart unless-stopped \
   "$JOOBQUI_SELF_HOSTED_IMAGE" ./joobqui-selfhosted --worker
 ```
 
-The worker needs nothing else: no data volume, no `DATABASE_URL`, no `SESSION_SECRET`. Before anything reads its
+The Compose file has the same as its `join-worker` profile. The worker needs nothing else: no data volume, no
+`DATABASE_URL`, no `SESSION_SECRET`. It must reach the same Redis as the server, with the address the server uses or one
+you set on the worker. Before anything reads its
 configuration it fetches `GET /api/v1/worker-join/config` from the server, which sends the Redis connection, the job
 payload keys, the settings a worker reads (pool sizes, start-up wait, plaintext payloads), the licence's signed part and
 the deployment's JoobQ Pro key. It never sends `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `DATABASE_URL`, the bootstrap
@@ -67,7 +63,10 @@ binary, and the Pro key must belong to that licence, as for any other process.
   must overwrite that header on every request, never pass on a client's. `Forwarded` is never read.
 - **Failures are uniform**: an unknown, revoked, expired or malformed token gets the same `401 invalid_join_token`, and
   failures are throttled per client (20 a minute). A token that works is never refused by that limit, so a broken
-  worker cannot lock out the others on its address.
+  worker cannot lock out the others on its address. Every client address also has a cap of 300 bundle requests a
+  minute: a worker asks once a minute (every 10 seconds while it confirms a change), so that is room for some 50
+  workers confirming at once behind one address. Over it the server answers `429` with `Retry-After`, and the worker
+  waits that long without losing count of the answers it is confirming.
 - While the server cannot be reached the worker keeps running with what it has and tries again. At start it waits up to
   `JOOBQUI_BOOT_WAIT_SECONDS` (60) for the server.
 - A lapsed licence does not stop joined workers: Core keeps running. Pro follows the Pro key the server sends, as on
@@ -81,6 +80,15 @@ held it could have fetched them.
 
 At most 50 tokens are active at once; the list shows them all, then the 200 most recently revoked or expired. One token can serve many workers; make one per group of workers you want to be
 able to cut off together.
+
+### Sharing the data volume
+
+A `--worker` on the same host (or with the same volume mounted) can instead run with the web process's `/data` volume
+and environment: it reads the saved settings, licence included. The web process keeps the deployment's current Pro key
+in Redis and each such worker reads it from there: within a minute while it has no key yet, then every 15 minutes, so a
+first key, renewals and revocations reach running workers without a restart. A worker without the saved licence, or
+with another deployment's, runs Core only; a Pro key set by hand in `JOOBQ_PRO_LICENSE` is used only if it belongs to
+the licence (see [Licence and Pro key](/operate/licence#the-joobq-pro-key)).
 
 **Every process that conducts joobq-pro workflows on the same Redis must run joobq-pro 0.4.1 or later**, Crystal workers
 included: an older engine ignores the task queue and would send SDK steps to Crystal workers.

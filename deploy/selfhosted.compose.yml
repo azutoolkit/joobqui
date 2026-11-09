@@ -1,35 +1,23 @@
-# Licensed self-hosted JoobQUI: docs/how-to/deploy-licensed-self-hosted.md walks through every step.
+# Licensed self-hosted JoobQUI with its own PostgreSQL and Redis: docs/site/quickstart.md walks through it.
 #
-#   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm migrate
+#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/.env       # the only value to choose
+#   echo "JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com" >> deploy/.env    # with the https profile
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
+#   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app   # the one-time setup code
 #
-# Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker), join-worker
-# (a Crystal --worker that joined by token: see docs/site/operate/workers.md),
-# redis (a Redis for trying it out; in production point secrets/selfhosted_redis_url at your own Redis).
-# More instances behind Caddy: set JOOBQUI_SELF_HOSTED_REPLICAS (all state is in Redis and PostgreSQL).
+# Then open the server, enter the setup code and Sign in with JoobQ. The setup page offers the bundled Redis and
+# PostgreSQL (type the PostgreSQL password from deploy/.env); the server applies its migrations itself, generates its
+# own secrets and keeps them, the licence and the connections encrypted in the selfhosted_data volume (/data): back it
+# up with the database. Everything else is set on the console's Settings page; a variable set here would win over it.
+#
+# Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker; set
+# JOOBQUI_SDK_TOKEN in deploy/.env to the token saved in Settings → Security), join-worker (a Crystal --worker that joined
+# by token: see docs/site/operate/workers.md). PostgreSQL and Redis are on an internal network, unreachable from outside.
+# More instances: set JOOBQUI_SELF_HOSTED_REPLICAS once setup is finished (they share /data; all state is in Redis and
+# PostgreSQL).
 name: joobqui-selfhosted
-x-selfhosted: &selfhosted
-  image: ${JOOBQUI_SELF_HOSTED_IMAGE:?Set a versioned licensed self-hosted image}
-  environment:
-    CRYSTAL_ENV: production
-    # All interfaces of the container (Caddy and the workers reach it over the compose network; the host port is loopback).
-    HOST: 0.0.0.0
-    PORT: '4000'
-    DATABASE_URL_FILE: /run/secrets/database_url
-    SESSION_SECRET_FILE: /run/secrets/session_secret
-    REDIS_URL_FILE: /run/secrets/redis_url
-    # No licence key: on first start open the console, choose Sign in with JoobQ and approve the code it shows on the portal
-    # (or set JOOBQUI_ENROLLMENT_TOKEN for an unattended start); the licence is saved in the data volume.
-    # The bearer token every SDK worker and producer sends (at least 32 random characters).
-    JOOBQUI_SDK_TOKEN_FILE: /run/secrets/sdk_token
-    # Only if your jobs have sealed fields: id:key entries, the same on every process that seals or opens them.
-    JOOBQUI_PAYLOAD_KEYS: ${JOOBQUI_PAYLOAD_KEYS:-}
-    # Caddy (deploy/Caddyfile.selfhosted) sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
-    JOOBQUI_CLIENT_IP_HEADER: X-Real-IP
-  secrets: [database_url, session_secret, redis_url, sdk_token]
+x-hardened: &hardened
   read_only: true
-  # The setup wizard's saved settings: the licence from Sign in with JoobQ (the environment above sets the rest).
-  volumes: ['selfhosted_data:/data']
   # Quoted: in a flow sequence the commas would split the options into separate mounts.
   tmpfs: ['/tmp:size=16m,noexec,nosuid']
   cap_drop: [ALL]
@@ -42,8 +30,8 @@ services:
     environment:
       POSTGRES_DB: joobqui
       POSTGRES_USER: joobqui
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password]
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env (openssl rand -hex 24)}
+    networks: [backend]
     volumes: [selfhosted_postgres:/var/lib/postgresql/data]
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U joobqui -d joobqui']
@@ -53,25 +41,38 @@ services:
     restart: unless-stopped
   redis:
     image: redis:7.4.8-alpine
-    profiles: [redis]
     command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
+    networks: [backend]
     volumes: [selfhosted_redis:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
-  migrate:
-    <<: *selfhosted
-    command: [./joobqui, migrate]
-    healthcheck: {disable: true}
-    depends_on:
-      postgres: {condition: service_healthy}
   app:
-    <<: *selfhosted
-    command: [./joobqui]
-    # One host port per replica, on loopback only: Caddy is the way in from outside.
+    <<: *hardened
+    image: ${JOOBQUI_SELF_HOSTED_IMAGE:-ghcr.io/azutoolkit/joobqui-selfhosted:latest}
+    environment:
+      # All interfaces of the container (Caddy and the workers reach it over the compose network; the host port is loopback).
+      HOST: 0.0.0.0
+      PORT: '4000'
+      # What the setup page offers for Redis and PostgreSQL: the services below, without a password (never saved unless
+      # the admin saves the form).
+      JOOBQUI_SETUP_SUGGEST_REDIS_URL: redis://redis:6379
+      JOOBQUI_SETUP_SUGGEST_DATABASE_URL: postgres://joobqui@postgres:5432/joobqui
+      # Caddy (deploy/Caddyfile.selfhosted) sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
+      JOOBQUI_CLIENT_IP_HEADER: X-Real-IP
+    # The setup page's saved settings: the licence, the connections and the secrets the server generated.
+    volumes: ['selfhosted_data:/data']
+    networks: [default, backend]
+    # One host port per replica, on loopback only: Caddy (or your own proxy) is the way in from outside.
     ports: ['127.0.0.1:${JOOBQUI_SELF_HOSTED_PORTS:-4100-4109}:4000']
     deploy:
       replicas: ${JOOBQUI_SELF_HOSTED_REPLICAS:-1}
     depends_on:
-      migrate: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
     restart: unless-stopped
   caddy:
     image: caddy:2.11.2-alpine
@@ -85,51 +86,47 @@ services:
   # An example SDK worker (examples/polyglot-demo/python), as a template for your own: it runs your code in your
   # process and reaches JoobQUI over HTTP(S) with the SDK token. Scale it with --scale worker=N.
   worker:
+    <<: *hardened
     image: python:3.13-alpine
     profiles: [worker]
     working_dir: /src
     volumes: ['../examples/polyglot-demo/python:/src/examples/polyglot-demo/python:ro', '../sdks/python:/src/sdks/python:ro']
     environment:
       JOOBQ_GATEWAY_URL: http://app:4000
-    secrets: [sdk_token]
-    command: [sh, -c, 'JOOBQUI_SDK_TOKEN="$$(cat /run/secrets/sdk_token)" exec python3 -u examples/polyglot-demo/python/app.py']
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    init: true
+      # The token saved in Settings → Security (SDK token): the gateway refuses the worker until both are the same.
+      JOOBQUI_SDK_TOKEN: ${JOOBQUI_SDK_TOKEN:-}
+    command: [python3, -u, examples/polyglot-demo/python/app.py]
     stop_grace_period: 40s
     depends_on:
       app: {condition: service_healthy}
     restart: unless-stopped
   # A Crystal --worker that joined by token (profile join-worker): only the server's address and a join token made in
-  # Settings → Workers (secrets/selfhosted_join_token). It needs no data volume and no database; on another host point
-  # JOOBQUI_URL at the server's public https address.
+  # Settings → Workers (secrets/selfhosted_join_token). It needs no data volume and no database. The server sends it
+  # its Redis connection, so it joins the backend network to reach the redis service; a worker on another host needs a
+  # Redis that both can reach, and JOOBQUI_URL set to the server's public https address.
   join-worker:
-    image: ${JOOBQUI_SELF_HOSTED_IMAGE:?Set a versioned licensed self-hosted image}
+    <<: *hardened
+    image: ${JOOBQUI_SELF_HOSTED_IMAGE:-ghcr.io/azutoolkit/joobqui-selfhosted:latest}
     profiles: [join-worker]
     command: [./joobqui-selfhosted, --worker]
     environment:
-      CRYSTAL_ENV: production
-      # The console's public https address. Not `${JOOBQUI_JOIN_URL:?...}`: Compose interpolates every service, in or
-      # out of a profile, so a required variable here would stop `docker compose up` for everyone. Unset, the worker
-      # fails at start naming this placeholder address.
+      # The server's public https address (a join token never travels over plain HTTP, except to this host itself, which
+      # the app service is not). Not `${JOOBQUI_JOIN_URL:?...}`: Compose
+      # interpolates every service, in or out of a profile, so a required variable here would stop `docker compose up`
+      # for everyone. Unset, the worker fails at start naming this placeholder address.
       JOOBQUI_URL: ${JOOBQUI_JOIN_URL:-https://set-joobqui-join-url.invalid}
       JOOBQUI_JOIN_TOKEN_FILE: /run/secrets/join_token
     secrets: [join_token]
-    read_only: true
-    tmpfs: ['/tmp:size=16m,noexec,nosuid']
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    init: true
-    stop_grace_period: 60s
+    networks: [default, backend]
+    # A --worker has no HTTP listener: the image's health check does not apply.
+    healthcheck: {disable: true}
     restart: unless-stopped
 secrets:
-  postgres_password: {file: ../secrets/selfhosted_postgres_password}
-  database_url: {file: ../secrets/selfhosted_database_url}
-  session_secret: {file: ../secrets/selfhosted_session_secret}
-  redis_url: {file: ../secrets/selfhosted_redis_url}
-  sdk_token: {file: ../secrets/selfhosted_sdk_token}
   join_token: {file: ../secrets/selfhosted_join_token}
+networks:
+  # No route out and no published ports: only the services on it reach PostgreSQL and Redis.
+  backend:
+    internal: true
 volumes:
   selfhosted_data:
   selfhosted_postgres:

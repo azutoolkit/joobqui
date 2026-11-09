@@ -2,6 +2,7 @@
 import { CheckCircle2, CircleAlert, Loader2 } from 'lucide-vue-next'
 import { ApiError } from '~/types/api'
 import type { SetupCheck, SetupInput, SetupStatus } from '~/types/setup'
+import { redisPrefill, withPassword } from '~/utils/setupPrefill'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Set up · JoobQ Console' })
@@ -19,6 +20,8 @@ const publicUrl = ref('')
 const redisMode = ref<'host' | 'url'>('host')
 const redis = reactive({ url: '', host: '', port: 6379, user: '', password: '', tls: false, tls_verify: true })
 const databaseUrl = ref('')
+// Added to a PostgreSQL URL that names a user but no password (a suggested address has none).
+const databasePassword = ref('')
 const checks = ref<{ redis: SetupCheck; database: SetupCheck } | null>(null)
 const restarting = ref(false)
 
@@ -75,6 +78,21 @@ function watchConnect() {
 }
 onBeforeUnmount(() => { if (statusPoll) clearInterval(statusPoll) })
 
+// Fills the empty connection fields once from what the server suggests (a Compose file names its own services).
+let prefilled = false
+watch(status, (current) => {
+  const suggested = current?.suggested
+  if (prefilled || !suggested) return
+  prefilled = true
+  const r = redisPrefill(suggested.redis_url)
+  if (r && !redis.url && !redis.host) {
+    if (r.mode === 'host') Object.assign(redis, { host: r.host, port: r.port, user: r.user })
+    else redis.url = r.url
+    redisMode.value = r.mode
+  }
+  if (suggested.database_url && !databaseUrl.value) databaseUrl.value = suggested.database_url
+})
+
 const locked = (name: string) => status.value?.locked.includes(name) ?? false
 const redisLocked = computed(() => ['REDIS_URL', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_PASS'].some(locked))
 
@@ -111,7 +129,7 @@ function input(): SetupInput {
   const r = redisMode.value === 'url'
     ? { url: redis.url.trim(), tls_verify: redis.tls_verify }
     : { host: redis.host.trim(), port: Number(redis.port) || 6379, user: redis.user.trim() || undefined, password: redis.password || undefined, tls: redis.tls, tls_verify: redis.tls_verify }
-  return { public_url: status.value?.connected?.origin ?? publicUrl.value.trim(), redis: r, database_url: databaseUrl.value.trim() }
+  return { public_url: status.value?.connected?.origin ?? publicUrl.value.trim(), redis: r, database_url: withPassword(databaseUrl.value.trim(), databasePassword.value) }
 }
 
 async function test() {
@@ -271,6 +289,10 @@ async function waitForServer() {
             <Label for="database-url">PostgreSQL URL</Label>
             <Input id="database-url" v-model="databaseUrl" :disabled="locked('DATABASE_URL')" placeholder="postgres://joobq:password@postgres:5432/joobq" autocomplete="off" />
             <p class="text-xs text-muted-foreground">{{ locked('DATABASE_URL') ? 'Set by the server\'s environment.' : 'The database must exist; the server creates its tables.' }}</p>
+            <template v-if="!locked('DATABASE_URL')">
+              <Label for="database-password" class="mt-1">Password (if it is not in the URL)</Label>
+              <Input id="database-password" v-model="databasePassword" type="password" autocomplete="new-password" />
+            </template>
             <p v-if="fieldErrors.database_url" class="text-xs text-danger">{{ fieldErrors.database_url }}</p>
           </section>
 

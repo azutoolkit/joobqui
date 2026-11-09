@@ -177,6 +177,71 @@ services:
       - stripe_webhook_secret
 ```
 
+### Rate limits in front of the public connect routes
+
+The routes self-hosted servers call before they have any credentials are public: `POST /v1/licensing/device/authorize`
+and `POST /v1/licensing/device/token` (Sign in with JoobQ) and `POST /v1/licensing/enroll` (enrollment tokens). The
+portal limits them itself (OPERATIONS.md, "Connecting servers, copy signals and limits"): per caller only when
+`JOOBQUI_CLIENT_IP_HEADER` names the caller, otherwise only with global buckets, which a flood can spend. Set
+`JOOBQUI_CLIENT_IP_HEADER` to the header your proxy sets, and also limit these routes per address at the proxy, so a
+flood is refused before it reaches the portal. A server polls `device/token` at the interval the portal gives it
+(and slower after `slow_down`) for at most 10 minutes, so per-address limits of the order below leave room for many
+servers behind one NAT. With nginx:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=joobq_connect:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=joobq_enroll:10m rate=10r/m;
+
+server {
+  # ... TLS, proxy_pass to the portal for everything else ...
+  location ~ ^/v1/licensing/device/(authorize|token)$ {
+    limit_req zone=joobq_connect burst=30 nodelay;
+    limit_req_status 429;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_pass http://control-plane:4000;
+  }
+  location = /v1/licensing/enroll {
+    limit_req zone=joobq_enroll burst=10 nodelay;
+    limit_req_status 429;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_pass http://control-plane:4000;
+  }
+}
+```
+
+Caddy has no rate limiter of its own; with the `caddy-ratelimit` plugin (github.com/mholt/caddy-ratelimit) built in:
+
+```caddyfile
+app.joobq.io {
+  rate_limit {
+    zone connect {
+      match {
+        path /v1/licensing/device/authorize /v1/licensing/device/token
+      }
+      key {remote_host}
+      events 60
+      window 2m
+    }
+    zone enroll {
+      match {
+        path /v1/licensing/enroll
+      }
+      key {remote_host}
+      events 10
+      window 1m
+    }
+  }
+  reverse_proxy control-plane:4000 {
+    header_up X-Real-IP {remote_host}
+  }
+}
+```
+
+A self-hosted server that gets a `429` while it polls `device/token` keeps polling, slower (the portal's own
+`rate_limited` counts as `slow_down`; a proxy's answer, which has no JSON body, as "portal unavailable", which doubles the
+interval up to its maximum), so these limits do not fail a connect that is being approved. A `429` on `authorize` or
+`enroll` is shown to the admin as "The JoobQ portal could not be reached"; they try again.
+
 ### Option B: Fly.io
 
 1. Create a Fly app and attach a managed Postgres cluster:

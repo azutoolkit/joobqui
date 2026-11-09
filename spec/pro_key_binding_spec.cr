@@ -70,7 +70,7 @@ describe JoobQUI::Licensing::ProKeyBinding do
     PKB::L::ProKeyBinding.refusal(claims, fx.settings).should eq("it names no deployment")
   end
 
-  it "binds nothing to a licence whose ids are not signed (the older SAAS_* mode, an unverifiable licence key)" do
+  it "binds nothing to a licence whose ids are not signed (a licence it cannot verify)" do
     fx = PKB::Fixture.new
     paid = fx.pro
     legacy = PKB::L::Settings.new("https://issuer.example", "https://q.example", fx.org, fx.dep, "a" * 64)

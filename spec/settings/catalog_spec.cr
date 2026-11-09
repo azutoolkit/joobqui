@@ -53,6 +53,20 @@ private def entry(name : String) : JoobQUI::Settings::Entry
 end
 
 describe JoobQUI::Settings::Catalog do
+  it "is committed for the documentation as joobqui-selfhosted settings:catalog --json prints it" do
+    path = File.expand_path("../../#{Catalog::DOCUMENT_PATH}", __DIR__)
+    fresh = Catalog.document
+    if ENV["UPDATE_SETTINGS_CATALOG"]? == "1"
+      File.write(path, fresh)
+    end
+    unless File.exists?(path) && File.read(path) == fresh
+      fail "#{Catalog::DOCUMENT_PATH} is stale: run UPDATE_SETTINGS_CATALOG=1 crystal spec spec/settings/catalog_spec.cr (or joobqui-selfhosted settings:catalog --json > #{Catalog::DOCUMENT_PATH})"
+    end
+    document = JSON.parse(fresh)
+    document["settings"].as_a.map(&.["name"].as_s).should eq(Catalog::ENTRIES.map(&.name))
+    document["settings"].as_a.select(&.["worker"].as_bool).map(&.["name"].as_s).should eq(Catalog::ENTRIES.map(&.name) & Catalog.worker_names)
+  end
+
   it "knows every name read in src/: catalogued, or exempt with a reason" do
     missing = names_read_in_src.reject { |name| Catalog[name]? || Catalog.exempt?(name) }
     missing.sort.should eq([] of String)

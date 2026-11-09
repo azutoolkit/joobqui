@@ -1,6 +1,6 @@
 // Writes the generated pages of the documentation site from the repository's own sources:
 //   site/snippets/*.md            tabbed code samples, one per group of docs/snippets.yml (regions of the conformance workers)
-//   site/reference/configuration.md   from deploy/selfhosted.env.example and docs/reference-data.yml
+//   site/reference/configuration.md   from docs/reference-data/settings.json, deploy/selfhosted.env.example and docs/reference-data.yml
 //   site/reference/rest-api.md         from spec/golden/openapi.json
 //   site/reference/cli.md              from src/cli/self_hosted_cli.cr and docs/reference-data.yml
 //   site/reference/errors.md           from frontend/docs/api-contract.md and src/handlers/licensed_gate.cr
@@ -49,20 +49,39 @@ function writeSnippets() {
 }
 
 // --- Configuration ------------------------------------------------------------------------------------------------------
+const APPLIES = { live: 'within seconds', restart: 'at the next restart' };
+const STORED = { file: 'the data volume', database: 'PostgreSQL', none: 'shown only' };
+
 function writeConfiguration() {
   // config_site_hidden: variables of the example file that the public site leaves out (docs/reference-data.yml says why).
   const hidden = new Set(S.referenceData().config_site_hidden || []);
+  const catalog = S.settingsCatalog();
+  const catalogued = new Set(catalog.settings.map((s) => s.name));
   const rows = S.envFile('deploy/selfhosted.env.example')
-    .map((r) => ({ ...r, vars: r.vars.filter((v) => !hidden.has(v.name)) }))
+    .map((r) => ({ ...r, vars: r.vars.filter((v) => !hidden.has(v.name) && !catalogued.has(v.name)) }))
     .filter((r) => r.vars.length);
   const extra = S.referenceData().config_extra;
   const sections = [...new Set(rows.map((r) => r.section))];
-  let text = `---\ntitle: Configuration\noutline: [2, 2]\n---\n${GENERATED('deploy/selfhosted.env.example and docs/reference-data.yml')}`;
-  text += `# Configuration\n\nThe environment variables of a self-hosted JoobQUI server. The descriptions are the comments of \`selfhosted.env.example\`, the file of the deployment bundle to copy when you deploy. A variable written without \`#\` there is one you are expected to set; the others show their default or an example.\n\n`;
-  text += `Most of them can also be changed by an admin on the console's **Settings** page, which saves them on the data volume (the connections and the public address) or in PostgreSQL (the rest). A variable set in the environment always wins and shows there as set by the environment; see [Settings in the console](/operate/configuration).\n\n`;
-  text += `Secrets can also be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
+  let text = `---\ntitle: Configuration\noutline: [2, 2]\n---\n${GENERATED('docs/reference-data/settings.json (the settings catalogue), deploy/selfhosted.env.example and docs/reference-data.yml')}`;
+  text += `# Configuration\n\nA self-hosted JoobQUI server needs no environment variables. Started with a volume at \`/data\`, it serves a setup page that connects its licence, asks for Redis and PostgreSQL and generates its own secrets; after that an admin changes the settings below on the console's **Settings** page. See [Settings in the console](/operate/configuration).\n\n`;
+  text += `Each setting is also an environment variable of the same name. One set in the environment always wins over the saved value and shows on the Settings page as set by the environment (locked). Secrets can be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
+  text += `In the tables, **Applies** says when a change takes effect, **Saved in** where the console keeps it, and a setting marked *sent to joined workers* reaches \`--worker\` processes that joined with a token (see [Workers](/operate/workers)).\n\n`;
+  for (const group of catalog.groups) {
+    const settings = catalog.settings.filter((s) => s.group === group.id && !hidden.has(s.name));
+    if (!settings.length) continue;
+    text += `## Settings → ${S.md(group.label)}\n\n| Variable | Default | Applies | Saved in | What it does |\n|---|---|---|---|---|\n`;
+    for (const s of settings) {
+      const notes = [s.secret ? 'secret: never shown again once saved' : null, s.worker ? 'sent to joined workers' : null].filter(Boolean);
+      const name = `\`${s.name}\`<br>${S.cell(s.label)}`;
+      const def = s.default ? `\`${s.default}\`` : '';
+      const help = s.help + (notes.length ? ` (${notes.join('; ')})` : '');
+      text += `| ${name} | ${S.cell(def)} | ${APPLIES[s.apply]} | ${STORED[s.store]} | ${S.cell(help)} |\n`;
+    }
+    text += '\n';
+  }
+  text += `## Environment only\n\nThese are read from the environment only: the console does not offer them. The descriptions are the comments of \`selfhosted.env.example\`, the file of the deployment bundle; each line shows the default or an example.\n\n`;
   for (const section of sections) {
-    text += `## ${S.md(section)}\n\n| Variable | In the example file | What it does |\n|---|---|---|\n`;
+    text += `### ${S.md(section)}\n\n| Variable | In the example file | What it does |\n|---|---|---|\n`;
     for (const r of rows.filter((x) => x.section === section)) {
       const names = r.vars.map((v) => `\`${v.name}\``).join('<br>');
       const values = r.vars.map((v) => (v.value ? `\`${v.value.length > 60 ? v.value.slice(0, 57) + '...' : v.value}\`` : '(empty)') + (v.set ? ' (set it)' : '')).join('<br>');

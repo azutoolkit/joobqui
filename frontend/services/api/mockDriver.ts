@@ -19,6 +19,9 @@ import { MockSettings } from '~/mock/settings'
 import { MockWorkerJoin } from '~/mock/workerJoin'
 import type { JoobqApi } from './contract'
 
+// What the Compose file's server suggests to its wizard (no password).
+const MOCK_SUGGESTED = { redis_url: 'redis://redis:6379', database_url: 'postgres://joobqui@postgres:5432/joobqui' }
+
 export interface MockOptions {
   seed?: number
   /** Simulated round-trip time range in ms. */
@@ -109,11 +112,11 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     },
     // The mock server is always set up; the wizard can still be tried at /setup (any 12-character code is right).
     setup: {
-      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null })),
+      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null, suggested: setupVerified ? MOCK_SUGGESTED : null })),
       verifyCode: (code) => read(() => {
         if (code.replace(/[^A-Za-z0-9]/g, '').length !== 12) throw new ApiError('invalid_setup_code', 'That is not the setup code. It is printed in the server\'s log, and changes on every restart.', 422)
         setupVerified = true
-        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null }
+        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null, suggested: MOCK_SUGGESTED }
       }),
       test: (connections) => read(() => ({
         redis: connections.redis.url || connections.redis.host ? { ok: true, message: 'Connected to Redis 7.4.1.' } : { ok: false, message: 'Enter the Redis host or URL.' },

@@ -22,6 +22,11 @@ module JoobQUI::Bootstrap
     # The names the wizard writes; a name the operator already set in the environment is shown locked and not saved.
     WIZARD_NAMES = %w[JOOBQUI_PUBLIC_URL DATABASE_URL] + ConnectionCheck::REDIS_NAMES
 
+    # Addresses the wizard offers in its fields (an operator's hint, such as a Compose file's service names): never
+    # saved by themselves, and shown without a password.
+    SUGGEST_REDIS_ENV    = "JOOBQUI_SETUP_SUGGEST_REDIS_URL"
+    SUGGEST_DATABASE_ENV = "JOOBQUI_SETUP_SUGGEST_DATABASE_URL"
+
     # The console's policy (the Nuxt build needs inline scripts), without framing.
     CONSOLE_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
 
@@ -392,7 +397,28 @@ module JoobQUI::Bootstrap
         connected:           verified ? connected.try { |c| {organization_id: c.organization_id, organization_name: c.organization_name, tier: c.tier, origin: c.origin} } : nil,
         connect:             verified ? connect_state : nil,
         enrollment_error:    verified ? @enrollment_problem : nil,
+        suggested:           verified ? suggested : nil,
       }
+    end
+
+    # What the wizard prefills (`SUGGEST_REDIS_ENV`, `SUGGEST_DATABASE_ENV`), each nil when unset, not a URL of its kind
+    # or set by the environment already (the console then shows the field locked: the same names as there). A password in the URL is dropped: the admin
+    # types it.
+    def suggested : NamedTuple(redis_url: String?, database_url: String?)
+      redis = %w[REDIS_URL REDIS_HOST REDIS_PORT REDIS_PASS].any? { |name| Bootstrap.set?(@env, name) } ? nil : SetupServer.suggestion(@env[SUGGEST_REDIS_ENV]?, %w[redis rediss])
+      database = Bootstrap.set?(@env, "DATABASE_URL") ? nil : SetupServer.suggestion(@env[SUGGEST_DATABASE_ENV]?, %w[postgres postgresql])
+      {redis_url: redis, database_url: database}
+    end
+
+    # *raw* as a URL of one of *schemes* with a host, without its password, query or fragment; nil otherwise.
+    def self.suggestion(raw : String?, schemes : Array(String)) : String?
+      text = raw.try(&.strip.presence) || return nil
+      uri = URI.parse(text) rescue return nil
+      return nil unless uri.scheme.try(&.downcase).in?(schemes) && uri.host.presence
+      uri.password = nil
+      uri.query = nil
+      uri.fragment = nil
+      uri.to_s
     end
 
     # False in a container whose data directory is not on a lasting mount of its own: in the container's writable

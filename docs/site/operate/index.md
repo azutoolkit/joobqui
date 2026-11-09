@@ -8,23 +8,25 @@ beside it. The [Quickstart](/quickstart) runs it with Docker Compose; every vari
 
 ## The Compose deployment
 
-The deployment bundle's `selfhosted.compose.yml`, the file the [Quickstart](/quickstart) runs:
+The deployment bundle's `selfhosted.compose.yml`, the file the [Quickstart](/quickstart) runs. Its only input is
+`POSTGRES_PASSWORD` (in `deploy/.env`); the server is given nothing but its `/data` volume and the addresses its setup
+page offers.
 
 ```mermaid
 flowchart TB
   people["People and SDK workers"] -- "HTTPS :443" --> caddy["caddy · profile https<br/>Let's Encrypt certificate<br/>round robin, checks /joobq/health/check"]
-  caddy -- ":4000" --> app["app × JOOBQUI_SELF_HOSTED_REPLICAS<br/>./joobqui · read-only, no capabilities"]
-  migrate["migrate<br/>./joobqui migrate, then exits"] -- "completed" --> app
-  migrate --> postgres
+  caddy -- ":4000" --> app["app × JOOBQUI_SELF_HOSTED_REPLICAS<br/>./joobqui · read-only, no capabilities<br/>migrates at start"]
   app --> postgres[("postgres 17<br/>volume selfhosted_postgres")]
-  app --> redis[("redis 7.4 · profile redis<br/>appendonly, noeviction")]
+  app --> redis[("redis 7.4<br/>appendonly, noeviction")]
   worker["worker · profile worker<br/>example Python SDK worker"] -- "http://app:4000 · SDK token" --> app
-  secrets[/"Docker secrets: database_url, session_secret,<br/>redis_url, sdk_token"/] -.-> app
-  data[("volume selfhosted_data at /data<br/>licence and generated secrets")] -.-> app
+  joinworker["join-worker · profile join-worker<br/>./joobqui --worker with a join token"] -- "HTTPS · join token" --> caddy
+  joinworker --> redis
+  data[("volume selfhosted_data at /data<br/>licence, connections, generated secrets")] -.-> app
 ```
 
-<p class="diagram-caption">The services of the Compose file. Without the <code>redis</code> profile, point
-<code>REDIS_URL</code> at your own Redis; without <code>https</code>, put your own proxy in front of the app ports.</p>
+<p class="diagram-caption">The services of the Compose file. PostgreSQL and Redis are on an internal network that only
+the server and the join worker reach. Without <code>https</code>, put your own TLS proxy in front of the app ports
+(loopback 4100 to 4109).</p>
 
 ## First start: the setup page
 
@@ -41,33 +43,33 @@ docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-self
 3. Enter the public address (`https://...`) and choose **Sign in with JoobQ**: the page shows a short code. An admin of
    an organization with a paid self-hosted licence approves it at app.joobq.io (**Open JoobQ**). The server fetches its
    licence itself; no key is copied or pasted. Only approve a code your own server shows you.
-4. Enter Redis and PostgreSQL (**Test** checks them), then **Save and start**. The server saves everything encrypted in
+4. Enter Redis and PostgreSQL (**Test connections** checks them), then **Save and start**. Under the Compose file
+   both are filled in already (`JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL`, never with a
+   password): type the PostgreSQL password. The server saves everything encrypted in
    `/data/joobqui.conf` (with its key `joobqui.key` beside it, or `JOOBQUI_BOOTSTRAP_KEY`), generates `SESSION_SECRET`,
    `JOOBQUI_SECRETS_KEY` and `JOOBQUI_PAYLOAD_KEYS` itself, and restarts into the console.
 
 Afterwards an admin changes the settings on the console's **Settings** page (see
 [Settings in the console](./configuration.md)). Environment variables still work and always win over saved values: the
-page shows them as set by the environment. A server configured entirely by its environment (as
-the Compose deployment is) still opens the setup page once, only to connect; with `JOOBQUI_ENROLLMENT_TOKEN` it connects
+page shows them as set by the environment. A server configured entirely by its environment still opens the setup page
+once, only to connect; with `JOOBQUI_ENROLLMENT_TOKEN` it connects
 itself and shows no setup page at all (see [Licence and Pro key](./licence.md)). `JOOBQUI_SETUP=off` skips the setup page;
 a server without a licence then refuses to start and says how to connect it.
 
 ## What it needs
 
-The setup page saves the connections and generates the secrets. To manage them yourself, set them in the environment
-(the Compose deployment does):
-
-| Setting | Why |
+| What | Why |
 |---|---|
-| `DATABASE_URL` | PostgreSQL: accounts, API tokens, the audit log, notification channels. The database must exist; tables and migrations are applied at start (and by every command-line task). |
-| `SESSION_SECRET` | Signs and encrypts the session cookies. With `CRYSTAL_ENV=production` the server refuses to start unless it is at least 32 characters and not one character repeated (`openssl rand -hex 32`). Changing it signs everybody out. |
-| `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS`) | JoobQ's data, the live stream, session revocations, throttles, leases, schedule state. Redis 6.2 or newer; no Sentinel or Cluster. Over TLS (`rediss://`) the certificate chain is checked, not the server name. |
-| A volume at `/data` (`JOOBQUI_DATA_DIR`) | The settings the setup page saves, encrypted: the licence from **Sign in with JoobQ** and the secrets the server generates. Back it up with the database. See [Licence and Pro key](./licence.md). |
-| `JOOBQUI_SDK_TOKEN` (or `_FILE`) | The bearer token every SDK worker and producer sends. Without it the gateway answers `503 sdk_token_not_configured`. In production a token shorter than 32 characters stops the start. |
-| `CRYSTAL_ENV=production` | Loads `config/joobq.production.yml`, adds HSTS and turns on the start-up checks. Set it on every real deployment. |
+| A volume at `/data` (`JOOBQUI_DATA_DIR`) | The settings the setup page saves, encrypted: the licence from **Sign in with JoobQ**, the connections, the public address and the secrets the server generates. Back it up with the database. See [Upgrading and backups](./upgrading.md#backups). |
+| PostgreSQL | Accounts, API tokens, the audit log, notification channels and the console's settings. The database must exist; tables and migrations are applied at start (and by every command-line task). Entered on the setup page. |
+| Redis 6.2 or newer | JoobQ's data, the live stream, session revocations, throttles, leases, schedule state. No Sentinel or Cluster; over TLS (`rediss://`) the certificate chain is checked, not the server name. Entered on the setup page. |
 
-Every other variable is in [Configuration](/reference/configuration). Secrets can be files: `NAME_FILE=/run/secrets/name`
-works for `DATABASE_URL`, `SESSION_SECRET`, `REDIS_URL` and `JOOBQUI_SDK_TOKEN`.
+Everything else is set on the console's **Settings** page ([Settings in the console](./configuration.md)), among it the
+**SDK gateway token** (Settings → Security) that every SDK worker and producer sends: until it is set the gateway
+answers `503 sdk_token_not_configured`. Each setting is also an environment variable that, when set, wins over the
+saved value: see [Configuration](/reference/configuration). The image sets `CRYSTAL_ENV=production` (the production
+start-up checks, HSTS). Secrets can be files: `NAME_FILE=/run/secrets/name` works for `DATABASE_URL`, `SESSION_SECRET`,
+`REDIS_URL` and `JOOBQUI_SDK_TOKEN`.
 
 ## Start, check, stop
 
@@ -85,8 +87,10 @@ takes over at once, and exits with status 3 when a step failed or ran out of tim
 
 ## First admin and users
 
-Sign-up is closed by default (`JOOBQUI_SIGNUP=closed`). Make the first account from the command line, with the same
-environment as the server; the first account is an admin:
+Members of the organization the server is connected to sign in with **Sign in with JoobQ**, with their portal role; no
+account has to be made for them. Local accounts work beside it. Sign-up is closed by default (`JOOBQUI_SIGNUP=closed`):
+make the first local account from the command line, with the same environment as the server; the first account is an
+admin:
 
 ```sh
 ./joobqui accounts:create admin@example.com admin            # password from JOOBQUI_ACCOUNT_PASSWORD, or asked twice

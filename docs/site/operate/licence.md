@@ -29,9 +29,11 @@ Every connect is mailed to all admins of the organization; if one is not yours, 
 The browser does not need to reach the server for this, only the server needs to reach app.joobq.io. The code expires
 after 10 minutes; **Get a new code** starts again.
 
-**To disconnect** a server: `./joobqui disconnect --yes` disables it on the portal and removes its licence (or an admin
-disables it on the licensing page). If the portal no longer accepts the server's credentials (it was disabled or
-replaced already), `--force` removes the licence from the server anyway.
+**To disconnect** a server: `./joobqui disconnect --yes` (or **Disconnect** on the Licence card) disables it on the
+portal and removes its licence; an admin of the organization can also disable it on the portal's licensing page. If the
+portal no longer accepts the server's credentials (it was disabled or replaced already), `--force` removes the licence
+from the server anyway. A refusal for the server's clock is different: the message says how far off the clock is; fix
+the host's time (NTP) and run it again (see [Troubleshooting](/troubleshooting/#disconnect-says-the-clock-is-off)).
 
 **From the console**, once the server runs: the **Licence** card on the **Settings** page shows the organization, tier
 and last check-in, and has **Reconnect** (the same short code, for a server whose licence was disconnected or must be
@@ -52,12 +54,11 @@ server is connected (it is spent anyway). A token that does not work stops the s
 
 The server checks in with the portal every 15 minutes to renew the licence; `./joobqui license:refresh` checks in now
 (and is audited as `license.refresh`). If the portal cannot be reached, a paid period is not ended for up to 7 days after
-the last successful check-in. To disconnect a server, an admin of the organization disables it on the portal's
-licensing page.
+the last successful check-in.
 
 **Back up `/data` with the database.** It holds the licence and the secrets the server generated (two-factor secrets,
 notification-channel secrets, payload sealing keys). If it is lost, start the server and connect it again to get a
-licence; the generated secrets cannot be recovered.
+licence; the generated secrets cannot be recovered (see [Upgrading and backups](./upgrading.md)).
 
 **When it lapses**, the console's operations routes of `/api/v1` (not sign-in, accounts, tokens, `/api/v1/license`,
 `/api/v1/capabilities` or `/api/v1/openapi.json`) and `/metrics` answer `402 paid_license_required`. **The SDK gateway
@@ -70,16 +71,17 @@ A licensed deployment gets its paid Pro key when it checks in, and the server us
 only for the deployment and organization it was issued to**: a key from another organization, or another deployment's
 paid key, is ignored and the server logs a line.
 
-- **`joobqui-selfhosted --worker` processes** get the key from the web process, which keeps the current one in Redis;
-  they look for it every minute until they have one, then every 15 minutes. Run workers with the same `/data` volume
-  and environment as the web process: without the saved licence a worker runs Core only.
+- **`joobqui-selfhosted --worker` processes** get the key from the web process. A worker that joined with a token
+  (Settings → Workers) gets it, with the licence, in the bundle it fetches every minute; a worker that shares the web
+  process's `/data` volume reads it from Redis, every minute until it has one, then every 15 minutes. A worker with
+  neither runs Core only. See [Workers](./workers.md#crystal-workers).
 - **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
   which in practice means your organization's trial key. You rarely need it: the paid key arrives by itself.
 
 **A new deployment has Pro from its first start**: when the server has no Pro key yet, it checks in with the portal
 before it starts its Pro features (it waits up to 10 seconds; when the portal answers later the web process starts
 without Pro until it is restarted, while workers pick the key up by themselves). If Pro is bought after the server started, restart the
-web process once; `--worker` processes pick the paid key up by themselves within a minute. A trial key set by hand is
+web process once; `--worker` processes pick the paid key up by themselves (within a minute or two). A trial key set by hand is
 read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
 <Screenshot name="settings" alt="The console's Settings page: the appearance setting, the connection, and the server versions and the capabilities the console read from GET /api/v1/capabilities." caption="Settings shows the capabilities the console read from GET /api/v1/capabilities; the Pro pages appear only when they are on (mock data)." />

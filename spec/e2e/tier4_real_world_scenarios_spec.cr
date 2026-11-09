@@ -28,7 +28,7 @@ describe "Tier 4: Real-World Application Scenarios E2E Suite" do
       token = cp.register_deployment(org_id, dep_id, origin)
       token.raw_token.should start_with("jq_lic_")
 
-      # 3. Customer embeds token in /app/config/license.key (or sets JOOBQUI_LICENSE)
+      # 3. The server saves the licence it collected when it connected (no licence variable is read any more)
       verifier = E2E::MockDeploymentVerifier.new
       verifier.configure_from_token(token, src: "embedded")
       verifier.source.should eq("embedded")

@@ -16,7 +16,7 @@ module JoobQUI
         invites:create [DAYS] [--role ROLE]            print a one-use sign-up invite code, valid for DAYS (1 to 365, default 7);
                                                        the account made with it gets ROLE (default viewer)
         license:status                                 inspect the active self-hosted license tier, seat usage and expiration
-        license:refresh                                perform an immediate heartbeat to the Control Plane and persist the renewed license
+        license:refresh                                check in with the JoobQ licence portal now and keep the renewed licence
         sdk:openapi [OUTPUT_PATH]                      export the Polyglot SDK Gateway OpenAPI 3.1 spec (default openapi/joobq-sdk.openapi.json)
         sdk:generate [--lang LANG]                     render the 8 thin polyglot SDKs from Crinja templates (templates/sdks -> sdks/)
       TEXT

@@ -20,6 +20,11 @@ export interface SetupStatus {
   connect?: SetupConnect | null
   /** Why connecting with JOOBQUI_ENROLLMENT_TOKEN failed at start-up, or null. */
   enrollment_error?: string | null
+  /**
+   * Addresses to prefill (JOOBQUI_SETUP_SUGGEST_REDIS_URL, JOOBQUI_SETUP_SUGGEST_DATABASE_URL), never with a password;
+   * null before the setup code was entered, and each null when not suggested or set by the environment.
+   */
+  suggested?: { redis_url: string | null; database_url: string | null } | null
 }
 
 /**
