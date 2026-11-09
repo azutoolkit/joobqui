@@ -1,5 +1,22 @@
 module JoobQUI
   class EmailService < BaseService
+    # Where the links in a message point: the public website, the licence portal (billing), the address for
+    # questions, and this server's own console (only when its public address is known).
+    WEBSITE = "https://www.joobq.io"
+    PORTAL  = "https://app.joobq.io/ui/"
+    CONTACT = "mailto:sales@joobq.io"
+
+    # This server's console, from its public address (`AccountRecovery.public_url`), when that is an http(s) URL.
+    def self.console_url : String?
+      origin = AccountRecovery.public_url
+      return nil unless origin
+      uri = URI.parse(origin)
+      return nil unless uri.scheme.in?("https", "http") && uri.host.presence
+      "#{origin}/ui/"
+    rescue URI::Error
+      nil
+    end
+
     # Read for every message (`Settings::Live`: a change saved in the console applies without a restart).
     def self.smtp_host : String
       setting("SMTP_HOST") || "smtp.example.com"
@@ -70,7 +87,7 @@ module JoobQUI
     end
 
     def send_subscription_confirmation_email(email : String, username : String, plan : String) : Hash(String, String | Bool)
-      deliver_campaign("send_subscription_confirmation_email", email, "subscription", "JoobQ #{plan.capitalize} Plan - Subscription Confirmed", "Subscription confirmation email") do
+      deliver_campaign("send_subscription_confirmation_email", email, "subscription", "JoobQ #{HTML.escape(plan.capitalize)} Plan - Subscription Confirmed", "Subscription confirmation email") do
         build_subscription_body(username, plan)
       end
     end
@@ -131,20 +148,32 @@ module JoobQUI
         </div>
 
         <div style="padding: 30px 0;">
-          <p>Hi #{username},</p>
+          <p>Hi #{HTML.escape(username)},</p>
       #{yield}
         </div>
 
         <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
           <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="https://joobq.io/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.io/privacy" style="color: #999;">Privacy</a></p>
+          <p><a href="#{WEBSITE}/terms" style="color: #999;">Terms</a> &middot; <a href="#{WEBSITE}/privacy" style="color: #999;">Privacy</a></p>
         </div>
       </body>
       </html>
       HTML
     end
 
-    private def build_welcome_body(username : String) : String
+    private def console_item : String
+      url = EmailService.console_url
+      url ? %(<li><a href="#{HTML.escape(url)}" style="color: #696cff;">Open the console</a></li>) : ""
+    end
+
+    private def console_button : String
+      url = EmailService.console_url
+      return "" unless url
+      %(<div style="text-align: center; padding: 20px 0;"><a href="#{HTML.escape(url)}" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">Open the console</a></div>)
+    end
+
+    # :nodoc: public only so the specs can check their links.
+    def build_welcome_body(username : String) : String
       render_layout("Welcome to JoobQ", username) do
         <<-HTML
           <p>Welcome to JoobQ! Your account has been created and you're ready to start monitoring your background job queues.</p>
@@ -152,26 +181,26 @@ module JoobQUI
           <h3 style="color: #696cff;">Getting Started</h3>
           <ol style="line-height: 1.8;">
             <li><strong>Connect your Redis instance</strong> - Configure your JoobQ workers to point to your Redis server</li>
-            <li><strong>View your Dashboard</strong> - Monitor queue health, job throughput, and error rates in real-time</li>
+            <li><strong>Use the console</strong> - Monitor queue health, job throughput, and error rates in real-time</li>
             <li><strong>Explore Queue Analytics</strong> - Drill into per-queue percentile latency (p50, p95, p99)</li>
             <li><strong>Set Up Alerts</strong> - Configure threshold alerts for error rates, queue depth, and latency</li>
           </ol>
 
           <h3 style="color: #696cff;">Helpful Links</h3>
           <ul style="line-height: 1.8;">
-            <li><a href="https://joobq.io/dashboard" style="color: #696cff;">Dashboard</a></li>
-            <li><a href="https://joobq.io/onboarding" style="color: #696cff;">Onboarding Checklist</a></li>
-            <li><a href="https://joobq.io/pricing" style="color: #696cff;">View Plans</a></li>
+            #{console_item}
+            <li><a href="#{WEBSITE}/docs/quickstart.html" style="color: #696cff;">Quickstart</a></li>
+            <li><a href="#{WEBSITE}/#pricing" style="color: #696cff;">View Plans</a></li>
           </ul>
 
-          <p>If you have any questions or feedback, don't hesitate to reach out through the <a href="https://joobq.io/feedback" style="color: #696cff;">feedback form</a>.</p>
+          <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="color: #696cff;">sales@joobq.io</a>.</p>
 
           <p>Happy monitoring!<br>The JoobQ Team</p>
         HTML
       end
     end
 
-    private def build_beta_invite_body(username : String) : String
+    def build_beta_invite_body(username : String) : String
       render_layout("You're In! JoobQ Beta", username) do
         <<-HTML
           <p>You've been invited to the <strong>JoobQ Beta Program</strong>. You now have full access to all Pro features for 30 days at no cost.</p>
@@ -186,30 +215,27 @@ module JoobQUI
           </ul>
 
           <h3 style="color: #696cff;">We Want Your Feedback</h3>
-          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features through our <a href="https://joobq.io/feedback" style="color: #696cff;">feedback form</a>.</p>
+          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features by writing to <a href="#{CONTACT}" style="color: #696cff;">sales@joobq.io</a>.</p>
 
-          <div style="text-align: center; padding: 20px 0;">
-            <a href="https://joobq.io/dashboard" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">Open Dashboard</a>
-          </div>
-
+          #{console_button}
           <p>Thank you for being an early adopter!<br>The JoobQ Team</p>
         HTML
       end
     end
 
-    private def build_subscription_body(username : String, plan : String) : String
+    def build_subscription_body(username : String, plan : String) : String
       render_layout("Subscription Confirmed", username) do
         <<-HTML
-          <p>Your <strong>JoobQ #{plan.capitalize}</strong> subscription is now active. You have full access to all #{plan.capitalize} plan features.</p>
+          <p>Your <strong>JoobQ #{HTML.escape(plan.capitalize)}</strong> subscription is now active. You have full access to all #{HTML.escape(plan.capitalize)} plan features.</p>
 
           <h3 style="color: #696cff;">Your Plan</h3>
           <div style="background: #f8f9fa; border-radius: 8px; padding: 20px; margin: 15px 0;">
-            <p style="margin: 0; font-size: 18px; font-weight: bold; color: #696cff;">JoobQ #{plan.capitalize}</p>
+            <p style="margin: 0; font-size: 18px; font-weight: bold; color: #696cff;">JoobQ #{HTML.escape(plan.capitalize)}</p>
             <p style="margin: 5px 0 0;">All Pro features included</p>
           </div>
 
           <h3 style="color: #696cff;">Manage Your Subscription</h3>
-          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="https://joobq.io/pricing/portal" style="color: #696cff;">billing portal</a>.</p>
+          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="#{PORTAL}" style="color: #696cff;">licence portal</a>.</p>
 
           <p>Thank you for choosing JoobQ!<br>The JoobQ Team</p>
         HTML
