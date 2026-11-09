@@ -15,6 +15,11 @@ module JoobQUI::Bootstrap
   # every `REFRESH` it asks again with `If-None-Match`. A new Pro key or licence is applied in place; any other change
   # restarts the worker (drained first) with its original environment; a refused token stops it (exit 1).
   #
+  # It acts only on what the server says `CONFIRMATIONS` times in a row (the same changed bundle, or a refusal): behind
+  # a load balancer during a rollout some replicas still answer the old bundle, and a proxy can answer 401 for a moment,
+  # and neither may make workers restart in turn or stop. Any other answer in between starts the count again. A restart
+  # also waits until the process has run `RESTART_SETTLE`, so a worker never restarts again right after a restart.
+  #
   # The token is removed from the environment at once and kept in memory (and in the environment remembered for a
   # restart). It is never logged, nor is anything from the bundle.
   #
@@ -25,6 +30,12 @@ module JoobQUI::Bootstrap
     PATH      = "/api/v1/worker-join/config"
     FORMAT    = /\Ajq_join_[0-9a-f]{64}\z/
     REFRESH   = 60.seconds
+    # How many answers in a row must agree before a change or a refusal is acted on, and how often the server is asked
+    # while they are being counted.
+    CONFIRMATIONS = 3
+    CONFIRM_EVERY = 10.seconds
+    # The least a process runs before a change of settings restarts it.
+    RESTART_SETTLE = 5.minutes
     # The most of an answer that is read (a bundle is a few kilobytes).
     MAX_BYTES = 1 << 20
 
@@ -60,7 +71,16 @@ module JoobQUI::Bootstrap
       def to_s(io : IO) : Nil
         inspect(io)
       end
+
+      # The same content (the ETag aside).
+      def same?(other : Bundle) : Bool
+        values == other.values && licence == other.licence && pro == other.pro
+      end
     end
+
+    # What the last answers said that would make the worker act (a changed bundle, or nil: the token was refused), and
+    # how many in a row said it.
+    record Pending, bundle : Bundle?, count : Int32
 
     # What a refresh found: nothing new, a new licence or Pro key (applied in place), or a change that needs a restart.
     enum Change
@@ -81,6 +101,8 @@ module JoobQUI::Bootstrap
     getter bundle : Bundle? = nil
     # Set once the worker restarts or stops: nothing is asked after that.
     @finished = false
+    @pending : Pending? = nil
+    @settle_said = false
 
     # Whether this process should join by token: a `--worker` with either variable set (both are then required).
     def self.requested?(argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
@@ -119,8 +141,11 @@ module JoobQUI::Bootstrap
     end
 
     # *fetch* is the transport (specs pass one); the default asks *origin* over HTTP(S).
-    def initialize(@origin : String, token : String, @operator : Set(String) = Set(String).new, fetch : Fetch? = nil)
+    # *clock* is the monotonic clock `RESTART_SETTLE` is measured with (specs move it).
+    def initialize(@origin : String, token : String, @operator : Set(String) = Set(String).new, fetch : Fetch? = nil,
+                   @clock : Proc(Time::Instant) = -> { Time.instant })
       @fetch = fetch || Join.http(@origin, token)
+      @started = @clock.call
     end
 
     def inspect(io : IO) : Nil
@@ -216,10 +241,15 @@ module JoobQUI::Bootstrap
       (env["JOOBQUI_BOOT_WAIT_SECONDS"]?.try(&.strip.to_i?) || 60).clamp(0, 3600).seconds
     end
 
-    # Fills every name of *bundle* that *env* does not set. Returns the names it filled.
+    # Fills every name of *bundle* that *env* does not set. Returns the names it filled. A value holding a control
+    # character (a NUL, a line break) is skipped with a warning: no setting has one, and the environment cannot hold a NUL.
     def apply(bundle : Bundle, env : Hash(String, String) | ENV.class = ENV) : Array(String)
       bundle.values.compact_map do |name, value|
         next if @operator.includes?(name) || Bootstrap.set?(env, name)
+        if value.each_char.any?(&.control?)
+          Log.warn { "Ignored #{name} from the join bundle: its value holds a control character." }
+          next
+        end
         env[name] = value
         name
       end
@@ -234,12 +264,30 @@ module JoobQUI::Bootstrap
       Change::None
     end
 
-    # One refresh: asks with the ETag held, and calls *on_pro* (with the new bundle), *on_restart* or *on_revoked*.
-    # A server that cannot be reached, or refuses for another reason, changes nothing (said in the log).
+    # One refresh: asks with the ETag held, and once `CONFIRMATIONS` answers in a row agree calls *on_pro* (with the
+    # new bundle), *on_restart* (not before `RESTART_SETTLE` after the start) or *on_revoked*. Returns the change acted
+    # on, `None` when the server's bundle is the one held, and nil when nothing was done (an answer being confirmed, a
+    # restart waiting for the settle time, a server that cannot be reached or refuses for another reason: said in the log).
     def refresh(on_pro : Proc(Bundle, Nil), on_restart : Proc(Nil), on_revoked : Proc(Nil)) : Change?
       old = @bundle || return nil
-      fresh = fetch(old.etag) || return Change::None
+      fresh = begin
+        fetch(old.etag)
+      rescue ex : Revoked
+        return revoked(ex, on_revoked)
+      end
+      unless fresh # 304: the server's bundle is the one held
+        @pending = nil
+        return Change::None
+      end
       change = decide(old, fresh)
+      if change.none?
+        @pending = nil
+        @bundle = fresh
+        return Change::None
+      end
+      return nil unless confirmed?(fresh)
+      return nil if change.restart? && settling?
+      @pending = nil
       @bundle = fresh
       case change
       in .restart?
@@ -252,14 +300,53 @@ module JoobQUI::Bootstrap
       in .none?
       end
       change
-    rescue ex : Revoked
+    rescue ex : Unavailable | Invalid
+      @pending = nil
+      Log.warn { "Could not refresh the join bundle (#{ex.message}); keeping the current configuration and trying again in #{REFRESH.total_seconds.to_i}s." }
+      nil
+    end
+
+    # How long to wait before the next refresh: sooner while answers are being confirmed.
+    def next_wait(every : Time::Span = REFRESH) : Time::Span
+      pending = @pending
+      pending && pending.count < CONFIRMATIONS ? Math.min(every, CONFIRM_EVERY) : every
+    end
+
+    # Counts *answer* (a changed bundle, or nil for a refusal): true once `CONFIRMATIONS` answers in a row were the same.
+    private def confirmed?(answer : Bundle?) : Bool
+      count = if (previous = @pending) && Join.same_answer?(previous.bundle, answer)
+                previous.count + 1
+              else
+                1
+              end
+      @pending = Pending.new(answer, count)
+      count >= CONFIRMATIONS
+    end
+
+    # Whether two answers say the same: the same bundle, or both a refusal (nil).
+    def self.same_answer?(one : Bundle?, other : Bundle?) : Bool
+      one && other ? one.same?(other) : one.nil? && other.nil?
+    end
+
+    private def settling? : Bool
+      left = RESTART_SETTLE - (@clock.call - @started)
+      return false unless left > Time::Span.zero
+      unless @settle_said
+        @settle_said = true
+        Log.warn { "The server's settings for workers changed; this worker restarts to apply them once it has run #{RESTART_SETTLE.total_minutes.to_i} minutes (in #{left.total_seconds.ceil.to_i}s)." }
+      end
+      true
+    end
+
+    private def revoked(ex : Revoked, on_revoked : Proc(Nil)) : Nil
+      unless confirmed?(nil)
+        Log.warn { "#{ex.message} (#{@pending.try(&.count)} of #{CONFIRMATIONS} answers in a row); asking again before stopping." }
+        return nil
+      end
       Log.error { "JOIN TOKEN REVOKED: #{ex.message}. Stopping this worker (drain, then exit 1); start it with a new token from Settings → Workers." }
       STDERR.puts "ERROR: join token revoked: #{ex.message}. This worker stops."
       @finished = true
       on_revoked.call
-      nil
-    rescue ex : Unavailable | Invalid
-      Log.warn { "Could not refresh the join bundle (#{ex.message}); keeping the current configuration and trying again in #{REFRESH.total_seconds.to_i}s." }
       nil
     end
 
@@ -267,7 +354,7 @@ module JoobQUI::Bootstrap
     def follow(on_pro : Proc(Bundle, Nil), on_restart : Proc(Nil), on_revoked : Proc(Nil), every : Time::Span = REFRESH) : Nil
       spawn(name: "joobqui-worker-join") do
         until @finished
-          sleep every
+          sleep next_wait(every)
           begin
             refresh(on_pro, on_restart, on_revoked)
           rescue ex

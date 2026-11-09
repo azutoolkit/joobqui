@@ -1,3 +1,5 @@
+require "../services/bootstrap/join"
+
 module JoobQUI
   # The key the session cookies are signed and encrypted with. A short one can be guessed, and in production a guessed
   # key lets anyone forge a session, so the server refuses to start with one. Returns what is wrong, or nil.
@@ -13,14 +15,16 @@ module JoobQUI
 
   MIN_SECRET_LENGTH = 32
 
-  # A `--worker` process: no HTTP server, no sessions.
-  def self.session_secret_exempt?(argv : Array(String)) : Bool
-    argv.includes?("--worker")
+  # A `--worker` that joins its server by token (`Bootstrap::Join.requested?`): no HTTP server, no sessions, and no way to
+  # get the web process's secret (the bundle never carries it). Any other `--worker` shares the web process's
+  # environment and keeps the rule.
+  def self.session_secret_exempt?(argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
+    Bootstrap::Join.requested?(argv, env)
   end
 end
 
 # Loaded before anything connects to a database, so a deployment with a weak secret stops at once and says why. A
-# `--worker` serves no HTTP and has no sessions (it never gets this far into the server), so it needs none.
+# `--worker` that joined by token needs none (it serves no HTTP and has no sessions).
 JoobQUI.session_secret_problem(ENV["SESSION_SECRET"]?).try do |problem|
   next if JoobQUI.session_secret_exempt?(ARGV)
   STDERR.puts problem

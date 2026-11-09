@@ -1,16 +1,34 @@
 module JoobQUI
   # Join tokens of `--worker` processes in the `worker_join_tokens` table. Only hashes are stored.
   class WorkerJoinTokenRepository < Api::WorkerJoin::Store
-    # The most rows a listing shows (revoked tokens stay, as a record of what was handed out).
-    LIST_LIMIT = 500
+    # The advisory lock that makes counting the active tokens and adding one a single step across instances.
+    LOCK   = 7_426_121_019_i64
+    GATE   = Sync::Mutex.new
+    ACTIVE = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())"
 
-    def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?) : Api::WorkerJoin::Token
-      WorkerJoinTokenRecord.create!(name: name, token_hash: hash, hint: hint, created_by: Api.clean(created_by, 255),
-        created_at: Time.utc, expires_at: expires_at.try(&.to_utc)).to_api
+    def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?,
+               max_active : Int32) : Api::WorkerJoin::Token?
+      id = nil.as(Int64?)
+      GATE.synchronize do
+        JOOBQ_DB.transaction do |tx|
+          connection = tx.connection
+          connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
+          active = connection.query_one("SELECT count(*) FROM worker_join_tokens WHERE #{ACTIVE}", as: Int64)
+          if active < max_active
+            id = connection.query_one("INSERT INTO worker_join_tokens (name, token_hash, hint, created_by, created_at, expires_at) " \
+                                      "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+              name, hash, hint, Api.clean(created_by, 255), Time.utc, expires_at.try(&.to_utc), as: Int64)
+          end
+        end
+      end
+      id.try { |made| WorkerJoinTokenRecord.find(made).try(&.to_api) }
     end
 
     def list : Array(Api::WorkerJoin::Token)
-      WorkerJoinTokenRecord.order(id: :desc).limit(LIST_LIMIT).all.map(&.to_api)
+      active = WorkerJoinTokenRecord.where("revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())").order(id: :desc).all
+      history = WorkerJoinTokenRecord.where("revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= now())")
+        .order(id: :desc).limit(Api::WorkerJoin::HISTORY).all
+      (active + history).map(&.to_api)
     end
 
     def revoke(id : Int64) : Api::WorkerJoin::Token?
@@ -34,7 +52,7 @@ module JoobQUI
     end
 
     def active_count : Int32
-      WorkerJoinTokenRecord.where("revoked_at IS NULL").all.count { |record| record.to_api.active? }
+      JOOBQ_DB.with_connection { |connection| connection.query_one("SELECT count(*) FROM worker_join_tokens WHERE #{ACTIVE}", as: Int64) }.to_i
     end
   end
 end

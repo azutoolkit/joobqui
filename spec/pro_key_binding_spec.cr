@@ -16,12 +16,16 @@ module ProKeyBindingSpec
       {"bind" => L::Ed25519.public_key_for(@pro_seed)}
     end
 
-    def settings : L::Settings
+    def settings(exp : Time = Time.utc + 30.days) : L::Settings
       claims = L::EntitlementClaims.new(iss: "https://issuer.example", org: @org.to_s, cid: @dep.to_s,
         origin: "https://q.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
-        iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
+        iat: (exp - 60.days).to_unix, exp: exp.to_unix)
       token = L::SmartToken.mint(claims, "a" * 64, @rsa.to_pem)
       L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: token), public_keys: {"test" => @rsa.public_key.to_pem})
+    end
+
+    def public_keys : Hash(String, String)
+      {"test" => @rsa.public_key.to_pem}
     end
 
     def pro(type = L::ProToken::Type::Paid, org : String = @org.to_s, dep : String = @dep.to_s, exp : Time = Time.utc + 10.days) : String
@@ -200,6 +204,51 @@ describe JoobQUI::Licensing::ProKeyBinding do
       PKB::L::ProKeyBinding.join("not.a.jwt", fx.pro, {"test" => fx.rsa.public_key.to_pem})
       PKB::L::ProKeyBinding.current_settings.should be_nil
       PKB::L::ProKeyBinding.choose(nil, nil, {} of String => String, keys: fx.ring).should be_nil
+    end
+
+    it "replaces the licence and the key together: a reader never sees one bundle's licence with another's key" do
+      one, two = PKB::Fixture.new, PKB::Fixture.new
+      keys = {one.pro => one.org, two.pro => two.org}
+      jwts = {one.settings.smart_token.not_nil!.jwt_token, two.settings.smart_token.not_nil!.jwt_token}
+      PKB::L::ProKeyBinding.join(jwts[0], keys.keys[0], one.public_keys)
+      before = PKB::L::ProKeyBinding.state
+      PKB::L::ProKeyBinding.join(jwts[1], keys.keys[1], two.public_keys)
+      before.licence.not_nil!.organization_id.should eq(one.org)
+      before.bundled.should eq(keys.keys[0])
+      done = Channel(Nil).new
+      spawn do
+        20.times do |i|
+          fx = i.even? ? one : two
+          PKB::L::ProKeyBinding.join(jwts[i % 2], keys.keys[i % 2], fx.public_keys)
+          Fiber.yield
+        end
+        done.send(nil)
+      end
+      mixed = 0
+      finished = false
+      until finished
+        snapshot = PKB::L::ProKeyBinding.state
+        mixed += 1 unless keys[snapshot.bundled.not_nil!] == snapshot.licence.not_nil!.organization_id
+        select
+        when done.receive
+          finished = true
+        else
+          Fiber.yield
+        end
+      end
+      mixed.should eq(0)
+    end
+
+    it "takes a licence past its expiry as who the key belongs to, as the web process does: the Pro key's own expiry decides" do
+      fx = PKB::Fixture.new
+      lapsed = fx.settings(exp: Time.utc - 1.day)
+      # The web process reads such a licence from its store without looking at the expiry.
+      lapsed.verified?.should be_true
+      joined = PKB::L::Settings.from_claims(lapsed.smart_token.not_nil!.jwt_token, fx.public_keys)
+      PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: fx.pro).should eq(fx.pro)
+      PKB::L::ProKeyBinding.choose(lapsed, nil, {} of String => String, keys: fx.ring, bundled: fx.pro).should eq(fx.pro)
+      # Once the server stops renewing the key, it expires and Pro switches off.
+      PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: fx.pro(exp: Time.utc - 1.second)).should be_nil
     end
   end
 end

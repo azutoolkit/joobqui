@@ -28,6 +28,8 @@ NOT_SENT_TO_WORKERS = {
   "own" => %w[CRYSTAL_ENV JOOBQ_ENV JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH FLY_APP_NAME],
   # How the worker joins: its own environment.
   "join" => %w[JOOBQUI_URL JOOBQUI_JOIN_TOKEN],
+  # A path on the web process's host: a worker that joined from elsewhere sets its own.
+  "paths" => %w[REDIS_CA_FILE],
   # Secrets of the web process, which a worker does not need.
   "web secrets" => %w[SESSION_SECRET DATABASE_URL],
   # Keys and trust roots: never from the server (a worker trusts only what it was built or started with).
@@ -66,6 +68,7 @@ describe JoobQUI::Settings::Catalog do
   it "never sends a worker the web process's secrets, keys or trust roots" do
     Catalog.worker_names.should contain("REDIS_PASS")
     Catalog.worker_names.should contain("JOOBQUI_PAYLOAD_KEYS")
+    Catalog.worker_names.should_not contain("REDIS_CA_FILE") # a file on the web process's host
     (Catalog.worker_names & Catalog::NEVER_TO_WORKERS).should be_empty
     (Catalog.worker_names & %w[SESSION_SECRET JOOBQUI_SECRETS_KEY DATABASE_URL JOOBQUI_BOOTSTRAP_KEY]).should be_empty
     Catalog::ENTRIES.select(&.worker).map(&.name).each { |name| entry(name).store.none?.should be_false }

@@ -38,24 +38,14 @@ describe "session settings" do
     JoobQUI.session_secret_problem("", " Production ").should_not be_nil
   end
 
-  it "does not ask a --worker for a session secret, which has no sessions; the web process still needs one" do
-    JoobQUI.session_secret_exempt?(["--worker"]).should be_true
-    JoobQUI.session_secret_exempt?([] of String).should be_false
-    JoobQUI.session_secret_exempt?(["accounts:create", "a@b", "c"]).should be_false
-    # The check as it runs at start-up, in production, without SESSION_SECRET (a small stdlib-only program).
-    source = File.expand_path("support/secret_check_worker.cr", __DIR__)
-    env = {"CRYSTAL_ENV" => "production", "SESSION_SECRET" => nil, "DATABASE_URL" => nil, "FLY_APP_NAME" => nil}
-    binary = File.tempname("secret-check")
-    built = IO::Memory.new
-    Process.run("crystal", ["build", "--no-debug", "-o", binary, source], output: built, error: built).success?.should be_true, built.to_s
-    worker = IO::Memory.new
-    Process.run(binary, ["--worker"], env: env, output: worker, error: worker).success?.should be_true
-    worker.to_s.should contain("started")
-    web = IO::Memory.new
-    Process.run(binary, [] of String, env: env, output: web, error: web).exit_code.should eq(1)
-    web.to_s.should contain("SESSION_SECRET is not set")
-  ensure
-    binary.try { |path| File.delete?(path) }
+  it "does not ask a worker that joins by token for a session secret; any other process, --worker included, needs one" do
+    joining = {"JOOBQUI_URL" => "https://q.example"}
+    JoobQUI.session_secret_exempt?(["--worker"], joining).should be_true
+    JoobQUI.session_secret_exempt?(["--worker"], {"JOOBQUI_JOIN_TOKEN" => "jq_join_x"}).should be_true
+    JoobQUI.session_secret_exempt?(["--worker"], {} of String => String).should be_false
+    JoobQUI.session_secret_exempt?(["--worker"], {"JOOBQUI_URL" => " "}).should be_false
+    JoobQUI.session_secret_exempt?([] of String, joining).should be_false
+    JoobQUI.session_secret_exempt?(["accounts:create", "a@b", "c"], joining).should be_false
   end
 
   it "refuses a secret that is long enough but not random: one character repeated, or only spaces" do
@@ -76,6 +66,7 @@ describe "session settings" do
     refusals, warnings = JoobQUI.boot_problems(base, false)
     refusals.should be_empty
     warnings.join.should contain("JOOBQUI_CLIENT_IP_HEADER")
+    warnings.join.should contain("worker join tokens")
     warnings.join.should contain("password reset emails cannot be sent")
 
     refusals, _ = JoobQUI.boot_problems(base, true)

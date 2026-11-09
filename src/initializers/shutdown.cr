@@ -11,23 +11,28 @@ module JoobQUI
     # in fly.toml is 25 s): each gets what is left of it, at least a second.
     BUDGET = 20.seconds
 
-    def self.steps(stop_api : -> Nil, budget : Time::Span = BUDGET) : Array(Step)
+    def self.steps(stop_api : -> Nil, budget : Time::Span = BUDGET, first : String = "api") : Array(Step)
       deadline = Time.instant + budget
       left = -> { {deadline - Time.instant, 1.second}.max }
       # The leases go last: while the workflow workers and JoobQ finish (and put back running jobs), no other instance
       # takes over the alert and retention work.
       [
-        {name: "api", run: -> { stop_api.call; true }},
+        {name: first, run: -> { stop_api.call; true }},
         {name: "workflows", run: -> { JoobQPro.shutdown(left.call) }},
         {name: "queues", run: -> { JoobQ.shutdown(left.call) }},
         {name: "leases", run: -> { Leaders.stop_all; true }},
       ] of Step
     end
 
-    # Stops a `--worker` process's work in the documented order (schedules, then `JoobQPro.shutdown`, then
-    # `JoobQ.shutdown`, then the leases), as a termination signal would. True when every step finished.
-    def self.drain_worker(budget : Time::Span = BUDGET) : Bool
-      run(steps(-> { JoobQUI::Schedules::Runner.default.stop }, budget))
+    # What stops a `--worker` process's work, in the documented order: the schedules, then `JoobQPro.shutdown`, then
+    # `JoobQ.shutdown`, then the leases, as a termination signal would.
+    def self.worker_steps(budget : Time::Span = BUDGET) : Array(Step)
+      steps(-> { JoobQUI::Schedules::Runner.default.stop }, budget, first: "schedules")
+    end
+
+    # Runs *steps* (the worker's, by default). True when every step finished.
+    def self.drain_worker(budget : Time::Span = BUDGET, steps : Array(Step) = worker_steps(budget)) : Bool
+      run(steps)
     end
 
     # A worker that joined by token follows its server's bundle: a new licence or Pro key is applied in place; any

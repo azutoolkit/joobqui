@@ -110,7 +110,10 @@ services:
     command: [./joobqui-selfhosted, --worker]
     environment:
       CRYSTAL_ENV: production
-      JOOBQUI_URL: ${JOOBQUI_JOIN_URL:-https://localhost}
+      # The console's public https address. Not `${JOOBQUI_JOIN_URL:?...}`: Compose interpolates every service, in or
+      # out of a profile, so a required variable here would stop `docker compose up` for everyone. Unset, the worker
+      # fails at start naming this placeholder address.
+      JOOBQUI_URL: ${JOOBQUI_JOIN_URL:-https://set-joobqui-join-url.invalid}
       JOOBQUI_JOIN_TOKEN_FILE: /run/secrets/join_token
     secrets: [join_token]
     read_only: true

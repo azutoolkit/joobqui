@@ -108,7 +108,7 @@ module JoobQUI::Settings
       Entry.new("REDIS_TLS_VERIFY", Group::Connections, "Check the Redis certificate", Kind::Bool, Storage::File, Apply::Restart,
         "Check the server certificate's chain. Turn it off only for a test server.", default: "true", worker: true),
       Entry.new("REDIS_CA_FILE", Group::Connections, "Redis CA file", Kind::String, Storage::File, Apply::Restart,
-        "Path of a PEM file with the authorities to trust instead of the system's. Needs TLS on.", worker: true),
+        "Path of a PEM file with the authorities to trust instead of the system's. Needs TLS on."),
       Entry.new("JOOBQUI_PUBLIC_URL", Group::Connections, "Public address", Kind::Url, Storage::File, Apply::Restart,
         "The https address people open the console at, without a path. The licence is issued for it: to move the server to another address, disconnect it, change this, restart, and connect again.",
         schemes: %w[https]),

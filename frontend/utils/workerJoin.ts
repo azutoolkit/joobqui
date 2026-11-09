@@ -8,8 +8,16 @@ export function joinCommand(url: string, token: string): string {
   ].join('\n')
 }
 
-/** `1 to 365`, or empty for a token that does not expire. */
+/** `1 to 365`, or empty (with "never" chosen) for a token that does not expire. */
 export function validJoinDays(text: string): boolean {
   const t = text.trim()
   return t === '' || (/^\d+$/.test(t) && +t >= 1 && +t <= 365)
+}
+
+/** A new token expires in 90 days unless the operator picks "never". */
+export const DEFAULT_JOIN_DAYS = '90'
+
+/** The lifetime part of a create request: `expires_in_days`, or nothing for a token that never expires. */
+export function joinExpiry(days: string, never: boolean): { expires_in_days?: number } {
+  return never || !days.trim() ? {} : { expires_in_days: +days.trim() }
 }

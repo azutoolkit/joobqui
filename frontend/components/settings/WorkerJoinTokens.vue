@@ -3,7 +3,7 @@ import { Copy, Plus, Server } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { WorkerJoinToken } from '~/types/workerJoin'
 import { formatDateTime, formatRelative } from '~/utils/format'
-import { joinCommand, validJoinDays } from '~/utils/workerJoin'
+import { DEFAULT_JOIN_DAYS, joinCommand, joinExpiry, validJoinDays } from '~/utils/workerJoin'
 
 /**
  * Settings → Workers: join tokens for `joobqui-selfhosted --worker` processes started elsewhere. A worker started with
@@ -17,12 +17,13 @@ const tokens = ref<WorkerJoinToken[]>([])
 const loaded = ref(false)
 const failed = ref<string | null>(null)
 const name = ref('')
-const days = ref('')
+const days = ref(DEFAULT_JOIN_DAYS)
+const never = ref(false)
 const creating = ref(false)
 const created = ref<{ secret: string; url: string } | null>(null)
 
 const nameValid = computed(() => /^[\w .@-]{1,64}$/.test(name.value.trim()))
-const daysValid = computed(() => validJoinDays(days.value))
+const daysValid = computed(() => never.value || (days.value.trim() !== '' && validJoinDays(days.value)))
 const canCreate = computed(() => nameValid.value && daysValid.value && !creating.value)
 const command = computed(() => (created.value ? joinCommand(created.value.url, created.value.secret) : ''))
 
@@ -41,11 +42,12 @@ onMounted(load)
 async function create() {
   creating.value = true
   try {
-    const made = await api().workerJoin.create({ name: name.value.trim(), ...(days.value.trim() ? { expires_in_days: +days.value } : {}) })
+    const made = await api().workerJoin.create({ name: name.value.trim(), ...joinExpiry(days.value, never.value) })
     tokens.value = [made.token, ...tokens.value]
     created.value = { secret: made.secret, url: made.url ?? window.location.origin }
     name.value = ''
-    days.value = ''
+    days.value = DEFAULT_JOIN_DAYS
+    never.value = false
   } catch (e) {
     toastFailure('Could not create the join token', e)
   } finally {
@@ -87,7 +89,8 @@ const statusVariant = (s: WorkerJoinToken['status']) => (s === 'active' ? 'succe
       </p>
       <form class="flex flex-wrap items-end gap-3" @submit.prevent="canCreate && create()">
         <div class="space-y-1.5"><Label for="join-name">Name</Label><Input id="join-name" v-model="name" class="w-56" maxlength="64" placeholder="edge-eu-1" autocomplete="off" /></div>
-        <div class="space-y-1.5"><Label for="join-days">Expires in (days)</Label><Input id="join-days" v-model="days" class="w-32" inputmode="numeric" placeholder="never" :aria-invalid="!daysValid" /></div>
+        <div class="space-y-1.5"><Label for="join-days">Expires in (days)</Label><Input id="join-days" v-model="days" class="w-32" inputmode="numeric" :disabled="never" :aria-invalid="!daysValid" /></div>
+        <label class="flex h-9 items-center gap-2"><Checkbox v-model="never" aria-label="The token never expires" /> <span>Never expires</span></label>
         <Button type="submit" :disabled="!canCreate"><Plus /> Create join token</Button>
       </form>
       <p v-if="failed" class="text-danger" role="alert">{{ failed }} <Button size="sm" variant="outline" class="ml-2" @click="load">Retry</Button></p>

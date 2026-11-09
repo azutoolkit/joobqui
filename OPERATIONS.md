@@ -187,7 +187,7 @@ Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/e
 
 ## Migrations
 
-Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `src/db/migrations/`; each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. Declare PostgreSQL `TEXT`/`TIMESTAMPTZ` with native `sql_type: :text` / `sql_type: :timestamptz` options. Composite primary keys and expression defaults/indexes retain small `schema.exec` statements where the DSL cannot express the existing definition.
+Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `db/migrations/` (at the repository root, not under `src/`); each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. Declare PostgreSQL `TEXT`/`TIMESTAMPTZ` with native `sql_type: :text` / `sql_type: :timestamptz` options. Composite primary keys and expression defaults/indexes retain small `schema.exec` statements where the DSL cannot express the existing definition.
 
 `JoobQUI.migrate!` runs at self-hosted startup, before tasks or the server; queue workers do not migrate. To migrate separately without starting the server or connecting to Redis:
 
@@ -195,13 +195,13 @@ Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration cla
 DATABASE_URL=postgres://localhost/joobqui crystal eval 'require "./src/db/schema"; JoobQUI.migrate!'
 ```
 
-The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `src/db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. Shared database setup and migration runners live in `src/config/database.cr`; self-hosted pool initialization stays in `src/db/schema.cr`. The runners configure CQL's native migration namespace selection so loading both profiles in a test process cannot run the wrong migrations.
+The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. Shared database setup and migration runners live in `src/config/database.cr`; self-hosted pool initialization stays in `src/db/schema.cr`. The runners configure CQL's native migration namespace selection so loading both profiles in a test process cannot run the wrong migrations.
 
 Both runners use `CQL::Migrator` with `auto_sync: false`. CQL owns `cql_schema_migrations`, the PostgreSQL advisory lock, and the transaction around each pending DDL batch. No second ledger or application migration lock is needed. `migration_namespace` selects the correct profile from CQL's global registry; no migrator subclass is required. Startup retains the existing PostgreSQL retry policy (`JOOBQUI_BOOT_WAIT_SECONDS`).
 
 This application is pre-production. Migrations target databases created through CQL; there is no import of the former `joobqui_migrations` ledger, partial-schema repair, or old-account/token backfill. Recreate disposable development databases that only have the old ledger. No database reset runs automatically. PostgreSQL uses CQL's built-in driver, with no separate `pg` shard.
 
-For a new self-hosted migration, add `src/db/migrations/<YYYYMMDDHHMMSS>_<name>.cr` in the `JoobQUI::Migrations` namespace; use `JoobQUI::ControlPlane::Migrations` in the control-plane subdirectory. Choose a version later than the existing versions, update the corresponding schema and models, and test both fresh installs and upgrades. For example:
+For a new self-hosted migration, add `db/migrations/<YYYYMMDDHHMMSS>_<name>.cr` in the `JoobQUI::Migrations` namespace; use `JoobQUI::ControlPlane::Migrations` in the control-plane subdirectory. Choose a version later than the existing versions, update the corresponding schema and models, and test both fresh installs and upgrades. For example:
 
 ```crystal
 require "cql"

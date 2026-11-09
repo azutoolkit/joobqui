@@ -3,7 +3,7 @@ import { createMockDriver } from '~/services/api/mockDriver'
 import { createLiveDriver } from '~/services/api/liveDriver'
 import type { Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
-import { joinCommand, validJoinDays } from '~/utils/workerJoin'
+import { DEFAULT_JOIN_DAYS, joinCommand, joinExpiry, validJoinDays } from '~/utils/workerJoin'
 
 describe('worker join tokens', () => {
   it('builds a command with only the address and the token', () => {
@@ -17,6 +17,13 @@ describe('worker join tokens', () => {
     expect(validJoinDays('0')).toBe(false)
     expect(validJoinDays('366')).toBe(false)
     expect(validJoinDays('1.5')).toBe(false)
+  })
+
+  it('makes a token that expires in 90 days unless "never" is chosen', () => {
+    expect(DEFAULT_JOIN_DAYS).toBe('90')
+    expect(joinExpiry(DEFAULT_JOIN_DAYS, false)).toEqual({ expires_in_days: 90 })
+    expect(joinExpiry(' 7 ', false)).toEqual({ expires_in_days: 7 })
+    expect(joinExpiry(DEFAULT_JOIN_DAYS, true)).toEqual({})
   })
 
   it('mock: shows the token once, lists only its hint, revokes, caps at 50, admins only', async () => {

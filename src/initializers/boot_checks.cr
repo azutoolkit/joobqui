@@ -7,7 +7,7 @@ module JoobQUI
     return {refusals, warnings} unless env["CRYSTAL_ENV"]?.try(&.strip.downcase) == "production"
 
     if env["JOOBQUI_CLIENT_IP_HEADER"]?.try(&.strip.presence).nil?
-      warnings << "JOOBQUI_CLIENT_IP_HEADER is not set. Behind a reverse proxy every visitor then counts as one client for rate limiting (sign-in, sign-up, password reset): one attacker can lock everyone out, or the limits protect nothing. Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
+      warnings << "JOOBQUI_CLIENT_IP_HEADER is not set. Behind a reverse proxy every visitor then counts as one client for rate limiting (sign-in, sign-up, password reset, worker join tokens): one attacker can lock everyone out, or the limits protect nothing. A proxy's X-Forwarded-Proto is not trusted either, so workers cannot join by token through a TLS proxy. Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
     end
 
     mail_ready = EmailService.ready?(env["SMTP_HOST"]?, env["SMTP_USERNAME"]?) && !env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence).nil?

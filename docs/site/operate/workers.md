@@ -31,8 +31,8 @@ the licence (see [Licence and Pro key](/operate/licence#the-joobq-pro-key)).
 ## Crystal workers on other hosts: join tokens
 
 A `--worker` that cannot share the web process's `/data` volume (another host, another cluster) joins by token instead.
-In the console open **Settings → Workers**, name a token (optionally with a lifetime of 1 to 365 days) and copy the
-command it shows. The token is shown once; the server keeps only its SHA-256.
+In the console open **Settings → Workers**, name a token, choose its lifetime (1 to 365 days, 90 by default, or
+**Never expires**) and copy the command it shows. The token is shown once; the server keeps only its SHA-256.
 
 ```sh
 docker run -d --name joobq-worker --restart unless-stopped \
@@ -49,26 +49,37 @@ or installation key, or the licence's check-in secret. The worker verifies the l
 binary, and the Pro key must belong to that licence, as for any other process.
 
 - **Your environment wins**: a variable set on the worker (a `REDIS_HOST` that reaches Redis from there, say) is never
-  replaced by the server's value.
+  replaced by the server's value. A path on the server's host is not sent: a worker that needs `REDIS_CA_FILE` sets it
+  itself, with a file on its own host. A `REDIS_URL` is sent as it is, so a `unix://` socket path must exist on the
+  worker's host too (set `REDIS_URL` or `REDIS_HOST` on the worker otherwise).
 - **It follows the server**: every minute it asks again (`If-None-Match`). A new Pro key or a renewed licence applies in
   place; any other change (a setting saved in the console, new payload keys) drains the worker and starts it again.
-- **Revoking stops it**: within a minute the worker logs `JOIN TOKEN REVOKED`, finishes its running jobs (workflow
-  workers first, then the queues, as on SIGTERM) and exits with status 1. It cannot start again with that token.
+  It acts only once the server has said the same thing three times in a row (asked every 10 seconds while it counts),
+  so several server instances behind a load balancer in the middle of a rollout, or a proxy that answers 401 for a
+  moment, do not restart or stop workers. A worker also runs at least 5 minutes before a change restarts it.
+- **Revoking stops it**: within about a minute and a half the worker logs `JOIN TOKEN REVOKED`, finishes its running
+  jobs (workflow workers first, then the queues, as on SIGTERM) and exits with status 1. It cannot start again with
+  that token.
 - **HTTPS only**: `JOOBQUI_URL` must be `https://` (`http://` only to the same host). The server refuses the bundle over
-  plain HTTP unless the caller is on its own host; behind a TLS proxy set `JOOBQUI_CLIENT_IP_HEADER` so it trusts the
-  proxy's `X-Forwarded-Proto`.
+  plain HTTP unless the socket's peer is on its own host and the request carries no `Forwarded`, `X-Forwarded-*` or
+  client address header (a proxy on the same host forwards someone else). Behind a TLS proxy set
+  `JOOBQUI_CLIENT_IP_HEADER`: only then does the server believe the proxy's `X-Forwarded-Proto: https`, so the proxy
+  must overwrite that header on every request, never pass on a client's. `Forwarded` is never read.
 - **Failures are uniform**: an unknown, revoked, expired or malformed token gets the same `401 invalid_join_token`, and
-  failures are throttled per client (20 a minute).
+  failures are throttled per client (20 a minute). A token that works is never refused by that limit, so a broken
+  worker cannot lock out the others on its address.
 - While the server cannot be reached the worker keeps running with what it has and tries again. At start it waits up to
   `JOOBQUI_BOOT_WAIT_SECONDS` (60) for the server.
-- A lapsed licence does not stop joined workers: Core keeps running and Pro switches off, as on the server.
+- A lapsed licence does not stop joined workers: Core keeps running. Pro follows the Pro key the server sends, as on
+  the server: the licence only says whose key it must be, and once the server can no longer renew the key (the
+  licence lapsed, or no check-in for 7 days) the key expires and Pro switches off.
 
 **Treat a join token like the Redis password and the payload keys**, since it hands out both. Creating and revoking
 tokens is audited (`worker_join.create`, `worker_join.revoke`, critical), as are a token's first use and every refused
-use of a known token. After revoking a token that leaked, change the Redis password and rotate the payload keys: whoever
+use of a known token (at most once an hour per token). After revoking a token that leaked, change the Redis password and rotate the payload keys: whoever
 held it could have fetched them.
 
-At most 50 tokens are active at once. One token can serve many workers; make one per group of workers you want to be
+At most 50 tokens are active at once; the list shows them all, then the 200 most recently revoked or expired. One token can serve many workers; make one per group of workers you want to be
 able to cut off together.
 
 **Every process that conducts joobq-pro workflows on the same Redis must run joobq-pro 0.4.1 or later**, Crystal workers

@@ -23,6 +23,11 @@ module JoinSpec
     @@environment = ENVIRONMENT.dup
     @@pro = "pro-key-1"
     @@store = WJ::MemoryStore.new
+    # The failure counts and the refusal marks are in Redis: each example starts without any.
+    redis = JoobQ::RedisStore.instance.redis
+    {"#{JoobQUI::Api::LoginThrottle::PREFIX}worker-join:*", "#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}*"}.each do |pattern|
+      redis.keys(pattern).each { |key| redis.del(key.to_s) }
+    end
   end
 
   def self.server(tls : Bool = false) : JoobQUI::Api::Server
@@ -200,16 +205,41 @@ describe "worker join tokens" do
     AccessSpec.audit.events.size.should eq(2)
   end
 
-  it "throttles the failures of a client, a working token included once the limit is reached" do
+  it "throttles the failures of a client, but never refuses a working token for them" do
     server = JoinSpec.server
     secret = JoinSpec.create(server)["secret"].as_s
     20.times { JoinSpec.fetch(server, "jq_join_#{Random::Secure.hex(32)}").status.should eq(401) }
-    throttled = JoinSpec.fetch(server, secret)
-    throttled.status.should eq(429)
-    throttled.headers["Retry-After"]?.should_not be_nil
-    # Another client is not held back.
-    JoobQUI::Api::Request.client_ip_header = nil
+    {"jq_join_#{Random::Secure.hex(32)}", "garbage", nil}.each do |token|
+      throttled = JoinSpec.fetch(server, token)
+      throttled.status.should eq(429)
+      throttled.headers["Retry-After"]?.should_not be_nil
+    end
+    # A worker on the same address with a working token still gets its bundle.
+    JoinSpec.fetch(server, secret).status.should eq(200)
     JoinSpec.fetch(server, secret, remote: "::1").status.should eq(200)
+  end
+
+  it "lists every active token, however old, then the most recent revoked or expired ones" do
+    store = JoinSpec.store
+    old = store.create("old-active", "0" * 64, "ab12", "admin@example.com", nil, 1_000).not_nil!
+    (JoinSpec::WJ::HISTORY + 300).times do |i|
+      token = store.create("revoked-#{i}", Random::Secure.hex(32), "ab12", "admin@example.com", nil, 1_000).not_nil!
+      store.revoke(token.id)
+    end
+    AccessSpec.login(JoobQUI::Api::Role::Admin)
+    items = JoinSpec.call(JoinSpec.server, "GET", "/api/v1/worker-join-tokens")["items"].as_a
+    items.first["id"].as_i64.should eq(old.id)
+    items.size.should eq(1 + JoinSpec::WJ::HISTORY)
+    items[1]["name"].as_s.should eq("revoked-#{JoinSpec::WJ::HISTORY + 299}")
+  end
+
+  it "audits a refused known token at most once an hour" do
+    server = JoinSpec.server
+    created = JoinSpec.create(server, "gone")
+    JoinSpec.call(server, "POST", "/api/v1/worker-join-tokens/#{created["token"]["id"]}/revoke", body: "{}")
+    AccessSpec.audit.events.clear
+    3.times { JoinSpec.fetch(server, created["secret"].as_s).status.should eq(401) }
+    AccessSpec.audit.events.count { |event| event.action == "worker_join.refused" }.should eq(1)
   end
 
   it "refuses plain HTTP unless the caller is on this host" do
@@ -227,6 +257,17 @@ describe "worker join tokens" do
     JoinSpec.fetch(server, secret, remote: "127.0.0.1", headers: {"X-Real-IP" => "203.0.113.9"}).status.should eq(403)
     JoobQUI::Api::Request.client_ip_header = nil
     JoinSpec.fetch(server, secret, remote: "::ffff:127.0.0.1").status.should eq(200)
+    # The same proxy with no client header declared: the peer is loopback, but any forwarding header says it is a proxy,
+    # and its X-Forwarded-Proto is not believed (nor is Forwarded, ever).
+    {
+      {"X-Forwarded-For" => "203.0.113.9"}, {"X-Forwarded-Proto" => "https"}, {"Forwarded" => "for=203.0.113.9;proto=https"},
+      {"X-Forwarded-Host" => "jobs.example.com"},
+    }.each do |forwarded|
+      JoinSpec.fetch(server, secret, remote: "127.0.0.1", headers: forwarded).status.should eq(403)
+    end
+    JoobQUI::Api::Request.client_ip_header = "X-Real-IP"
+    JoinSpec.fetch(server, secret, remote: "10.0.0.2", headers: {"Forwarded" => "proto=https", "X-Real-IP" => "203.0.113.9"}).status.should eq(403)
+    JoobQUI::Api::Request.client_ip_header = nil
     # Served over this process's own TLS, from anywhere.
     JoinSpec.fetch(JoinSpec.server(tls: true), secret, remote: "203.0.113.9").status.should eq(200)
   end

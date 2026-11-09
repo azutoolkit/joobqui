@@ -6,6 +6,9 @@ module JoobQUI::Api::WorkerJoin
   # Join tokens that may be usable at once (not revoked, not expired).
   MAX_ACTIVE =  50
   MAX_DAYS   = 365
+  # Revoked and expired tokens a listing shows after the active ones (the most recent), as a record of what was handed
+  # out.
+  HISTORY = 200
   # A token's use is written down at most this often (the worker asks every minute).
   TOUCH_EVERY = 1.minute
 
@@ -76,7 +79,9 @@ module JoobQUI::Api::WorkerJoin
 
   # Where the tokens are kept: `WorkerJoinTokenRepository` (PostgreSQL), `MemoryStore` for specs. Hashes only.
   abstract class Store
-    abstract def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?) : Token
+    # Makes a token unless *max_active* are active already (nil then): counted and inserted in one step.
+    abstract def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?, max_active : Int32) : Token?
+    # Every active token, newest first, then the `HISTORY` most recent revoked or expired ones.
     abstract def list : Array(Token)
     # Revokes the token (a second revoke keeps the first time); nil when there is no such token.
     abstract def revoke(id : Int64) : Token?
@@ -93,8 +98,9 @@ module JoobQUI::Api::WorkerJoin
     @lock = Sync::Mutex.new
     getter touches = 0
 
-    def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?) : Token
+    def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?, max_active : Int32) : Token?
       @lock.synchronize do
+        return nil if @rows.count { |row| fresh(row[0]).active? } >= max_active
         @next += 1
         token = Token.of(@next, name, hint, created_by, Time.utc, expires_at, nil, nil, nil)
         @rows << {token, hash}
@@ -103,7 +109,10 @@ module JoobQUI::Api::WorkerJoin
     end
 
     def list : Array(Token)
-      @lock.synchronize { @rows.reverse.map { |row| fresh(row[0]) } }
+      @lock.synchronize do
+        active, history = @rows.reverse.map { |row| fresh(row[0]) }.partition(&.active?)
+        active + history.first(HISTORY)
+      end
     end
 
     def revoke(id : Int64) : Token?
@@ -134,7 +143,7 @@ module JoobQUI::Api::WorkerJoin
     end
 
     def active_count : Int32
-      list.count(&.active?)
+      @lock.synchronize { @rows.count { |row| fresh(row[0]).active? } }
     end
 
     # Specs: change a token (expire it, age its last use).

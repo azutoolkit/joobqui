@@ -1,4 +1,5 @@
 require "log"
+require "sync/mutex"
 require "./pro_token"
 
 module JoobQUI::Licensing
@@ -19,21 +20,35 @@ module JoobQUI::Licensing
     # The most a key file is read (a key is far smaller).
     MAX_FILE_BYTES = ProToken::MAX_TOKEN_BYTES
 
-    # Every process of the self-hosted binary (web and `--worker`) enforces the binding; set at its start, before
-    # anything builds a Pro object. Other binaries (the control plane, specs) leave joobq-pro as it is.
-    @@enforced = false
+    # What this process runs the binding on, as one value: whether it is enforced (every process of the self-hosted
+    # binary, web and `--worker`, sets it at its start, before anything builds a Pro object; other binaries, the control
+    # plane and specs, leave joobq-pro as it is), and for a `--worker` that joined by token (`Bootstrap::Join`) the
+    # licence and the Pro key of its server's bundle. The join fiber replaces it whole under the lock and readers take
+    # one snapshot, so a refresh never pairs one bundle's licence with another's key.
+    record State, enforced : Bool = false, joined : Bool = false, licence : Settings? = nil, bundled : String? = nil
+
+    @@state = State.new
+    @@lock = Sync::Mutex.new
+
+    def self.state : State
+      @@lock.synchronize { @@state }
+    end
+
+    private def self.update(& : State -> State) : Nil
+      @@lock.synchronize { @@state = yield @@state }
+    end
 
     def self.enforce! : Nil
-      @@enforced = true
+      update(&.copy_with(enforced: true))
     end
 
     def self.enforced? : Bool
-      @@enforced
+      state.enforced
     end
 
     # Specs only: turn enforcement off again after exercising it.
     def self.enforced=(value : Bool) : Nil
-      @@enforced = value
+      update(&.copy_with(enforced: value))
     end
 
     # Why a verified token is not honoured for this licence, or nil when it is. Only a licence key whose signature
@@ -53,25 +68,22 @@ module JoobQUI::Licensing
     # A `--worker` that joined by token (`Bootstrap::Join`): the licence and the Pro key from its server's bundle. The
     # licence is verified here like any other (`Settings.from_claims`), and the bundle's key is the first candidate,
     # under the same `refusal` rules: a key of another organization or deployment is refused whoever sent it.
-    @@joined = false
-    @@joined_licence : Settings? = nil
-    @@bundled : String? = nil
-
     def self.joined? : Bool
-      @@joined
+      state.joined
     end
 
     def self.bundled : String?
-      @@bundled
+      state.bundled
     end
 
     # Records the bundle's licence (its JWT) and Pro key; a licence that does not verify means no Pro (Core runs). A
     # worker that joined by token always runs on the binding, whatever the build: its key comes from the network.
+    #
+    # The licence identifies whom a Pro key must belong to, as on the web process (whose `Settings.from_store` does not
+    # look at the licence's expiry either): whether Pro runs is the Pro key's own expiry, which the server stops renewing
+    # once the licence lapses (after `DeploymentVerifier::GRACE_WINDOW` without a check-in).
     def self.join(licence : String?, pro : String?, public_keys : Hash(String, String) | String? = TrustedKeys.resolve) : Nil
-      @@joined = true
-      @@enforced = true
-      @@bundled = pro.try(&.strip.presence)
-      @@joined_licence = licence.try do |jwt|
+      verified = licence.try do |jwt|
         begin
           Settings.from_claims(jwt, public_keys)
         rescue Failure
@@ -79,19 +91,18 @@ module JoobQUI::Licensing
           nil
         end
       end
+      bundled = pro.try(&.strip.presence)
+      update { State.new(enforced: true, joined: true, licence: verified, bundled: bundled) }
     end
 
     # Specs only.
     def self.leave : Nil
-      @@joined = false
-      @@enforced = false
-      @@joined_licence = nil
-      @@bundled = nil
+      update { State.new }
     end
 
     # The first acceptable key among the candidates, or nil. Logs one line for each key it skips (never the key).
     def self.choose(settings : Settings?, delivered : String?, env = ENV, keys : Hash(String, Bytes) = trusted_keys,
-                    now : Time = Time.utc, bundled : String? = @@bundled) : String?
+                    now : Time = Time.utc, bundled : String? = state.bundled) : String?
       {
         {"the server's join bundle", bundled},
         {"the deployment's licence check-in", delivered},
@@ -122,27 +133,33 @@ module JoobQUI::Licensing
 
     # The paid key the web process stored for this deployment, or nil. Raises when Redis cannot be read, so a refresh
     # keeps the key it has rather than switching Pro off for a moment's outage.
-    def self.delivered(settings : Settings?) : String?
-      return nil if joined? # its key comes in the bundle
+    def self.delivered(settings : Settings?, joined : Bool = joined?) : String?
+      return nil if joined # its key comes in the bundle
       return nil unless settings && settings.verified?
       JoobQ::RedisStore.instance.redis.get("#{DeploymentVerifier::PRO_REDIS_PREFIX}#{settings.client_id}")
     end
 
     # Chooses and installs this process's Pro key. A no-op unless enforced. At start (`apply!`) a licence or Redis
     # that cannot be read means no Pro; `refresh` keeps the current key on such errors instead.
-    def self.apply!(settings : Settings? = current_settings) : Nil
-      return unless enforced?
+    def self.apply! : Nil
+      snapshot = state
+      apply!(current_settings(snapshot), snapshot)
+    end
+
+    def self.apply!(settings : Settings?, snapshot : State = state) : Nil
+      return unless snapshot.enforced
       delivered = begin
-        delivered(settings)
+        delivered(settings, snapshot.joined)
       rescue
         nil
       end
-      install(choose(settings, delivered))
+      install(choose(settings, delivered, bundled: snapshot.bundled))
     end
 
-    # The licence this process runs under (the key saved when the server signed in with JoobQ), or nil.
-    def self.current_settings : Settings?
-      return @@joined_licence if joined?
+    # The licence this process runs under (the bundle's for a worker that joined by token, else the key saved when the
+    # server signed in with JoobQ), or nil.
+    def self.current_settings(snapshot : State = state) : Settings?
+      return snapshot.licence if snapshot.joined
       Settings.from_store
     rescue
       nil
@@ -166,8 +183,9 @@ module JoobQUI::Licensing
         loop do
           sleep refresh_interval(!JoobQPro::Licensing.key.to_s.empty?)
           begin
-            settings = current_settings
-            install(choose(settings, delivered(settings)))
+            snapshot = state
+            settings = current_settings(snapshot)
+            install(choose(settings, delivered(settings, snapshot.joined), bundled: snapshot.bundled))
           rescue ex
             Log.warn { "Could not refresh the JoobQ Pro key (#{ex.class.name}); keeping the current one." }
           end
