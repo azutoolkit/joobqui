@@ -79,7 +79,8 @@ module JoobQUI::Bootstrap
       deployment = token.claims.deployment_id.to_s
       path = "/v1/licensing/self/disable"
       offset = Time::Span.zero
-      2.times do |attempt|
+      followed = false
+      loop do
         # The portal takes only JSON on its /v1 POST routes (415 otherwise), an empty body included.
         headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{deployment}:#{token.secret}")}", "Content-Type" => "application/json"}
         if key = seed
@@ -92,10 +93,16 @@ module JoobQUI::Bootstrap
           response = client.post(path, headers, "")
           return if response.status_code.in?(200..299)
           code = (JSON.parse(response.body)["error"]["code"].as_s rescue "license_service_unavailable")
-          # A host clock the portal finds off: follow the portal's clock once, as the heartbeat does.
-          if code == "signature_clock_skew" && attempt == 0 && (date = response.headers["Date"]?.try { |value| HTTP.parse_time(value) })
-            offset = date - Time.utc
-            next
+          portal_time = response.headers["Date"]?.try { |value| HTTP.parse_time(value) }
+          if code == "signature_clock_skew"
+            # A host clock the portal finds off: follow the portal's clock once, as the heartbeat does.
+            if portal_time && !followed
+              offset = portal_time - Time.utc
+              followed = true
+              next
+            end
+            # Not the credentials: say how far off the clock is (fixing it is what helps; `--force` is not suggested).
+            raise Refused.new(code, JoobQConnect.clock_skew_message(portal_time.try { |time| time - Time.utc }), response.status_code)
           end
           message = response.status_code == 401 ? "The portal did not accept this server's credentials (it may be disconnected already)." : (MESSAGES[code]? || "The JoobQ portal refused (#{code}).")
           raise Refused.new(code, message, response.status_code)
@@ -103,11 +110,25 @@ module JoobQUI::Bootstrap
           client.close
         end
       end
-      raise Refused.new("signature_clock_skew", MESSAGES["signature_clock_skew"], 401)
     rescue ex : Refused
       raise ex
     rescue ex : IO::Error | Socket::Error | OpenSSL::Error | URI::Error
       raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
+    end
+
+    # What a `signature_clock_skew` refusal tells the admin: by how much this server's clock is off (*skew*: the
+    # portal's time minus this server's, when the portal sent its time).
+    def self.clock_skew_message(skew : Time::Span?) : String
+      return MESSAGES["signature_clock_skew"] unless skew
+      seconds = skew.abs.total_seconds.round.to_i64
+      amount = if seconds < 120
+                 "#{seconds} second#{seconds == 1 ? "" : "s"}"
+               elsif seconds < 7200
+                 "#{(seconds / 60.0).round.to_i64} minutes"
+               else
+                 "#{(seconds / 3600.0).round.to_i64} hours"
+               end
+      "This server's clock is off by about #{amount} (#{skew.negative? ? "ahead of" : "behind"} the portal's). Fix its time (NTP), then try again."
     end
 
     # Keeps *key* only when it verifies against the compiled-in keys and was issued for *origin*.

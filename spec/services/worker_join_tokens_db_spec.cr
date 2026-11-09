@@ -36,6 +36,8 @@ describe JoobQUI::WorkerJoinTokenRepository do
     token.try { |made| JoobQUI::WorkerJoinTokenRecord.find(made.id).try(&.delete!) }
   end
 
+  # Fibers of one process: they meet the repository's own mutex and then the advisory lock. Two instances racing (where
+  # only the advisory lock stands between them) are not exercised here.
   it "counts the active tokens and adds one in one step: parallel creations never pass the limit" do
     repo = JoobQUI::WorkerJoinTokenRepository.new
     made = [] of JoobQUI::Api::WorkerJoin::Token

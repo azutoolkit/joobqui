@@ -207,7 +207,7 @@ export interface WorkerJoinApi {
   list(): Promise<WorkerJoinToken[]>
   /** The answer carries the token itself, once. 409 when 50 are active already. */
   create(token: NewWorkerJoinToken): Promise<CreatedWorkerJoinToken>
-  /** The workers using it stop at their next check, within a minute. */
+  /** The workers using it stop at their next check, within about a minute and a half. */
   revoke(id: number): Promise<WorkerJoinToken>
 }
 

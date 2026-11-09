@@ -331,6 +331,11 @@ describe "the Settings API" do
     refused = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
     {refused.status, refused["error"]["details"]["force_available"].as_bool}.should eq({409, true})
     built.bootstrap.load.not_nil!.license.should eq(SettingsSpec::OLD_KEY)
+    # A clock the portal finds off is fixed on this host: no force is offered for it.
+    built.portal.refuse_disconnect = {"signature_clock_skew", 401}
+    skewed = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
+    {skewed.status, skewed["error"]["code"].as_s}.should eq({502, "signature_clock_skew"})
+    skewed["error"]["message"].as_s.should_not contain("force")
     built.portal.refuse_disconnect = {"license_service_unavailable", nil}
     ApiSpec.post("/api/v1/settings/licence/disconnect", {force: true}, headers: SettingsSpec.admin, on: built.server).status.should eq(502)
     built.bootstrap.load.not_nil!.license.should eq(SettingsSpec::OLD_KEY)
@@ -342,7 +347,7 @@ describe "the Settings API" do
     built.bootstrap.load.not_nil!.license.should be_nil
     built.bootstrap.load.not_nil!.values["DATABASE_URL"].should eq(SettingsSpec::DB_URL)
     ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server).status.should eq(409)
-    AccessSpec.audit.events.count { |e| e.action == "licence.disconnect" && e.outcome != "pending" }.should eq(4)
+    AccessSpec.audit.events.count { |e| e.action == "licence.disconnect" && e.outcome != "pending" }.should eq(5)
   end
 
   it "reconnects by device code from the console, saves the new licence and restarts to use it" do

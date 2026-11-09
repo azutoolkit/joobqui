@@ -52,7 +52,7 @@ module JoobQUI::Api::Endpoints::WorkerJoin
 
     post "/worker-join-tokens/:id/revoke"
     require_role :admin
-    summary "Revoke a join token: the workers using it stop at their next check (within a minute)"
+    summary "Revoke a join token: the workers using it stop at their next check (within about a minute and a half)"
 
     def initialize(@join : Resources::WorkerJoin)
     end

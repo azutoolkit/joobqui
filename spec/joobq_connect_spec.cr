@@ -217,6 +217,37 @@ describe JoobQUI::Bootstrap::JoobQConnect do
     end
   end
 
+  it "names how far off the clock is when the portal still refuses it, and does not suggest forcing" do
+    seed = JoobQUI::Licensing::InstallationKey.generate_seed
+    key = JC.licence("https://q.example")
+    attempts = 0
+    server = HTTP::Server.new do |context|
+      attempts += 1
+      # A portal whose clock is 20 minutes ahead and that refuses every signature for the clock anyway.
+      context.response.headers["Date"] = HTTP.format_time(Time.utc + 20.minutes)
+      context.response.status_code = 401
+      context.response.content_type = "application/json"
+      context.response.print({error: {code: "signature_clock_skew"}}.to_json)
+    end
+    address = server.bind_tcp("127.0.0.1", 0)
+    spawn { server.listen rescue nil }
+    begin
+      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) do
+        JoobQUI::Bootstrap::JoobQConnect.new("http://127.0.0.1:#{address.port}", JC::KEYS).disconnect(key, seed)
+      end
+      attempts.should eq(2)
+      ex.code.should eq("signature_clock_skew")
+      ex.message.to_s.should contain("clock is off by about 20 minutes (behind the portal's)")
+      ex.message.to_s.should contain("NTP")
+      ex.message.to_s.should_not contain("credentials")
+      ex.forceable?.should be_false
+    ensure
+      server.close
+    end
+    JoobQUI::Bootstrap::JoobQConnect.clock_skew_message(-45.seconds).should contain("about 45 seconds (ahead of")
+    JoobQUI::Bootstrap::JoobQConnect.clock_skew_message(nil).should contain("too far from the portal's")
+  end
+
   it "describes a saved licence only when it can verify it" do
     connector = JoobQUI::Bootstrap::JoobQConnect.new("https://portal.example", JC::KEYS)
     connector.describe(JC.licence("https://q.example")).not_nil!.origin.should eq("https://q.example")

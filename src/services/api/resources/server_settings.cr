@@ -122,7 +122,7 @@ module JoobQUI::Api::Resources
     rescue ex : ::JoobQUI::Settings::Unavailable
       raise Api.error(ex.http_status, ex.code, ex.message.to_s)
     rescue ex : ::JoobQUI::Bootstrap::Connector::Refused
-      if ex.http_status.in?(401, 404)
+      if ex.forceable?
         raise Api.error(409, ex.code, "#{ex.message} Disconnect with force to remove the licence here anyway.", JSON::Any.new({"force_available" => JSON::Any.new(true)}))
       end
       raise Api.error(502, ex.code, ex.message.to_s)

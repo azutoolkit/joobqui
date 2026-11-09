@@ -106,7 +106,7 @@ module JoobQUI::Bootstrap
       end
       0
     rescue ex : Connector::Refused
-      stderr.puts "ERROR: disconnecting failed: #{ex.message} (#{ex.code}). The licence is kept#{ex.http_status.in?(401, 404) ? "; --force removes it anyway" : ""}."
+      stderr.puts "ERROR: disconnecting failed: #{ex.message} (#{ex.code}). The licence is kept#{ex.forceable? ? "; --force removes it anyway" : ""}."
       1
     rescue ex : Invalid
       stderr.puts "ERROR: #{ex.message}"

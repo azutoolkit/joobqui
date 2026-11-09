@@ -236,6 +236,9 @@ describe JoobQUI::Licensing::ProKeyBinding do
           Fiber.yield
         end
       end
+      # The reader takes `state` (one value read under the lock) between the writer's steps; with one worker thread it
+      # only runs at the writer's `Fiber.yield`, so a mixed pair would come from `join` replacing the two fields apart,
+      # which is what this guards. CI also runs it with CRYSTAL_WORKERS=4, where the two fibers can run at once.
       mixed.should eq(0)
     end
 

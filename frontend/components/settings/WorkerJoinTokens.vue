@@ -59,7 +59,7 @@ async function revoke(token: WorkerJoinToken) {
   try {
     const done = await api().workerJoin.revoke(token.id)
     tokens.value = tokens.value.map((t) => (t.id === done.id ? done : t))
-    toast.success(`Revoked ${token.name}: its workers stop within a minute`)
+    toast.success(`Revoked ${token.name}: its workers stop within about a minute and a half`)
   } catch (e) {
     toastFailure(`Could not revoke ${token.name}`, e)
   }
@@ -113,7 +113,7 @@ const statusVariant = (s: WorkerJoinToken['status']) => (s === 'active' ? 'succe
                 <AlertDialog>
                   <AlertDialogTrigger as-child><Button size="sm" variant="outline" :disabled="t.status === 'revoked'">Revoke</Button></AlertDialogTrigger>
                   <AlertDialogContent>
-                    <AlertDialogHeader><AlertDialogTitle>Revoke {{ t.name }}?</AlertDialogTitle><AlertDialogDescription>Every worker using this token stops within a minute (it finishes its running jobs first) and cannot start again with it. This cannot be undone, and it is recorded in the audit log.</AlertDialogDescription></AlertDialogHeader>
+                    <AlertDialogHeader><AlertDialogTitle>Revoke {{ t.name }}?</AlertDialogTitle><AlertDialogDescription>Every worker using this token stops within about a minute and a half (it finishes its running jobs first) and cannot start again with it. This cannot be undone, and it is recorded in the audit log.</AlertDialogDescription></AlertDialogHeader>
                     <AlertDialogFooter><AlertDialogCancel>Keep it</AlertDialogCancel><AlertDialogAction @click="revoke(t)">Revoke</AlertDialogAction></AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>

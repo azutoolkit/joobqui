@@ -17,8 +17,10 @@ module JoobQUI::Bootstrap
   #
   # It acts only on what the server says `CONFIRMATIONS` times in a row (the same changed bundle, or a refusal): behind
   # a load balancer during a rollout some replicas still answer the old bundle, and a proxy can answer 401 for a moment,
-  # and neither may make workers restart in turn or stop. Any other answer in between starts the count again. A restart
-  # also waits until the process has run `RESTART_SETTLE`, so a worker never restarts again right after a restart.
+  # and neither may make workers restart in turn or stop. Any other answer in between starts the count again, except a
+  # `429` (the server holds back an address that asks too often, as many workers behind one NAT can): the worker waits
+  # the `Retry-After` it was given and goes on counting. A restart also waits until the process has run
+  # `RESTART_SETTLE`, so a worker never restarts again right after a restart.
   #
   # The token is removed from the environment at once and kept in memory (and in the environment remembered for a
   # restart). It is never logged, nor is anything from the bundle.
@@ -52,6 +54,15 @@ module JoobQUI::Bootstrap
 
     # The server could not be asked or did not answer usefully; trying again later may work.
     class Unavailable < Exception
+    end
+
+    # The server asked the worker to slow down (`429`): ask again after *retry_after*.
+    class Throttled < Unavailable
+      getter retry_after : Time::Span
+
+      def initialize(message : String, @retry_after : Time::Span)
+        super(message)
+      end
     end
 
     # What the worker was sent. `values` holds only names a bundle may carry (`Settings::Catalog.worker_names`).
@@ -89,8 +100,8 @@ module JoobQUI::Bootstrap
       Restart
     end
 
-    # One answer of the server: status, ETag and body.
-    record Answer, status : Int32, etag : String?, body : String
+    # One answer of the server: status, ETag, body and the `Retry-After` seconds of a `429`.
+    record Answer, status : Int32, etag : String?, body : String, retry_after : Int32? = nil
 
     # Asks the server, sending the ETag the worker holds (nil: none).
     alias Fetch = Proc(String?, Answer)
@@ -103,6 +114,8 @@ module JoobQUI::Bootstrap
     @finished = false
     @pending : Pending? = nil
     @settle_said = false
+    # The wait a `429` asked for, used once by `next_wait`.
+    @asked_wait : Time::Span? = nil
 
     # Whether this process should join by token: a `--worker` with either variable set (both are then required).
     def self.requested?(argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
@@ -165,7 +178,7 @@ module JoobQUI::Bootstrap
           client.get(PATH, headers: headers) do |response|
             body = response.body_io?.try { |io| String.build { |text| IO.copy(io, text, MAX_BYTES + 1) } } || ""
             raise Unavailable.new("the server's answer is too large") if body.bytesize > MAX_BYTES
-            Answer.new(response.status_code, response.headers["ETag"]?, body)
+            Answer.new(response.status_code, response.headers["ETag"]?, body, response.headers["Retry-After"]?.try(&.strip.to_i?))
           end
         ensure
           client.close
@@ -189,7 +202,10 @@ module JoobQUI::Bootstrap
       when 401 then raise Revoked.new("#{@origin} refused the join token: it was revoked, has expired or is not known there")
       when 403 then raise Invalid.new("#{@origin} refused to serve the join bundle over this connection (it needs HTTPS)")
       when 404 then raise Invalid.new("#{@origin} does not serve worker join tokens (is it a JoobQUI self-hosted server of this version or later?)")
-      else          raise Unavailable.new("#{@origin} answered #{answer.status}")
+      when 429
+        wait = (answer.retry_after || CONFIRM_EVERY.total_seconds.to_i).clamp(1, REFRESH.total_seconds.to_i * 5).seconds
+        raise Throttled.new("#{@origin} asked this address to slow down (429; asking again in #{wait.total_seconds.to_i}s)", wait)
+      else raise Unavailable.new("#{@origin} answered #{answer.status}")
       end
     end
 
@@ -225,9 +241,10 @@ module JoobQUI::Bootstrap
         begin
           break fetch || raise Unavailable.new("#{@origin} answered 304 to a first request")
         rescue ex : Unavailable
-          raise ex if Time.instant + delay > deadline
-          Log.warn { "Fetching the join bundle failed (#{ex.message}); trying again in #{delay.total_seconds.to_i}s" }
-          pause.call(delay)
+          span = ex.is_a?(Throttled) ? Math.max(delay, ex.retry_after) : delay
+          raise ex if Time.instant + span > deadline
+          Log.warn { "Fetching the join bundle failed (#{ex.message}); trying again in #{span.total_seconds.to_i}s" }
+          pause.call(span)
           delay = Math.min(delay * 2, 8.seconds)
         end
       end
@@ -300,6 +317,11 @@ module JoobQUI::Bootstrap
       in .none?
       end
       change
+    rescue ex : Throttled
+      # Not an answer about the bundle: the count of agreeing answers stands, and the next ask waits as told.
+      @asked_wait = ex.retry_after
+      Log.warn { "Could not refresh the join bundle (#{ex.message}); keeping the current configuration." }
+      nil
     rescue ex : Unavailable | Invalid
       @pending = nil
       Log.warn { "Could not refresh the join bundle (#{ex.message}); keeping the current configuration and trying again in #{REFRESH.total_seconds.to_i}s." }
@@ -307,7 +329,12 @@ module JoobQUI::Bootstrap
     end
 
     # How long to wait before the next refresh: sooner while answers are being confirmed.
+    # A `429`'s `Retry-After` replaces the next wait once.
     def next_wait(every : Time::Span = REFRESH) : Time::Span
+      if asked = @asked_wait
+        @asked_wait = nil
+        return asked
+      end
       pending = @pending
       pending && pending.count < CONFIRMATIONS ? Math.min(every, CONFIRM_EVERY) : every
     end

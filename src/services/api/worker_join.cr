@@ -97,6 +97,8 @@ module JoobQUI::Api::WorkerJoin
     @next = 0_i64
     @lock = Sync::Mutex.new
     getter touches = 0
+    # How many lookups were made (specs: a refused flood never reaches the store).
+    getter finds = 0
 
     def create(name : String, hash : String, hint : String, created_by : String, expires_at : Time?, max_active : Int32) : Token?
       @lock.synchronize do
@@ -126,6 +128,7 @@ module JoobQUI::Api::WorkerJoin
 
     def find(hash : String) : Found?
       @lock.synchronize do
+        @finds += 1
         row = @rows.find { |item| item[1] == hash } || return nil
         Found.new(fresh(row[0]), row[1])
       end

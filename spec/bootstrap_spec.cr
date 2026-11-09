@@ -568,6 +568,13 @@ describe JoobQUI::Bootstrap::Enrollment do
       B::Enrollment.disconnect_command(["--yes", "--force"], store, connector, printed, err).should eq(0)
       printed.to_s.should contain("removed from this server anyway")
       store.load.not_nil!.license.should be_nil
+      # A clock the portal finds off is fixed on this host: --force is not suggested for it.
+      store.save({"A" => "1"}, "jq_lic_fake")
+      connector.refuse_disconnect = "signature_clock_skew"
+      skewed = IO::Memory.new
+      B::Enrollment.disconnect_command(["--yes"], store, connector, printed, skewed).should eq(1)
+      skewed.to_s.should contain("signature_clock_skew")
+      skewed.to_s.should_not contain("--force")
       # A portal that cannot be reached is not a reason to forget the licence, even with --force.
       store.save({"A" => "1"}, "jq_lic_fake")
       connector.refuse_disconnect = "license_service_unavailable"

@@ -6,8 +6,14 @@ module JoobQUI::Api::Resources
   # `401 invalid_join_token`, and each failure counts against the client (`FAILURES_PER_MINUTE`). A token that works
   # is never held back by that count: a client sharing an address with a broken worker still gets its bundle. The
   # token is never logged or audited (only its first characters, `hint`, which the console shows too), nor is the bundle.
+  #
+  # Every well-formed token also counts against a generous per-client cap on lookups (`LOOKUPS_PER_MINUTE`), checked
+  # before the database is asked, so a flood of made-up tokens cannot hold the PostgreSQL pool. A fleet never reaches
+  # it: each worker asks once a minute (every 10 s for a few answers while it confirms a change), so 300 a minute is
+  # room for some 50 workers confirming at once behind one address, and many more in normal running.
   class WorkerJoin
-    FAILURES_PER_MINUTE = 20
+    FAILURES_PER_MINUTE =  20
+    LOOKUPS_PER_MINUTE  = 300
     # A known token that no longer works is audited at most this often (a revoked worker may keep asking for a while).
     REFUSAL_AUDIT_EVERY = 1.hour
     REFUSAL_PREFIX      = "joobqui:worker_join:refused:"
@@ -18,12 +24,17 @@ module JoobQUI::Api::Resources
       LoginThrottle.shared("worker-join", FAILURES_PER_MINUTE, 1.minute)
     end
 
+    def self.lookups : LoginThrottle
+      LoginThrottle.shared("worker-join-lookup", LOOKUPS_PER_MINUTE, 1.minute)
+    end
+
     # True the first time in `REFUSAL_AUDIT_EVERY` a refusal of token *id* is seen (by any instance: the mark is in
-    # Redis). Without Redis every refusal is audited.
-    def self.first_refusal(id : Int64) : Bool
-      JoobQ::RedisStore.instance.redis.set("#{REFUSAL_PREFIX}#{id}", "1", ex: REFUSAL_AUDIT_EVERY.total_seconds.to_i, nx: true) == "OK"
+    # Redis). Without Redis nothing is audited: a revoked worker asking every minute must not fill the audit log while
+    # Redis is down (the refusal is still answered, and counted).
+    def self.first_refusal(id : Int64, redis : -> ::Redis::PooledClient = -> { JoobQ::RedisStore.instance.redis }) : Bool
+      redis.call.set("#{REFUSAL_PREFIX}#{id}", "1", ex: REFUSAL_AUDIT_EVERY.total_seconds.to_i, nx: true) == "OK"
     rescue
-      true
+      false
     end
 
     # *bundle* builds what a worker is sent (the self-hosted server's settings and licence); *tls* says this process
@@ -31,7 +42,8 @@ module JoobQUI::Api::Resources
     def initialize(@store : Api::WorkerJoin::Store, @bundle : -> Api::WorkerJoin::Bundle, @audit : AuditLog = NoAuditLog.new,
                    @tls : Bool = false, @throttle : LoginThrottle = WorkerJoin.throttle,
                    @public_url : -> String? = -> { ENV["JOOBQUI_PUBLIC_URL"]?.try(&.strip.rstrip('/').presence) },
-                   @first_refusal : Int64 -> Bool = ->(id : Int64) { WorkerJoin.first_refusal(id) })
+                   @first_refusal : Int64 -> Bool = ->(id : Int64) { WorkerJoin.first_refusal(id) },
+                   @lookups : LoginThrottle = WorkerJoin.lookups)
     end
 
     def routes(router : Azu::Router) : Nil
@@ -92,17 +104,22 @@ module JoobQUI::Api::Resources
       Endpoints::WorkerJoin::BundleAnswer.new(bundle, matches?(req.context.request.headers["If-None-Match"]?, bundle.etag))
     end
 
-    # The token's row, or a refusal (`refuse`). The token is checked first, so a working one is never refused for the
-    # client's failures; a malformed one is refused without a lookup. A known token that no longer works is audited
-    # (once an hour per token).
+    # The token's row, or a refusal (`refuse`). The token is checked before the failure count, so a working one is
+    # never refused for the client's failures; a malformed one is refused without a lookup, and a well-formed one only
+    # while the client is under `LOOKUPS_PER_MINUTE`. A known token that no longer works is audited (once an hour per
+    # token, and not while the client is held back).
     private def authenticate(req : Request, client : String) : Api::WorkerJoin::Token
       presented = req.context.request.headers["Authorization"]?.try(&.lchop?("Bearer ")).try(&.strip)
       refuse(client) unless presented && Api::WorkerJoin::FORMAT.matches?(presented)
+      if wait = @lookups.attempt(client)
+        raise TooManyRequests.new(wait)
+      end
       hash = BearerTokens.hash(presented)
       found = @store.find(hash)
       refuse(client) unless found && Crypto::Subtle.constant_time_compare(found.hash.to_slice, hash.to_slice)
       token = found.token
       unless token.active?
+        held_back(client)
         record(req, token, "worker_join.refused", token.status, "denied") if @first_refusal.call(token.id)
         refuse(client)
       end
@@ -111,11 +128,15 @@ module JoobQUI::Api::Resources
 
     # `429` while the client has used up its failures (counting nothing more), else the uniform `401`, counted.
     private def refuse(client : String) : NoReturn
+      held_back(client)
+      @throttle.failed(client)
+      raise Api.error(401, "invalid_join_token", "The join token is not valid.")
+    end
+
+    private def held_back(client : String) : Nil
       if wait = @throttle.retry_after(client)
         raise TooManyRequests.new(wait)
       end
-      @throttle.failed(client)
-      raise Api.error(401, "invalid_join_token", "The join token is not valid.")
     end
 
     # HTTPS (this process's own, or a TLS proxy's `X-Forwarded-Proto` when a trusted proxy is declared with

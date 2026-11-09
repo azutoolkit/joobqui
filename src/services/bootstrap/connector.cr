@@ -35,6 +35,13 @@ module JoobQUI::Bootstrap
       def initialize(@code : String, message : String, @http_status : Int32? = nil)
         super(message)
       end
+
+      # Whether to suggest removing the licence here anyway (`--force`, the console's "Disconnect with force"): the
+      # portal no longer accepts the credentials (401) or knows the deployment (404). Not for a clock the portal finds
+      # off: that is fixed on this host.
+      def forceable? : Bool
+        http_status.in?(401, 404) && code != "signature_clock_skew"
+      end
     end
 
     # The base64 public key of the installation key with this private *seed*.

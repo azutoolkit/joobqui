@@ -25,9 +25,14 @@ module JoinSpec
     @@store = WJ::MemoryStore.new
     # The failure counts and the refusal marks are in Redis: each example starts without any.
     redis = JoobQ::RedisStore.instance.redis
-    {"#{JoobQUI::Api::LoginThrottle::PREFIX}worker-join:*", "#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}*"}.each do |pattern|
+    {"#{JoobQUI::Api::LoginThrottle::PREFIX}worker-join:*", "#{JoobQUI::Api::LoginThrottle::PREFIX}worker-join-lookup:*",
+     "#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}*"}.each do |pattern|
       redis.keys(pattern).each { |key| redis.del(key.to_s) }
     end
+  end
+
+  def self.redis_down : ::Redis::PooledClient
+    raise IO::Error.new("Redis is down")
   end
 
   def self.server(tls : Bool = false) : JoobQUI::Api::Server
@@ -217,6 +222,39 @@ describe "worker join tokens" do
     # A worker on the same address with a working token still gets its bundle.
     JoinSpec.fetch(server, secret).status.should eq(200)
     JoinSpec.fetch(server, secret, remote: "::1").status.should eq(200)
+  end
+
+  it "caps the lookups of a client before the database is asked, so a flood of made-up tokens cannot hold the pool" do
+    server = JoinSpec.server
+    secret = JoinSpec.create(server)["secret"].as_s
+    cap = JoobQUI::Api::Resources::WorkerJoin::LOOKUPS_PER_MINUTE
+    cap.times { JoinSpec.fetch(server, "jq_join_#{Random::Secure.hex(32)}").status.should be >= 401 }
+    JoinSpec.store.finds.should eq(cap)
+    flooded = JoinSpec.fetch(server, "jq_join_#{Random::Secure.hex(32)}")
+    flooded.status.should eq(429)
+    flooded.headers["Retry-After"]?.should_not be_nil
+    # Past the cap even a working token waits (a fleet asks a few times a minute per worker, far below it), and the
+    # store is not asked at all.
+    JoinSpec.fetch(server, secret).status.should eq(429)
+    JoinSpec.store.finds.should eq(cap)
+    # Another address is not held back.
+    JoobQUI::Api::Request.client_ip_header = "X-Real-IP"
+    JoinSpec.fetch(JoinSpec.server(tls: true), secret, remote: "10.0.0.2", headers: {"X-Real-IP" => "203.0.113.9"}).status.should eq(200)
+  end
+
+  it "does not audit a known token's refusal while the client is held back, nor when Redis cannot mark it" do
+    server = JoinSpec.server
+    created = JoinSpec.create(server, "gone")
+    id = created["token"]["id"].as_i64
+    JoinSpec.call(server, "POST", "/api/v1/worker-join-tokens/#{id}/revoke", body: "{}")
+    AccessSpec.audit.events.clear
+    JoobQUI::Api::Resources::WorkerJoin::FAILURES_PER_MINUTE.times { JoinSpec.fetch(server, "jq_join_#{Random::Secure.hex(32)}") }
+    JoinSpec.fetch(server, created["secret"].as_s).status.should eq(429)
+    AccessSpec.audit.events.count { |event| event.action == "worker_join.refused" }.should eq(0)
+    # The mark was not used up either: the first refusal answered once the client may ask again is audited.
+    JoobQ::RedisStore.instance.redis.exists("#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}#{id}").should eq(0)
+    # Without Redis no refusal is audited (a revoked worker keeps asking; the log must not fill up meanwhile).
+    JoobQUI::Api::Resources::WorkerJoin.first_refusal(id, ->JoinSpec.redis_down).should be_false
   end
 
   it "lists every active token, however old, then the most recent revoked or expired ones" do

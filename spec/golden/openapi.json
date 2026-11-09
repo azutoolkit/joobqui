@@ -9255,7 +9255,7 @@
             ]
           }
         ],
-        "summary": "Revoke a join token: the workers using it stop at their next check (within a minute)",
+        "summary": "Revoke a join token: the workers using it stop at their next check (within about a minute and a half)",
         "tags": [
           "WorkerJoin"
         ],

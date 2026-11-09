@@ -14,6 +14,7 @@ module JoinWorkerSpec
     property licence : String? = "lic.v1.sig"
     property pro : String? = "pro-1"
     property raise_error : Exception? = nil
+    property retry_after : Int32? = nil
     getter asked = [] of String?
 
     def etag : String
@@ -24,7 +25,7 @@ module JoinWorkerSpec
       ->(sent : String?) {
         @asked << sent
         @raise_error.try { |error| raise error }
-        return Join::Answer.new(@status, nil, %({"error":{"code":"invalid_join_token"}})) unless @status == 200
+        return Join::Answer.new(@status, nil, %({"error":{"code":"invalid_join_token"}}), @retry_after) unless @status == 200
         return Join::Answer.new(304, etag, "") if sent == etag
         Join::Answer.new(200, etag, {v: 1, values: @values, licence: @licence, pro: @pro}.to_json)
       }
@@ -225,6 +226,42 @@ describe JoobQUI::Bootstrap::Join do
     # The third agreeing answer restarts.
     join.refresh(on_pro, on_restart, on_revoked).should eq(JW::Join::Change::Restart)
     calls.restarts[0].should eq(1)
+  end
+
+  it "waits out a 429 without starting the count again: workers behind one address keep confirming" do
+    server = JW::Server.new
+    join = JW.join(server)
+    join.start({} of String => String, pause: JW.no_pause)
+    calls = JW::Calls.new
+    on_pro, on_restart, on_revoked = JW.hooks(calls)
+    server.values = server.values.merge({"REDIS_POOL_SIZE" => "40"})
+    join.refresh(on_pro, on_restart, on_revoked).should be_nil
+    server.status, server.retry_after = 429, 30
+    join.refresh(on_pro, on_restart, on_revoked).should be_nil
+    join.next_wait(1.minute).should eq(30.seconds)
+    join.next_wait(1.minute).should eq(JW::Join::CONFIRM_EVERY)
+    server.status = 200
+    join.refresh(on_pro, on_restart, on_revoked).should be_nil
+    join.refresh(on_pro, on_restart, on_revoked).should eq(JW::Join::Change::Restart)
+    # Refusals are counted across a 429 too.
+    server = JW::Server.new
+    stopping = JW.join(server)
+    stopping.start({} of String => String, pause: JW.no_pause)
+    {401, 429, 401, 401}.each do |status|
+      server.status = status
+      stopping.refresh(on_pro, on_restart, on_revoked)
+    end
+    calls.revoked[0].should eq(1)
+  end
+
+  it "waits at least the Retry-After of a 429 at the start" do
+    server = JW::Server.new
+    server.status, server.retry_after = 429, 20
+    waited = [] of Time::Span
+    join = JW.join(server)
+    pause = ->(span : Time::Span) { waited << span; server.status = 200; nil }
+    join.start({} of String => String, wait: 1.minute, pause: pause)
+    waited.should eq([20.seconds])
   end
 
   it "stops after three refusals in a row, not before" do
