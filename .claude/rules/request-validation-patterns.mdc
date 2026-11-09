@@ -30,7 +30,7 @@ Account rules live on `AccountRecord` and are applied by `AccountService#create`
 
 - `AccountRecord.validate_password(password)`: 8+ characters (at most 72 bytes, bcrypt's limit, so a longer password is a 422, not a 500), an upper case letter, a lower case letter, a digit, and a special character from `!@#$%^&*()_+-=[]{}|;:,.<>?`
 - `AccountRecord#validate`: the email is present, at most 254 characters and shaped like an email; the username is present, 3 to 30 characters, and only letters, digits and underscores
-- Both return an array of messages. `AccountService#create` also refuses an email that is already registered, and raises `AccountService::Error` with the messages joined by `", "`. `AccountCredentials#sign_up` (`src/config/api.cr`) turns that into `Api::Invalid`, so the console shows the reasons
+- Both return an array of messages. `AccountService#create` also refuses an email that is already registered, and raises `AccountService::Error` with the messages joined by `", "`. `AccountCredentials#sign_up` (`src/initializers/api.cr`) turns that into `Api::Invalid`, so the console shows the reasons
 
 ## Sign-Up Policy
 

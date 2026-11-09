@@ -137,7 +137,7 @@ export const site: SiteConfig = {
     secondary: { label: 'Explore JoobQUI Console', href: '#console' },
   },
   trust: [
-    // joobqui runs next to your workers and reads the same Redis (self-hosted and agent products).
+    // joobqui runs next to your workers and reads the same Redis (the self-hosted product).
     // Only the licence check-in leaves the network (docs/site/evaluate/architecture.md): say so, never "no telemetry".
     { icon: 'server', label: 'Self-hosted', detail: 'Jobs, workers and data stay in your network; only a licence check-in leaves it.' },
     // shard.yml: license: MIT.

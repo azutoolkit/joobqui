@@ -162,7 +162,7 @@ joobq:
     - timezone: "Europe/Madrid"          # IANA zone; JoobQ's default when left out is America/New_York
       cron_jobs:
         - pattern: "0 8 * * 1-5"         # 5 fields (or 6, with leading seconds)
-          job: "EmailJob"                # a class registered with JoobQUI::Schedules::JobTypes.register (src/config/joobq.cr)
+          job: "EmailJob"                # a class registered with JoobQUI::Schedules::JobTypes.register (src/initializers/joobq.cr)
           args: {queue: "email", email: "ops@example.com"}   # the job's own fields; jid, status and error cannot be set
       recurring_jobs:
         - interval: "90 seconds"

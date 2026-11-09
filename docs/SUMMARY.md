@@ -39,7 +39,7 @@
 ## Maintainers
 
 * [Monorepo & Local Dev](local-development.md)
-* [SaaS Control Plane](control-plane-operations.md)
+* [SaaS Control Plane](control-plane/control-plane-operations.md)
 * [Tenant management](tenant-operations.md)
-* [Operations Agent](operations-services.md)
-* [Licensing Engine](paid-self-hosted.md)
+* [Licensing Engine](control-plane/paid-self-hosted.md)
+* [SDK publishing](control-plane/sdk-publishing.md)

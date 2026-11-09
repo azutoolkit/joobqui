@@ -53,7 +53,7 @@ end
 
 ### 3. Use It From the API
 
-Services are called from `AccountCredentials` (`src/config/api.cr`), which implements `Api::Credentials` for the API resources, from the API's own abstract stores (the database implementations live in `src/services/`, see `.claude/rules/service-patterns.mdc`), and from the command-line tasks (`src/cli/self_hosted_cli.cr`). Turn the service's error into an API error where you call it:
+Services are called from `AccountCredentials` (`src/initializers/api.cr`), which implements `Api::Credentials` for the API resources, from the API's own abstract stores (the database implementations live in `src/services/`, see `.claude/rules/service-patterns.mdc`), and from the command-line tasks (`src/cli/self_hosted_cli.cr`). Turn the service's error into an API error where you call it:
 
 ```crystal
 def sign_up(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil

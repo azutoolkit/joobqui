@@ -10,7 +10,7 @@ Change the PostgreSQL schema of JoobQUI. PostgreSQL holds `accounts` (the one CQ
 
 ## Schema Location
 
-The `accounts` table is defined in `src/config/database.cr` (`JOOBQ_DB`). Only `accounts` is defined there (the model needs it before the first migration); `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations in `src/migrations`, so a new install and an upgraded database get identical definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). The `subscriptions` and `feedback` tables of the old app are no longer in it; databases that already have them keep them, and nothing reads them.
+The `accounts` table is defined in `src/initializers/database.cr` (`JOOBQ_DB`). Only `accounts` is defined there (the model needs it before the first migration); `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations in `src/migrations`, so a new install and an upgraded database get identical definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). The `subscriptions` and `feedback` tables of the old app are no longer in it; databases that already have them keep them, and nothing reads them.
 
 ## How Tables Get Created
 
@@ -22,7 +22,7 @@ A new table other than `accounts` is a migration (`CREATE TABLE IF NOT EXISTS ..
 
 ### 1. Update Schema
 
-Edit `src/config/database.cr`:
+Edit `src/initializers/database.cr`:
 
 ```crystal
 JOOBQ_DB = CQL::Schema.define(
@@ -77,7 +77,7 @@ end
 
 ### 3. Apply
 
-Start the application (or run a command-line task such as `bin/joobqui invites:create`): `JoobQUI.migrate!` creates the new table. A table nothing else writes needs no migration; a table that has to be filled or an existing table that changes does (below).
+Start the application (or run a command-line task such as `bin/joobqui-selfhosted invites:create`): `JoobQUI.migrate!` creates the new table. A table nothing else writes needs no migration; a table that has to be filled or an existing table that changes does (below).
 
 ## Column Methods
 
@@ -107,7 +107,7 @@ end
 
 Rules:
 - Idempotent SQL (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`): a database restored from an older dump, or one built by `JOOBQ_DB.build` from the new schema, must pass through it unharmed
-- For `accounts`, put the same column in the table definition in `src/config/database.cr` and the model; any other table is changed by migrations alone
+- For `accounts`, put the same column in the table definition in `src/initializers/database.cr` and the model; any other table is changed by migrations alone
 - Never edit a migration that has shipped; add another
 - No down migrations: rolling back means restoring a dump (`OPERATIONS.md`)
 - Data fixes belong in the migration too (see `20261023000001_add_role_to_accounts.cr` and `..004002_tokens_creator_and_unique_names.cr`); write the SQL so a row that already satisfies it is left alone

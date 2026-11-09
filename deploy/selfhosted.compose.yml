@@ -15,6 +15,9 @@
 # by token: see docs/site/operate/workers.md). PostgreSQL and Redis are on an internal network, unreachable from outside.
 # More instances: set JOOBQUI_SELF_HOSTED_REPLICAS once setup is finished (they share /data; all state is in Redis and
 # PostgreSQL).
+#
+# The image: ghcr.io/azutoolkit/joobqui-selfhosted:latest follows the main branch (every green build). In production
+# pin a release (:vX.Y.Z) or a build (:sha-<12 characters>) with JOOBQUI_SELF_HOSTED_IMAGE in deploy/.env.
 name: joobqui-selfhosted
 x-hardened: &hardened
   read_only: true

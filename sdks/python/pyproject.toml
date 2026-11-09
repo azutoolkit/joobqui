@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "joobq"
+version = "0.1.0"
+description = "JoobQ worker and producer SDK for the JoobQUI SDK gateway"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "azutoolkit" }]
+keywords = ["joobq", "jobs", "queue", "workflows", "background-jobs"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+]
+
+[project.urls]
+Homepage = "https://joobq.io/docs/develop/"
+Repository = "https://github.com/azutoolkit/joobqui"
+Issues = "https://github.com/azutoolkit/joobqui/issues"
+
+[tool.setuptools]
+packages = ["joobq"]

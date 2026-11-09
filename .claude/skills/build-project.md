@@ -13,16 +13,16 @@ Build JoobQUI (the server and the console) for development or production.
 ### Development Build
 
 ```bash
-shards build joobqui                    # bin/joobqui
-# the same as: crystal build src/app.cr -o bin/joobqui
-shards build                            # both targets: bin/joobqui and bin/joobqui-demo-worker
+shards build joobqui-selfhosted                  # bin/joobqui-selfhosted
+# the same as: crystal build src/self_hosted.cr -o bin/joobqui-selfhosted
+shards build                            # both targets: bin/joobqui-control-plane and bin/joobqui-selfhosted
 ```
 
 ### Production Build
 
 ```bash
-shards build joobqui --release
-# the Docker build also passes --static: shards build joobqui --release --static
+shards build joobqui-selfhosted --release
+# the Docker build also passes --static: shards build joobqui-selfhosted --release --static
 ```
 
 ### Console Build
@@ -65,13 +65,13 @@ crystal tool format
 
 ## Run After Build
 
-`DATABASE_URL` and `SESSION_SECRET` are required; run from the repository root (JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory). The web process does not run job workers or fire schedules: start `./bin/joobqui --worker` for those (and `bin/joobqui-demo-worker` for the demo workflows). `.env.example` lists every variable.
+Nothing is required: a fresh start runs the setup wizard (`JOOBQUI_DATA_DIR` holds what it saves), and environment variables override it; run from the repository root (JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory). The web process does not run job workers or fire schedules: start `./bin/joobqui-selfhosted --worker` for those (and `./bin/joobqui-selfhosted --demo-worker` for the demo workflows). `.env.example` lists every variable.
 
 ### Development
 
 ```bash
 DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand -hex 32) \
-  HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui
+  HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui-selfhosted
 # the server listens on PORT (4000 when unset): http://localhost:8080/ redirects to /ui/
 ```
 
@@ -80,7 +80,7 @@ DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand
 Sign-up through the API is closed by default (`JOOBQUI_SIGNUP`), so make the first account from the command line, with the same environment:
 
 ```bash
-./bin/joobqui accounts:create you@example.com yourname     # asks for the password, or reads JOOBQUI_ACCOUNT_PASSWORD; the first account is an admin
+./bin/joobqui-selfhosted accounts:create you@example.com yourname     # asks for the password, or reads JOOBQUI_ACCOUNT_PASSWORD; the first account is an admin
 ```
 
 ### Docker Run
@@ -182,5 +182,5 @@ Error: Error connecting to Redis
 
 ```bash
 # Include debug symbols
-crystal build src/app.cr -o bin/joobqui --debug
+crystal build src/self_hosted.cr -o bin/joobqui-selfhosted --debug
 ```

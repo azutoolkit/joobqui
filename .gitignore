@@ -43,7 +43,6 @@ __pycache__/
 !/docs/tenant-operations.md
 
 !/docs/paid-self-hosted.md
-!/docs/operations-services.md
 !/docs/README.md
 !/docs/SUMMARY.md
 !/docs/tutorials/
@@ -66,6 +65,20 @@ __pycache__/
 # Rust SDK and demo build output
 sdks/rust/target/
 sdks/rust/Cargo.lock
+# Package dry runs (npm pack, python -m build, gem build, mvn package, dotnet pack, composer validate)
+sdks/typescript/dist/
+sdks/typescript/node_modules/
+sdks/typescript/package-lock.json
+sdks/typescript/*.tgz
+sdks/python/build/
+sdks/python/dist/
+sdks/python/*.egg-info/
+sdks/ruby/*.gem
+sdks/java/target/
+sdks/dotnet/bin/
+sdks/dotnet/obj/
+sdks/php/vendor/
+sdks/php/composer.lock
 examples/polyglot-demo/rust/target/
 examples/polyglot-demo/rust/Cargo.lock
 

@@ -10,6 +10,17 @@
 | Upgrade every process before the first worker build promote or re-pin, and before a definition with scopes is registered | Older code cannot read `build_pinned` events or fold scope events |
 | Redis 6.2 or newer | The SDK gateway and JoobQ need it |
 
+## Image tags
+
+| Tag | What it is |
+|---|---|
+| `ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z` | A release. Pin one of these in production |
+| `ghcr.io/azutoolkit/joobqui-selfhosted:sha-<12 characters>` | One build, named by its commit |
+| `ghcr.io/azutoolkit/joobqui-selfhosted:latest` (also `:master`) | The newest build. It changes without notice, so use it for trials only |
+
+Set the tag with `JOOBQUI_SELF_HOSTED_IMAGE` in `deploy/.env`, and use the same image for the server and its
+`--worker` processes. To upgrade, change the tag and follow the order below.
+
 ## Order
 
 In short: Crystal workers, then the server, then the SDK workers.

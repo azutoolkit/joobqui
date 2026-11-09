@@ -24,8 +24,8 @@ echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/.env
 echo "JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com" >> deploy/.env
 ```
 
-The image is `ghcr.io/azutoolkit/joobqui-selfhosted:latest` unless you set `JOOBQUI_SELF_HOSTED_IMAGE` there (pin a
-release tag in production). Every other variable is optional: see [Configuration](/reference/configuration).
+The image is `ghcr.io/azutoolkit/joobqui-selfhosted:latest` unless you set `JOOBQUI_SELF_HOSTED_IMAGE` there. `:latest`
+follows the newest build, so pin a release tag in production (see [Upgrading](/operate/upgrading#image-tags)). Every other variable is optional: see [Configuration](/reference/configuration).
 
 ## 2. Start
 

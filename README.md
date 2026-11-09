@@ -73,7 +73,7 @@ The server-rendered HTML app that used to live in `src/` (Crinja page templates,
 
 ### 🗓️ Schedules
 
-The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cron patterns read in their time zone, and intervals), with the next five runs and the last run. Operators pause, resume or run one now. The schedules are fired by **worker processes** (`./joobqui-worker --worker`), not by the web process; see [Schedules](#schedules-1) below.
+The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cron patterns read in their time zone, and intervals), with the next five runs and the last run. Operators pause, resume or run one now. The schedules are fired by **worker processes** (`joobqui-selfhosted --worker`), not by the web process; see [Schedules](#schedules-1) below.
 
 ### Workflow search, schedules and lifecycle
 
@@ -221,7 +221,7 @@ fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(ope
 fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
-`fly.toml` defines a `web` and a `worker` process (`./joobqui-worker --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
+`fly.toml` defines a `web` and a `worker` process (`./joobqui --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
 
 The first account has to be made from inside a running machine (`./joobqui accounts:create EMAIL USERNAME`, with the app's environment), unless you deploy with `JOOBQUI_SIGNUP` set to `open` or `invite`.
 
@@ -287,7 +287,7 @@ the console's own development and mock mode.
 
 ### Schedules
 
-Schedules are defined in `config/joobq.production.yml`, under `joobq:` (a job class named there must be registered in `src/config/joobq.cr` with `JoobQUI::Schedules::JobTypes.register`, next to `QueueFactory.register_job_type`; `EmailJob`, `FailJob` and `TestJob` are):
+Schedules are defined in `config/joobq.production.yml`, under `joobq:` (a job class named there must be registered in `src/initializers/joobq.cr` with `JoobQUI::Schedules::JobTypes.register`, next to `QueueFactory.register_job_type`; `EmailJob`, `FailJob` and `TestJob` are):
 
 ```yaml
 joobq:
@@ -302,7 +302,7 @@ joobq:
           job: "TestJob"
 ```
 
-Worker processes (`./joobqui-worker --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
+Worker processes (`joobqui-selfhosted --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
 
 ### Single sign-on (OpenID Connect)
 
@@ -361,16 +361,16 @@ Several web instances can run behind a load balancer: sessions are cookies, and 
 ```
 joobqui/
 ├── src/
-│   ├── joobqui.cr  app.cr  self_hosted.cr  control.cr  operations_agent.cr  queue_worker.cr  demo_worker.cr
-│   ├── config/             # api, azu_auth, control_plane, database, joobq, sessions, secret_check, boot_checks, redis/{config,store}
+│   ├── joobqui.cr  app.cr  self_hosted.cr  control.cr  demo_worker.cr
+│   ├── initializers/       # api, authly, azu, boot, boot_checks, control_plane, cookies, database, joobq, payload_keys, secret_check, session, shutdown, redis/{config,store}
 │   ├── db/                 # CQL schema.cr, control_plane_schema.cr, identity_schema.cr, migrations/ (plus migrations/control_plane/)
 │   ├── models/             # AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord, UserSession, control_plane/
 │   ├── requests/           # NoInput, Api::Contract, api/ (*_requests.cr), control_plane/ (*_requests.cr)
 │   ├── responses/          # Api::Json(T), Api::Request & Api::Redirect, api/ (*views.cr), control_plane/ (json_response.cr)
 │   ├── endpoints/          # web/ (main, account), api/ (/api/v1 endpoints), control_plane/ (SaaS control-plane endpoints)
 │   ├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel)
-│   ├── handlers/           # stack, session_handlers, joobq_guard, static_ui_handler, licensed_gate, operations_gate, api/, control_plane/
-│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit, mail, api.cr & api/, control_plane/, identity/, licensing/, operations/, schedules.cr & schedules/, joobqui/
+│   ├── handlers/           # stack, session_handlers, joobq_guard, static_ui_handler, licensed_gate, api/, control_plane/
+│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit, mail, api.cr & api/, bootstrap/ (setup page), settings/, control_plane/, identity/, licensing/, schedules.cr & schedules/, joobqui/
 │   ├── jobs/               # Job definitions (email_job, fail_job, sealed_email_job, test_job)
 │   ├── workflows/          # smoke_test.cr and demo/ (ledger_close, order_fulfilment)
 │   ├── cli/                # self_hosted_cli.cr and control_plane_cli.cr
@@ -442,7 +442,7 @@ The JoobQ library's own REST endpoints under `/joobq/` are not served: they bypa
 
 ### Session Configuration
 
-Sessions are encrypted, signed cookies (`src/config/sessions.cr`, excerpt):
+Sessions are encrypted, signed cookies (`src/initializers/session.cr`, excerpt):
 
 ```crystal
 Session.configure do |c|
@@ -456,7 +456,7 @@ Signing out records the session in Redis (`joobqui:revoked:<session id>`), so a 
 
 ### JoobQ Configuration
 
-Queues come from `config/joobq.production.yml`, and each queue's `job_class` must be registered in `src/config/joobq.cr` (`EmailJob`, `FailJob` and `TestJob`, defined in `src/jobs/`). See [`config/README.md`](config/README.md).
+Queues come from `config/joobq.production.yml`, and each queue's `job_class` must be registered in `src/initializers/joobq.cr` (`EmailJob`, `FailJob` and `TestJob`, defined in `src/jobs/`). See [`config/README.md`](config/README.md).
 
 ### Redis Options
 

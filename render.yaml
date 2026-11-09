@@ -135,6 +135,11 @@ services:
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
     staticPublishPath: dist
     autoDeploy: true
+    # DNS: apex joobq.io -> the A/ALIAS record Render shows, CNAME `www` -> joobq-website.onrender.com (Render redirects
+    # www to the apex). Change SITE_URL below to https://joobq.io only once the domain resolves and has its certificate.
+    domains:
+      - joobq.io
+      - www.joobq.io
     buildFilter:
       paths:
         - website/**

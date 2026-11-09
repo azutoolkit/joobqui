@@ -308,3 +308,65 @@ jobs:
         env:
           JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
         run: docker build --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui .
+
+  # Every green master build publishes the self-hosted image that deploy/selfhosted.compose.yml defaults to. Only
+  # after every other job passed (a job skipped for want of the joobq-pro token skips this one too), and one publish
+  # at a time so two master pushes land in order. Versioned tags (:vX.Y.Z) still come from control-plane.yml.
+  publish-selfhosted-image:
+    name: publish ghcr.io self-hosted image (master)
+    needs: [access, specs, console, stack, sdk-conformance, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.access.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-selfhosted
+      cancel-in-progress: false
+    env:
+      LOCAL_IMAGE: joobqui:selfhosted-publish
+      SMOKE_CONTAINER: joobqui-selfhosted-publish-smoke
+    steps:
+      - uses: actions/checkout@v4
+      # The token reaches the build as a BuildKit secret: it is never written into an image layer.
+      - name: Build Dockerfile.selfhosted
+        env:
+          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: docker build -f Dockerfile.selfhosted --secret id=github_token,env=JOOBQ_PRO_TOKEN -t "$LOCAL_IMAGE" .
+      - name: Verify the image (version, user, health check)
+        run: |
+          docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'
+          test "$(docker inspect -f '{{.Config.User}}' "$LOCAL_IMAGE")" = 10001
+          docker inspect -f '{{json .Config.Healthcheck.Test}}' "$LOCAL_IMAGE" | grep -q joobq/health/check
+      - name: Boot smoke (an empty /data opens the setup page)
+        run: |
+          docker run -d --name "$SMOKE_CONTAINER" -p 127.0.0.1:4000:4000 \
+            --tmpfs /data:uid=10001,gid=10001,mode=0700 "$LOCAL_IMAGE"
+          for _ in $(seq 1 60); do
+            body=$(curl -sf http://127.0.0.1:4000/joobq/health/check || true)
+            if printf '%s' "$body" | grep -q '"setup_required"'; then
+              echo "health check: $body"
+              curl -sf -o /dev/null http://127.0.0.1:4000/ui/setup
+              echo "/ui/setup served"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$SMOKE_CONTAINER" || true
+          echo "::error::the image did not answer /joobq/health/check with setup_required within 120 seconds"
+          exit 1
+      - name: Push :latest, :master and :sha-<12 characters>
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}-selfhosted
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          image_repository=$(printf '%s' "$IMAGE_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for tag in latest master "sha-${COMMIT_SHA:0:12}"; do
+            docker tag "$LOCAL_IMAGE" "$image_repository:$tag"
+            docker push "$image_repository:$tag"
+          done
+      - name: Cleanup
+        if: always()
+        run: docker rm -f "$SMOKE_CONTAINER" >/dev/null 2>&1 || true

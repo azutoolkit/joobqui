@@ -26,9 +26,9 @@ function collectMermaidBlocks(blocks: DocBlock[]): { code: string }[] {
 }
 
 describe('documentation catalog and parser', () => {
-  it('loads all 28 Diátaxis and runbook documentation guides', () => {
+  it('loads all 27 Diátaxis and runbook documentation guides', () => {
     const docs = getAllDocumentation()
-    expect(docs.length).toBe(28)
+    expect(docs.length).toBe(27)
     expect(docs[0]?.id).toBe('welcome')
 
     for (const doc of docs) {
@@ -72,12 +72,12 @@ describe('documentation catalog and parser', () => {
     }
   })
 
-  it('lays out all 6 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
+  it('lays out all 5 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
     const docs = getAllDocumentation()
     const mermaidBlocks = docs.flatMap((d) =>
       collectMermaidBlocks(d.blocks).map((m) => ({ docId: d.id, code: m.code })),
     )
-    expect(mermaidBlocks.length).toBe(6)
+    expect(mermaidBlocks.length).toBe(5)
 
     for (const item of mermaidBlocks) {
       const layout = buildMermaidLayout(item.code)

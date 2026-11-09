@@ -32,6 +32,9 @@ RUN crystal build src/self_hosted.cr --release --static -o /app/joobqui-selfhost
  || { echo "the image must trust only the licence keys compiled into the binary (a --release build without -Ddev_bypass)" >&2; exit 1; }
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
+# GitHub links the ghcr package to the repository from the source label, so the repository's Actions token may push it.
+LABEL org.opencontainers.image.source="https://github.com/azutoolkit/joobqui" \
+      org.opencontainers.image.description="JoobQUI self-hosted: the operator console and API for JoobQ queues and JoobQ Pro workflows"
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 ENV CRYSTAL_ENV=production TZ=UTC

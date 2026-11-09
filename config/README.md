@@ -20,7 +20,7 @@ export REDIS_POOL_SIZE=200
 export REDIS_POOL_TIMEOUT=2.0
 ```
 
-Those are the settings JoobQ's own store understands. For more, JoobQUI reads its own variables (`src/config/redis/config.cr`): `REDIS_URL` (`redis://`, `rediss://` for TLS, `unix://`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` (the certificate chain is checked, the server name is not) and `REDIS_CA_FILE`. When a URL, a user, a database, TLS or a unix socket is given, `src/config/joobq.cr` installs a store that honours them (`JoobQUI::ConfiguredRedisStore`) in place of JoobQ's, and the YAML's `redis:` section (host, port, pool) is then not used: the pool is `REDIS_POOL_SIZE`/`REDIS_POOL_TIMEOUT` when set, else the size and timeout the YAML file gave JoobQ (200 and 2.0 in `joobq.production.yml`), else 500 and 2.0. A `REDIS_URL` alone also counts as extended, so it is applied to JoobQ's store too, and JoobQ's delayed-job scheduler (retries, scheduled jobs) is rebuilt on the installed store. Sentinel and Cluster are not supported. See `.env.example`.
+Those are the settings JoobQ's own store understands. For more, JoobQUI reads its own variables (`src/initializers/redis/config.cr`): `REDIS_URL` (`redis://`, `rediss://` for TLS, `unix://`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` (the certificate chain is checked, the server name is not) and `REDIS_CA_FILE`. When a URL, a user, a database, TLS or a unix socket is given, `src/initializers/joobq.cr` installs a store that honours them (`JoobQUI::ConfiguredRedisStore`) in place of JoobQ's, and the YAML's `redis:` section (host, port, pool) is then not used: the pool is `REDIS_POOL_SIZE`/`REDIS_POOL_TIMEOUT` when set, else the size and timeout the YAML file gave JoobQ (200 and 2.0 in `joobq.production.yml`), else 500 and 2.0. A `REDIS_URL` alone also counts as extended, so it is applied to JoobQ's store too, and JoobQ's delayed-job scheduler (retries, scheduled jobs) is rebuilt on the installed store. Sentinel and Cluster are not supported. See `.env.example`.
 
 The console's live stream opens its own Redis connections from the same settings (`JoobQUI::RedisConfig`); without an extended setting that is `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASS`.
 
@@ -97,7 +97,7 @@ The console's Schedules page lists the `schedulers:` section of this file (the f
           job: "TestJob"
 ```
 
-- `job` must be a class registered for scheduling in `src/config/joobq.cr` with `JoobQUI::Schedules::JobTypes.register(EmailJob)`, next to `JoobQ::QueueFactory.register_job_type(EmailJob)` (Crystal cannot turn a class name into a class at run time). `EmailJob`, `FailJob` and `TestJob` are registered.
+- `job` must be a class registered for scheduling in `src/initializers/joobq.cr` with `JoobQUI::Schedules::JobTypes.register(EmailJob)`, next to `JoobQ::QueueFactory.register_job_type(EmailJob)` (Crystal cannot turn a class name into a class at run time). `EmailJob`, `FailJob` and `TestJob` are registered.
 - `args` become the job's JSON, so any field of the job, `queue` included, can be set. `jid`, `status` and `error` cannot. An argument the job does not have, or one that does not fit, makes the schedule show a `problem` and not run.
 - Cron patterns are read as wall-clock time in the entry's zone. At a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`, `0 * * * *`) is read as elapsed time and fires at both occurrences.
 - An entry's id is derived from its class, pattern or interval, zone and arguments (`emailjob-3f9a1c20`): editing it gives it a new id and starts it unpaused. Identical entries get separate ids.
@@ -124,7 +124,7 @@ Each entry needs `name`, `queue`, `job_type` and exactly one of `cron` or `every
 
 ## Usage
 
-The configuration is loaded in `src/config/joobq.cr` when the application starts:
+The configuration is loaded in `src/initializers/joobq.cr` when the application starts:
 
 1. All job classes are loaded via `require "../jobs/*"`, and each is registered with `JoobQ::QueueFactory.register_job_type` (a queue's `job_class` must be one of them) and `JoobQUI::Schedules::JobTypes.register` (a schedule's `job` must be one of them)
 2. The YAML file is requested with `JoobQ.initialize_config_with(:file, "config/joobq.production.yml")`, but it is JoobQ's own lookup (described above) that decides whether it is used: set `CRYSTAL_ENV=production`. The path is relative to the working directory, so run the server from the repository root (the Dockerfile copies `config/` into the image's working directory)
