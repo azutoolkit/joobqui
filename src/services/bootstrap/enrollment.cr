@@ -123,7 +123,8 @@ module JoobQUI::Bootstrap
 
     # Disables this server's deployment on the portal (with its own credentials, signed when it has an installation key)
     # and forgets the saved licence. The command line (`disconnect --yes`) and the console's Licence card both come here.
-    # Raises `Connector::Refused` (the licence is kept) unless *force* and the portal answered 401 or 404.
+    # Raises `Connector::Refused` (the licence is kept) unless *force* and the refusal is `forceable?` (401 or 404, never
+    # a clock the portal finds off: that is fixed on this host, and forgetting the licence would not help).
     def self.disconnect(store : Store, connector : Connector, force : Bool = false) : Disconnected
       document = store.load
       license = document.try(&.license)
@@ -131,7 +132,7 @@ module JoobQUI::Bootstrap
       begin
         connector.disconnect(license, document.installation_seed)
       rescue ex : Connector::Refused
-        raise ex unless force && ex.http_status.in?(401, 404)
+        raise ex unless force && ex.forceable?
         forget_license(store, license)
         return Disconnected::Forced
       end

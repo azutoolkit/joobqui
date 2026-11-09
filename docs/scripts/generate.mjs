@@ -158,7 +158,8 @@ function writeCli() {
   const hidden = new Set(data.cli_site_hidden || []);
   const wording = data.cli_site_text || {};
   const tasks = S.cliTasks().tasks.filter((t) => !hidden.has(t.usage.split(' ')[0]));
-  const commands = data.commands;
+  // A command is named by the word after the binary (`joobqui-selfhosted settings:catalog --json`: settings:catalog).
+  const commands = data.commands.filter((c) => !hidden.has(c.command.split(' ')[1]));
   let text = `---\ntitle: Command line\n---\n${GENERATED('src/cli/self_hosted_cli.cr (USAGE) and docs/reference-data.yml')}`;
   text += `# Command line\n\nThe self-hosted binary is \`bin/joobqui-selfhosted\` (\`./joobqui\` inside the image). Run a task with the same environment as the server: it reads the same database and Redis. Any first argument shaped like \`task:name\` that is not a task is refused (exit status 1) instead of starting the server.\n\n## Commands\n\n| Command | What it does |\n|---|---|\n`;
   for (const c of commands) text += `| \`${c.command}\` | ${S.cell(c.description)} |\n`;

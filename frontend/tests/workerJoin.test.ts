@@ -11,6 +11,7 @@ describe('worker join tokens', () => {
     expect(command).toContain('-e JOOBQUI_URL=https://jobs.example.com \\')
     expect(command).toContain('-e JOOBQUI_JOIN_TOKEN=jq_join_abc')
     expect(command).toContain('--worker')
+    expect(command).toContain('--no-healthcheck')
     expect(command).not.toMatch(/REDIS|DATABASE_URL|SESSION_SECRET|PAYLOAD/)
     expect(validJoinDays('')).toBe(true)
     expect(validJoinDays('365')).toBe(true)

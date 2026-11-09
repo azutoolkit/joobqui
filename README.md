@@ -129,10 +129,10 @@ and the workers, provisions the local account/environment, and prints the
 password-file location. Use `script/dev --build` after source changes.
 See [local development](docs/local-development.md) for data, TLS and test details.
 
-For deployment, follow [control-plane operations](docs/control-plane-operations.md)
-and [private operations services](docs/operations-services.md). The primary
-binary is `bin/joobqui` (from `src/control.cr`), the headless operational service
-is `bin/joobqui-agent`, and queue workers use `bin/joobqui-worker --worker`.
+For deployment, follow [control-plane operations](docs/control-plane/control-plane-operations.md)
+for the portal and [Docker Deployment](#docker-deployment) for the self-hosted server. `shards build` makes the two
+binaries of `shard.yml`: `bin/joobqui-control-plane` (from `src/control.cr`) and `bin/joobqui-selfhosted` (from
+`src/self_hosted.cr`), whose queue workers run as `bin/joobqui-selfhosted --worker`.
 
 The sections below document the retained operational runtime and compatibility
 console. Apply their Redis/worker/archive/notification settings to the private
@@ -157,9 +157,9 @@ For the UI-only synthetic demo, run `cd frontend && pnpm dev` and visit `/?demo=
 ### Running in Production
 
 ```bash
-shards build joobqui --release
-./bin/joobqui            # the web process
-./bin/joobqui --worker   # one or more worker processes, with the same environment
+shards build joobqui-selfhosted --release
+./bin/joobqui-selfhosted            # the web process
+./bin/joobqui-selfhosted --worker   # one or more worker processes, with the same environment
 ```
 
 The Docker build also passes `--static`.
@@ -200,7 +200,7 @@ Members of the organization the server is connected to sign in with **Sign in wi
 it; sign-up is closed by default, and the first account made from the command line is an admin:
 
 ```bash
-docker compose -f deploy/selfhosted.compose.yml exec app ./joobqui accounts:create you@example.com yourname
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create you@example.com yourname
 ```
 
 The SaaS control plane has its own image (`Dockerfile`, `joobqui-control-plane serve`) and configuration:
@@ -256,7 +256,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/queues
 **Sign-up.** Who may create an account through the API is set by `JOOBQUI_SIGNUP`:
 
 - `closed` (the default, and what any other value means): `POST /api/v1/accounts` answers `403 sign_up_closed`. Accounts are made from the command line
-- `invite`: the request must carry an `invite` code (`403 invite_required` otherwise). A code works once and expires (7 days by default); Redis keeps only a hash of it, and a code whose sign-up is refused is given back with the lifetime it had left. An administrator makes one with `./bin/joobqui invites:create [DAYS] [--role ROLE]`; the account made with it gets that role (viewer by default)
+- `invite`: the request must carry an `invite` code (`403 invite_required` otherwise). A code works once and expires (7 days by default); Redis keeps only a hash of it, and a code whose sign-up is refused is given back with the lifetime it had left. An administrator makes one with `./bin/joobqui-selfhosted invites:create [DAYS] [--role ROLE]`; the account made with it gets that role (viewer by default)
 - `open`: anyone may sign up, as a viewer
 
 `GET /api/v1/capabilities` reports the setting as `sign_up`, and the console shows its sign-up link and form accordingly.
@@ -267,14 +267,14 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/queues
 lower-cased, and sign-in is by email: `POST /api/v1/session` with `{user, password}`, where `user` is the email. A password needs 8 or more characters (at most 72 bytes, bcrypt's limit; a longer one is a `422`) with upper and lower case letters, a digit and a
 special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 letters, digits or underscores. New accounts are active, unless `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and the sign-up was open: then the account waits for the mailed link.
 
-**Command-line tasks.** `bin/joobqui` runs one task instead of the server when its first argument names one (they need the same `DATABASE_URL` and `SESSION_SECRET`, and Redis, apply pending migrations first, work whatever `JOOBQUI_SIGNUP` says, and are recorded in the audit log as `cli:<operating system user>`):
+**Command-line tasks.** `bin/joobqui-selfhosted` runs one task instead of the server when its first argument names one (they read the same configuration as the server, from the `/data` bootstrap file or its environment, need its PostgreSQL and Redis, apply pending migrations first, work whatever `JOOBQUI_SIGNUP` says, and are recorded in the audit log as `cli:<operating system user>`):
 
 ```bash
-./bin/joobqui accounts:create EMAIL USERNAME [--role ROLE]   # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice (no echo); the first account is an admin, later ones operators unless --role
-./bin/joobqui accounts:role EMAIL ROLE                       # change a role (viewer, operator, admin); ends the account's sessions
-./bin/joobqui accounts:erase EMAIL --yes                     # erase an account for good (--yes is required); refuses the last active admin
-./bin/joobqui accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone), end its sessions and revoke its tokens
-./bin/joobqui invites:create [DAYS] [--role ROLE]            # a one-use sign-up invite code, 1 to 365 days (default 7), for ROLE (default viewer)
+./bin/joobqui-selfhosted accounts:create EMAIL USERNAME [--role ROLE]   # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice (no echo); the first account is an admin, later ones operators unless --role
+./bin/joobqui-selfhosted accounts:role EMAIL ROLE                       # change a role (viewer, operator, admin); ends the account's sessions
+./bin/joobqui-selfhosted accounts:erase EMAIL --yes                     # erase an account for good (--yes is required); refuses the last active admin
+./bin/joobqui-selfhosted accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone), end its sessions and revoke its tokens
+./bin/joobqui-selfhosted invites:create [DAYS] [--role ROLE]            # a one-use sign-up invite code, 1 to 365 days (default 7), for ROLE (default viewer)
 ```
 
 Any first argument shaped like `task:name` that is not one of these is refused with the usage and exit status 1; it does not start the server.
@@ -514,7 +514,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
 | `JOOBQUI_DATA_DIR` | `/data` | Where the setup wizard saves its encrypted settings (`joobqui.conf`: the connections, the generated secrets, the licence and the installation key that signs check-ins) and, without `JOOBQUI_BOOTSTRAP_KEY`, their key (`joobqui.key`). The self-hosted server starts the setup wizard when nothing is saved and nothing configures it, or whenever it has no licence yet |
-| `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | Addresses the setup page prefills in its Redis and PostgreSQL fields (`deploy/selfhosted.compose.yml` names its own services). Sent to the page only after the setup code, without the URL's password, query or fragment, and not for a connection the environment sets; never saved unless the admin saves the form |
+| `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | Addresses the setup page prefills in its Redis and PostgreSQL fields (`deploy/selfhosted.compose.yml` names its own services). Sent to the page only after the setup code, without the URL's password, query or fragment, and not for a connection the environment sets; never saved unless the admin saves the form. The user part is shown as it is, so put no secret in them |
 | `JOOBQUI_BOOTSTRAP_KEY` | generated | Key of the saved settings (base64, 32 bytes); keeps it off the data volume |
 | `JOOBQUI_SETUP` | on | The setup page opens when the server has no licence yet (to connect it by device code, unless `JOOBQUI_ENROLLMENT_TOKEN` connected it) or when nothing is saved and neither `DATABASE_URL`, `REDIS_URL` nor `REDIS_HOST` is set; `off` skips it (a server without a licence then refuses to start) |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |

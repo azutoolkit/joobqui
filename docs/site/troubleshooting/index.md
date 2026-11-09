@@ -81,6 +81,7 @@ to wait a minute.
 
 - `ERROR: /data/joobqui.conf exists but its key is missing (JOOBQUI_BOOTSTRAP_KEY or /data/joobqui.key)`
 - `ERROR: /data/joobqui.conf cannot be opened with this key (wrong JOOBQUI_BOOTSTRAP_KEY or joobqui.key, or the file was changed)`
+- `ERROR: /data/joobqui.conf cannot be opened with this key` (the file opened, but it was saved for something else)
 
 **Why.** The settings file on the data volume is encrypted with a key kept beside it (`joobqui.key`) or given in
 `JOOBQUI_BOOTSTRAP_KEY`. The key is missing, is another one, or the file was changed.

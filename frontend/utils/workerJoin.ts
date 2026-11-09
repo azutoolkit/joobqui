@@ -1,7 +1,8 @@
-/** The command that starts a worker with a join token: only the server's address and the token, nothing else. */
+/** The command that starts a worker with a join token: only the server's address and the token, nothing else. A worker
+ * serves no HTTP, so the image's health check (made for the web process) is turned off. */
 export function joinCommand(url: string, token: string): string {
   return [
-    'docker run -d --name joobq-worker --restart unless-stopped \\',
+    'docker run -d --name joobq-worker --restart unless-stopped --no-healthcheck \\',
     `  -e JOOBQUI_URL=${url.replace(/\/+$/, '')} \\`,
     `  -e JOOBQUI_JOIN_TOKEN=${token} \\`,
     '  "$JOOBQUI_SELF_HOSTED_IMAGE" ./joobqui-selfhosted --worker',

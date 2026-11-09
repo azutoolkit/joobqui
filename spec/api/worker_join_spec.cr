@@ -252,7 +252,15 @@ describe "worker join tokens" do
     JoinSpec.fetch(server, created["secret"].as_s).status.should eq(429)
     AccessSpec.audit.events.count { |event| event.action == "worker_join.refused" }.should eq(0)
     # The mark was not used up either: the first refusal answered once the client may ask again is audited.
-    JoobQ::RedisStore.instance.redis.exists("#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}#{id}").should eq(0)
+    redis = JoobQ::RedisStore.instance.redis
+    redis.exists("#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}#{id}").should eq(0)
+    # The failure window passes (its count in Redis goes): the next refusal is answered, and audited once.
+    redis.keys("#{JoobQUI::Api::LoginThrottle::PREFIX}worker-join:*").each { |key| redis.del(key.to_s) }
+    JoinSpec.fetch(server, created["secret"].as_s).status.should eq(401)
+    refused = AccessSpec.audit.events.select { |event| event.action == "worker_join.refused" }
+    refused.size.should eq(1)
+    refused.first.target.should eq("gone")
+    redis.exists("#{JoobQUI::Api::Resources::WorkerJoin::REFUSAL_PREFIX}#{id}").should eq(1)
     # Without Redis no refusal is audited (a revoked worker keeps asking; the log must not fill up meanwhile).
     JoobQUI::Api::Resources::WorkerJoin.first_refusal(id, ->JoinSpec.redis_down).should be_false
   end

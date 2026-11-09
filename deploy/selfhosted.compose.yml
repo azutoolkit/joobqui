@@ -62,7 +62,12 @@ services:
       JOOBQUI_SETUP_SUGGEST_REDIS_URL: redis://redis:6379
       JOOBQUI_SETUP_SUGGEST_DATABASE_URL: postgres://joobqui@postgres:5432/joobqui
       # Caddy (deploy/Caddyfile.selfhosted) sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
-      JOOBQUI_CLIENT_IP_HEADER: X-Real-IP
+      # Only right while the bundled Caddy (https profile), or a proxy of your own that overwrites X-Real-IP on every
+      # request, is the only way in: otherwise a caller picks the address its rate limits count (and the join-token
+      # bundle believes its X-Forwarded-Proto). With another proxy set JOOBQUI_CLIENT_IP_HEADER in deploy/.env to the
+      # header it overwrites; with none, set it empty there (JOOBQUI_CLIENT_IP_HEADER=). Compose cannot give one service
+      # a value per profile, so the default is the https profile's.
+      JOOBQUI_CLIENT_IP_HEADER: ${JOOBQUI_CLIENT_IP_HEADER-X-Real-IP}
     # The setup page's saved settings: the licence, the connections and the secrets the server generated.
     volumes: ['selfhosted_data:/data']
     networks: [default, backend]

@@ -12,11 +12,35 @@ export function redisPrefill(url: string | null | undefined): RedisPrefill | nul
   const text = url?.trim()
   if (!text) return null
   const plain = text.match(PLAIN_REDIS)
-  if (plain) return { mode: 'host', host: plain[2]!, port: Number(plain[3] ?? 6379), user: plain[1] ? decodeURIComponent(plain[1]) : '' }
+  if (plain) {
+    const user = decodeUser(plain[1])
+    if (user !== null) return { mode: 'host', host: plain[2]!, port: Number(plain[3] ?? 6379), user }
+  }
   return { mode: 'url', url: text }
 }
 
+// The percent-decoded user part, '' without one, null when it is not valid percent-encoding (then the URL is shown as is).
+function decodeUser(user: string | undefined): string | null {
+  if (!user) return ''
+  try {
+    return decodeURIComponent(user)
+  } catch {
+    return null
+  }
+}
+
 const WITH_USER = /^([a-z][a-z0-9+.-]*:\/\/)([^@/?#:]+)@(.*)$/i
+const WITH_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^@/?#]*:[^@/?#]*@/i
+
+/** Whether a password typed beside *url* is added to it (`withPassword`): `user` when the URL names a user and no
+ * password, `no_user` when it names none (nor is there a URL yet), `in_url` when it carries a password already. */
+export type PasswordSlot = 'user' | 'no_user' | 'in_url'
+
+export function passwordSlot(url: string): PasswordSlot {
+  const text = url.trim()
+  if (WITH_USER.test(text)) return 'user'
+  return WITH_PASSWORD.test(text) ? 'in_url' : 'no_user'
+}
 
 /** *url* with *password* added after its user, percent-encoded; unchanged when there is no password, no user, or one already. */
 export function withPassword(url: string, password: string): string {

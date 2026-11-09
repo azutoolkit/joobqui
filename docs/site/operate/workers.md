@@ -28,16 +28,25 @@ anywhere), or by sharing the web process's `/data` volume.
 In the console open **Settings → Workers**, name a token, choose its lifetime (1 to 365 days, 90 by default, or
 **Never expires**) and copy the command it shows. The token is shown once; the server keeps only its SHA-256.
 
+The command passes the token in `JOOBQUI_JOIN_TOKEN`. To keep it out of `docker inspect`, save it in a file readable by
+the image's user (UID 10001) and mount that instead:
+
 ```sh
-docker run -d --name joobq-worker --restart unless-stopped \
+# The image your server runs: the same one, at the same release tag (the default is :latest).
+JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:latest
+docker run -d --name joobq-worker --restart unless-stopped --no-healthcheck \
+  -v "$PWD/join_token:/run/secrets/joobqui_join_token:ro" \
   -e JOOBQUI_URL=https://jobs.example.com \
   -e JOOBQUI_JOIN_TOKEN_FILE=/run/secrets/joobqui_join_token \
   "$JOOBQUI_SELF_HOSTED_IMAGE" ./joobqui-selfhosted --worker
 ```
 
-The Compose file has the same as its `join-worker` profile. The worker needs nothing else: no data volume, no
+A worker serves no HTTP, so `--no-healthcheck` turns off the image's health check (made for the web process), which
+would otherwise mark the container unhealthy. The Compose file has the same as its `join-worker` profile, with the
+token in `secrets/selfhosted_join_token`. The worker needs nothing else: no data volume, no
 `DATABASE_URL`, no `SESSION_SECRET`. It must reach the same Redis as the server, with the address the server uses or one
-you set on the worker. Before anything reads its
+you set on the worker: a worker on another host needs a Redis reachable from there, which the bundled one (on the
+Compose file's internal network) is not. Before anything reads its
 configuration it fetches `GET /api/v1/worker-join/config` from the server, which sends the Redis connection, the job
 payload keys, the settings a worker reads (pool sizes, start-up wait, plaintext payloads), the licence's signed part and
 the deployment's JoobQ Pro key. It never sends `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `DATABASE_URL`, the bootstrap
@@ -53,20 +62,17 @@ binary, and the Pro key must belong to that licence, as for any other process.
   It acts only once the server has said the same thing three times in a row (asked every 10 seconds while it counts),
   so several server instances behind a load balancer in the middle of a rollout, or a proxy that answers 401 for a
   moment, do not restart or stop workers. A worker also runs at least 5 minutes before a change restarts it.
-- **Revoking stops it**: within about a minute and a half the worker logs `JOIN TOKEN REVOKED`, finishes its running
+- **Revoking stops it**: within about a minute and a half (longer if many workers share one address) the worker logs `JOIN TOKEN REVOKED`, finishes its running
   jobs (workflow workers first, then the queues, as on SIGTERM) and exits with status 1. It cannot start again with
   that token.
-- **HTTPS only**: `JOOBQUI_URL` must be `https://` (`http://` only to the same host). The server refuses the bundle over
-  plain HTTP unless the socket's peer is on its own host and the request carries no `Forwarded`, `X-Forwarded-*` or
-  client address header (a proxy on the same host forwards someone else). Behind a TLS proxy set
-  `JOOBQUI_CLIENT_IP_HEADER`: only then does the server believe the proxy's `X-Forwarded-Proto: https`, so the proxy
-  must overwrite that header on every request, never pass on a client's. `Forwarded` is never read.
+- **HTTPS only**: `JOOBQUI_URL` must be `https://` (`http://` only to the same host). Behind a TLS proxy, set
+  `JOOBQUI_CLIENT_IP_HEADER` so the server knows the proxy (see
+  [Configuration](/reference/configuration)); without it the server refuses the token as if it came over plain HTTP.
 - **Failures are uniform**: an unknown, revoked, expired or malformed token gets the same `401 invalid_join_token`, and
-  failures are throttled per client (20 a minute). A token that works is never refused by that limit, so a broken
-  worker cannot lock out the others on its address. Every client address also has a cap of 300 bundle requests a
-  minute: a worker asks once a minute (every 10 seconds while it confirms a change), so that is room for some 50
-  workers confirming at once behind one address. Over it the server answers `429` with `Retry-After`, and the worker
-  waits that long without losing count of the answers it is confirming.
+  repeated failures from one address are slowed down. A token that works is not refused for another worker's failures.
+  Requests from one address are also capped, with room for normal fleets: keep fewer than 50 workers behind one
+  address. Over the cap the server answers `429` and the worker waits as told, so a flood of requests from the
+  workers' own address (a broken worker, another program) can delay their refreshes, a revocation included.
 - While the server cannot be reached the worker keeps running with what it has and tries again. At start it waits up to
   `JOOBQUI_BOOT_WAIT_SECONDS` (60) for the server.
 - A lapsed licence does not stop joined workers: Core keeps running. Pro follows the Pro key the server sends, as on

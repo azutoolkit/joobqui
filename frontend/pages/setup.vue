@@ -2,7 +2,7 @@
 import { CheckCircle2, CircleAlert, Loader2 } from 'lucide-vue-next'
 import { ApiError } from '~/types/api'
 import type { SetupCheck, SetupInput, SetupStatus } from '~/types/setup'
-import { redisPrefill, withPassword } from '~/utils/setupPrefill'
+import { passwordSlot, redisPrefill, withPassword } from '~/utils/setupPrefill'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Set up · JoobQ Console' })
@@ -22,6 +22,13 @@ const redis = reactive({ url: '', host: '', port: 6379, user: '', password: '', 
 const databaseUrl = ref('')
 // Added to a PostgreSQL URL that names a user but no password (a suggested address has none).
 const databasePassword = ref('')
+// The password field is used only when the URL names a user without a password; otherwise it is off, with the reason.
+const databasePasswordSlot = computed(() => passwordSlot(databaseUrl.value))
+const databasePasswordHint = computed(() => ({
+  user: '',
+  no_user: 'The URL names no user: put one in it (postgres://user@host:5432/db) to give its password here.',
+  in_url: 'The URL already carries a password.',
+})[databasePasswordSlot.value])
 const checks = ref<{ redis: SetupCheck; database: SetupCheck } | null>(null)
 const restarting = ref(false)
 
@@ -291,7 +298,8 @@ async function waitForServer() {
             <p class="text-xs text-muted-foreground">{{ locked('DATABASE_URL') ? 'Set by the server\'s environment.' : 'The database must exist; the server creates its tables.' }}</p>
             <template v-if="!locked('DATABASE_URL')">
               <Label for="database-password" class="mt-1">Password (if it is not in the URL)</Label>
-              <Input id="database-password" v-model="databasePassword" type="password" autocomplete="new-password" />
+              <Input id="database-password" v-model="databasePassword" type="password" autocomplete="new-password" :disabled="databasePasswordSlot !== 'user'" :aria-describedby="databasePasswordHint ? 'database-password-hint' : undefined" />
+              <p v-if="databasePasswordHint" id="database-password-hint" class="text-xs text-muted-foreground">{{ databasePasswordHint }}</p>
             </template>
             <p v-if="fieldErrors.database_url" class="text-xs text-danger">{{ fieldErrors.database_url }}</p>
           </section>

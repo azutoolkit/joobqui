@@ -596,6 +596,13 @@ describe JoobQUI::Bootstrap::Enrollment do
       B::Enrollment.disconnect_command(["--yes"], store, connector, printed, skewed).should eq(1)
       skewed.to_s.should contain("signature_clock_skew")
       skewed.to_s.should_not contain("--force")
+      # ... and --force does not remove the licence for it either.
+      forced = IO::Memory.new
+      B::Enrollment.disconnect_command(["--yes", "--force"], store, connector, printed, forced).should eq(1)
+      forced.to_s.should contain("signature_clock_skew")
+      store.load.not_nil!.license.should eq("jq_lic_fake")
+      expect_raises(B::Connector::Refused) { B::Enrollment.disconnect(store, connector, force: true) }
+      store.load.not_nil!.license.should eq("jq_lic_fake")
       # A portal that cannot be reached is not a reason to forget the licence, even with --force.
       store.save({"A" => "1"}, "jq_lic_fake")
       connector.refuse_disconnect = "license_service_unavailable"

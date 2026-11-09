@@ -137,10 +137,12 @@ sdk_methods_transport:
 # pages. The gates still compare the full sources with the code; only the rendering skips them.
 # Variables of deploy/selfhosted.env.example left out of the configuration page (none at present).
 config_site_hidden: []
-# CLI tasks of the USAGE text left out of the command-line page (sdk:generate renders the SDKs from the repository's
-# templates: a maintainer task), and the customer wording of tasks whose USAGE text names internals.
+# CLI tasks of the USAGE text and `commands` above (named by the word after the binary) left out of the command-line
+# page (sdk:generate renders the SDKs from the repository's templates, settings:catalog feeds this documentation's
+# generator: maintainer tasks), and the customer wording of tasks whose USAGE text names internals.
 cli_site_hidden:
   - sdk:generate
+  - settings:catalog
 cli_site_text: {}
 # Error codes of the SaaS (control plane) mode, which a self-hosted deployment never answers.
 errors_site_hidden:

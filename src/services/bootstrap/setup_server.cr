@@ -410,7 +410,9 @@ module JoobQUI::Bootstrap
       {redis_url: redis, database_url: database}
     end
 
-    # *raw* as a URL of one of *schemes* with a host, without its password, query or fragment; nil otherwise.
+    # *raw* as a URL of one of *schemes* with a host, without its password, query or fragment; nil otherwise. The user
+    # part is returned as it is, to anyone who can open the setup page: the suggestion variables are documented as
+    # carrying no secret (a user name, never a password or a token in its place).
     def self.suggestion(raw : String?, schemes : Array(String)) : String?
       text = raw.try(&.strip.presence) || return nil
       uri = URI.parse(text) rescue return nil
