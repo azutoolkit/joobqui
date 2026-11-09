@@ -42,6 +42,26 @@ private def choose(fx, delivered = nil, env = {} of String => String)
 end
 
 describe JoobQUI::Licensing::ProKeyBinding do
+  it "hands joobq-pro the development verification keys, never in a release build or without the variable" do
+    fx = PKB::Fixture.new
+    env = {"JOOBQ_PRO_PUBLIC_KEYS" => {"bind" => Base64.urlsafe_encode(fx.ring["bind"], padding: false)}.to_json}
+    handed = [] of Hash(String, Bytes)
+    install = ->(keys : Hash(String, Bytes)) { handed << keys; nil }
+
+    PKB::L::ProKeyBinding.trust_override!(env, true, install).should be_true
+    handed.size.should eq(1)
+    # A key the local portal signs is one joobq-pro would now verify.
+    PKB::L::ProToken.verify?(fx.pro, handed.first).should_not be_nil
+
+    PKB::L::ProKeyBinding.trust_override!(env, false, install).should be_false
+    PKB::L::ProKeyBinding.trust_override!({} of String => String, true, install).should be_false
+    PKB::L::ProKeyBinding.trust_override!({"JOOBQ_PRO_PUBLIC_KEYS" => "not json"}, true, install).should be_false
+    # joobq-pro refuses the replacement in production: the start goes on with the embedded keys.
+    refuse = ->(_keys : Hash(String, Bytes)) { raise JoobQPro::LicenseError.new("trusted license keys cannot be replaced in production") }
+    PKB::L::ProKeyBinding.trust_override!(env, true, refuse).should be_false
+    handed.size.should eq(1)
+  end
+
   it "accepts the deployment's own paid key and the organization's trial key" do
     fx = PKB::Fixture.new
     paid = fx.pro

@@ -126,6 +126,22 @@ module JoobQUI::Licensing
       {} of String => Bytes
     end
 
+    # Development, test and CI builds only (`TrustedKeys::OVERRIDE_ALLOWED`: never a release build, which ignores the
+    # variable): when `JOOBQ_PRO_PUBLIC_KEYS` is set, joobq-pro verifies Pro keys against those keys too, as this
+    # binary already does. Without it a key signed by a local portal (`script/dev-console`) passes the checks here and
+    # is then refused by joobq-pro, which knows only its embedded keys. joobq-pro itself refuses the replacement in
+    # production. Returns whether the keys were handed over.
+    def self.trust_override!(env = ENV, override_allowed : Bool = TrustedKeys::OVERRIDE_ALLOWED,
+                             install : Hash(String, Bytes) -> Nil = ->(keys : Hash(String, Bytes)) { JoobQPro::Licensing.trusted_keys = keys }) : Bool
+      return false unless override_allowed && env["JOOBQ_PRO_PUBLIC_KEYS"]?.try(&.strip.presence)
+      install.call(ProTrustedKeys.resolve(env, override_allowed))
+      Log.warn { "JoobQ Pro keys are verified against JOOBQ_PRO_PUBLIC_KEYS, not the embedded keys (a development build)." }
+      true
+    rescue ex : ProToken::Error | JoobQPro::LicenseError
+      Log.warn { "JOOBQ_PRO_PUBLIC_KEYS is not used: #{ex.message}." }
+      false
+    end
+
     # Hands joobq-pro the key to run on (an empty explicit key when there is none).
     def self.install(token : String?) : Nil
       JoobQPro::Licensing.key = token || ""

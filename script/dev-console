@@ -19,6 +19,7 @@ STATE = ROOT / "tmp/console-dev"
 PRIVATE = ROOT / "secrets/local-development"
 ISSUER = "https://localhost:4443"
 SELFHOST = "https://localhost:4444"
+PRO_KID = "joobq-pro-local"
 
 
 def run(args, **kwargs):
@@ -72,6 +73,14 @@ def main():
         run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", PRIVATE / "authly_signing.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         run(["openssl", "pkey", "-in", PRIVATE / "authly_signing.pem", "-pubout", "-out", PRIVATE / "authly_public.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         (PRIVATE / "authly_public_keys.json").write_text(json.dumps({"local": (PRIVATE / "authly_public.pem").read_text()}))
+    # A JoobQ Pro signing key of this stack's own, so workflows run locally: the portal signs the deployment's Pro key
+    # with it, and the self-hosted processes (development builds) verify against its public half instead of the
+    # embedded keys. It never leaves this machine and unlocks nothing elsewhere.
+    pro_signing_key = PRIVATE / "pro_signing.pem"
+    if not pro_signing_key.exists():
+        run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", pro_signing_key], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    pro_public_der = subprocess.run(["openssl", "pkey", "-in", str(pro_signing_key), "-pubout", "-outform", "DER"], capture_output=True, check=True).stdout
+    pro_public_keys = json.dumps({PRO_KID: base64.urlsafe_b64encode(pro_public_der[-32:]).rstrip(b"=").decode()})
     secrets_key_file = once("secrets_key", secrets.token_hex(32))
     password_file = once("password", secrets.token_urlsafe(24) + "Aa1!")
     issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
@@ -82,6 +91,8 @@ def main():
                       JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
                       JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
                       JOOBQUI_BOOTSTRAP_PASSWORD_FILE=password_file,
+                      JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE=str(pro_signing_key),
+                      JOOBQ_PRO_LICENSE_SIGNING_KID=PRO_KID,
                       JOOBQUI_UI_DIR=str(STATE / "console-ui"),
                       LOCAL_CONSOLE_DIRECTORY=str(PRIVATE),
                       LOCAL_SELFHOST_ORIGIN=SELFHOST)
@@ -106,8 +117,9 @@ def main():
             shutil.copy2(prebuilt, binary)
         if args.build or not binary.exists():
             print(f"Building {name}…", flush=True)
-            # The local self-hosted server runs Pro on the dev key in JOOBQ_PRO_LICENSE, which only a -Ddev_bypass
-            # build reads by itself (the shipped binary binds Pro keys to its verified licence).
+            # The local self-hosted server runs Pro on the key in JOOBQ_PRO_LICENSE (issued by the local portal, see
+            # pro_signing.pem above), which only a -Ddev_bypass build reads by itself (the shipped binary binds Pro
+            # keys to its verified licence).
             flags = ["-Ddev_bypass"] if name == "selfhosted" else []
             run(["crystal", "build", *flags, source, "-o", binary], env=env)
     for name, control in (("console-ui", "true"), ("selfhosted-ui", "false")):
@@ -123,6 +135,8 @@ def main():
             shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
     run([STATE / "prepare"], env=issuer_env)
     deployment = json.loads((PRIVATE / "environment.json").read_text())
+    if not deployment.get("pro_token"):
+        raise RuntimeError("The local builds predate the stack's own JoobQ Pro key. Rebuild them once: ./script/dev-console --build")
     queue_config = STATE / "joobq.yml"
     if not queue_config.exists():
         queue_config.write_text('''joobq:
@@ -181,6 +195,10 @@ def main():
         JOOBQUI_SDK_TOKEN=os.environ.get("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token"),
         JOOBQUI_API_TOKEN=os.environ.get("JOOBQUI_API_TOKEN", "demo-admin-token"),
         JOOBQUI_API_TOKEN_ROLE=os.environ.get("JOOBQUI_API_TOKEN_ROLE", "admin"),
+        # Workflows and the other Pro features: the key the local portal issued this deployment, and the public half
+        # of the key that signed it.
+        JOOBQ_PRO_PUBLIC_KEYS=pro_public_keys,
+        JOOBQ_PRO_LICENSE=deployment["pro_token"],
     )
     print(
         f"Control Plane Portal : {ISSUER}/ui/\n"
@@ -247,8 +265,8 @@ def main():
 
         worker_env = dict(selfhost_env)
         del worker_env["JOOBQ_CONFIG_FILE"]
-        # Needs a JoobQ Pro key (the deployment's paid key from its check-in, or a trial key in JOOBQ_PRO_LICENSE): without
-        # one it stops at once, which does not stop the stack.
+        # Runs on the stack's own JoobQ Pro key (JOOBQ_PRO_LICENSE above). Should that key be refused it stops at once,
+        # which does not stop the stack.
         start("workflow-worker", [STATE / "selfhosted", "--demo-worker"], worker_env, required=False)
         start("queue-worker", [STATE / "selfhosted", "--worker"], selfhost_env)
         start("selfhosted", [STATE / "selfhosted"], selfhost_env)

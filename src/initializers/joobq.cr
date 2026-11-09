@@ -22,6 +22,9 @@ JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
 JoobQ.config.delayed_job_scheduler = JoobQ::DelayedJobScheduler.new(JoobQ::RedisStore.instance)
 # A worker that joined by token runs on the licence and the Pro key of its server's bundle (verified here like any other).
 JoobQUI::Bootstrap::Join.current.try(&.bundle).try { |bundle| JoobQUI::Licensing::ProKeyBinding.join(bundle.licence, bundle.pro) }
+# A development build told to trust other Pro verification keys (JOOBQ_PRO_PUBLIC_KEYS; a release build ignores it)
+# tells joobq-pro too, before any key is checked.
+JoobQUI::Licensing::ProKeyBinding.trust_override!
 # The JoobQ Pro key this process runs on: only one issued to this deployment's licence (self-hosted binary only).
 JoobQUI::Licensing::ProKeyBinding.apply!
 # The Pro metrics middleware records per-queue latency percentiles while a Pro licence is present; without one (yet),

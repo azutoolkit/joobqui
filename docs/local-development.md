@@ -51,6 +51,12 @@ flowchart TB
 
 `script/dev` (`script/dev-console`) starts **both** the Control Plane License Portal and a Licensed Self-Hosted JoobQUI instance (connected with a real `jq_lic_<jwt>.<secret>` Smart License Token, which `script/dev` saves in the instance's data directory `tmp/console-dev/selfhosted-data` with the development-only `setup:import-license` task, as **Sign in with JoobQ** would), along with Redis, queue workers (`--worker`), and workflow workers (`--demo-worker`).
 
+**Workflows run locally.** The stack makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`); the
+local portal signs this deployment's Pro key with it, and the self-hosted processes verify against its public half
+(`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine and unlocks nothing elsewhere.
+After pulling this change, rebuild once with `script/dev-console --build`. `script/polyglot-demo` then adds workers in eight more
+languages and continuous job and workflow traffic (`examples/polyglot-demo/README.md`).
+
 ### Prerequisites
 - Crystal `1.22.2`, installed shards (`shards install`)
 - PostgreSQL on `localhost:5432` with permission to create databases
