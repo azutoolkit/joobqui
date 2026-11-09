@@ -9,4 +9,6 @@ export const operationalNavigation = [
   { path: '/settings', label: 'Settings', icon: Settings2, available: true, section: 'workspace' as const },
 ]
 export const platformCreatorNavigation = { path: '/platform', label: 'Platform creator', icon: Crown, available: true, section: 'platform' as const }
-export const documentationNavigation = { path: '/documentation', label: 'Documentation', icon: BookOpen, available: true }
+import { DOCS_URL } from '../../utils/links'
+/** The documentation is the public site: an outside link, not a page of the portal. */
+export const documentationNavigation = { href: DOCS_URL, label: 'Documentation', icon: BookOpen, available: true }

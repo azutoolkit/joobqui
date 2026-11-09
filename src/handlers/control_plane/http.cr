@@ -22,7 +22,7 @@ module JoobQUI::ControlPlane
       when "/"
         RootRedirectEndpoint.new("/ui/").call(context)
       when "/documentation"
-        RootRedirectEndpoint.new("/ui/documentation").call(context)
+        RootRedirectEndpoint.new("https://www.joobq.io/docs/").call(context)
       else
         call_next(context)
       end

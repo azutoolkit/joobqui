@@ -1,67 +1,54 @@
 <script setup lang="ts">
+import { Archive, Bell, Cpu, GitBranch, KeyRound, LogIn, Mail, Palette, Plug, ScrollText, ShieldCheck, SlidersHorizontal, Server } from 'lucide-vue-next'
+import { activeTab, type SettingsTab } from '~/utils/settings'
+
+/** The self-hosted server's settings, one category at a time, chosen in the navigation on the left. */
 useHead({ title: 'Settings · JoobQ Console' })
-const ui = useUiStore()
 const colorMode = useColorMode()
 const { capabilities, supports } = useCapabilities()
-const { license } = useSharedIdentity()
-const config = useRuntimeConfig().public
+const { isAdmin } = useRole()
+const route = useRoute()
+const router = useRouter()
 const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('consoleTheme', null)
+
+const ICONS: Record<string, unknown> = {
+  connections: Plug, access: KeyRound, sign_in: LogIn, mail: Mail, security: ShieldCheck, retention: Archive, workflows: GitBranch, alerts: Bell, runtime: Cpu,
+}
+// Server settings and the licence are the admin's, as the Access and Audit pages are.
+const server = computed(() => !!capabilities.value && supports('server_settings') && isAdmin.value)
+const workers = computed(() => !!capabilities.value && supports('worker_join'))
+const groups = ref<{ id: string; label: string; dirty: number }[]>([])
+
+const tabs = computed<SettingsTab[]>(() => [
+  ...(server.value ? [{ id: 'licence', label: 'Licence', section: 'Instance', icon: ScrollText }] : []),
+  ...(workers.value ? [{ id: 'workers', label: 'Workers', section: 'Instance', icon: Server }] : []),
+  ...(server.value ? groups.value.map((g) => ({ ...g, section: 'Server', icon: ICONS[g.id] ?? SlidersHorizontal })) : []),
+  { id: 'appearance', label: 'Appearance', section: 'Console', icon: Palette },
+])
+const active = computed({
+  get: () => activeTab(tabs.value, typeof route.query.tab === 'string' ? route.query.tab : null),
+  set: (id: string) => router.replace({ query: { ...route.query, tab: id } }),
+})
+const title = computed(() => tabs.value.find((t) => t.id === active.value)?.label ?? 'Settings')
 </script>
 
 <template>
-  <PageHeader title="Settings" description="Appearance, the server's configuration and licence, and what the connected server supports." />
-  <Card>
-    <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
-    <CardContent class="flex items-center justify-between">
-      <Label for="theme">Dark theme</Label>
-      <Switch id="theme" :model-value="consoleTheme ? consoleTheme.dark.value : colorMode.value === 'dark'" @update:model-value="(v) => consoleTheme ? consoleTheme.toggle() : (colorMode.preference = v ? 'dark' : 'light')" />
-    </CardContent>
-  </Card>
-  <Card v-if="license && !config.controlPlane">
-    <CardHeader><CardTitle>License & Entitlements</CardTitle></CardHeader>
-    <CardContent class="space-y-2 text-sm">
-      <div class="flex flex-wrap items-center gap-2">
-        <Badge :variant="license.eligible !== false ? 'success' : 'warning'">{{ license.status ?? 'active' }}</Badge>
-        <Badge variant="muted" class="uppercase">{{ license.tier ?? 'starter' }} tier</Badge>
-        <Badge v-if="license.source" variant="muted">Source: {{ license.source }}</Badge>
-      </div>
-      <p class="text-muted-foreground">
-        Active user seats: <code class="font-mono">{{ license.active_users ?? 0 }} / {{ (license.max_users ?? 5) === 0 ? '∞' : (license.max_users ?? 5) }}</code>
-      </p>
-      <p class="text-muted-foreground">
-        Single sign-on (OIDC): <code class="font-mono">{{ license.sso_allowed ? 'Enabled' : 'Team / Enterprise tier required' }}</code>
-      </p>
-      <p v-if="license.paid_until" class="text-muted-foreground">
-        Valid until: <code class="font-mono">{{ new Date(license.paid_until).toLocaleDateString() }}</code>
-      </p>
-    </CardContent>
-  </Card>
-  <section v-if="!config.controlPlane && capabilities && supports('server_settings')" aria-labelledby="server-h" class="space-y-4">
-    <h2 id="server-h" class="text-base font-semibold">Server</h2>
-    <ServerSettings />
-  </section>
-  <section v-if="!config.controlPlane && capabilities && supports('worker_join')" aria-labelledby="workers-h" class="space-y-4">
-    <h2 id="workers-h" class="sr-only">Workers</h2>
-    <WorkerJoinTokens />
-  </section>
-  <Card>
-    <CardHeader><CardTitle>Connection</CardTitle></CardHeader>
-    <CardContent class="space-y-1 text-sm">
-      <p>Mode: <Badge :variant="ui.mode === 'mock' ? 'warning' : 'success'">{{ ui.mode }}</Badge></p>
-      <p v-if="config.controlPlane" class="text-muted-foreground">Controls use the environment selected in the header and your current organization role.</p>
-      <template v-else><p class="text-muted-foreground">API base: <code class="font-mono">{{ config.apiBase || 'same origin' }}/api/v1</code></p>
-      <p class="text-muted-foreground">Set <code class="font-mono">NUXT_PUBLIC_MOCK_MODE=false</code> to talk to a real joobqui.</p></template>
-    </CardContent>
-  </Card>
-  <Card v-if="capabilities">
-    <CardHeader><CardTitle>Server capabilities</CardTitle></CardHeader>
-    <CardContent class="space-y-3">
-      <div class="flex flex-wrap gap-1.5"><Badge v-for="(v, k) in capabilities.versions" :key="k" variant="muted">{{ k }} {{ v }}</Badge></div>
-      <ul class="grid gap-1.5 sm:grid-cols-2">
-        <li v-for="(on, feature) in capabilities.features" :key="feature" class="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm">
-          {{ String(feature).replace(/_/g, ' ') }}<StatusBadge :status="on ? 'completed' : 'skipped'" />
-        </li>
-      </ul>
-    </CardContent>
-  </Card>
+  <PageHeader title="Settings" description="This server's configuration, by category." />
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6">
+    <SettingsNav v-model="active" :tabs="tabs" />
+    <section :id="`settings-panel-${active}`" role="tabpanel" :aria-labelledby="`settings-tab-${active}`" :aria-label="title" class="min-w-0 space-y-4" tabindex="0">
+      <ServerSettings v-if="server" v-show="active !== 'workers' && active !== 'appearance'" :section="active" @groups="(g) => (groups = g)" />
+      <WorkerJoinTokens v-if="workers && active === 'workers'" />
+      <Card v-if="active === 'appearance'" data-testid="settings-appearance">
+        <CardHeader class="space-y-1">
+          <CardTitle>Appearance</CardTitle>
+          <p class="text-xs text-muted-foreground">Kept in this browser only.</p>
+        </CardHeader>
+        <CardContent class="flex items-center justify-between">
+          <Label for="theme">Dark theme</Label>
+          <Switch id="theme" :model-value="consoleTheme ? consoleTheme.dark.value : colorMode.value === 'dark'" @update:model-value="(v) => consoleTheme ? consoleTheme.toggle() : (colorMode.preference = v ? 'dark' : 'light')" />
+        </CardContent>
+      </Card>
+    </section>
+  </div>
 </template>

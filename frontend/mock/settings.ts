@@ -46,12 +46,12 @@ const CATALOG: Entry[] = [
   entry('JOOBQUI_AUDIT_RETENTION_DAYS', 'retention', 'Audit events kept (days)', 'int', 'database', 'restart', 'Purged at start and then daily.', { default: '365', min: 1, max: 36500 }),
   entry('JOOBQUI_WORKFLOW_SCHEDULER', 'workflows', 'Fire workflow schedules here', 'bool', 'database', 'restart', 'The web process also fires workflow schedules.', { default: 'false' }),
   entry('JOOBQUI_ALERT_NOTIFICATIONS', 'alerts', 'Send alert notifications', 'enum', 'database', 'restart', 'off stops sending alert notifications.', { default: 'on', options: ['on', 'off'] }),
-  { ...entry('PORT', 'runtime', 'Listen port', 'string', 'none', 'restart', 'Set in the environment.', { default: '4000' }), readonly: true },
-  { ...entry('CRYSTAL_ENV', 'runtime', 'Environment', 'string', 'none', 'restart', 'Set in the environment.', { default: 'development' }), readonly: true },
+  entry('JOOBQUI_STREAM_PING_SECONDS', 'runtime', 'Live stream check (seconds)', 'int', 'database', 'restart', 'How often the live stream checks that a connection\'s session is still valid.', { default: '25', min: 1, max: 3600 }),
+  entry('JOOBQUI_BOOT_WAIT_SECONDS', 'runtime', 'Start-up wait (seconds)', 'int', 'database', 'restart', 'How long start-up waits for PostgreSQL and Redis before it gives up.', { default: '60', min: 0, max: 3600 }),
 ]
 
 /** What the mock's environment sets: locked in the console. */
-const ENVIRONMENT: Record<string, string> = { REDIS_HOST: 'redis', PORT: '4000', CRYSTAL_ENV: 'production' }
+const ENVIRONMENT: Record<string, string> = { REDIS_HOST: 'redis' }
 
 interface Saved { value: string; updated_at: number; updated_by: string }
 

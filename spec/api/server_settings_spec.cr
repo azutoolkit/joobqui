@@ -155,6 +155,7 @@ describe "the Settings API" do
 
   it "lists every setting with where its value comes from, locked when the environment sets it, and never a secret" do
     built = SettingsSpec.build(env: {"REDIS_HOST" => "env-redis", "HOST" => "127.0.0.1"}, operator: Set{"REDIS_HOST", "HOST"})
+    # What the process or the image decides is not listed, even when the environment sets it.
     built.store.write(SettingsSpec::SEALER, "SMTP_PASSWORD", SettingsSpec::SMTP_PASS, "ada")
     built.store.write(SettingsSpec::SEALER, "SMTP_HOST", "mail.example", "ada")
     listed = ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)
@@ -172,8 +173,9 @@ describe "the Settings API" do
     SettingsSpec.item(listed, "SMTP_HOST")["value"].as_s.should eq("mail.example")
     signup = SettingsSpec.item(listed, "JOOBQUI_SIGNUP")
     {signup["source"].as_s, signup["value"].raw, signup["default"].as_s, signup["options"].as_a.map(&.as_s)}.should eq({"default", nil, "closed", %w[closed invite open]})
-    host = SettingsSpec.item(listed, "HOST")
-    {host["editable"].as_bool, host["value"].as_s, host["source"].as_s}.should eq({false, "127.0.0.1", "environment"})
+    names = listed["items"].as_a.map(&.["name"].as_s)
+    %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_DEPLOYMENT_NAME].each { |name| names.should_not contain(name) }
+    listed["items"].as_a.all?(&.["store"].as_s.in?("file", "database")).should be_true
     SettingsSpec.item(listed, "SMTP_HOST")["apply"].as_s.should eq("live")
     listed.body.should_not contain("pg-very-secret")
     listed.body.should_not contain(SettingsSpec::SMTP_PASS)
@@ -231,7 +233,7 @@ describe "the Settings API" do
     fields.keys.sort.should eq(%w[HOST JOOBQUI_MFA_REQUIRED_ROLES JOOBQUI_OIDC_ISSUER JOOBQUI_SDK_TOKEN JOOBQUI_SIGNUP NOPE SMTP_HOST SMTP_PORT])
     fields["SMTP_PORT"].should eq("must be from 1 to 65535")
     fields["SMTP_HOST"].should contain("set by the environment")
-    fields["HOST"].should contain("read-only")
+    fields["HOST"].should eq(fields["NOPE"])
     refused.body.should_not contain("two\\nlines")
     built.store.rows.should be_empty
     SettingsSpec.put(built, {} of String => String).status.should eq(422)
@@ -403,13 +405,20 @@ describe "the Settings API" do
     SettingsSpec.put(broken, {"JOOBQUI_SIGNUP" => "invite"}).status.should eq(200)
   end
 
+  it "sends from this server's own address when no sender is set, never the vendor's" do
+    JoobQUI::EmailService.default_from("ops@example.com", "smtp.example.net").should eq("ops@example.com")
+    JoobQUI::EmailService.default_from("apikey", "smtp.example.net").should eq("noreply@smtp.example.net")
+    JoobQUI::EmailService.default_from("a b@example.com", "smtp.example.net").should eq("noreply@smtp.example.net")
+    JoobQUI::EmailService.default_from(nil, nil).should eq("noreply@localhost")
+  end
+
   it "keeps paths on the server's disk out of the browser's reach" do
     built = SettingsSpec.build
     fields = SettingsSpec.put(built, {"JOOBQUI_UI_DIR" => "/data", "JOOBQUI_WORKFLOW_ARCHIVE_DIR" => "/data"})["error"]["details"]["fields"]
-    fields["JOOBQUI_UI_DIR"].as_s.should contain("read-only")
-    fields["JOOBQUI_WORKFLOW_ARCHIVE_DIR"].as_s.should contain("read-only")
+    fields.as_h.keys.sort.should eq(%w[JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR])
+    built.store.rows.should be_empty
     listed = ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)
-    SettingsSpec.item(listed, "JOOBQUI_UI_DIR")["editable"].as_bool.should be_false
+    listed["items"].as_a.map(&.["name"].as_s).should_not contain("JOOBQUI_UI_DIR")
   end
 
   it "audits mail, retention and alert changes critically, and keeps at least 30 days of audit events" do

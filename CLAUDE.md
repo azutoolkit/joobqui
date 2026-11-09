@@ -277,6 +277,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 - **Capabilities** (`GET /capabilities`) gate features: a page shows an explanation for an unsupported one, never a broken page. New server features go in `FEATURES` in `src/services/api/server.cr`; `sign_up` and `sso` ride along in the same document
 - **Roles**: `useRole()` gives `role`, `canOperate`, `isAdmin`; controls that change state are disabled for viewers with a title, and admin pages (Access, Audit) show "Admins only" otherwise. The server enforces it either way
 - **Stores** (`stores/`) hold state and optimistic updates; they use no Nuxt auto-imports, so Vitest tests them directly
+- **Settings page**: `pages/settings.vue` shows one category at a time, chosen in `SettingsNav` (a vertical tab list, `?tab=<id>`); the catalogue lists only what the console manages (nothing read-only; process, image and portal names are in `Catalog::EXEMPT`). The console has no documentation pages: the Documentation link is `DOCS_URL` (`utils/links.ts`, https://www.joobq.io/docs/)
 - **Routes**: Nuxt pages are `pages/*.vue` (overview, workflows, queues, jobs, dlq, workers, alerts, schedules, access, audit, security, settings, and the public login, signup, forgot, reset, verify); the app is served under `/ui/` (`NUXT_APP_BASE_URL=/ui/`). Public pages are listed in `utils/publicPaths.ts`
 - **Modes**: `NUXT_PUBLIC_MOCK_MODE=true` (the default, `pnpm dev`) needs no backend; `false` talks to `/api/v1`
 - A 401 from the API sends the user to `/login` (`plugins/api.client.ts`); an account that has to enrol a second factor is kept on `/security` (`middleware/mfa-enrol.global.ts`)
@@ -342,7 +343,7 @@ None for the self-hosted server: the setup page saves `DATABASE_URL` and the Red
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | `name:type,...` search attributes registered at start (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | INFO (control plane: warn) | Logging level, via `Log.setup_from_env` in JoobQ; `joobqui-control-plane serve` reads it with a `warn` default |
 | `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | warn, 2000 | Control plane request log (`ControlPlane::RequestLog`): `info` every request, `warn` 4xx except 404 and slow ones plus 5xx, `error` 5xx only, `off` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", noreply@joobq.io, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", the SMTP user when it is an address, else `noreply@<SMTP host>`, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: another YAML file |
 | `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 and 4 |

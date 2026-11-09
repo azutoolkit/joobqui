@@ -466,7 +466,7 @@ module JoobQUI::Settings
       password = values["SMTP_PASSWORD"]? || ""
       Bootstrap::ConnectionCheck.within("Mail", [password], cap: MAX_CHECKS) do
         client = SmtpClient.new(host.not_nil!, (values["SMTP_PORT"]? || "587").to_i, user.not_nil!, password,
-          values["SMTP_FROM"]? || "noreply@joobq.io", values["SMTP_FROM_NAME"]? || "JoobQ")
+          values["SMTP_FROM"]? || EmailService.default_from(user, host), values["SMTP_FROM_NAME"]? || "JoobQ")
         client.deliver(to, "JoobQ test message", "<p>This is a test message from your JoobQ server's Settings page. Mail works.</p>")
         Result.new(true, "Sent a test message to #{to}.")
       end

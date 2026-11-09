@@ -15,8 +15,7 @@
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
-    "test:e2e": "playwright test",
-    "docs:catalog": "node scripts/generate-documentation-catalog.mjs"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.1",

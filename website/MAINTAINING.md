@@ -48,8 +48,7 @@ Any failing step fails the build. `pnpm build:docs` reruns only that script (aft
 `pnpm check:links` (after a build) checks every link of `dist/`, the docs site's too (relative links are resolved
 against their page), that every stub points at a real page, and that every old URL is served.
 
-The console's in-app documentation catalog (`frontend/utils/documentationCatalog.ts`, from `docs/*.md`) is separate and
-no longer read by the website.
+The console has no documentation of its own: its Documentation link opens `https://www.joobq.io/docs/` (this site).
 
 ## 2. Update pricing, comparison or features
 

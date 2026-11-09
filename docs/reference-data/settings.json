@@ -491,8 +491,8 @@
       "apply": "live",
       "secret": false,
       "worker": false,
-      "default": "noreply@joobq.io",
-      "help": "The sender address. Applies within seconds on every web instance; --worker processes pick it up when they restart."
+      "default": null,
+      "help": "The sender address. Empty: the SMTP user when it is an address, else noreply@ the SMTP host. Applies within seconds on every web instance; --worker processes pick it up when they restart."
     },
     {
       "name": "SMTP_FROM_NAME",
@@ -613,18 +613,6 @@
       "help": "How often retention runs."
     },
     {
-      "name": "JOOBQUI_WORKFLOW_ARCHIVE_DIR",
-      "group": "retention",
-      "label": "Workflow archive directory",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": null,
-      "help": "Set in the environment: a directory on a persistent volume where retention writes each finished run before deleting it."
-    },
-    {
       "name": "JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS",
       "group": "retention",
       "label": "Archived runs kept",
@@ -731,90 +719,6 @@
       "min": 0,
       "max": 3600,
       "help": "How long start-up waits for PostgreSQL and Redis before it gives up."
-    },
-    {
-      "name": "JOOBQUI_DEPLOYMENT_NAME",
-      "group": "runtime",
-      "label": "Server name",
-      "kind": "string",
-      "store": "database",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": null,
-      "help": "The name the server proposes for itself when it connects to JoobQ (the portal's list of servers)."
-    },
-    {
-      "name": "JOOBQUI_UI_DIR",
-      "group": "runtime",
-      "label": "Console directory",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": "public/ui",
-      "help": "Set in the environment: where the built console is served from (under /ui/)."
-    },
-    {
-      "name": "HOST",
-      "group": "runtime",
-      "label": "Listen address",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": "0.0.0.0",
-      "help": "Set in the environment."
-    },
-    {
-      "name": "PORT",
-      "group": "runtime",
-      "label": "Listen port",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": "4000",
-      "help": "Set in the environment."
-    },
-    {
-      "name": "CRYSTAL_ENV",
-      "group": "runtime",
-      "label": "Environment",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": "development",
-      "help": "Set in the environment (the image sets production)."
-    },
-    {
-      "name": "JOOBQ_ENV",
-      "group": "runtime",
-      "label": "JoobQ environment",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": "development",
-      "help": "Set in the environment."
-    },
-    {
-      "name": "LOG_LEVEL",
-      "group": "runtime",
-      "label": "Log level",
-      "kind": "string",
-      "store": "none",
-      "apply": "restart",
-      "secret": false,
-      "worker": false,
-      "default": "INFO",
-      "help": "Set in the environment."
     }
   ]
 }

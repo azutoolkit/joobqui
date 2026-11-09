@@ -48,7 +48,8 @@ module JoobQUI::Settings
   end
 
   # Where a saved value lives: `File` is the bootstrap file on the data volume (what a process needs before it can reach
-  # PostgreSQL), `Database` the `settings` table (shared by every instance), `None` a read-only setting shown as it is.
+  # PostgreSQL), `Database` the `settings` table (shared by every instance), `None` a read-only setting shown as it is
+  # (the catalogue has none today: what only the environment decides is in `EXEMPT`).
   enum Storage
     File
     Database
@@ -167,7 +168,7 @@ module JoobQUI::Settings
       Entry.new("SMTP_PORT", Group::Mail, "SMTP port", Kind::Int, Storage::Database, Apply::Live, "Submission port." + LIVE_WEB, default: "587", min: 1_i64, max: 65535_i64),
       Entry.new("SMTP_USERNAME", Group::Mail, "SMTP user", Kind::String, Storage::Database, Apply::Live, "Mail is sent only with a user name." + LIVE_WEB),
       Entry.new("SMTP_PASSWORD", Group::Mail, "SMTP password", Kind::Secret, Storage::Database, Apply::Live, "Password of the SMTP user." + LIVE_WEB),
-      Entry.new("SMTP_FROM", Group::Mail, "From address", Kind::String, Storage::Database, Apply::Live, "The sender address." + LIVE_WEB, default: "noreply@joobq.io"),
+      Entry.new("SMTP_FROM", Group::Mail, "From address", Kind::String, Storage::Database, Apply::Live, "The sender address. Empty: the SMTP user when it is an address, else noreply@ the SMTP host." + LIVE_WEB),
       Entry.new("SMTP_FROM_NAME", Group::Mail, "From name", Kind::String, Storage::Database, Apply::Live, "The sender name." + LIVE_WEB, default: "JoobQ"),
 
       # --- Security -----------------------------------------------------------------------------------------------
@@ -189,9 +190,6 @@ module JoobQUI::Settings
         "Dead letters removed per step.", default: "500", min: 1_i64, max: 5000_i64),
       Entry.new("JOOBQUI_RETENTION_INTERVAL_MINUTES", Group::Retention, "Minutes between passes", Kind::Int, Storage::Database, Apply::Restart,
         "How often retention runs.", default: "60", min: 1_i64, max: 1440_i64),
-      # A path on the server's disk: set in the environment only (from the browser it could point at the data volume).
-      Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_DIR", Group::Retention, "Workflow archive directory", Kind::String, Storage::None, Apply::Restart,
-        "Set in the environment: a directory on a persistent volume where retention writes each finished run before deleting it."),
       Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS", Group::Retention, "Archived runs kept", Kind::Int, Storage::Database, Apply::Restart,
         "Oldest archived runs are dropped beyond this many.", default: "50000", min: 1_i64, max: 200000_i64),
       Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES", Group::Retention, "Largest run archived (bytes)", Kind::Int, Storage::Database, Apply::Restart,
@@ -214,17 +212,6 @@ module JoobQUI::Settings
         "How often the live stream checks that a connection's session is still valid.", default: "25", min: 1_i64, max: 3600_i64),
       Entry.new("JOOBQUI_BOOT_WAIT_SECONDS", Group::Runtime, "Start-up wait (seconds)", Kind::Int, Storage::Database, Apply::Restart,
         "How long start-up waits for PostgreSQL and Redis before it gives up.", default: "60", min: 0_i64, max: 3600_i64, worker: true),
-      Entry.new("JOOBQUI_DEPLOYMENT_NAME", Group::Runtime, "Server name", Kind::String, Storage::Database, Apply::Restart,
-        "The name the server proposes for itself when it connects to JoobQ (the portal's list of servers)."),
-      # Served to anyone under /ui/: set in the environment only (from the browser it could expose the data volume).
-      Entry.new("JOOBQUI_UI_DIR", Group::Runtime, "Console directory", Kind::String, Storage::None, Apply::Restart,
-        "Set in the environment: where the built console is served from (under /ui/).", default: "public/ui"),
-      # Shown, never changed here: the process or the image decides them.
-      Entry.new("HOST", Group::Runtime, "Listen address", Kind::String, Storage::None, Apply::Restart, "Set in the environment.", default: "0.0.0.0"),
-      Entry.new("PORT", Group::Runtime, "Listen port", Kind::String, Storage::None, Apply::Restart, "Set in the environment.", default: "4000"),
-      Entry.new("CRYSTAL_ENV", Group::Runtime, "Environment", Kind::String, Storage::None, Apply::Restart, "Set in the environment (the image sets production).", default: "development"),
-      Entry.new("JOOBQ_ENV", Group::Runtime, "JoobQ environment", Kind::String, Storage::None, Apply::Restart, "Set in the environment.", default: "development"),
-      Entry.new("LOG_LEVEL", Group::Runtime, "Log level", Kind::String, Storage::None, Apply::Restart, "Set in the environment.", default: "INFO"),
     ]
 
     # Names read in `src/` that the console does not edit, by reason.
@@ -241,6 +228,12 @@ module JoobQUI::Settings
       "environment" => %w[JOOBQUI_ACCOUNT_PASSWORD USER LOGNAME FLY_APP_NAME JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH
         JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE JOOBQ_PRO_BUILD_ID REDIS_POOL_TIMEOUT JOOBQUI_DB_CHECKOUT_TIMEOUT
         JOOBQUI_API_TOKEN JOOBQUI_API_TOKEN_ROLE JOOBQUI_SESSION_IDLE SSL_CERT SSL_KEY CRYSTAL_WORKERS],
+      # Decided by the process, the image or the disk it runs on, so not shown in the console: the listen address, the
+      # environment names, the log level, and the two directories (from a browser a path could point at the data volume).
+      "process" => %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR],
+      # Sent to the portal when the server connects (the setup page, the enrollment): the portal's list of servers, not a
+      # setting of this one.
+      "portal" => %w[JOOBQUI_DEPLOYMENT_NAME],
       # The SaaS control plane and the licence portal, not a self-hosted server.
       "control_plane" => %w[JOOBQUI_AUTH_MODE JOOBQUI_AUTH_ISSUE JOOBQUI_AUTH_ISSUER JOOBQUI_AUTH_KEY_ID
         JOOBQUI_AUTH_PUBLIC_KEYS JOOBQUI_AUTH_SIGNING_KEY JOOBQUI_BOOTSTRAP_PASSWORD JOOBQUI_ENCRYPTION_KEYS

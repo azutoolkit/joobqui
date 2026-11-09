@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { AlertTriangle, Archive, Bell, BookOpen, Boxes, CalendarClock, CalendarCheck, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ListChecks, ScrollText, Settings, ShieldCheck } from 'lucide-vue-next'
+import { AlertTriangle, Archive, Bell, BookOpen, Boxes, ExternalLink, CalendarClock, CalendarCheck, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ListChecks, ScrollText, Settings, ShieldCheck } from 'lucide-vue-next'
+
+import { DOCS_URL } from '~/utils/links'
 
 defineProps<{ collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [] }>()
@@ -24,7 +26,6 @@ const items = computed(() =>
     { to: '/audit', label: 'Audit', icon: ScrollText, admin: true },
     { to: '/security', label: 'Security', icon: ShieldCheck, sectionFallback: 'Instance' },
     { to: '/settings', label: 'Settings', icon: Settings },
-    { to: '/documentation', label: 'Documentation', icon: BookOpen },
   ].filter((item) => !item.admin || isAdmin.value),
 )
 const active = (to: string) => (to === '/' ? route.path === '/' : route.path.startsWith(to))
@@ -62,5 +63,16 @@ const active = (to: string) => (to === '/' ? route.path === '/' : route.path.sta
         <Badge v-if="item.to === '/dlq' && queues.totals.dead > 0 && !collapsed" variant="danger" class="ml-auto">{{ queues.totals.dead }}</Badge>
       </NuxtLink>
     </template>
+    <!-- The documentation is the public site: it opens in a new tab. -->
+    <a
+      :href="DOCS_URL" target="_blank" rel="noopener" data-testid="nav-documentation" :title="collapsed ? 'Documentation' : undefined"
+      class="console-nav-link group relative flex h-9 items-center gap-3 rounded-lg border border-transparent text-xs text-muted-foreground outline-none hover:border-border/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      :class="collapsed ? 'justify-center px-0' : 'px-3'"
+      @click="emit('navigate')"
+    >
+      <BookOpen class="size-4 shrink-0" aria-hidden="true" />
+      <span :class="collapsed ? 'sr-only' : ''">Documentation<span class="sr-only"> (opens in a new tab)</span></span>
+      <ExternalLink v-if="!collapsed" class="ml-auto size-3 shrink-0" aria-hidden="true" />
+    </a>
   </nav>
 </template>

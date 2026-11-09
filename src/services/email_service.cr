@@ -35,7 +35,15 @@ module JoobQUI
     end
 
     def self.from_email : String
-      setting("SMTP_FROM") || "noreply@joobq.io"
+      setting("SMTP_FROM") || EmailService.default_from(smtp_username, smtp_host)
+    end
+
+    # The sender when `SMTP_FROM` is not set: the SMTP user when that is an address (most providers accept only it),
+    # else `noreply@` the mail server's host. This server's own, never the vendor's domain.
+    def self.default_from(username : String?, host : String?) : String
+      user = username.to_s.strip
+      return user if user.includes?('@') && !user.each_char.any? { |char| char.whitespace? || char.control? }
+      "noreply@#{host.to_s.strip.presence || "localhost"}"
     end
 
     def self.from_name : String

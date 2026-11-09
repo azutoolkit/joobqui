@@ -43,7 +43,7 @@ The 16 entries of the console's navigation (`/ui/...`), with the roles of the AP
 | Audit | `/audit` | admin | | |
 | Security | `/security` | viewer | viewer | the caller's own two-factor authentication |
 | Settings | `/settings` | viewer | | |
-| Documentation | `/documentation` | viewer | | |
+| Documentation | outside link | anyone | | Opens `https://www.joobq.io/docs/` in a new tab; the console has no documentation pages (`/documentation` redirects there) |
 
 Registering workflow search attributes (`POST /api/v1/workflow-attributes`) also needs admin.
 

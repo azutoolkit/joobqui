@@ -13,7 +13,7 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
   const commands = computed<CommandItem[]>(() => [
     ...operationalNavigation.filter(item => item.available).map(item => ({ id: item.path, title: item.label, detail: 'License & deployment management', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
     ...(scope.identity.value?.platform_admin ? [{ id: platformCreatorNavigation.path, title: platformCreatorNavigation.label, detail: 'Manage all customer organizations and deployments', group: 'Navigate', kind: 'navigate' as const, value: platformCreatorNavigation.path }] : []),
-    { id: documentationNavigation.path, title: documentationNavigation.label, detail: 'Self-hosted deployment & licensing guide', group: 'Navigate', kind: 'navigate' as const, value: documentationNavigation.path },
+    { id: 'documentation', title: documentationNavigation.label, detail: 'Opens joobq.io/docs in a new tab', group: 'Navigate', kind: 'external' as const, value: documentationNavigation.href },
     ...actions.value.map(action => ({ id: `action:${action.id}`, title: action.title, detail: action.detail, group: 'Actions', kind: 'action' as const, value: action.id })),
     { id: 'theme', title: 'Toggle color theme', detail: 'Switch light / dark', group: 'Appearance', kind: 'theme', value: '' },
   ])
@@ -33,6 +33,7 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
     if (!item) return
     commandOpen.value = false
     if (item.kind === 'theme') toggleTheme()
+    else if (item.kind === 'external') window.open(item.value, '_blank', 'noopener')
     else if (item.kind === 'action') {
       if (item.value === '__clear_scope__') ns.clearFilter()
       else if (item.value.startsWith('__team__:')) ns.setTeam(item.value.slice('__team__:'.length))

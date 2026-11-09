@@ -60,6 +60,7 @@ test('theme choice persists across reloads', async ({ page }) => {
   await visit(page, '/settings')
   // A click before hydration reaches the server-rendered switch, which does nothing.
   await page.waitForFunction(() => (window as unknown as { useNuxtApp?: () => { isHydrating: boolean } }).useNuxtApp?.().isHydrating === false)
+  await page.getByRole('tab', { name: 'Appearance' }).click()
   await page.getByRole('switch', { name: 'Dark theme' }).click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await page.reload()
@@ -133,16 +134,35 @@ test('graph chrome follows the theme (minimap is not white)', async ({ page }) =
 
 test('server settings: locked values, a live save, a restart for the rest, and the licence card', async ({ page }) => {
   await visit(page, '/settings')
+  const tab = (name: string) => page.getByRole('tab', { name })
+  // One category at a time, chosen on the left; nothing the server does not manage is listed.
+  await expect(page.getByTestId('licence-card')).toBeVisible()
+  await expect(page.getByTestId('settings-group-mail')).toBeHidden()
+  await expect(page.getByText('Server capabilities')).toHaveCount(0)
+  await expect(page.getByTestId('setting-PORT')).toHaveCount(0)
+  await tab('Connections').click()
+  await expect(tab('Connections')).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/tab=connections/)
+  await expect(page.getByTestId('licence-card')).toBeHidden()
   await expect(page.getByTestId('setting-REDIS_HOST').getByText('set by environment')).toBeVisible()
   await expect(page.getByTestId('setting-DATABASE_URL').getByText('set', { exact: true })).toBeVisible()
 
   const mail = page.getByTestId('settings-group-mail')
+  await tab('Mail').click()
   await mail.getByLabel('SMTP port').fill('2525')
+  // What is typed in one category survives a visit to another, and its tab says so.
+  await expect(page.getByTestId('settings-unsaved-mail')).toBeVisible()
+  await tab('Alerts').click()
+  await expect(mail).toBeHidden()
+  await tab('Mail').click()
+  await expect(mail.getByLabel('SMTP port')).toHaveValue('2525')
   await mail.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved; it applies within seconds.')).toBeVisible()
   await expect(page.getByTestId('restart-banner')).toBeHidden()
 
+  await expect(page.getByTestId('settings-unsaved-mail')).toHaveCount(0)
   const access = page.getByTestId('settings-group-access')
+  await tab('Access').click()
   await access.getByLabel('Session lifetime (minutes)').fill('2')
   await access.getByRole('button', { name: 'Save' }).click()
   await expect(access.getByText('JOOBQUI_SESSION_TTL_MINUTES must be from 5 to 1440')).toBeVisible()
@@ -154,10 +174,12 @@ test('server settings: locked values, a live save, a restart for the rest, and t
   await page.getByRole('alertdialog').getByRole('button', { name: 'Restart' }).click()
   await expect(banner).toBeHidden({ timeout: 10_000 })
 
+  await tab('Connections').click()
   await page.getByTestId('settings-group-connections').getByRole('button', { name: 'Test PostgreSQL' }).click()
   await expect(page.getByTestId('test-postgres')).toContainText('Connected to PostgreSQL')
 
   const licence = page.getByTestId('licence-card')
+  await tab('Licence').click()
   await licence.getByRole('button', { name: 'Disconnect' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
   await expect(licence.getByText('not connected')).toBeVisible()
@@ -168,6 +190,7 @@ test('server settings: locked values, a live save, a restart for the rest, and t
 
 test('worker join tokens: the token once with a ready command, then revoked', async ({ page }) => {
   await visit(page, '/settings')
+  await page.getByRole('tab', { name: 'Workers' }).click()
   const card = page.getByTestId('worker-join-card')
   await expect(card.getByText('edge-eu-1')).toBeVisible()
   await card.getByLabel('Name').fill('edge-us-2')

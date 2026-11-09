@@ -4,7 +4,13 @@ import { toast } from 'vue-sonner'
 import type { SettingTest, SettingTestKind, SettingsList } from '~/types/settings'
 import { changeFor, fieldErrors, groupSettings, shownValue, testValues, testsFor, type SettingsDraft } from '~/utils/settings'
 
-/** The self-hosted server's settings, grouped as the server's catalogue groups them, with the Licence card (admins only). */
+/**
+ * The self-hosted server's settings (admins only). Every group stays mounted, so what was typed in one survives a visit
+ * to another; *section* (a group id, or `licence`) is the one shown. The page's navigation is told the groups and how
+ * many unsaved changes each holds.
+ */
+const props = defineProps<{ section: string }>()
+const emit = defineEmits<{ groups: [groups: { id: string; label: string; dirty: number }[]] }>()
 const { isAdmin } = useRole()
 const api = () => useJoobqApi()
 const now = useClock()
@@ -41,7 +47,15 @@ function reset(name: string) {
   delete errors.value[name]
 }
 
+function discard(group: string) {
+  for (const item of groups.value.find((g) => g.id === group)?.items ?? []) {
+    delete draft[item.name]
+    delete errors.value[item.name]
+  }
+}
+
 const changeOf = (group: string) => changeFor(groups.value.find((g) => g.id === group)?.items ?? [], draft)
+watchEffect(() => emit('groups', groups.value.map((g) => ({ id: g.id, label: g.label, dirty: Object.keys(changeOf(g.id)).length }))))
 
 // A new PostgreSQL URL points the server at another database: asked for explicitly (`confirm`).
 const databaseChange = ref<string | null>(null)
@@ -112,7 +126,7 @@ async function restart() {
 
 <template>
   <EmptyState v-if="!isAdmin" :icon="Lock" title="Admins only" description="Server settings and the licence need the admin role." />
-  <template v-else>
+  <div v-else class="space-y-4">
     <p v-if="failed" class="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm" role="alert">{{ failed }} <Button size="sm" variant="outline" class="ml-2" @click="load">Retry</Button></p>
 
     <div v-if="list && list.pending_restart.length" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4" role="status" data-testid="restart-banner">
@@ -142,7 +156,7 @@ async function restart() {
       These saved secrets cannot be opened with the current secrets key and read as not set: {{ list.unreadable.join(', ') }}. Enter them again.
     </p>
 
-    <LicenceCard @changed="load" />
+    <LicenceCard v-show="section === 'licence'" @changed="load" />
 
     <AlertDialog :open="databaseChange !== null" @update:open="(v: boolean) => !v && (databaseChange = null)">
       <AlertDialogContent>
@@ -162,10 +176,10 @@ async function restart() {
     </AlertDialog>
 
     <template v-if="list">
-      <Card v-for="g in groups" :key="g.id" :data-testid="`settings-group-${g.id}`">
-        <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
+      <Card v-for="g in groups" v-show="section === g.id" :key="g.id" :data-testid="`settings-group-${g.id}`">
+        <CardHeader class="space-y-1">
           <CardTitle>{{ g.label }}</CardTitle>
-          <span v-if="g.critical" class="text-xs text-muted-foreground">Changes here are recorded in the audit log before they are made.</span>
+          <p v-if="g.critical" class="text-xs text-muted-foreground">Changes here are recorded in the audit log before they are made.</p>
         </CardHeader>
         <CardContent>
           <form novalidate @submit.prevent="save(g.id)">
@@ -173,6 +187,7 @@ async function restart() {
               :error="errors[item.name]" :now="now" @update:model-value="(v) => set(item.name, v)" @reset="reset(item.name)" />
             <div class="flex flex-wrap items-center gap-2 pt-4">
               <Button type="submit" :disabled="saving === g.id || Object.keys(changeOf(g.id)).length === 0">{{ saving === g.id ? 'Saving…' : 'Save' }}</Button>
+              <Button v-if="Object.keys(changeOf(g.id)).length" type="button" variant="ghost" :disabled="saving === g.id" @click="discard(g.id)">Discard changes</Button>
               <template v-for="kind in testsFor(g.id)" :key="kind">
                 <Input v-if="kind === 'smtp'" v-model="mailTo" class="w-60" type="email" placeholder="send it to you@example.com" aria-label="Test message address" />
                 <Button type="button" variant="outline" :disabled="tests[kind] === 'running'" @click="test(g.id, kind)">
@@ -188,6 +203,6 @@ async function restart() {
         </CardContent>
       </Card>
     </template>
-    <Skeleton v-else-if="!failed" class="h-48 w-full" />
-  </template>
+    <Skeleton v-else-if="!failed && section !== 'licence'" class="h-48 w-full" />
+  </div>
 </template>

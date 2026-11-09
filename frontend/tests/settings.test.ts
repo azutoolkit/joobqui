@@ -5,12 +5,31 @@ import { createLiveDriver } from '~/services/api/liveDriver'
 import type { Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 import type { Setting } from '~/types/settings'
-import { changeFor, fieldErrors, groupSettings, shownValue, sourceLabel, testValues } from '~/utils/settings'
+import { activeTab, changeFor, fieldErrors, groupSettings, shownValue, sourceLabel, testValues } from '~/utils/settings'
 
 const setting = (over: Partial<Setting>): Setting => ({
   name: 'X', group: 'access', label: 'X', type: 'string', help: '', store: 'database', apply: 'restart', editable: true, locked: false,
   secret: false, set: false, value: null, default: null, source: 'default', options: [], min: null, max: null, pending_restart: false,
   updated_at: null, updated_by: null, ...over,
+})
+
+describe('settings navigation', () => {
+  it('shows the category asked for when it exists, else the first one', () => {
+    const tabs = [{ id: 'licence', label: 'Licence', section: 'Instance' }, { id: 'mail', label: 'Mail', section: 'Server' }]
+    expect(activeTab(tabs, 'mail')).toBe('mail')
+    expect(activeTab(tabs, 'billing')).toBe('licence')
+    expect(activeTab(tabs, null)).toBe('licence')
+    expect(activeTab([], 'mail')).toBe('')
+  })
+
+  it('offers only what the server manages: no read-only process settings, no portal names', () => {
+    const list = new MockSettings(() => 0).list()
+    expect(list.items.every((i) => i.store !== 'none')).toBe(true)
+    for (const name of ['HOST', 'PORT', 'CRYSTAL_ENV', 'JOOBQ_ENV', 'LOG_LEVEL', 'JOOBQUI_UI_DIR', 'JOOBQUI_DEPLOYMENT_NAME']) {
+      expect(list.items.find((i) => i.name === name)).toBeUndefined()
+    }
+    expect(groupSettings(list).map((g) => g.id)).toContain('runtime')
+  })
 })
 
 describe('settings drafts', () => {

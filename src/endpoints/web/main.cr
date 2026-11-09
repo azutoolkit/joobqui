@@ -9,12 +9,16 @@ module JoobQUI
     end
   end
 
+  # The console has no documentation pages of its own: the documentation is the public site. The old address still
+  # answers, so a saved link lands there.
   class Main::Documentation
     include Azu::Endpoint(Request, Response)
+    URL = "https://www.joobq.io/docs/"
+
     get "/documentation"
 
     def call : Response
-      redirect to: "/ui/documentation", status: 302
+      redirect to: URL, status: 302
     end
   end
 end

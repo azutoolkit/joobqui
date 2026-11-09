@@ -97,8 +97,15 @@ describe JoobQUI::Settings::Catalog do
 
   it "keeps what the server needs before PostgreSQL in the bootstrap file, the rest in the database" do
     Catalog.names(JoobQUI::Settings::Storage::File).sort.should eq(%w[DATABASE_URL JOOBQUI_PUBLIC_URL REDIS_CA_FILE REDIS_HOST REDIS_PASS REDIS_PORT REDIS_TLS REDIS_TLS_VERIFY REDIS_URL REDIS_USER])
-    # Read-only: what the process decides, and paths on the server's disk (the console directory is served to anyone).
-    Catalog.names(JoobQUI::Settings::Storage::None).sort.should eq(%w[CRYSTAL_ENV HOST JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR JOOBQ_ENV LOG_LEVEL PORT])
+    # Nothing is shown read-only: what the process decides, the paths on the server's disk and the name sent to the
+    # portal are not the console's to manage, so they are not catalogued at all.
+    Catalog.names(JoobQUI::Settings::Storage::None).should be_empty
+    %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR JOOBQUI_DEPLOYMENT_NAME].each do |name|
+      Catalog[name]?.should be_nil
+      Catalog.exempt?(name).should be_true
+    end
+    # The sender defaults to this server's own address, never the vendor's.
+    entry("SMTP_FROM").default.should be_nil
     # The settings read for every request or message are the only live ones.
     Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
     %w[JOOBQUI_SECRETS_KEY SESSION_SECRET JOOBQUI_PAYLOAD_KEYS JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS].each { |name| Catalog[name]?.should be_nil }

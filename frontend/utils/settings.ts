@@ -8,6 +8,20 @@ export interface GroupView extends SettingGroup {
   items: Setting[]
 }
 
+/** One category of the Settings page's left-hand navigation; *dirty* counts its unsaved changes. */
+export interface SettingsTab {
+  id: string
+  label: string
+  section: string
+  icon?: unknown
+  dirty?: number
+}
+
+/** The tab to show: the one asked for when it exists, else the first. */
+export function activeTab(tabs: SettingsTab[], wanted: string | null | undefined): string {
+  return tabs.find((t) => t.id === wanted)?.id ?? tabs[0]?.id ?? ''
+}
+
 /** The groups in the server's order, each with its settings; empty groups are left out. */
 export function groupSettings(list: SettingsList): GroupView[] {
   return list.groups.map((g) => ({ ...g, items: list.items.filter((i) => i.group === g.id) })).filter((g) => g.items.length > 0)
