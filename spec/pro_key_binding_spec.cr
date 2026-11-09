@@ -155,4 +155,51 @@ describe JoobQUI::Licensing::ProKeyBinding do
     PKB::L::ProKeyBinding.apply!(nil)
     JoobQPro::Licensing.key.should eq(previous)
   end
+  describe "for a worker that joined by token" do
+    after_each { PKB::L::ProKeyBinding.leave }
+
+    it "verifies the licence's signed part against the trusted keys, without the check-in secret" do
+      fx = PKB::Fixture.new
+      jwt = fx.settings.smart_token.not_nil!.jwt_token
+      joined = PKB::L::Settings.from_claims(jwt, {"test" => fx.rsa.public_key.to_pem})
+      joined.verified?.should be_true
+      joined.organization_id.should eq(fx.org)
+      joined.client_id.should eq(fx.dep)
+      joined.secret.should_not eq("a" * 64)
+      joined.source.should eq("join")
+      # Another key pair, no keys, a tampered token: refused.
+      expect_raises(PKB::L::Failure) { PKB::L::Settings.from_claims(jwt, {"test" => OpenSSL::PKey::RSA.new(2048).public_key.to_pem}) }
+      expect_raises(PKB::L::Failure) { PKB::L::Settings.from_claims(jwt, nil) }
+      header, payload, signature = jwt.split('.')
+      forged = Base64.urlsafe_encode(Base64.decode_string(payload).sub(fx.org.to_s, UUID.random.to_s), padding: false)
+      expect_raises(PKB::L::Failure) { PKB::L::Settings.from_claims("#{header}.#{forged}.#{signature}", {"test" => fx.rsa.public_key.to_pem}) }
+    end
+
+    it "takes the bundle's key first, under the same rules: another organization's or deployment's key is refused" do
+      fx = PKB::Fixture.new
+      own = fx.pro
+      PKB::L::ProKeyBinding.choose(fx.settings, nil, {} of String => String, keys: fx.ring, bundled: own).should eq(own)
+      trial = fx.pro(PKB::L::ProToken::Type::Trial)
+      PKB::L::ProKeyBinding.choose(fx.settings, nil, {"JOOBQ_PRO_LICENSE" => trial}, keys: fx.ring, bundled: own).should eq(own)
+      {fx.pro(org: UUID.random.to_s), fx.pro(dep: UUID.random.to_s), fx.pro(exp: Time.utc - 1.minute)}.each do |foreign|
+        PKB::L::ProKeyBinding.choose(fx.settings, nil, {} of String => String, keys: fx.ring, bundled: foreign).should be_nil
+      end
+    end
+
+    it "runs on the bundle's licence and reads no key from Redis" do
+      fx = PKB::Fixture.new
+      jwt = fx.settings.smart_token.not_nil!.jwt_token
+      PKB::L::ProKeyBinding.join(jwt, fx.pro, {"test" => fx.rsa.public_key.to_pem})
+      PKB::L::ProKeyBinding.joined?.should be_true
+      PKB::L::ProKeyBinding.enforced?.should be_true
+      settings = PKB::L::ProKeyBinding.current_settings.should_not be_nil
+      settings.organization_id.should eq(fx.org)
+      PKB::L::ProKeyBinding.delivered(settings).should be_nil
+      PKB::L::ProKeyBinding.choose(settings, nil, {} of String => String, keys: fx.ring).should eq(PKB::L::ProKeyBinding.bundled)
+      # A licence that cannot be verified: no licence, so no Pro key passes.
+      PKB::L::ProKeyBinding.join("not.a.jwt", fx.pro, {"test" => fx.rsa.public_key.to_pem})
+      PKB::L::ProKeyBinding.current_settings.should be_nil
+      PKB::L::ProKeyBinding.choose(nil, nil, {} of String => String, keys: fx.ring).should be_nil
+    end
+  end
 end

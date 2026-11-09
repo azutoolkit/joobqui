@@ -61,6 +61,19 @@ module JoobQUI::Licensing
       raise Failure.new(503, "invalid_license_configuration")
     end
 
+    # The licence of a `--worker` that joined by token: the licence's signed part (the JWT, which the web process sends
+    # in the join bundle), verified against the keys this binary trusts. The worker never checks in, so it gets no
+    # check-in secret: the one it is given is random and known to nobody (a check-in with it would be refused). It
+    # serves `ProKeyBinding.refusal` (organization and deployment) only. Raises `invalid_license_configuration`.
+    def self.from_claims(jwt_token : String, public_keys : Hash(String, String) | String? = TrustedKeys.resolve) : Settings
+      claims = SmartToken.verified_claims(jwt_token.strip, public_keys) || raise Failure.new(503, "invalid_license_configuration")
+      new(claims.iss, claims.origin, claims.organization_id, claims.deployment_id, Random::Secure.hex(32), source: "join", verified: true)
+    rescue ex : Failure
+      raise ex
+    rescue
+      raise Failure.new(503, "invalid_license_configuration")
+    end
+
     # The licence this process runs under: the key the server got by signing in with JoobQ, kept in the setup
     # wizard's encrypted file (`Bootstrap.document`), verified against the keys compiled into the binary. A build made
     # with `-Ddev_bypass` and `JOOBQUI_LICENSE_DEV_BYPASS=1` runs without one. Raises `license_not_connected` when

@@ -167,6 +167,7 @@
         "server_settings": "boolean",
         "signals": "boolean",
         "time_travel": "boolean",
+        "worker_join": "boolean",
         "worker_registry": "boolean",
         "workflow_archive": "boolean",
         "workflow_build_ids": "boolean",
@@ -1529,6 +1530,18 @@
             "type": "string"
           },
           "JoobQUI.Api.Views.Items.JoobQUI.Api.Views.Schedule": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.Items.JoobQUI.Api.WorkerJoin.Token": {
             "properties": {
               "items": {
                 "items": {
@@ -3486,6 +3499,84 @@
                 "type": "string"
               },
               "result": {},
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Bundle": {
+            "properties": {
+              "licence": {
+                "type": "string"
+              },
+              "pro": {
+                "type": "string"
+              },
+              "v": {
+                "format": "string",
+                "type": "string"
+              },
+              "values": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Created": {
+            "properties": {
+              "secret": {
+                "type": "string"
+              },
+              "token": {
+                "$ref": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Token": {
+            "properties": {
+              "created_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "created_by": {
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "id": {
+                "format": "string",
+                "type": "string"
+              },
+              "last_used_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "last_used_from": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "revoked_at": {
+                "format": "string",
+                "type": "string"
+              },
               "status": {
                 "type": "string"
               }
@@ -7632,6 +7723,170 @@
             "summary": "string",
             "tags": "array",
             "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join-tokens": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          },
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "expires_in_days": {},
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join-tokens/{id}/revoke": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join/config": {
+          "get": {
+            "description": "string",
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
           }
         },
         "/api/v1/workers": {
@@ -11791,6 +12046,32 @@
     "request_id": true,
     "status": 200
   },
+  "admin GET /worker-join-tokens": {
+    "body": {
+      "error": {
+        "code": "session_required",
+        "details": null,
+        "message": "Server settings need a signed-in session in the console, not an API token."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
+  "admin GET /worker-join/config": {
+    "body": {
+      "error": {
+        "code": "https_required",
+        "details": null,
+        "message": "Join tokens are only accepted over HTTPS (or from this host)."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
   "admin GET /workers": {
     "body": {
       "items": "array"
@@ -12570,6 +12851,32 @@
     "request_id": true,
     "status": 403
   },
+  "admin POST /worker-join-tokens": {
+    "body": {
+      "error": {
+        "code": "session_required",
+        "details": null,
+        "message": "Server settings need a signed-in session in the console, not an API token."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
+  "admin POST /worker-join-tokens/:id/revoke": {
+    "body": {
+      "error": {
+        "code": "session_required",
+        "details": null,
+        "message": "Server settings need a signed-in session in the console, not an API token."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
   "admin POST /workflow-archive/:id/replay": {
     "body": {
       "error": {
@@ -13173,6 +13480,7 @@
         "server_settings": "boolean",
         "signals": "boolean",
         "time_travel": "boolean",
+        "worker_join": "boolean",
         "worker_registry": "boolean",
         "workflow_archive": "boolean",
         "workflow_build_ids": "boolean",
@@ -14549,6 +14857,18 @@
             "type": "string"
           },
           "JoobQUI.Api.Views.Items.JoobQUI.Api.Views.Schedule": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.Items.JoobQUI.Api.WorkerJoin.Token": {
             "properties": {
               "items": {
                 "items": {
@@ -16506,6 +16826,84 @@
                 "type": "string"
               },
               "result": {},
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Bundle": {
+            "properties": {
+              "licence": {
+                "type": "string"
+              },
+              "pro": {
+                "type": "string"
+              },
+              "v": {
+                "format": "string",
+                "type": "string"
+              },
+              "values": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Created": {
+            "properties": {
+              "secret": {
+                "type": "string"
+              },
+              "token": {
+                "$ref": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Token": {
+            "properties": {
+              "created_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "created_by": {
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "id": {
+                "format": "string",
+                "type": "string"
+              },
+              "last_used_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "last_used_from": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "revoked_at": {
+                "format": "string",
+                "type": "string"
+              },
               "status": {
                 "type": "string"
               }
@@ -20652,6 +21050,170 @@
             "summary": "string",
             "tags": "array",
             "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join-tokens": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          },
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "expires_in_days": {},
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join-tokens/{id}/revoke": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join/config": {
+          "get": {
+            "description": "string",
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
           }
         },
         "/api/v1/workers": {
@@ -24815,6 +25377,32 @@
     "request_id": true,
     "status": 401
   },
+  "anonymous GET /worker-join-tokens": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous GET /worker-join/config": {
+    "body": {
+      "error": {
+        "code": "https_required",
+        "details": null,
+        "message": "Join tokens are only accepted over HTTPS (or from this host)."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
   "anonymous GET /workers": {
     "body": {
       "error": {
@@ -25608,6 +26196,32 @@
     "request_id": true,
     "status": 401
   },
+  "anonymous POST /worker-join-tokens": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /worker-join-tokens/:id/revoke": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
   "anonymous POST /workflow-archive/:id/replay": {
     "body": {
       "error": {
@@ -26195,6 +26809,7 @@
         "server_settings": "boolean",
         "signals": "boolean",
         "time_travel": "boolean",
+        "worker_join": "boolean",
         "worker_registry": "boolean",
         "workflow_archive": "boolean",
         "workflow_build_ids": "boolean",
@@ -27561,6 +28176,18 @@
             "type": "string"
           },
           "JoobQUI.Api.Views.Items.JoobQUI.Api.Views.Schedule": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.Items.JoobQUI.Api.WorkerJoin.Token": {
             "properties": {
               "items": {
                 "items": {
@@ -29518,6 +30145,84 @@
                 "type": "string"
               },
               "result": {},
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Bundle": {
+            "properties": {
+              "licence": {
+                "type": "string"
+              },
+              "pro": {
+                "type": "string"
+              },
+              "v": {
+                "format": "string",
+                "type": "string"
+              },
+              "values": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Created": {
+            "properties": {
+              "secret": {
+                "type": "string"
+              },
+              "token": {
+                "$ref": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.WorkerJoin.Token": {
+            "properties": {
+              "created_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "created_by": {
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "id": {
+                "format": "string",
+                "type": "string"
+              },
+              "last_used_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "last_used_from": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "revoked_at": {
+                "format": "string",
+                "type": "string"
+              },
               "status": {
                 "type": "string"
               }
@@ -33664,6 +34369,170 @@
             "summary": "string",
             "tags": "array",
             "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join-tokens": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          },
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "expires_in_days": {},
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join-tokens/{id}/revoke": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/worker-join/config": {
+          "get": {
+            "description": "string",
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
           }
         },
         "/api/v1/workers": {
@@ -37829,6 +38698,32 @@
     "request_id": true,
     "status": 403
   },
+  "operator GET /worker-join-tokens": {
+    "body": {
+      "error": {
+        "code": "forbidden_role",
+        "details": null,
+        "message": "Insufficient permissions"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
+  "operator GET /worker-join/config": {
+    "body": {
+      "error": {
+        "code": "https_required",
+        "details": null,
+        "message": "Join tokens are only accepted over HTTPS (or from this host)."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
   "operator GET /workers": {
     "body": {
       "items": "array"
@@ -38596,6 +39491,32 @@
     "status": 403
   },
   "operator POST /tokens": {
+    "body": {
+      "error": {
+        "code": "forbidden_role",
+        "details": null,
+        "message": "Insufficient permissions"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
+  "operator POST /worker-join-tokens": {
+    "body": {
+      "error": {
+        "code": "forbidden_role",
+        "details": null,
+        "message": "Insufficient permissions"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 403
+  },
+  "operator POST /worker-join-tokens/:id/revoke": {
     "body": {
       "error": {
         "code": "forbidden_role",

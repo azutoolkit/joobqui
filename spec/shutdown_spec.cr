@@ -30,4 +30,28 @@ describe JoobQUI::Shutdown do
   it "has the production order: api, workflows, queues, leases" do
     JoobQUI::Shutdown.steps(-> { }).map { |s| s[:name] }.should eq(["api", "workflows", "queues", "leases"])
   end
+  it "drains a worker that joined by token before it restarts or stops, in the documented order" do
+    order = [] of String
+    server = 401
+    fetch = ->(_etag : String?) {
+      return JoobQUI::Bootstrap::Join::Answer.new(server, nil, "") unless server == 200
+      JoobQUI::Bootstrap::Join::Answer.new(200, %("e"), {v: 1, values: {"REDIS_HOST" => order.size.to_s}, licence: nil, pro: nil}.to_json)
+    }
+    server = 200
+    join = JoobQUI::Bootstrap::Join.new("https://q.example", "jq_join_#{"0" * 64}", Set(String).new, fetch)
+    join.start({} of String => String)
+    order << "started"
+    server = 401
+    done = Channel(Nil).new(1000)
+    JoobQUI::Shutdown.follow_join(join, drain: -> { order << "drain"; true }, restart: -> { order << "restart"; nil },
+      stop: -> { order << "exit 1"; done.send(nil); nil }, every: 5.milliseconds)
+    select
+    when done.receive
+    when timeout(5.seconds)
+      fail "the worker did not stop"
+    end
+    order.first(3).should eq(["started", "drain", "exit 1"])
+    # And the drain itself: schedules, then the workflow workers, then the queues, then the leases.
+    JoobQUI::Shutdown.steps(-> { }).map { |step| step[:name] }.should eq(%w[api workflows queues leases])
+  end
 end

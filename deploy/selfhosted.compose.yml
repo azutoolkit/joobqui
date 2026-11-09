@@ -3,7 +3,8 @@
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm migrate
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
 #
-# Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker),
+# Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker), join-worker
+# (a Crystal --worker that joined by token: see docs/site/operate/workers.md),
 # redis (a Redis for trying it out; in production point secrets/selfhosted_redis_url at your own Redis).
 # More instances behind Caddy: set JOOBQUI_SELF_HOSTED_REPLICAS (all state is in Redis and PostgreSQL).
 name: joobqui-selfhosted
@@ -100,12 +101,32 @@ services:
     depends_on:
       app: {condition: service_healthy}
     restart: unless-stopped
+  # A Crystal --worker that joined by token (profile join-worker): only the server's address and a join token made in
+  # Settings → Workers (secrets/selfhosted_join_token). It needs no data volume and no database; on another host point
+  # JOOBQUI_URL at the server's public https address.
+  join-worker:
+    image: ${JOOBQUI_SELF_HOSTED_IMAGE:?Set a versioned licensed self-hosted image}
+    profiles: [join-worker]
+    command: [./joobqui-selfhosted, --worker]
+    environment:
+      CRYSTAL_ENV: production
+      JOOBQUI_URL: ${JOOBQUI_JOIN_URL:-https://localhost}
+      JOOBQUI_JOIN_TOKEN_FILE: /run/secrets/join_token
+    secrets: [join_token]
+    read_only: true
+    tmpfs: ['/tmp:size=16m,noexec,nosuid']
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    stop_grace_period: 60s
+    restart: unless-stopped
 secrets:
   postgres_password: {file: ../secrets/selfhosted_postgres_password}
   database_url: {file: ../secrets/selfhosted_database_url}
   session_secret: {file: ../secrets/selfhosted_session_secret}
   redis_url: {file: ../secrets/selfhosted_redis_url}
   sdk_token: {file: ../secrets/selfhosted_sdk_token}
+  join_token: {file: ../secrets/selfhosted_join_token}
 volumes:
   selfhosted_data:
   selfhosted_postgres:

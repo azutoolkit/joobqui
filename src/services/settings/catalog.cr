@@ -63,10 +63,11 @@ module JoobQUI::Settings
 
   # One setting the console can show and, unless read-only, change. *default* is what applies when nothing sets it
   # (shown, never stored); *min*/*max* bound an `Int`; *options* are the words an `Enum` takes, or that each item of a
-  # `List` must be when given; *schemes* the URL schemes a `Url` (or a `Secret` holding a URL) may use.
+  # `List` must be when given; *schemes* the URL schemes a `Url` (or a `Secret` holding a URL) may use. *worker*: a
+  # `--worker` process reads it, so a worker that joined by token gets it in its bundle (`WorkerBundle`).
   record Entry, name : String, group : Group, label : String, kind : Kind, store : Storage, apply : Apply, help : String,
     default : String? = nil, min : Int64? = nil, max : Int64? = nil, options : Array(String) = [] of String,
-    schemes : Array(String)? = nil do
+    schemes : Array(String)? = nil, worker : Bool = false do
     def secret? : Bool
       kind.secret?
     end
@@ -93,26 +94,26 @@ module JoobQUI::Settings
         schemes: %w[postgres postgresql]),
       Entry.new("REDIS_URL", Group::Connections, "Redis URL", Kind::Secret, Storage::File, Apply::Restart,
         "redis://[user:password@]host[:port][/db], rediss:// for TLS, or unix:///path.sock. REDIS_HOST, REDIS_PORT, REDIS_USER and REDIS_PASS below override its parts. Tested before it is saved.",
-        schemes: %w[redis rediss unix]),
+        schemes: %w[redis rediss unix], worker: true),
       Entry.new("REDIS_HOST", Group::Connections, "Redis host", Kind::String, Storage::File, Apply::Restart,
-        "Host name or address of Redis (JoobQ's data, the live stream, throttles, leases).", default: "localhost"),
+        "Host name or address of Redis (JoobQ's data, the live stream, throttles, leases).", default: "localhost", worker: true),
       Entry.new("REDIS_PORT", Group::Connections, "Redis port", Kind::Int, Storage::File, Apply::Restart,
-        "TCP port of Redis.", default: "6379", min: 1_i64, max: 65535_i64),
+        "TCP port of Redis.", default: "6379", min: 1_i64, max: 65535_i64, worker: true),
       Entry.new("REDIS_USER", Group::Connections, "Redis user", Kind::String, Storage::File, Apply::Restart,
-        "ACL user (Redis 6+). Empty: the default user."),
+        "ACL user (Redis 6+). Empty: the default user.", worker: true),
       Entry.new("REDIS_PASS", Group::Connections, "Redis password", Kind::Secret, Storage::File, Apply::Restart,
-        "Password of Redis (or of the ACL user)."),
+        "Password of Redis (or of the ACL user).", worker: true),
       Entry.new("REDIS_TLS", Group::Connections, "Redis over TLS", Kind::Bool, Storage::File, Apply::Restart,
-        "Connect to Redis over TLS (also implied by rediss://).", default: "false"),
+        "Connect to Redis over TLS (also implied by rediss://).", default: "false", worker: true),
       Entry.new("REDIS_TLS_VERIFY", Group::Connections, "Check the Redis certificate", Kind::Bool, Storage::File, Apply::Restart,
-        "Check the server certificate's chain. Turn it off only for a test server.", default: "true"),
+        "Check the server certificate's chain. Turn it off only for a test server.", default: "true", worker: true),
       Entry.new("REDIS_CA_FILE", Group::Connections, "Redis CA file", Kind::String, Storage::File, Apply::Restart,
-        "Path of a PEM file with the authorities to trust instead of the system's. Needs TLS on."),
+        "Path of a PEM file with the authorities to trust instead of the system's. Needs TLS on.", worker: true),
       Entry.new("JOOBQUI_PUBLIC_URL", Group::Connections, "Public address", Kind::Url, Storage::File, Apply::Restart,
         "The https address people open the console at, without a path. The licence is issued for it: to move the server to another address, disconnect it, change this, restart, and connect again.",
         schemes: %w[https]),
       Entry.new("REDIS_POOL_SIZE", Group::Connections, "Redis pool size", Kind::Int, Storage::Database, Apply::Restart,
-        "Connections per process to Redis.", default: "500", min: 1_i64, max: 5000_i64),
+        "Connections per process to Redis.", default: "500", min: 1_i64, max: 5000_i64, worker: true),
       Entry.new("JOOBQUI_DB_POOL_SIZE", Group::Connections, "PostgreSQL pool size", Kind::Int, Storage::Database, Apply::Restart,
         "Maximum PostgreSQL connections per instance. Keep instances x this under the server's max_connections.", default: "20", min: 2_i64, max: 500_i64),
       Entry.new("JOOBQUI_DB_IDLE_POOL_SIZE", Group::Connections, "Idle PostgreSQL connections", Kind::Int, Storage::Database, Apply::Restart,
@@ -174,7 +175,7 @@ module JoobQUI::Settings
       Entry.new("JOOBQUI_ALLOW_ENV_TOKEN_ADMIN", Group::Security, "Environment admin tokens manage access", Kind::Bool, Storage::Database, Apply::Live,
         "Lets an admin token from the environment create tokens and change or erase users. A risk: leave it off unless you need it." + LIVE_WEB, default: "false"),
       Entry.new("JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS", Group::Security, "Run unsealed encrypted-class jobs", Kind::Bool, Storage::Database, Apply::Restart,
-        "Let a worker run an encrypted-class job stored in plain text. Turn on only while draining jobs written before encryption.", default: "false"),
+        "Let a worker run an encrypted-class job stored in plain text. Turn on only while draining jobs written before encryption.", default: "false", worker: true),
 
       # --- Retention ----------------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_AUDIT_RETENTION_DAYS", Group::Retention, "Audit events kept (days)", Kind::Int, Storage::Database, Apply::Restart,
@@ -211,7 +212,7 @@ module JoobQUI::Settings
       Entry.new("JOOBQUI_STREAM_PING_SECONDS", Group::Runtime, "Live stream check (seconds)", Kind::Int, Storage::Database, Apply::Restart,
         "How often the live stream checks that a connection's session is still valid.", default: "25", min: 1_i64, max: 3600_i64),
       Entry.new("JOOBQUI_BOOT_WAIT_SECONDS", Group::Runtime, "Start-up wait (seconds)", Kind::Int, Storage::Database, Apply::Restart,
-        "How long start-up waits for PostgreSQL and Redis before it gives up.", default: "60", min: 0_i64, max: 3600_i64),
+        "How long start-up waits for PostgreSQL and Redis before it gives up.", default: "60", min: 0_i64, max: 3600_i64, worker: true),
       Entry.new("JOOBQUI_DEPLOYMENT_NAME", Group::Runtime, "Server name", Kind::String, Storage::Database, Apply::Restart,
         "The name the server proposes for itself when it connects to JoobQ (the portal's list of servers)."),
       # Served to anyone under /ui/: set in the environment only (from the browser it could expose the data volume).
@@ -228,7 +229,7 @@ module JoobQUI::Settings
     # Names read in `src/` that the console does not edit, by reason.
     EXEMPT = {
       # What the server makes or needs before anything else: changing them here would lock the data out.
-      "bootstrap" => %w[JOOBQUI_DATA_DIR JOOBQUI_BOOTSTRAP_KEY JOOBQUI_SETUP JOOBQUI_ENROLLMENT_TOKEN SESSION_SECRET
+      "bootstrap" => %w[JOOBQUI_DATA_DIR JOOBQUI_BOOTSTRAP_KEY JOOBQUI_SETUP JOOBQUI_ENROLLMENT_TOKEN JOOBQUI_URL JOOBQUI_JOIN_TOKEN SESSION_SECRET
         JOOBQUI_SECRETS_KEY JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY],
       # Development and CI only, never offered in the console.
       "development" => %w[JOOBQUI_PORTAL_URL JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS
@@ -261,6 +262,20 @@ module JoobQUI::Settings
 
     def self.names(store : Storage) : Array(String)
       ENTRIES.select { |entry| entry.store == store }.map(&.name)
+    end
+
+    # What a worker that joined by token is sent besides the catalogued `worker` settings: the job payload keys (every
+    # name one is read from) and the Redis pool timeout. Never the secrets of the web process itself (`NEVER_TO_WORKERS`).
+    WORKER_EXTRA = %w[JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY REDIS_POOL_TIMEOUT]
+
+    # Names a join bundle must never hold: the keys of sessions and sealed secrets, the database, the bootstrap file's key.
+    NEVER_TO_WORKERS = %w[SESSION_SECRET JOOBQUI_SECRETS_KEY DATABASE_URL JOOBQUI_BOOTSTRAP_KEY JOOBQUI_ENROLLMENT_TOKEN
+      JOOBQUI_JOIN_TOKEN JOOBQUI_SDK_TOKEN JOOBQUI_API_TOKENS JOOBQUI_LICENSE_PUBLIC_KEYS JOOBQUI_LICENSE_PUBLIC_KEYS_FILE
+      JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE]
+
+    # Every name a join bundle may carry, in the order it is sent; a worker applies no other name from it.
+    def self.worker_names : Array(String)
+      (ENTRIES.select(&.worker).map(&.name) + WORKER_EXTRA) - NEVER_TO_WORKERS
     end
 
     def self.live_names : Array(String)

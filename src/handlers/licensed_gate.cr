@@ -20,7 +20,9 @@ module JoobQUI::Licensing
     SSO_ROUTES           = %r{\A/api/v1/(auth/oidc|sso)(/|$)}
     # `settings`: a server whose licence lapsed or was disconnected must still let an admin fix its connections and
     # reconnect it, so every `/settings` route stays reachable (it is admin-only and needs a console session anyway).
-    EXEMPT_ROUTES = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings)(/|$)}
+    # `worker-join`: workers that joined by token keep running Core when the licence lapses (Pro stays off through the
+    # key binding), and an admin can still list and revoke their tokens (`worker-join-tokens`).
+    EXEMPT_ROUTES = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings|worker-join|worker-join-tokens)(/|$)}
 
     @verifier : DeploymentVerifier?
     @identity : RemoteIdentity?

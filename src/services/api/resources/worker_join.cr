@@ -1,0 +1,133 @@
+module JoobQUI::Api::Resources
+  # Join tokens for workers (Settings → Workers), and the bundle a worker that joined by token fetches.
+  #
+  # The token routes are for admins in a console session (no API token), each change audited critically. The bundle
+  # route authenticates the join token itself: a token that is malformed, unknown, revoked or expired gets the same
+  # `401 invalid_join_token`, and each failure counts against the client (`FAILURES_PER_MINUTE`). The token is never
+  # logged or audited (only its first characters, `hint`, which the console shows too), nor is the bundle.
+  class WorkerJoin
+    FAILURES_PER_MINUTE = 20
+    # The name a token is given: plain text, like an API token's.
+    NAME = Tokens::NAME
+
+    def self.throttle : LoginThrottle
+      LoginThrottle.shared("worker-join", FAILURES_PER_MINUTE, 1.minute)
+    end
+
+    # *bundle* builds what a worker is sent (the self-hosted server's settings and licence); *tls* says this process
+    # serves HTTPS itself; *public_url* is the address the console puts in the worker's command.
+    def initialize(@store : Api::WorkerJoin::Store, @bundle : -> Api::WorkerJoin::Bundle, @audit : AuditLog = NoAuditLog.new,
+                   @tls : Bool = false, @throttle : LoginThrottle = WorkerJoin.throttle,
+                   @public_url : -> String? = -> { ENV["JOOBQUI_PUBLIC_URL"]?.try(&.strip.rstrip('/').presence) })
+    end
+
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkerJoin::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkerJoin::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkerJoin::RevokeEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkerJoin::ConfigEndpoint.new(self), prefix: Handler::PREFIX)
+    end
+
+    # --- the admin's routes -------------------------------------------------------------------------------------------
+
+    def list : Views::Items(Api::WorkerJoin::Token)
+      Views::Items(Api::WorkerJoin::Token).new(@store.list)
+    end
+
+    def create(req : Request, name : String, days : JSON::Any?) : Api::WorkerJoin::Created
+      name = name.strip
+      note = req.audit("worker_join.create", Api.clean(name, 100), nil, critical: true)
+      raise Invalid.new("name must be 1 to 64 letters, digits, spaces, dots, @ or hyphens") unless NAME.matches?(name)
+      expires = expiry(days)
+      raise Conflict.new("At most #{Api::WorkerJoin::MAX_ACTIVE} join tokens can be active at once; revoke one first.") if @store.active_count >= Api::WorkerJoin::MAX_ACTIVE
+      secret = Api::WorkerJoin::PREFIX + Random::Secure.hex(32)
+      hint = secret[Api::WorkerJoin::PREFIX.size, Api::WorkerJoin::HINT_CHARS]
+      token = @store.create(name, BearerTokens.hash(secret), hint, req.principal.name, expires)
+      note.detail = "id #{token.id}, #{hint}…, #{expires ? "expires #{expires.to_rfc3339}" : "no expiry"}"
+      Api::WorkerJoin::Created.new(token, secret, @public_url.call)
+    end
+
+    def revoke(req : Request, id : Int64) : Api::WorkerJoin::Token
+      note = req.audit("worker_join.revoke", "id #{id}", critical: true)
+      token = @store.revoke(id) || raise NotFound.new("No such join token")
+      note.target = Api.clean(token.name, 100)
+      note.detail = "id #{id}, #{token.hint}…"
+      token
+    end
+
+    # When the token stops working, from `expires_in_days` (absent or null: never).
+    def expiry(days : JSON::Any?) : Time?
+      days.try do |value|
+        next nil if value.raw.nil?
+        count = value.as_i64? || raise Invalid.new("expires_in_days must be a whole number")
+        raise Invalid.new("expires_in_days must be from 1 to #{Api::WorkerJoin::MAX_DAYS}") unless count.in?(1_i64..Api::WorkerJoin::MAX_DAYS.to_i64)
+        Time.utc + count.days
+      end
+    end
+
+    # --- the worker's route -------------------------------------------------------------------------------------------
+
+    def config(req : Request) : Endpoints::WorkerJoin::BundleAnswer
+      raise Api.error(403, "https_required", "Join tokens are only accepted over HTTPS (or from this host).") unless secure?(req)
+      client = Api.client_network(req.client)
+      if wait = @throttle.retry_after(client)
+        raise TooManyRequests.new(wait)
+      end
+      token = authenticate(req, client)
+      first = token.last_used_at.nil?
+      @store.touch(token.id, req.client)
+      record(req, token, "worker_join.first_use", nil, "success") if first
+      bundle = @bundle.call
+      Endpoints::WorkerJoin::BundleAnswer.new(bundle, matches?(req.context.request.headers["If-None-Match"]?, bundle.etag))
+    end
+
+    # The token's row, or the uniform 401 (counted against the client). A known token that no longer works is audited.
+    private def authenticate(req : Request, client : String) : Api::WorkerJoin::Token
+      invalid = Api.error(401, "invalid_join_token", "The join token is not valid.")
+      presented = req.context.request.headers["Authorization"]?.try(&.lchop?("Bearer ")).try(&.strip)
+      unless presented && Api::WorkerJoin::FORMAT.matches?(presented)
+        @throttle.failed(client)
+        raise invalid
+      end
+      hash = BearerTokens.hash(presented)
+      found = @store.find(hash)
+      unless found && Crypto::Subtle.constant_time_compare(found.hash.to_slice, hash.to_slice)
+        @throttle.failed(client)
+        raise invalid
+      end
+      token = found.token
+      unless token.active?
+        @throttle.failed(client)
+        record(req, token, "worker_join.refused", token.status, "denied")
+        raise invalid
+      end
+      token
+    end
+
+    # HTTPS (this process's own, or a TLS proxy's when a trusted proxy is declared with `JOOBQUI_CLIENT_IP_HEADER`), or
+    # a caller on this host.
+    private def secure?(req : Request) : Bool
+      return true if @tls
+      if Request.client_ip_header && req.context.request.headers["X-Forwarded-Proto"]?.try(&.split(',').first.strip.downcase) == "https"
+        return true
+      end
+      WorkerJoin.loopback?(req.client)
+    end
+
+    def self.loopback?(address : String) : Bool
+      Socket::IPAddress.new(address.lchop("::ffff:"), 0).loopback?
+    rescue Socket::Error
+      false
+    end
+
+    private def matches?(header : String?, etag : String) : Bool
+      return false unless header
+      header.split(',').any? { |item| item.strip.lchop("W/") == etag }
+    end
+
+    private def record(req : Request, token : Api::WorkerJoin::Token, action : String, detail : String?, outcome : String) : Nil
+      @audit.record("worker-join:#{Api.clean(token.name, 100)}", "", req.client, action, Api.clean(token.name, 100),
+        [detail, "id #{token.id}, #{token.hint}…"].compact.join("; "), outcome, req.context.response.headers["X-Request-Id"]? || "")
+    end
+  end
+end

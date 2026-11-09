@@ -10,6 +10,7 @@ import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkfl
 import type { WorkerNode } from '~/types/worker'
 import type { SetupConnections, SetupInput, SetupStatus, SetupTestResult } from '~/types/setup'
 import type { Licence, Reconnect, SettingTest, SettingTestKind, SettingsChange, SettingsList } from '~/types/settings'
+import type { CreatedWorkerJoinToken, NewWorkerJoinToken, WorkerJoinToken } from '~/types/workerJoin'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
   ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, BuildSets, MigrateRequest, MigrateResult, PinnedSet,
@@ -201,6 +202,15 @@ export interface ServerSettingsApi {
   reconnectStatus(): Promise<Reconnect>
 }
 
+/** Join tokens of workers (Settings → Workers; admins in a console session; capability `worker_join`). Never returns a token but once. */
+export interface WorkerJoinApi {
+  list(): Promise<WorkerJoinToken[]>
+  /** The answer carries the token itself, once. 409 when 50 are active already. */
+  create(token: NewWorkerJoinToken): Promise<CreatedWorkerJoinToken>
+  /** The workers using it stop at their next check, within a minute. */
+  revoke(id: number): Promise<WorkerJoinToken>
+}
+
 export interface JobsApi {
   list(query: JobListQuery): Promise<JobPage>
   /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
@@ -290,6 +300,7 @@ export interface JoobqApi {
   notificationChannels: NotificationChannelsApi
   admin: AdminApi
   settings: ServerSettingsApi
+  workerJoin: WorkerJoinApi
   schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport

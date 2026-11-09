@@ -8,6 +8,7 @@ module AccessSpec
   class_getter audit = MemoryAuditLog.new
   class_getter tokens = MemoryTokenStore.new
   class_getter directory = MemoryDirectory.new
+  class_getter join_tokens = WorkerJoin::MemoryStore.new
 
   # The Settings page of a self-hosted server, on a throwaway data directory (the golden contract and the access specs
   # see its routes; spec/api/server_settings_spec.cr builds its own).
@@ -21,7 +22,13 @@ module AccessSpec
       postgres_check: ->(_url : String) { CHECKED }, smtp_check: ->(_values : Hash(String, String), _to : String) { CHECKED })
   end
 
-  def self.server(archive : WorkflowArchive? = nil, settings : JoobQUI::Settings::Admin? = settings_admin) : Server
+  # Settings → Workers, with an empty bundle (spec/api/worker_join_spec.cr builds its own).
+  def self.worker_join : WorkerJoin::Setup
+    WorkerJoin::Setup.new(join_tokens, -> { WorkerJoin::Bundle.build({"REDIS_HOST" => "redis.internal"}, nil, nil) })
+  end
+
+  def self.server(archive : WorkflowArchive? = nil, settings : JoobQUI::Settings::Admin? = settings_admin,
+                  worker_join : WorkerJoin::Setup? = self.worker_join) : Server
     authenticator = Authenticators.new([
       BearerTokens.new([BearerTokens.hash(ApiSpec::TOKEN)]),
       BearerTokens.parse("#{BearerTokens.hash(ENV_ADMIN)}:admin"),
@@ -29,7 +36,8 @@ module AccessSpec
       SessionCookie.new(-> { ApiSpec.browser.user.try { |name| Principal.new(name, cookie: true, role: ApiSpec.browser.role, account_id: account_id) } }),
     ] of Authenticator)
     Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
-      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, settings: settings)
+      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, settings: settings,
+      worker_join: worker_join)
   end
 
   # Replaces the server with one whose workflow archive is the given one (the in-memory audit log stays).
@@ -51,6 +59,7 @@ module AccessSpec
     @@audit = MemoryAuditLog.new
     @@tokens = MemoryTokenStore.new
     @@directory = MemoryDirectory.new
+    @@join_tokens = WorkerJoin::MemoryStore.new
     @@api = server
   end
 

@@ -165,3 +165,24 @@ test('server settings: locked values, a live save, a restart for the rest, and t
   await expect(page.getByTestId('reconnect-code')).toContainText('WDJB-MJHT')
   await expect(licence.getByText('Acme')).toBeVisible({ timeout: 10_000 })
 })
+
+test('worker join tokens: the token once with a ready command, then revoked', async ({ page }) => {
+  await visit(page, '/settings')
+  const card = page.getByTestId('worker-join-card')
+  await expect(card.getByText('edge-eu-1')).toBeVisible()
+  await card.getByLabel('Name').fill('edge-us-2')
+  await card.getByLabel('Expires in (days)').fill('30')
+  await card.getByRole('button', { name: 'Create join token' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByTestId('new-join-token')).toHaveText(/^jq_join_[0-9a-f]{64}$/)
+  await expect(dialog.getByTestId('join-command')).toContainText('JOOBQUI_URL=https://jobs.example.com')
+  await expect(dialog.getByTestId('join-command')).toContainText('--worker')
+  const secret = (await dialog.getByTestId('new-join-token').textContent())!
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText(secret)).toHaveCount(0) // shown once
+  const row = card.locator('tr', { hasText: 'edge-us-2' })
+  await expect(row.getByText(`jq_join_${secret.slice(8, 12)}…`)).toBeVisible()
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click()
+  await expect(row.getByText('revoked')).toBeVisible()
+})

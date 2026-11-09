@@ -12,10 +12,17 @@ module JoobQUI
   end
 
   MIN_SECRET_LENGTH = 32
+
+  # A `--worker` process: no HTTP server, no sessions.
+  def self.session_secret_exempt?(argv : Array(String)) : Bool
+    argv.includes?("--worker")
+  end
 end
 
-# Loaded before anything connects to a database, so a deployment with a weak secret stops at once and says why.
+# Loaded before anything connects to a database, so a deployment with a weak secret stops at once and says why. A
+# `--worker` serves no HTTP and has no sessions (it never gets this far into the server), so it needs none.
 JoobQUI.session_secret_problem(ENV["SESSION_SECRET"]?).try do |problem|
+  next if JoobQUI.session_secret_exempt?(ARGV)
   STDERR.puts problem
   exit 1
 end

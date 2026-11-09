@@ -40,6 +40,10 @@ const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('
     <h2 id="server-h" class="text-base font-semibold">Server</h2>
     <ServerSettings />
   </section>
+  <section v-if="!config.controlPlane && capabilities && supports('worker_join')" aria-labelledby="workers-h" class="space-y-4">
+    <h2 id="workers-h" class="sr-only">Workers</h2>
+    <WorkerJoinTokens />
+  </section>
   <Card>
     <CardHeader><CardTitle>Connection</CardTitle></CardHeader>
     <CardContent class="space-y-1 text-sm">

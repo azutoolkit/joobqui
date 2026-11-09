@@ -17,6 +17,35 @@ private def names_read_in_src : Set(String)
   names
 end
 
+# The code a `--worker` process runs before it forges its queues: every name it reads is sent to a worker that joined
+# by token (flagged `worker`, or a bundle extra), or is listed in `NOT_SENT_TO_WORKERS` with why it is not.
+WORKER_PATH = %w[initializers/joobq.cr initializers/redis/config.cr initializers/redis/store.cr initializers/payload_keys.cr
+  initializers/boot.cr initializers/secret_check.cr services/licensing/pro_key_binding.cr services/licensing/pro_token.cr
+  services/api/pro.cr services/schedules.cr services/schedules/*.cr services/bootstrap/join.cr]
+
+NOT_SENT_TO_WORKERS = {
+  # The process's own: the image or the operator decides them.
+  "own" => %w[CRYSTAL_ENV JOOBQ_ENV JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH FLY_APP_NAME],
+  # How the worker joins: its own environment.
+  "join" => %w[JOOBQUI_URL JOOBQUI_JOIN_TOKEN],
+  # Secrets of the web process, which a worker does not need.
+  "web secrets" => %w[SESSION_SECRET DATABASE_URL],
+  # Keys and trust roots: never from the server (a worker trusts only what it was built or started with).
+  "trust" => %w[JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE_SIGNING_KEY
+    JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE JOOBQ_PRO_LICENSE_SIGNING_KID],
+}
+
+private def names_read_on_the_worker_path : Set(String)
+  names = Set(String).new
+  root = File.expand_path("../../src", __DIR__)
+  WORKER_PATH.flat_map { |pattern| Dir.glob(File.join(root, pattern)) }.each do |file|
+    text = File.read(file)
+    text.scan(/(?:ENV|env|@env)(?:\[|\.fetch\(|\.has_key\?\()"([A-Z][A-Z0-9_]+)"/) { |m| names << m[1] }
+    text.scan(/"((?:JOOBQUI|JOOBQ|REDIS|SMTP)_[A-Z0-9_]+)"/) { |m| names << m[1] }
+  end
+  names
+end
+
 private def entry(name : String) : JoobQUI::Settings::Entry
   Catalog[name]? || raise "#{name} is not catalogued"
 end
@@ -25,6 +54,21 @@ describe JoobQUI::Settings::Catalog do
   it "knows every name read in src/: catalogued, or exempt with a reason" do
     missing = names_read_in_src.reject { |name| Catalog[name]? || Catalog.exempt?(name) }
     missing.sort.should eq([] of String)
+  end
+
+  it "sends a worker that joined by token every name a worker reads, or says why not" do
+    read = names_read_on_the_worker_path
+    read.should contain("REDIS_HOST")
+    missing = read.reject { |name| Catalog.worker_names.includes?(name) || NOT_SENT_TO_WORKERS.values.flatten.includes?(name) }
+    missing.sort.should eq([] of String)
+  end
+
+  it "never sends a worker the web process's secrets, keys or trust roots" do
+    Catalog.worker_names.should contain("REDIS_PASS")
+    Catalog.worker_names.should contain("JOOBQUI_PAYLOAD_KEYS")
+    (Catalog.worker_names & Catalog::NEVER_TO_WORKERS).should be_empty
+    (Catalog.worker_names & %w[SESSION_SECRET JOOBQUI_SECRETS_KEY DATABASE_URL JOOBQUI_BOOTSTRAP_KEY]).should be_empty
+    Catalog::ENTRIES.select(&.worker).map(&.name).each { |name| entry(name).store.none?.should be_false }
   end
 
   it "lists each name once, never both catalogued and exempt" do

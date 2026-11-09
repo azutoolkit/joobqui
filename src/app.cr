@@ -43,7 +43,12 @@ JoobQUI::Pro.start_metrics # the alert evaluator and collector, when the first c
 
 # The Settings page and the Licence card (admins, console sessions): saved settings, connection tests, the restart.
 settings_admin = JoobQUI::Settings.self_hosted(license_verifier, JoobQUI::Bootstrap::JoobQConnect.new)
-api = JoobQUI.api_server(settings: settings_admin).start
+# Settings → Workers: join tokens, and the bundle a `--worker` started elsewhere with one fetches (needs PostgreSQL).
+worker_join = if JoobQUI.database_configured?
+                JoobQUI::Api::WorkerJoin::Setup.new(JoobQUI::WorkerJoinTokenRepository.new,
+                  -> { JoobQUI::Settings.worker_bundle(settings_admin, license_verifier) }, Azu::CONFIG.tls?)
+              end
+api = JoobQUI.api_server(settings: settings_admin, worker_join: worker_join).start
 settings_watch = JoobQUI::Settings.watch_live(settings_admin)
 # Fire the configured schedules from the web process too, so the shipped deploy/selfhosted.compose.yml (app plus an
 # SDK worker, no `--worker`) still runs `schedulers:` and `sdk_schedules:` entries. The Redis tick claim means running

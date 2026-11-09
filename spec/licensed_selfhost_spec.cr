@@ -479,7 +479,7 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
 
     app = Azu::App.new
     endpoint = LS::Endpoint.new
-    %w[/api/v1/queues /api/v1/session /api/v1/accounts /api/v1/users /api/v1/auth/oidc/start].each do |path|
+    %w[/api/v1/queues /api/v1/session /api/v1/accounts /api/v1/users /api/v1/auth/oidc/start /api/v1/worker-join/config /api/v1/worker-join-tokens].each do |path|
       app.router.get(path, endpoint)
       app.router.post(path, endpoint)
     end
@@ -524,6 +524,10 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       q_resp.status_code.should eq(402)
       JSON.parse(q_resp.body)["error"]["code"].as_s.should eq("paid_license_required")
       client.post("/api/v1/session", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
+      # Workers that joined by token keep running Core (Pro stays off through the key binding), and an admin can still
+      # see and revoke their tokens.
+      client.get("/api/v1/worker-join/config").status_code.should eq(200)
+      client.get("/api/v1/worker-join-tokens").status_code.should eq(200)
     ensure
       client.close
     end

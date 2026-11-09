@@ -84,6 +84,20 @@ JOOBQ_DB = CQL::Schema.define(
     column :updated_at, Time, sql_type: :timestamptz
     varchar :updated_by, size: 255
   end
+
+  # Join tokens of `--worker` processes (see db/migrations/20261109100001_create_worker_join_tokens.cr).
+  table :worker_join_tokens do
+    primary :id, Int64
+    varchar :name, size: 100
+    varchar :token_hash, size: 64, unique: true
+    varchar :hint, size: 16
+    varchar :created_by, size: 255
+    column :created_at, Time, sql_type: :timestamptz
+    column :expires_at, Time, null: true, sql_type: :timestamptz
+    column :last_used_at, Time, null: true, sql_type: :timestamptz
+    varchar :last_used_from, size: 64, null: true
+    column :revoked_at, Time, null: true, sql_type: :timestamptz
+  end
 end
 
 JoobQUI::Identity.replay_table(JOOBQ_DB)

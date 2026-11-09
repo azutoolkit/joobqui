@@ -16,6 +16,7 @@ import { MockWorkflowSchedules } from '~/mock/workflowSchedules'
 import { MockBuilds } from '~/mock/workflowBuilds'
 import { MockArchive } from '~/mock/workflowArchive'
 import { MockSettings } from '~/mock/settings'
+import { MockWorkerJoin } from '~/mock/workerJoin'
 import type { JoobqApi } from './contract'
 
 export interface MockOptions {
@@ -59,6 +60,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   const builds = new MockBuilds(features, now)
   const archive = new MockArchive(now)
   const settings = new MockSettings(now)
+  const workerJoin = new MockWorkerJoin(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
   const second = createMockMfa(() => jitter(), () => false)
@@ -220,6 +222,11 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       disconnect: () => read(() => (adminOnly(), settings.disconnect())),
       reconnect: () => read(() => (adminOnly(), settings.reconnect())),
       reconnectStatus: () => read(() => (adminOnly(), settings.reconnectStatus())),
+    },
+    workerJoin: {
+      list: () => read(() => (adminOnly(), workerJoin.list())),
+      create: (token) => read(() => (adminOnly(), workerJoin.create(token))),
+      revoke: (id) => read(() => (adminOnly(), workerJoin.revoke(id))),
     },
     schedules: {
       list: () => read(() => schedules.list()),

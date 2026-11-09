@@ -1531,6 +1531,20 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.Items.JoobQUI.Api.WorkerJoin.Token": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.WorkerJoin.Token"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.Job": {
         "properties": {
           "error": {
@@ -3846,6 +3860,97 @@
           "status",
           "input",
           "result"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.WorkerJoin.Bundle": {
+        "properties": {
+          "licence": {
+            "type": "string"
+          },
+          "pro": {
+            "type": "string"
+          },
+          "v": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "v",
+          "values"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.WorkerJoin.Created": {
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/JoobQUI.Api.WorkerJoin.Token"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.WorkerJoin.Token": {
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_used_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_used_from": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hint",
+          "created_by",
+          "created_at",
+          "status"
         ],
         "type": "object"
       }
@@ -8986,6 +9091,207 @@
           "Users"
         ],
         "x-required-role": "admin"
+      }
+    },
+    "/api/v1/worker-join-tokens": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.WorkerJoin.ListEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Items.JoobQUI.Api.WorkerJoin.Token"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "List the join tokens of workers (never the tokens)",
+        "tags": [
+          "WorkerJoin"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "description": "A worker started with JOOBQUI_URL and this token fetches the Redis connection, the job payload keys and the licence from this server. At most 50 tokens are active at once (409).",
+        "operationId": "JoobQUI.Api.Endpoints.WorkerJoin.CreateEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "expires_in_days": {},
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.WorkerJoin.Created"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Create a join token for workers; the token is shown once, in this answer",
+        "tags": [
+          "WorkerJoin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/worker-join-tokens/{id}/revoke": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.WorkerJoin.RevokeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.WorkerJoin.Token"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Revoke a join token: the workers using it stop at their next check (within a minute)",
+        "tags": [
+          "WorkerJoin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/worker-join/config": {
+      "get": {
+        "description": "Authenticated by the join token itself (Authorization: Bearer jq_join_…); any token that does not work is 401 invalid_join_token, and failures are throttled per client. Refused over plain HTTP unless the caller is on this host. Answers 304 to an If-None-Match that matches its ETag.",
+        "operationId": "JoobQUI.Api.Endpoints.WorkerJoin.ConfigEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.WorkerJoin.Bundle"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "What a worker that joined by token needs: the Redis connection, the job payload keys, the licence and the Pro key",
+        "tags": [
+          "WorkerJoin"
+        ]
       }
     },
     "/api/v1/workers": {

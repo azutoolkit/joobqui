@@ -322,27 +322,12 @@ module JoobQUI::Licensing
 
       jwt_token = "#{parts[0]}.#{parts[1]}.#{parts[2]}"
 
-      payload = if verify
-                  case public_keys
-                  when Hash(String, String)
-                    decoded = JWT.decode(jwt_token, algorithm: JWT::Algorithm::RS256, verify: true, validate: false) do |header, _payload|
-                      kid = header["kid"]?.try(&.as_s)
-                      key = (kid && public_keys[kid]?) || public_keys.values.first? || raise Failure.new(422, "unknown_signing_key")
-                      key
-                    end
-                    decoded[0]
-                  when String
-                    decoded = JWT.decode(jwt_token, key: public_keys, algorithm: JWT::Algorithm::RS256, verify: true, validate: false)
-                    decoded[0]
-                  else
-                    return nil
-                  end
-                else
-                  decoded = JWT.decode(jwt_token, key: "", algorithm: JWT::Algorithm::None, verify: false, validate: false)
-                  decoded[0]
-                end
-
-      claims = EntitlementClaims.from_json(payload.to_json)
+      claims = if verify
+                 verified_claims(jwt_token, public_keys) || return nil
+               else
+                 decoded = JWT.decode(jwt_token, key: "", algorithm: JWT::Algorithm::None, verify: false, validate: false)
+                 EntitlementClaims.from_json(decoded[0].to_json)
+               end
       new(raw: raw, jwt_token: jwt_token, secret: secret, claims: claims)
     rescue ex : JWT::Error | JSON::ParseException | Base64::Error | ArgumentError | TypeCastError | OpenSSL::Error | Failure
       nil
@@ -350,6 +335,27 @@ module JoobQUI::Licensing
 
     def expired?(now : Time = Time.utc) : Bool
       @claims.expired?(now)
+    end
+
+    # The claims of a licence's signed part (the JWT alone, without the prefix and the deployment secret) when its RS256
+    # signature checks out against *public_keys*; nil otherwise, and always nil without keys (never decoded unverified).
+    def self.verified_claims(jwt_token : String, public_keys : Hash(String, String) | String?) : EntitlementClaims?
+      payload = case public_keys
+                when Hash(String, String)
+                  decoded = JWT.decode(jwt_token, algorithm: JWT::Algorithm::RS256, verify: true, validate: false) do |header, _payload|
+                    kid = header["kid"]?.try(&.as_s)
+                    key = (kid && public_keys[kid]?) || public_keys.values.first? || raise Failure.new(422, "unknown_signing_key")
+                    key
+                  end
+                  decoded[0]
+                when String
+                  JWT.decode(jwt_token, key: public_keys, algorithm: JWT::Algorithm::RS256, verify: true, validate: false)[0]
+                else
+                  return nil
+                end
+      EntitlementClaims.from_json(payload.to_json)
+    rescue ex : JWT::Error | JSON::ParseException | Base64::Error | ArgumentError | TypeCastError | OpenSSL::Error | Failure
+      nil
     end
 
     # The signed JWT of a licence key, without the prefix and the deployment secret (which stays private).

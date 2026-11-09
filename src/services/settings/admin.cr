@@ -149,6 +149,12 @@ module JoobQUI::Settings
         @not_applied.map { |item| Api::Views::NotApplied.new(item.name, item.reason, item.effect) })
     end
 
+    # The environment the next start of this server would see (the operator's, with what is saved now): what a worker
+    # that joined by token is sent its settings from (`Settings.worker_bundle`). Holds secrets: never shown.
+    def next_start_environment : Values
+      effective(load_document, @store.read(@sealer))
+    end
+
     # The values the live settings have now (every live name the environment does not set; nil: the default).
     def live_values : Hash(String, String?)
       saved = @store.read(@sealer)
@@ -566,5 +572,14 @@ module JoobQUI::Settings
       connector, key = @connector, document.try(&.license)
       connector && key ? connector.describe(key).try(&.origin) : nil
     end
+  end
+
+  # What a worker that joined by token is sent: the settings a worker reads as the next start of this server would see
+  # them (operator environment, then what is saved), the licence's signed part (never its check-in secret) and the
+  # JoobQ Pro key this process runs on. `Api::WorkerJoin::Bundle.build` keeps only `Catalog.worker_names`.
+  def self.worker_bundle(admin : Admin, verifier : Licensing::DeploymentVerifier?) : Api::WorkerJoin::Bundle
+    licence = verifier.try(&.active_token).try(&.jwt_token) ||
+              Bootstrap.started_license.try { |raw| Licensing::SmartToken.signed_part(raw) }
+    Api::WorkerJoin::Bundle.build(admin.next_start_environment, licence, JoobQPro::Licensing.key.to_s.presence)
   end
 end

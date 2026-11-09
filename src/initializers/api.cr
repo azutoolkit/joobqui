@@ -241,7 +241,7 @@ module JoobQUI
 
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server(authenticator : Api::Authenticator = api_authenticator, shared_saas_identity : Bool = false,
-                      settings : ::JoobQUI::Settings::Admin? = nil) : Api::Server
+                      settings : ::JoobQUI::Settings::Admin? = nil, worker_join : Api::WorkerJoin::Setup? = nil) : Api::Server
     sso = Api::Sso::Config.from_env
     required = Api::Mfa::Service.required_from_env # a name that is no role stops the start
     store = PgMfaStore.new
@@ -256,7 +256,8 @@ module JoobQUI
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: channel_store, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
-      workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env, settings: settings)
+      workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env, settings: settings,
+      worker_join: worker_join)
       .register(Workflows.smoke_test)
       .register(Workflows.frontend_e2e)
   end

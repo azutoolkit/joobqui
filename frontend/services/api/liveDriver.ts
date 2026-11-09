@@ -10,6 +10,7 @@ import type { BulkWorkflowResult, HistoryEvent, WorkflowDefinitionPage, Workflow
 import type { WorkerNode } from '~/types/worker'
 import type { SetupStatus, SetupTestResult } from '~/types/setup'
 import type { Licence, Reconnect, SettingTest, SettingsList } from '~/types/settings'
+import type { CreatedWorkerJoinToken, WorkerJoinToken } from '~/types/workerJoin'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
   ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, BackfillResult, BuildSets, MigrateResult, PinnedSet, PromoteResult, RepinResult, ReplayResult, RunChain, RunRepinResult,
@@ -180,6 +181,11 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       disconnect: (force) => post<Licence>('/settings/licence/disconnect', force ? { force: true } : {}),
       reconnect: () => post<Reconnect>('/settings/licence/reconnect'),
       reconnectStatus: () => http<Reconnect>('GET', v1('/settings/licence/reconnect')),
+    },
+    workerJoin: {
+      list: () => http<{ items: WorkerJoinToken[] }>('GET', v1('/worker-join-tokens')).then((r) => r.items),
+      create: (token) => post<CreatedWorkerJoinToken>('/worker-join-tokens', token),
+      revoke: (id) => post<WorkerJoinToken>(`/worker-join-tokens/${id}/revoke`),
     },
     schedules: {
       list: () => http<{ items: Schedule[] }>('GET', v1('/schedules')).then((r) => r.items),

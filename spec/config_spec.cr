@@ -38,6 +38,26 @@ describe "session settings" do
     JoobQUI.session_secret_problem("", " Production ").should_not be_nil
   end
 
+  it "does not ask a --worker for a session secret, which has no sessions; the web process still needs one" do
+    JoobQUI.session_secret_exempt?(["--worker"]).should be_true
+    JoobQUI.session_secret_exempt?([] of String).should be_false
+    JoobQUI.session_secret_exempt?(["accounts:create", "a@b", "c"]).should be_false
+    # The check as it runs at start-up, in production, without SESSION_SECRET (a small stdlib-only program).
+    source = File.expand_path("support/secret_check_worker.cr", __DIR__)
+    env = {"CRYSTAL_ENV" => "production", "SESSION_SECRET" => nil, "DATABASE_URL" => nil, "FLY_APP_NAME" => nil}
+    binary = File.tempname("secret-check")
+    built = IO::Memory.new
+    Process.run("crystal", ["build", "--no-debug", "-o", binary, source], output: built, error: built).success?.should be_true, built.to_s
+    worker = IO::Memory.new
+    Process.run(binary, ["--worker"], env: env, output: worker, error: worker).success?.should be_true
+    worker.to_s.should contain("started")
+    web = IO::Memory.new
+    Process.run(binary, [] of String, env: env, output: web, error: web).exit_code.should eq(1)
+    web.to_s.should contain("SESSION_SECRET is not set")
+  ensure
+    binary.try { |path| File.delete?(path) }
+  end
+
   it "refuses a secret that is long enough but not random: one character repeated, or only spaces" do
     JoobQUI.session_secret_problem("a" * 40, "production").not_nil!.should contain("not random")
     JoobQUI.session_secret_problem(" " * 40, "production").not_nil!.should contain("not random")

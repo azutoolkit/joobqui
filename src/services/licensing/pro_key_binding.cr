@@ -50,10 +50,50 @@ module JoobQUI::Licensing
       nil
     end
 
+    # A `--worker` that joined by token (`Bootstrap::Join`): the licence and the Pro key from its server's bundle. The
+    # licence is verified here like any other (`Settings.from_claims`), and the bundle's key is the first candidate,
+    # under the same `refusal` rules: a key of another organization or deployment is refused whoever sent it.
+    @@joined = false
+    @@joined_licence : Settings? = nil
+    @@bundled : String? = nil
+
+    def self.joined? : Bool
+      @@joined
+    end
+
+    def self.bundled : String?
+      @@bundled
+    end
+
+    # Records the bundle's licence (its JWT) and Pro key; a licence that does not verify means no Pro (Core runs). A
+    # worker that joined by token always runs on the binding, whatever the build: its key comes from the network.
+    def self.join(licence : String?, pro : String?, public_keys : Hash(String, String) | String? = TrustedKeys.resolve) : Nil
+      @@joined = true
+      @@enforced = true
+      @@bundled = pro.try(&.strip.presence)
+      @@joined_licence = licence.try do |jwt|
+        begin
+          Settings.from_claims(jwt, public_keys)
+        rescue Failure
+          Log.warn { "The licence the server sent cannot be verified; JoobQ Pro stays off on this worker." }
+          nil
+        end
+      end
+    end
+
+    # Specs only.
+    def self.leave : Nil
+      @@joined = false
+      @@enforced = false
+      @@joined_licence = nil
+      @@bundled = nil
+    end
+
     # The first acceptable key among the candidates, or nil. Logs one line for each key it skips (never the key).
     def self.choose(settings : Settings?, delivered : String?, env = ENV, keys : Hash(String, Bytes) = trusted_keys,
-                    now : Time = Time.utc) : String?
+                    now : Time = Time.utc, bundled : String? = @@bundled) : String?
       {
+        {"the server's join bundle", bundled},
         {"the deployment's licence check-in", delivered},
         {ENV_KEY, env[ENV_KEY]?},
         {ENV_FILE, read_file(env[ENV_FILE]?)},
@@ -83,6 +123,7 @@ module JoobQUI::Licensing
     # The paid key the web process stored for this deployment, or nil. Raises when Redis cannot be read, so a refresh
     # keeps the key it has rather than switching Pro off for a moment's outage.
     def self.delivered(settings : Settings?) : String?
+      return nil if joined? # its key comes in the bundle
       return nil unless settings && settings.verified?
       JoobQ::RedisStore.instance.redis.get("#{DeploymentVerifier::PRO_REDIS_PREFIX}#{settings.client_id}")
     end
@@ -101,6 +142,7 @@ module JoobQUI::Licensing
 
     # The licence this process runs under (the key saved when the server signed in with JoobQ), or nil.
     def self.current_settings : Settings?
+      return @@joined_licence if joined?
       Settings.from_store
     rescue
       nil

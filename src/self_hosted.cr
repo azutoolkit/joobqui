@@ -17,10 +17,30 @@ end
 
 # The self-hosted configuration supports Docker secret files (*_FILE).
 require "./initializers/secret_files"
-JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SDK_TOKEN JOOBQUI_ENROLLMENT_TOKEN]).try { |problem| abort problem }
+JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SDK_TOKEN JOOBQUI_ENROLLMENT_TOKEN JOOBQUI_JOIN_TOKEN]).try { |problem| abort problem }
 # What the operator set, before anything below fills the rest in: the console's Settings page shows these as locked.
 require "./services/bootstrap"
 JoobQUI::Bootstrap.remember_environment(ENV)
+
+# A `--worker` started elsewhere with only JOOBQUI_URL and a join token (Settings → Workers) fetches its configuration
+# from the web process before anything reads it, and follows it (see `Bootstrap::Join`): the operator's environment wins,
+# and the bootstrap file and the settings saved in PostgreSQL are not read (it needs neither the data volume nor the
+# database). The token leaves the environment here; a restart gets it from the remembered environment.
+require "./services/bootstrap/join"
+joined = false
+if JoobQUI::Bootstrap::Join.requested?(ARGV)
+  begin
+    join = JoobQUI::Bootstrap::Join.from_env(ENV)
+    filled = join.start(ENV)
+    joined = true
+    STDOUT.puts "Joined #{join.origin} with a join token (#{filled.size} settings from the server); following its changes."
+  rescue ex : JoobQUI::Bootstrap::Join::Revoked
+    abort "ERROR: join token revoked or not valid: #{ex.message}. Make a new one in Settings → Workers."
+  rescue ex : JoobQUI::Bootstrap::Join::Invalid | JoobQUI::Bootstrap::Join::Unavailable
+    abort "ERROR: this worker cannot join the server: #{ex.message}"
+  end
+end
+ENV.delete(JoobQUI::Bootstrap::Join::TOKEN_ENV)
 
 # What the setup wizard saved on the data volume (the connections, the public URL, the generated secrets) fills
 # every setting the environment leaves unset. Without it, and without DATABASE_URL, the web process runs the setup
@@ -29,7 +49,7 @@ require "./services/bootstrap/joobq_connect"
 require "./services/bootstrap/enrollment"
 bootstrap_store = JoobQUI::Bootstrap::Store.default
 bootstrap_document = begin
-  bootstrap_store.load
+  joined ? nil : bootstrap_store.load
 rescue ex : JoobQUI::Bootstrap::Invalid
   abort "ERROR: #{ex.message}"
 end
@@ -132,7 +152,7 @@ end
 # The settings saved in the console (PostgreSQL) fill what the environment and the bootstrap file leave unset, before
 # anything reads them. Before the first migration there is no table yet, and nothing to read.
 require "./services/settings/boot"
-if JoobQUI.database_configured?
+if JoobQUI.database_configured? && !joined
   begin
     if rows = JoobQUI::Settings::Boot.rows(ENV["DATABASE_URL"].strip, JoobQUI::Boot.wait)
       sealer = (JoobQUI::Settings::BoxSealer.new rescue JoobQUI::Settings::NoSealer.new)

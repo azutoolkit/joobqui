@@ -1,3 +1,5 @@
+require "../services/bootstrap/join"
+
 # Register job types with QueueFactory before loading YAML config
 JoobQ::QueueFactory.register_job_type(EmailJob)
 JoobQ::QueueFactory.register_job_type(FailJob)
@@ -18,6 +20,8 @@ JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
 # JoobQ built its delayed-job scheduler (retries, scheduled jobs) at the start with the store it had then; hand it the
 # installed one, or in a worker it would keep talking to Redis without TLS or the ACL user.
 JoobQ.config.delayed_job_scheduler = JoobQ::DelayedJobScheduler.new(JoobQ::RedisStore.instance)
+# A worker that joined by token runs on the licence and the Pro key of its server's bundle (verified here like any other).
+JoobQUI::Bootstrap::Join.current.try(&.bundle).try { |bundle| JoobQUI::Licensing::ProKeyBinding.join(bundle.licence, bundle.pro) }
 # The JoobQ Pro key this process runs on: only one issued to this deployment's licence (self-hosted binary only).
 JoobQUI::Licensing::ProKeyBinding.apply!
 # The Pro metrics middleware records per-queue latency percentiles while a Pro licence is present; without one (yet),
@@ -32,5 +36,7 @@ if ARGV.includes?("--worker")
   JoobQ.config.rest_api_enabled = false
   JoobQUI::Schedules::Runner.default.start  # fires the configured schedules, skipping paused ones
   JoobQUI::Licensing::ProKeyBinding.refresh # follows the key renewals the web process's licence check-in stores
+  # Joined by token: follow the server's bundle (a new Pro key in place; other changes restart; a revoked token stops).
+  JoobQUI::Bootstrap::Join.current.try { |join| JoobQUI::Shutdown.follow_join(join) }
   JoobQ.forge
 end

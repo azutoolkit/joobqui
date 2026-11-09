@@ -75,7 +75,7 @@ module JoobQUI::Api
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
                    workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil,
-                   settings : ::JoobQUI::Settings::Admin? = nil)
+                   settings : ::JoobQUI::Settings::Admin? = nil, worker_join : WorkerJoin::Setup? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -108,7 +108,7 @@ module JoobQUI::Api
       # Whether this deployment has a valid JoobQ Pro licence. The console reads `pro` and the Pro-family feature flags
       # to hide (or explain) Pro features instead of calling a route that answers 402.
       pro = Pro.available?
-      features = Server.features(pro, archive, retention_settings, settings: !settings.nil?)
+      features = Server.features(pro, archive, retention_settings, settings: !settings.nil?, worker_join: !worker_join.nil?)
       Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
@@ -161,6 +161,8 @@ module JoobQUI::Api
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
       # The Settings page and the Licence card: the self-hosted server only.
       settings.try { |admin| Resources::ServerSettings.new(admin, @audit).routes(router) }
+      # Join tokens and the bundle of workers that joined by token: the self-hosted server only.
+      worker_join.try { |setup| Resources::WorkerJoin.new(setup.store, setup.bundle, @audit, setup.tls).routes(router) }
       @retention = retention.try do |settings|
         # Workflow pruning/archiving needs the engine client; the retention of audit and dead letters does not, so
         # retention still runs with no Pro licence, just without the workflow lambdas (nil is accepted).
@@ -203,10 +205,13 @@ module JoobQUI::Api
     # deployment has a valid Pro licence, so the console hides them rather than calling a route that answers 402.
     # `workflow_retention`/`workflow_archive` also depend on their settings being on; `server_settings` on the server
     # being the self-hosted one.
-    def self.features(pro : Bool, archive : WorkflowArchive?, retention_settings : Retention::Settings, settings : Bool = false) : Hash(String, Bool)
+    def self.features(pro : Bool, archive : WorkflowArchive?, retention_settings : Retention::Settings, settings : Bool = false,
+                      worker_join : Bool = false) : Hash(String, Bool)
       FEATURES.dup.tap do |map|
         # The Settings page and the Licence card (`/settings`): the self-hosted server only.
         map["server_settings"] = settings
+        # Settings → Workers (join tokens, `/worker-join-tokens`): the self-hosted server only.
+        map["worker_join"] = worker_join
         map["workflow_retention"] = pro && !retention_settings.workflows_after.nil?
         map["workflow_archive"] = pro && !archive.nil?
         map["pro"] = pro
@@ -229,7 +234,8 @@ module JoobQUI::Api
         audit: MemoryAuditLog.new,
         tokens: MemoryTokenStore.new,
         directory: MemoryDirectory.new,
-        settings: Server.described_settings
+        settings: Server.described_settings,
+        worker_join: WorkerJoin::Setup.new(WorkerJoin::MemoryStore.new, -> { WorkerJoin::Bundle.build({} of String => String, nil, nil) })
       )
       Resources::ApiDescription.document(server.app, version)
     end

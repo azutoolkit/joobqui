@@ -17,7 +17,7 @@ module JoobQUI::Api
 
     PREFIX = "/api/v1"
     SAFE   = %w[GET HEAD OPTIONS]
-    PUBLIC = ["GET /capabilities", "POST /session", "POST /accounts", "POST /password/forgot", "POST /password/reset", "POST /email/verify", "POST /email/resend", "GET /openapi.json", "GET /sdk/openapi.json", "POST /session/mfa", "GET /auth/oidc/start", "GET /auth/oidc/callback"]
+    PUBLIC = ["GET /capabilities", "POST /session", "POST /accounts", "POST /password/forgot", "POST /password/reset", "POST /email/verify", "POST /email/resend", "GET /openapi.json", "GET /sdk/openapi.json", "POST /session/mfa", "GET /auth/oidc/start", "GET /auth/oidc/callback", "GET /worker-join/config"]
     # What a session may do while its account still has to set up a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`): see who it
     # is, sign out, and enrol. Everything else is refused until it has.
     ENROLMENT   = ["GET /session", "DELETE /session", "GET /mfa", "POST /mfa/setup", "POST /mfa/enable"]
