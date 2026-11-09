@@ -11,15 +11,22 @@ Each application demonstrates how a real service embeds a `JoobQWorker` using th
 
 ---
 
-## Quick Start (One Command)
+## Quick Start
 
-From the repository root:
+The demo runs on the local stack of `script/dev-console` (the licence portal and a licensed self-hosted console). From the
+repository root, start the stack and wait for its "ready" line:
+
+```bash
+./script/dev-console
+```
+
+Then, in another terminal, start the demo's workers and traffic:
 
 ```bash
 ./script/polyglot-demo
 ```
 
-Or run in the background and inspect live status:
+Or run it in the background and inspect live status:
 
 ```bash
 ./script/polyglot-demo --daemon
@@ -27,7 +34,14 @@ Or run in the background and inspect live status:
 ./script/polyglot-demo --stop
 ```
 
-Then open **http://localhost:8080/ui/** (sign in with `admin@acme.io` / `AdminSecret123!`).
+Then open **https://localhost:4444/ui/** and sign in with `developer@example.test` and the password both scripts print
+(`secrets/local-development/password`). The server's certificate comes from the stack's own authority,
+`secrets/local-development/ca.pem`.
+
+The workers do not have to trust that authority: `script/polyglot-demo` starts a loopback relay
+(`script/fixtures/tls_relay.py`, `http://127.0.0.1:8080`, `POLYGLOT_RELAY_PORT` to change it) and gives it to them as
+`JOOBQ_GATEWAY_URL`. The Crystal workers are the stack's own (`--worker` and `--demo-worker`), so this script starts the
+other eight languages. Stopping the demo leaves the stack running.
 
 ---
 

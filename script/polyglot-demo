@@ -1,43 +1,52 @@
 #!/usr/bin/env bash
-# Launch the full JoobQUI Polyglot Demo:
-#   - Self-Hosted Console & Polyglot SDK Gateway on http://127.0.0.1:8080/ui/
-#   - 9 Language Workers (Crystal, Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET)
-#   - Continuous Acme Commerce multi-service job & workflow traffic generator
+# Run the JoobQUI Polyglot Demo on the local stack of script/dev-console:
+#   - 8 SDK workers (Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET) and a continuous Acme Commerce traffic generator
+#   - against the Self-Hosted Console that script/dev-console serves on https://localhost:4444/ui/ (its own Crystal
+#     workers, `--worker` and `--demo-worker`, are the ninth language)
+#
+# Start the stack first, in another terminal:
+#   ./script/dev-console
 #
 # Usage:
-#   ./script/polyglot-demo            # Run in foreground (Ctrl-C stops all workers)
+#   ./script/polyglot-demo            # Run in foreground (Ctrl-C stops the demo's workers, not the stack)
 #   ./script/polyglot-demo --daemon   # Run in background (logs in tmp/polyglot-demo/)
 #   ./script/polyglot-demo --status   # Show live worker/queue/workflow counts
 #   ./script/polyglot-demo --stop     # Stop background demo processes
+#
+# The dev-console server speaks TLS with a certificate from its own local authority (secrets/local-development/ca.pem).
+# The workers do not each have to trust it: they talk plain HTTP to a loopback relay (script/fixtures/tls_relay.py,
+# port POLYGLOT_RELAY_PORT, default 8080) that forwards to the server.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-export HOST="${HOST:-127.0.0.1}"
-export PORT="${PORT:-8080}"
-export REDIS_HOST="${REDIS_HOST:-localhost}"
-export REDIS_PORT="${REDIS_PORT:-6379}"
-export SESSION_SECRET="${SESSION_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
-export JOOBQUI_ADMIN_USER="${JOOBQUI_ADMIN_USER:-admin@acme.io}"
-export JOOBQUI_ADMIN_PASSWORD="${JOOBQUI_ADMIN_PASSWORD:-AdminSecret123!}"
+# The same values script/dev-console gives its self-hosted server; override both sides together.
+CONSOLE_URL="${POLYGLOT_CONSOLE_URL:-https://localhost:4444}"
+CA_FILE="${POLYGLOT_CA_FILE:-$ROOT/secrets/local-development/ca.pem}"
+PASSWORD_FILE="$ROOT/secrets/local-development/password"
+RELAY_PORT="${POLYGLOT_RELAY_PORT:-8080}"
 export JOOBQUI_API_TOKEN="${JOOBQUI_API_TOKEN:-demo-admin-token}"
-export JOOBQUI_API_TOKEN_ROLE="${JOOBQUI_API_TOKEN_ROLE:-admin}"
 export JOOBQUI_SDK_TOKEN="${JOOBQUI_SDK_TOKEN:-demo-polyglot-sdk-token}"
-export JOOBQUI_LICENSE_DEV_BYPASS="true"
-export JOOBQUI_UI_DIR="${JOOBQUI_UI_DIR:-$ROOT/public/ui}"
-export JOOBQ_GATEWAY_URL="http://${HOST}:${PORT}"
+# What every worker and the traffic generator connect to: the relay.
+export JOOBQ_GATEWAY_URL="http://127.0.0.1:${RELAY_PORT}"
 
 STATE_DIR="$ROOT/tmp/polyglot-demo"
 PID_FILE="$STATE_DIR/pids.txt"
 mkdir -p "$STATE_DIR"
 
+console_curl() {
+  curl -fsS --cacert "$CA_FILE" -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "$@"
+}
+
+# Each process was started as the leader of its own session, so its children (`go run`, `bash -c`) stop with it. Only
+# the demo's own processes: the server and the Crystal workers belong to script/dev-console.
 stop_demo() {
   if [[ -f "$PID_FILE" ]]; then
     while read -r pid name; do
       if [[ -n "${pid:-}" ]] && kill -0 "$pid" 2>/dev/null; then
-        kill "$pid" 2>/dev/null || true
+        kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
       fi
     done < "$PID_FILE"
     rm -f "$PID_FILE"
@@ -45,14 +54,12 @@ stop_demo() {
   pkill -f "examples/polyglot-demo/" 2>/dev/null || true
   pkill -f "logistics-fulfillment" 2>/dev/null || true
   pkill -f "acme-ledger-settlement|java -cp classes App|erp-sync.dll" 2>/dev/null || true
-  pkill -f "joobqui-demo-worker" 2>/dev/null || true
-  redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" DEL joobq:workers >/dev/null 2>&1 || true
   echo "Stopped polyglot demo workers."
 }
 
 status_demo() {
-  echo "=== JoobQUI Polyglot Demo Status (${JOOBQ_GATEWAY_URL}) ==="
-  curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/workers" \
+  echo "=== JoobQUI Polyglot Demo Status (${CONSOLE_URL}) ==="
+  console_curl "${CONSOLE_URL}/api/v1/workers" \
     | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
@@ -68,7 +75,7 @@ for w in items:
     print(f"  - [{lang:<10}] {wid:<32} team={team:<18} service={svc:<30} queues={queues:<18} status={st}")
 '
   echo ""
-  curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/queues" \
+  console_curl "${CONSOLE_URL}/api/v1/queues" \
     | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
@@ -83,7 +90,7 @@ for q in items:
     print(f"  - {name:<22} waiting={size:<4} processing={proc:<4} dead={dead:<4} rate={rate:.1f}/s")
 '
   echo ""
-  curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/telemetry/summary?window=15m" \
+  console_curl "${CONSOLE_URL}/api/v1/telemetry/summary?window=15m" \
     | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
@@ -115,25 +122,23 @@ case "${1:-}" in
     ;;
 esac
 
-if [[ ! -x "$ROOT/bin/joobqui-selfhosted" ]]; then
-  echo "Building joobqui-selfhosted..."
-  # This demo boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, which only exists in a binary built with
-  # -Ddev_bypass (the shipped image is built without it).
-  mkdir -p "$ROOT/bin" && (cd "$ROOT" && crystal build -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted)
+# The stack must be up: this script starts no server of its own.
+if [[ ! -f "$CA_FILE" ]] || ! curl -fsS --cacert "$CA_FILE" "${CONSOLE_URL}/api/v1/capabilities" >/dev/null 2>&1; then
+  echo "The local stack does not answer on ${CONSOLE_URL}." >&2
+  echo "Start it in another terminal and wait for its \"ready\" line:  ./script/dev-console" >&2
+  exit 1
+fi
+if ! console_curl "${CONSOLE_URL}/api/v1/workers" >/dev/null 2>&1; then
+  echo "${CONSOLE_URL} refused the API token in JOOBQUI_API_TOKEN." >&2
+  echo "script/dev-console passes JOOBQUI_API_TOKEN and JOOBQUI_SDK_TOKEN on to its server: start both scripts with the same values (or with neither set)." >&2
+  exit 1
 fi
 
-if [[ ! -f "$JOOBQUI_UI_DIR/index.html" ]]; then
-  echo "Building console UI into $JOOBQUI_UI_DIR..."
-  (cd "$ROOT/frontend" && NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
-  mkdir -p "$JOOBQUI_UI_DIR"
-  cp -R "$ROOT/frontend/.output/public/." "$JOOBQUI_UI_DIR/"
-fi
-
-# Stop any prior demo processes so worker IDs and tokens are clean
+# Stop any prior demo processes so worker IDs are clean
 stop_demo >/dev/null 2>&1 || true
-if lsof -ti :"$PORT" >/dev/null 2>&1; then
-  kill $(lsof -ti :"$PORT") 2>/dev/null || true
-  sleep 1
+if lsof -ti :"$RELAY_PORT" >/dev/null 2>&1; then
+  echo "Port ${RELAY_PORT} is in use: stop what listens there, or choose another with POLYGLOT_RELAY_PORT." >&2
+  exit 1
 fi
 
 : > "$PID_FILE"
@@ -155,18 +160,24 @@ with open(log_path, "wb") as f:
   echo "  [+] Started $name (pid=$pid)"
 }
 
-echo "Starting JoobQUI Self-Hosted Console & Polyglot SDK Gateway on ${JOOBQ_GATEWAY_URL}..."
-start_proc "joobqui-selfhosted" "$ROOT/bin/joobqui-selfhosted"
+echo "Starting the relay ${JOOBQ_GATEWAY_URL} -> ${CONSOLE_URL}..."
+start_proc "relay" python3 "$ROOT/script/fixtures/tls_relay.py" "$RELAY_PORT" "$CONSOLE_URL" "$CA_FILE"
 
+relay_ready=""
 for _ in {1..40}; do
   if curl -fsS "${JOOBQ_GATEWAY_URL}/api/v1/capabilities" >/dev/null 2>&1; then
+    relay_ready=1
     break
   fi
   sleep 0.25
 done
+if [[ -z "$relay_ready" ]]; then
+  echo "The relay did not come up; see $STATE_DIR/relay.log" >&2
+  stop_demo >/dev/null 2>&1 || true
+  exit 1
+fi
 
-echo "Starting Polyglot Application Workers (9 languages across 4 engineering teams)..."
-start_proc "worker-crystal"    "$ROOT/bin/joobqui-selfhosted" --demo-worker --continuous
+echo "Starting Polyglot Application Workers (8 SDK languages; the stack's own workers are the Crystal ones)..."
 start_proc "worker-python"     env JOOBQ_TEAM="payments-fintech"   python3 "$ROOT/examples/polyglot-demo/python/app.py"
 start_proc "worker-typescript" env JOOBQ_TEAM="commerce-checkout"  node "$ROOT/examples/polyglot-demo/typescript/app.ts"
 start_proc "worker-ruby"       env JOOBQ_TEAM="commerce-checkout"  ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"
@@ -180,10 +191,11 @@ start_proc "polyglot-cluster"  python3 "$ROOT/examples/polyglot-demo/workload_si
 echo ""
 echo "========================================================================"
 echo "  JoobQUI Polyglot Demo is LIVE!"
-echo "  Console UI:      http://localhost:${PORT}/ui/"
-echo "  Sign-in Email:   ${JOOBQUI_ADMIN_USER}"
-echo "  Password:        ${JOOBQUI_ADMIN_PASSWORD}"
-echo "  SDK OpenAPI:     http://localhost:${PORT}/api/v1/sdk/openapi.json"
+echo "  Console UI:      ${CONSOLE_URL}/ui/"
+echo "  Sign-in Email:   developer@example.test"
+echo "  Password:        $(cat "$PASSWORD_FILE" 2>/dev/null || echo "see the output of script/dev-console")"
+echo "  SDK Gateway:     ${JOOBQ_GATEWAY_URL} (relay to ${CONSOLE_URL})"
+echo "  SDK OpenAPI:     ${JOOBQ_GATEWAY_URL}/api/v1/sdk/openapi.json"
 echo "  Logs Directory:  $STATE_DIR/"
 echo "  Check Status:    ./script/polyglot-demo --status"
 echo "  Stop Demo:       ./script/polyglot-demo --stop"
