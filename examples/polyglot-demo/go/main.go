@@ -134,6 +134,11 @@ func main() {
 	defer stop()
 
 	fmt.Printf("[go] Starting %s worker=%s queues=%v\n", app.ServiceName, workerID, worker.TaskQueues)
+	// This app drives the poll loop itself, so it sends the workflow's blueprint itself too (worker.Run would): a
+	// workflow nobody registered cannot be started.
+	if _, err := client.RegisterBlueprint(ctx, "InternationalCustomsWorkflow", InternationalCustomsWorkflow.ToBlueprint(), workerID); err != nil {
+		fmt.Fprintf(os.Stderr, "joobq: blueprint of InternationalCustomsWorkflow refused: %v\n", err)
+	}
 	_ = client.RegisterWorker(ctx, workerID, worker.TaskQueues, 6)
 
 	lastReg := time.Now()

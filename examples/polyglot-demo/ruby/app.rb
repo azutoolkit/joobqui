@@ -138,6 +138,14 @@ Signal.trap("TERM") { running = false }
 puts "[ruby] Starting #{app.service_name} worker=#{worker_id} queues=#{worker.task_queues.join(',')}"
 $stdout.flush
 
+# This app drives the poll loop itself, so it sends the workflow's blueprint itself too (`worker.start` would): a
+# workflow nobody registered cannot be started.
+begin
+  client.register_blueprint(CustomerOnboardingWorkflow, worker_id: worker_id)
+rescue StandardError => e
+  warn "joobq: blueprint of CustomerOnboardingWorkflow refused: #{e.message}"
+end
+
 begin
   client.register_worker(
     worker_id: worker_id,
