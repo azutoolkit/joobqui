@@ -347,7 +347,6 @@ def run_traffic_producer() -> None:
                     wf_input,
                     context=trace_ctx,
                     workflow_id=f"wf-{wf_queue.split('-')[-1]}-{counter}-{random.randint(100,999)}",
-                    task_queue=wf_queue,
                 )
         except Exception as exc:
             print(f"[producer] warning: {exc}", flush=True)

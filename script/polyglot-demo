@@ -41,19 +41,31 @@ console_curl() {
 }
 
 # Each process was started as the leader of its own session, so its children (`go run`, `bash -c`) stop with it. Only
-# the demo's own processes: the server and the Crystal workers belong to script/dev-console.
+# the processes this script started, by the ids it recorded: the server and the Crystal workers belong to
+# script/dev-console, and a pattern match on command lines would also stop an editor or a shell that names these files.
 stop_demo() {
-  if [[ -f "$PID_FILE" ]]; then
-    while read -r pid name; do
-      if [[ -n "${pid:-}" ]] && kill -0 "$pid" 2>/dev/null; then
-        kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
-      fi
-    done < "$PID_FILE"
-    rm -f "$PID_FILE"
-  fi
-  pkill -f "examples/polyglot-demo/" 2>/dev/null || true
-  pkill -f "logistics-fulfillment" 2>/dev/null || true
-  pkill -f "acme-ledger-settlement|java -cp classes App|erp-sync.dll" 2>/dev/null || true
+  [[ -f "$PID_FILE" ]] || { echo "No polyglot demo is running."; return 0; }
+  local pid name relay="" workers=()
+  while read -r pid name; do
+    [[ -n "${pid:-}" ]] || continue
+    if [[ "$name" == "relay" ]]; then relay="$pid"; else workers+=("$pid"); fi
+  done < "$PID_FILE"
+  # The workers drain through the relay (they send their outcomes and sign off), so it stops last.
+  for pid in ${workers[@]+"${workers[@]}"}; do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  for _ in {1..40}; do
+    local alive=""
+    for pid in ${workers[@]+"${workers[@]}"}; do
+      if kill -0 -- "-$pid" 2>/dev/null; then alive=1; fi
+    done
+    [[ -n "$alive" ]] || break
+    sleep 0.25
+  done
+  for pid in ${workers[@]+"${workers[@]}"} $relay; do
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  done
+  rm -f "$PID_FILE"
   echo "Stopped polyglot demo workers."
 }
 
@@ -134,6 +146,13 @@ if ! console_curl "${CONSOLE_URL}/api/v1/workers" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Workflows are a JoobQ Pro feature: without a Pro key on the stack the workers still run their jobs, and every
+# workflow call is refused (402 pro_required), which their logs repeat.
+PRO_NOTICE=""
+if ! curl -fsS --cacert "$CA_FILE" "${CONSOLE_URL}/api/v1/capabilities" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("features", {}).get("pro") else 1)'; then
+  PRO_NOTICE="Jobs only: the stack has no JoobQ Pro key, so the workflows are refused (402 pro_required)."
+fi
+
 # Stop any prior demo processes so worker IDs are clean
 stop_demo >/dev/null 2>&1 || true
 if lsof -ti :"$RELAY_PORT" >/dev/null 2>&1; then
@@ -196,6 +215,7 @@ echo "  Sign-in Email:   developer@example.test"
 echo "  Password:        $(cat "$PASSWORD_FILE" 2>/dev/null || echo "see the output of script/dev-console")"
 echo "  SDK Gateway:     ${JOOBQ_GATEWAY_URL} (relay to ${CONSOLE_URL})"
 echo "  SDK OpenAPI:     ${JOOBQ_GATEWAY_URL}/api/v1/sdk/openapi.json"
+if [[ -n "$PRO_NOTICE" ]]; then echo "  Workflows:       $PRO_NOTICE"; fi
 echo "  Logs Directory:  $STATE_DIR/"
 echo "  Check Status:    ./script/polyglot-demo --status"
 echo "  Stop Demo:       ./script/polyglot-demo --stop"
