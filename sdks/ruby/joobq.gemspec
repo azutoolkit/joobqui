@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
     "source_code_uri" => "https://github.com/azutoolkit/joobqui/tree/master/sdks/ruby",
     "bug_tracker_uri" => "https://github.com/azutoolkit/joobqui/issues",
   }
-  spec.required_ruby_version = ">= 3.0"
+  spec.required_ruby_version = ">= 3.2" # the worker uses Queue#pop(timeout:), added in Ruby 3.2
   spec.files = ["lib/joobq.rb", "README.md", "LICENSE"]
   spec.require_paths = ["lib"]
 end

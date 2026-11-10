@@ -2225,35 +2225,44 @@ func (w *Worker[TApp]) ProcessTask(ctx context.Context, task LeasedTask) error {
 	if !ok {
 		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s", task.Name), false))
 	}
-	app := w.AppContext
-	if w.ScopeFactory != nil {
-		app = w.ScopeFactory(task)
-	}
-	ec := &ExecutionContext[TApp]{
-		Ctx:        ctx,
-		App:        app,
-		Task:       task,
-		WorkerID:   w.WorkerID,
-		Client:     w.Client,
-		Meta:       task.Context,
-		LeaseTTLMs: w.LeaseTTLMs,
-	}
-	if t := w.transport.Load(); t != nil {
-		ec.transport = t
-	}
-	var invoke func(int) (any, error)
-	invoke = func(i int) (res any, err error) {
-		if i < len(w.middlewares) {
-			return w.middlewares[i](ec, func() (any, error) { return invoke(i + 1) })
-		}
+	// A panic anywhere in the task's own code (the scope factory, a middleware, the handler) fails the task. Outside
+	// this recover it would end the whole worker process and lose every outcome not yet sent.
+	out, err := func() (res any, err error) {
 		defer func() {
 			if r := recover(); r != nil {
 				err = &TracedError{Err: fmt.Errorf("panic: %v\n%s", r, debug.Stack()), frames: callers(4)}
 			}
 		}()
-		return h(task.Payload, ec)
-	}
-	out, err := invoke(0)
+		app := w.AppContext
+		if w.ScopeFactory != nil {
+			app = w.ScopeFactory(task)
+		}
+		ec := &ExecutionContext[TApp]{
+			Ctx:        ctx,
+			App:        app,
+			Task:       task,
+			WorkerID:   w.WorkerID,
+			Client:     w.Client,
+			Meta:       task.Context,
+			LeaseTTLMs: w.LeaseTTLMs,
+		}
+		if t := w.transport.Load(); t != nil {
+			ec.transport = t
+		}
+		var invoke func(int) (any, error)
+		invoke = func(i int) (res any, err error) {
+			if i < len(w.middlewares) {
+				return w.middlewares[i](ec, func() (any, error) { return invoke(i + 1) })
+			}
+			defer func() {
+				if r := recover(); r != nil {
+					err = &TracedError{Err: fmt.Errorf("panic: %v\n%s", r, debug.Stack()), frames: callers(4)}
+				}
+			}()
+			return h(task.Payload, ec)
+		}
+		return invoke(0)
+	}()
 	if err != nil {
 		var nonRetry *NonRetryableError
 		retryable := !errors.As(err, &nonRetry)

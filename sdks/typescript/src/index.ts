@@ -1602,22 +1602,24 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
       await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(new NonRetryableError(`No handler registered for ${task.name}`), false) })
       return { status: 'failed' }
     }
-    const app = this.options.scopeFactory
-      ? await this.options.scopeFactory(task)
-      : ((this.options.app ?? this.options.appContext ?? {}) as TApp)
-    const ctx = new ExecutionContext<TApp>(app, task, workerId, this.client, this.leaseTtlMs, this.transportOn ? this.taskTransport : undefined)
-
-    let idx = -1
-    const dispatch = async (i: number): Promise<unknown> => {
-      if (i <= idx) throw new Error('next() called multiple times')
-      idx = i
-      const mw = this.middlewares[i]
-      if (mw) return mw(ctx, () => dispatch(i + 1))
-      return handler(task.payload, ctx)
-    }
-
+    // Everything that can throw for this task is inside the try, the scope factory included: a task with no outcome
+    // keeps its lease renewed for ever.
     let output: unknown
     try {
+      const app = this.options.scopeFactory
+        ? await this.options.scopeFactory(task)
+        : ((this.options.app ?? this.options.appContext ?? {}) as TApp)
+      const ctx = new ExecutionContext<TApp>(app, task, workerId, this.client, this.leaseTtlMs, this.transportOn ? this.taskTransport : undefined)
+
+      let idx = -1
+      const dispatch = async (i: number): Promise<unknown> => {
+        if (i <= idx) throw new Error('next() called multiple times')
+        idx = i
+        const mw = this.middlewares[i]
+        if (mw) return mw(ctx, () => dispatch(i + 1))
+        return handler(task.payload, ctx)
+      }
+
       output = await dispatch(0)
     } catch (err) {
       const retryable = !(err instanceof NonRetryableError)

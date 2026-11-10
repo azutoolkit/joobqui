@@ -1333,6 +1333,17 @@ module JoobQ
       self
     end
 
+    # Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes on
+    # retrying, and without this line it would sit idle with nothing in its output.
+    def report_refusal(what, error)
+      status = error.respond_to?(:status) ? error.status : nil
+      return unless status.is_a?(Integer) && status >= 400 && status < 500 && ![408, 429].include?(status)
+      return if @refused == status
+
+      @refused = status
+      warn "joobq: the gateway refuses this worker (#{what}): #{error.message}. Retrying; check the SDK token and the server's licence."
+    end
+
     def process_task(task)
       token = task["lease_token"]
       handler = @handlers[task["name"]]
@@ -1341,16 +1352,21 @@ module JoobQ
         return { "status" => "failed" }
       end
 
-      app = @scope_factory ? @scope_factory.call(task) : @app_context
-      ctx = ExecutionContext.new(app, task, @worker_id, @client, @lease_ttl_ms, @transport)
-
-      runner = @middlewares.reverse.inject(-> { handler.call(task["payload"], ctx) }) do |next_fn, mw|
-        -> { mw.call(ctx, next_fn) }
-      end
-
+      # Everything that can raise for this task is inside the begin, the scope factory included: a task with no
+      # outcome keeps its lease renewed for ever. Exception, not StandardError, so that a handler raising a ScriptError
+      # (NotImplementedError in a stub) fails its task instead of killing its thread; signals still pass.
       begin
+        app = @scope_factory ? @scope_factory.call(task) : @app_context
+        ctx = ExecutionContext.new(app, task, @worker_id, @client, @lease_ttl_ms, @transport)
+
+        runner = @middlewares.reverse.inject(-> { handler.call(task["payload"], ctx) }) do |next_fn, mw|
+          -> { mw.call(ctx, next_fn) }
+        end
+
         output = runner.call
-      rescue StandardError => e
+      rescue SignalException
+        raise
+      rescue Exception => e # rubocop:disable Lint/RescueException
         retryable = !e.is_a?(NonRetryableError)
         settle(token, { outcome: "fail" }.merge(JoobQ.failure(e, retryable: retryable)))
         return { "status" => "failed" }
@@ -1420,7 +1436,9 @@ module JoobQ
           tasks = @client.poll_tasks(worker_id: @worker_id, task_queues: @task_queues, max_tasks: [room, 100].min,
                                      timeout_ms: @poll_timeout_ms, lease_ttl_ms: @lease_ttl_ms)
           backoff = 0.25
-        rescue StandardError
+          @refused = nil
+        rescue StandardError => e
+          report_refusal("poll for tasks", e)
           sleep(backoff + rand * 0.1)
           backoff = [backoff * 2, 5.0].min
           next

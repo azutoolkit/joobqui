@@ -1330,7 +1330,9 @@ class _Transport:
                 tasks = self.client.poll_tasks(w.worker_id, w.task_queues, max_tasks=min(room, 100),
                                                timeout_ms=w.poll_timeout_ms, lease_ttl_ms=w.lease_ttl_ms)
                 backoff = poll_interval_sec
-            except Exception:
+                w._refused = None
+            except Exception as exc:
+                w._report_refusal("poll for tasks", exc)
                 w._stopping.wait(backoff + random.random() * 0.1)
                 backoff = min(backoff * 2, 5.0)
                 continue
@@ -1510,23 +1512,38 @@ class JoobQWorker:
         if not handler:
             self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r}"), False)})
             return {"status": "failed"}
-        app = self.scope_factory(task) if self.scope_factory else self.app_context
-        transport = self._transport if self._transport.running else None
-        ctx = ExecutionContext(app, task, self.worker_id, self.client, self.lease_ttl_ms, transport)
-
-        def invoke(idx: int) -> Any:
-            if idx < len(self._middlewares):
-                return self._middlewares[idx](ctx, lambda: invoke(idx + 1))
-            return handler(task.payload, ctx)
-
+        # Everything that can raise for this task is inside the try, the scope factory included: a task with no
+        # outcome keeps its lease renewed for ever. BaseException, so that a handler calling sys.exit() (or raising
+        # anything else that is not an Exception) fails its task instead of ending the handler thread without a word.
         try:
+            app = self.scope_factory(task) if self.scope_factory else self.app_context
+            transport = self._transport if self._transport.running else None
+            ctx = ExecutionContext(app, task, self.worker_id, self.client, self.lease_ttl_ms, transport)
+
+            def invoke(idx: int) -> Any:
+                if idx < len(self._middlewares):
+                    return self._middlewares[idx](ctx, lambda: invoke(idx + 1))
+                return handler(task.payload, ctx)
+
             output = invoke(0)
-        except Exception as exc:
+        except BaseException as exc:
+            if isinstance(exc, KeyboardInterrupt):
+                raise
             retryable = not isinstance(exc, NonRetryableError)
             self._settle(task, {"outcome": "fail", **failure(exc, retryable)})
             return {"status": "failed"}
         self._settle(task, {"outcome": "complete", "output": output})
         return {"status": "completed", "output": output}
+
+    def _report_refusal(self, what: str, exc: BaseException) -> None:
+        """Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes
+        on retrying, and without this line it would sit idle with nothing in its output."""
+        status = getattr(exc, "status", None)
+        if not isinstance(status, int) or status < 400 or status >= 500 or status in (408, 429):
+            return
+        if getattr(self, "_refused", None) != status:
+            self._refused = status
+            print(f"joobq: the gateway refuses this worker ({what}): {exc}. Retrying; check the SDK token and the server's licence.", file=sys.stderr)
 
     def _settle(self, task: LeasedTask, item: Dict[str, Any]) -> None:
         """Hands the outcome to the acker; outside a running worker (`process_task` called directly) it is sent here."""
@@ -1587,8 +1604,10 @@ class JoobQWorker:
             try:
                 self._register_blueprints()  # first: a worker that shows up has its blueprints in
                 self._register()
+                self._refused = None
                 break
-            except Exception:
+            except Exception as exc:
+                self._report_refusal("register", exc)
                 self._stopping.wait(backoff + random.random() * 0.1)
                 backoff = min(backoff * 2, 5.0)
         self._transport.run(poll_interval_sec)
