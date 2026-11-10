@@ -2,13 +2,32 @@
 
 ## Back up
 
-- **PostgreSQL** holds accounts, tokens, the audit trail and notification channels: back it up with `pg_dump` (or your
-  provider's snapshots) while the application runs. After a restore, start the application: it runs pending migrations.
-  An old dump brings back accounts, roles and tokens as they were then: re-check the admins and revoke tokens revoked since.
-- **Redis** holds queues, dead letters and workflow histories. JoobQUI does not configure its persistence: enable AOF
-  (`appendonly yes`) or RDB snapshots, or use a managed Redis with persistence, and back up its files.
-- **The workflow archive** (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`) is a directory of files on the instance that runs retention.
-  Put it on a persistent volume and back it up: it is the only copy of a run once retention has deleted it from Redis.
+Three stores, backed up together and from the same time if you can:
+
+| Store | Holds | How |
+|---|---|---|
+| The `/data` volume | The licence, the connections, the generated secrets (`joobqui.conf`) and the file's key (`joobqui.key`) | Copy the directory. If you set `JOOBQUI_BOOTSTRAP_KEY` instead of keeping `joobqui.key`, keep a copy of the variable too: the file cannot be opened without it |
+| PostgreSQL | Accounts, tokens, the audit trail, notification channels, saved settings | `pg_dump`, or your provider's snapshots, while the server runs |
+| Redis | Queues, dead letters, workflow histories | Its own persistence files (AOF or RDB), or a managed Redis with persistence. The server does not configure it |
+
+```sh
+pg_dump --format=custom --file=joobqui-$(date +%F).dump "$DATABASE_URL"
+```
+
+With a workflow archive (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`), back up its directory as well: it is the only copy of a run
+once retention has deleted it from Redis.
+
+## Restore
+
+1. Stop every server instance.
+2. Restore `/data` and PostgreSQL together, from the same backup:
+   `pg_restore --clean --if-exists --dbname="$DATABASE_URL" joobqui-2026-10-23.dump`.
+3. Restore Redis by stopping it, putting its files back and starting it.
+4. Start the server. It applies any migration the dump is missing.
+
+An old dump brings back accounts, roles and tokens as they were then: check who is an admin, and revoke again the
+tokens that were revoked since. What to do when a store is lost and there is no backup of it is in
+[Recovery](/troubleshooting/recovery).
 
 ## Retention
 

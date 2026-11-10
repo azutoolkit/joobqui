@@ -5,15 +5,13 @@ flowchart LR
   subgraph yours["Your network"]
     direction LR
     browser["Browser<br/>JoobQUI console /ui/"]
-    sdk["SDK workers and producers<br/>Python · TypeScript · Ruby · Go<br/>Rust · Java · PHP · .NET"]
-    crystal["Crystal workers<br/>JoobQ + JoobQ Pro"]
+    sdk["Workers and producers<br/>Python · TypeScript · Ruby · Go<br/>Rust · Java · PHP · .NET"]
     subgraph server["joobqui-selfhosted · one or more instances"]
       api["Console API<br/>/api/v1"]
       gateway["SDK gateway<br/>/api/v1/sdk"]
       engine["Workflow engine<br/>conducts SDK runs · Pro"]
       background["Schedule runner · retention<br/>alerts · licence heartbeat"]
     end
-    queueworker["Queue worker<br/>joobqui-selfhosted --worker"]
     redis[("Redis 6.2+<br/>queues · leases · histories")]
     postgres[("PostgreSQL<br/>accounts · tokens · audit")]
   end
@@ -24,8 +22,6 @@ flowchart LR
   api --> redis
   gateway --> redis
   engine --> redis
-  crystal --> redis
-  queueworker --> redis
   background -- "every 15 min" --> portal
 ```
 
@@ -37,9 +33,7 @@ the portal, and only to renew its licence and Pro key.</p>
 | Process | Command | What it does |
 |---|---|---|
 | Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications (with a Pro key), the licence heartbeat. Applies the database migrations at start. With a Pro key it also conducts the SDK workflows. |
-| Queue worker | `joobqui-selfhosted --worker` | JoobQ's queue workers for the Crystal job classes the server defines, and the schedule runner. Serves no HTTP. |
-| Your SDK workers | your own process | Register job and workflow handlers and long-poll the gateway with `JOOBQUI_SDK_TOKEN`. |
-| Your Crystal workers | your own process | Run JoobQ jobs and JoobQ Pro workflows against the same Redis. |
+| Your workers | your own process | Register job and workflow handlers and long-poll the gateway with `JOOBQUI_SDK_TOKEN`. |
 
 The command-line tasks (`accounts:create`, `license:status`, `doctor`, ...) run instead of the server: see
 [Command line](/reference/cli).
@@ -62,7 +56,7 @@ Run more `joobqui-selfhosted` instances behind a load balancer for more workers 
 in Redis and PostgreSQL: sessions are signed cookies, SDK leases and waits are claimed atomically by whichever instance
 gets there first, and the work that must run once (alert notifications, audit purge) takes a leader lease. No sticky
 sessions are needed. Per instance: the telemetry history, the request counters of `/metrics` and the state of alerts
-(an acknowledgement sent to another instance answers `404`). See [Workers and instances](/operate/workers).
+(an acknowledgement sent to another instance answers `404`). See [Scale the server](/operate/scale/).
 
 ## Why the SDKs talk to a gateway
 

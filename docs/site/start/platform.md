@@ -22,7 +22,8 @@ language reach it over HTTPS with one SDK token and never hold the Redis credent
 ## Run it
 
 <CardGrid>
-<Card title="Workers and instances" link="/operate/workers" icon="network">SDK and Crystal workers, several server instances, leader leases.</Card>
+<Card title="Scale the server" link="/operate/scale/" icon="network">More instances behind a load balancer, what runs once, capacity.</Card>
+<Card title="Workers" link="/workers/" icon="layers">Deploy, scale, manage and troubleshoot the processes that run your jobs.</Card>
 <Card title="Monitoring" link="/operate/monitoring" icon="activity">Prometheus metrics at /metrics and what to watch.</Card>
 <Card title="Backups and retention" link="/operate/retention" icon="database">What to back up, retention, the workflow archive, erasure.</Card>
 <Card title="Upgrading" link="/operate/upgrading" icon="refresh">Versions that must match and the order to upgrade in.</Card>

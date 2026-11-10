@@ -465,7 +465,7 @@
 - id: several-instances
   name: 'Several instances and leader leases'
   tier: core
-  page: operate/workers.md
+  page: operate/scale/index.md
   status: shipped
   languages: server
   conformance: []
@@ -497,15 +497,6 @@
   languages: console
   conformance: []
   source: 'src/services/settings/catalog.cr, src/services/settings/admin.cr, docs/reference-data/settings.json'
-
-- id: worker-join-tokens
-  name: 'Worker join tokens: a --worker on another host starts with only the server address and a token'
-  tier: core
-  page: operate/workers.md
-  status: shipped
-  languages: server
-  conformance: []
-  source: 'src/services/api/resources/worker_join.cr, src/services/bootstrap/join.cr, frontend/components/settings/WorkerJoinTokens.vue'
 
 - id: cli
   name: 'Command-line tasks of the self-hosted binary'

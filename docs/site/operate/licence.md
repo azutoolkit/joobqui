@@ -8,7 +8,7 @@ There is no licence key to copy. The server connects itself to your organization
 
 **From the setup page (device code).**
 
-1. Start the server with a volume at `/data` (see [Self-hosted server](./index.md#first-start-the-setup-page)). Until it
+1. Start the server with a volume at `/data` (see [Self-hosted server](./deploy/index.md#the-setup-page)). Until it
    has a licence it prints a one-time setup code in its log ("JoobQ is not set up yet ...") and serves a setup page.
 2. Open the server, enter the setup code, enter its public address (`https://...`) and choose **Sign in with JoobQ**.
    The page shows a short code such as `WDJB-MJHT` (it is printed in the server's log too) and an **Open JoobQ** button.
@@ -33,7 +33,7 @@ after 10 minutes; **Get a new code** starts again.
 portal and removes its licence; an admin of the organization can also disable it on the portal's licensing page. If the
 portal no longer accepts the server's credentials (it was disabled or replaced already), `--force` removes the licence
 from the server anyway. A refusal for the server's clock is different: the message says how far off the clock is; fix
-the host's time (NTP) and run it again (see [Troubleshooting](/troubleshooting/#disconnect-says-the-clock-is-off)).
+the host's time (NTP) and run it again (see [Troubleshooting](/troubleshooting/licence#disconnect-says-the-clock-is-off)).
 
 **From the console**, once the server runs: the **Licence** card on the **Settings** page shows the organization, tier
 and last check-in, and has **Reconnect** (the same short code, for a server whose licence was disconnected or must be
@@ -44,13 +44,9 @@ renewed; the server restarts by itself to use the new licence) and **Disconnect*
 prints the code and the link, waits until an admin approved it and saves the licence. `--reconnect` connects a server
 that already has a licence again.
 
-**Unattended, with an enrollment token.** On the portal's **Deployments & licensing** page, an admin creates an
-enrollment token (optionally for one address, valid 24 hours and once by default). Start the server with
-`JOOBQUI_ENROLLMENT_TOKEN` (or `JOOBQUI_ENROLLMENT_TOKEN_FILE`) and `JOOBQUI_PUBLIC_URL`: it connects itself before it
-starts, with no sign-in. With `DATABASE_URL` and the Redis settings in the environment too, no setup page is shown at
-all. The token is a secret: pass it as a secret, not in a command line or a committed file, and remove it once the
-server is connected (it is spent anyway). A token that does not work stops the server with one line when
-`JOOBQUI_SETUP=off`, otherwise the setup page opens and says why. Revoke an unused token on the same page.
+**Unattended, with an enrollment token.** An admin creates an enrollment token on the portal's **Deployments &
+licensing** page and the server connects itself at start, with no sign-in: see
+[Unattended install](./deploy/unattended.md).
 
 The server checks in with the portal every 15 minutes to renew the licence; `./joobqui license:refresh` checks in now
 (and is audited as `license.refresh`). If the portal cannot be reached, a paid period is not ended for up to 7 days after
@@ -71,17 +67,13 @@ A licensed deployment gets its paid Pro key when it checks in, and the server us
 only for the deployment and organization it was issued to**: a key from another organization, or another deployment's
 paid key, is ignored and the server logs a line.
 
-- **`joobqui-selfhosted --worker` processes** get the key from the web process. A worker that joined with a token
-  (Settings → Workers) gets it, with the licence, in the bundle it fetches every minute; a worker that shares the web
-  process's `/data` volume reads it from Redis, every minute until it has one, then every 15 minutes. A worker with
-  neither runs Core only. See [Workers](./workers.md#crystal-workers).
 - **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
   which in practice means your organization's trial key. You rarely need it: the paid key arrives by itself.
 
 **A new deployment has Pro from its first start**: when the server has no Pro key yet, it checks in with the portal
 before it starts its Pro features (it waits up to 10 seconds; when the portal answers later the web process starts
-without Pro until it is restarted, while workers pick the key up by themselves). If Pro is bought after the server started, restart the
-web process once; `--worker` processes pick the paid key up by themselves (within a minute or two). A trial key set by hand is
+without Pro until it is restarted). If Pro is bought after the server started, restart the
+web process once. A trial key set by hand is
 read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
 <Screenshot name="settings" alt="The console's Settings page: the appearance setting, the connection, and the server versions and the capabilities the console read from GET /api/v1/capabilities." caption="Settings shows the capabilities the console read from GET /api/v1/capabilities; the Pro pages appear only when they are on (mock data)." />

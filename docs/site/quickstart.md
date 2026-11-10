@@ -12,7 +12,7 @@ There is no licence key to copy: the server fetches its licence when you **Sign 
 ::: tip Without Compose
 `docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest` starts a server with
 nothing configured; its setup page then asks for your own Redis and PostgreSQL. See
-[Self-hosted server](/operate/#first-start-the-setup-page).
+[A single container](/operate/deploy/container).
 :::
 
 ## 1. Choose the database password
@@ -62,7 +62,7 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app 
 ```
 
 No browser near the server? `./joobqui connect --url https://jobs.example.com` connects it from a terminal instead;
-for unattended installs see [Licence and Pro key](/operate/licence).
+for installs with no setup page see [Unattended install](/operate/deploy/unattended).
 
 ## 5. Sign in
 
@@ -89,8 +89,8 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile
 ```
 
 For your own worker, give it `JOOBQ_GATEWAY_URL` (the deployment's origin) and the SDK token, and follow
-[SDKs: install and connect](/develop/). It shows on the console's **Workers** page once it has registered. Crystal
-`--worker` processes join with a token from **Settings → Workers**: see [Workers](/operate/workers).
+[SDKs: install and connect](/develop/). It shows on the console's **Workers** page once it has registered: see
+[Workers](/workers/).
 
 ::: tip What is Core and what is Pro
 Everything in this quickstart is Core. Workflows, rate limiting, the two unique-job release modes, workflow schedules and

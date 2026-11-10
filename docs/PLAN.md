@@ -31,11 +31,12 @@ Render static sites serve no extensionless `page.html`, so `/docs/page` is a stu
 |---|---|
 | Start | Introduction (`index.md`), Quickstart (Docker Compose of `deploy/selfhosted.compose.yml`) |
 | Evaluate | Understanding JoobQ, Architecture and deployment, Security model, Licensing: Core and Pro, Feature matrix |
-| Operate | Self-hosted server, Licence and Pro key, Accounts/SSO/2FA/roles, Workers and instances, Monitoring, Backups and retention, Auditing, Upgrading |
+| Self-hosted server (`operate/`) | Four chapters. Deploy (`operate/deploy/`: how a deployment comes up, Docker Compose, a single container, unattended install, TLS and proxies, first sign-in). Scale (`operate/scale/`: more instances, capacity). Manage (start/check/stop, settings, licence, access, monitoring, backups and retention, secrets, auditing, upgrading). Troubleshoot (`troubleshooting/`: server start, setup and licence, sign-in and access, capacity, recovery) |
+| Workers (`workers/`) | The same four chapters for SDK workers: Deploy, Scale, Manage, Troubleshoot (`troubleshooting/workers.md`). These two sections do not describe Crystal workers or the image's `--worker` |
 | Control plane | The portal, Account and organization, Licences and deployments, Trial and paid Pro keys, Admins/settings/audit, Portal security |
 | Develop | SDKs (install, connect, worker loop), Jobs, Unique jobs, Queue throttling and controls, Rate limiting, Batch enqueue and batches, Dead letters, Payload encryption, Middleware and app context, Schedules, Alerts, Comparisons |
 | Workflows (Pro) | Durable workflows, Parallel/sequence/after, Retries/timeouts/heartbeats, Sagas, Signals and timers, Queries and client reads, Operating runs, Coming next |
-| Guides | How-to guides, Best practices, Troubleshooting |
+| Guides | How-to guides, Best practices, Troubleshooting (`troubleshooting/index.md`: a table from symptom to page) |
 | Reference (generated) | Configuration, REST API, Command line, Error codes, Roles and permissions, Feature matrix, Pro features index |
 
 Components: `::: code-group` tabs (one language choice for every tab group, remembered in `localStorage`
@@ -141,7 +142,7 @@ GitHub Actions billing is blocked at the time of writing, so the workflow is the
   | Page | Diagram | Checked against |
   |---|---|---|
   | `evaluate/architecture.md` | processes and stores | the page's process table, `src/app.cr`, `deploy/selfhosted.compose.yml` |
-  | `operate/index.md` | the Compose deployment | `deploy/selfhosted.compose.yml`, `deploy/Caddyfile.selfhosted` |
+  | `operate/deploy/compose.md` | the Compose deployment | `deploy/selfhosted.compose.yml`, `deploy/Caddyfile.selfhosted` |
   | `evaluate/licensing.md` | which answer a request gets; the licence over time (15 min heartbeat, 7-day grace) | `src/handlers/licensed_gate.cr`, `DeploymentVerifier` in `src/services/licensing/client.cr` (`GRACE_WINDOW`, `handle_unreachable!`, `start_background_heartbeat!`) |
   | `develop/jobs.md` | job lifecycle | `src/services/api/resources/sdk_gateway.cr` (`fail_task`, `reap_expired_leases`, `reenqueue_with_backoff`, the claim script) |
   | `develop/index.md` | worker transport sequence | the page's text, `sdks/python/joobq/__init__.py`, `templates/sdks/CONTRACT.md` |

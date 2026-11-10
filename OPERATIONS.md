@@ -1,5 +1,12 @@
 # Operations runbook
 
+> **For people who run a self-hosted server**: the published documentation is the place to look, at
+> https://www.joobq.io/docs/ (source in `docs/site/`). It has two sections with the same four chapters:
+> **Self-hosted server** (`docs/site/operate/`: deploy, scale, manage) and **Workers** (`docs/site/workers/`), with
+> troubleshooting for both in `docs/site/troubleshooting/`. This file is the maintainers' runbook: it keeps the detail
+> behind those pages, and everything about the portal (Render, Stripe, Authly).
+
+
 What to back up, what to do when something is lost, which secrets can be rotated and with what effect, how long data is kept, how to run several instances and scrape metrics, and what to do about a leaked API token, a lost phone or an identity provider that is down. Every statement below was checked against the code at the time of writing; where it was not (it needs a running system), it says so. `/joobq/*` (JoobQ's own REST API) is not served: every path under it answers `404`, except `GET` and `HEAD /joobq/health/check`, which is public. Everything an operator or a script needs is under `/api/v1`, with the same audit, roles and redaction.
 
 ## Processes

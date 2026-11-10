@@ -24,7 +24,8 @@ const tracks = [
     links: [
       ['Self-hosted server', '/operate/'],
       ['Configuration', '/reference/configuration'],
-      ['Workers and instances', '/operate/workers'],
+      ['Scale the server', '/operate/scale/'],
+      ['Workers', '/workers/'],
       ['Monitoring and upgrades', '/operate/monitoring'],
     ],
   },

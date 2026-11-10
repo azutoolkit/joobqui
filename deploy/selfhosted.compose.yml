@@ -12,7 +12,7 @@
 #
 # Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker; set
 # JOOBQUI_SDK_TOKEN in deploy/.env to the token saved in Settings → Security), join-worker (a Crystal --worker that joined
-# by token: see docs/site/operate/workers.md). PostgreSQL and Redis are on an internal network, unreachable from outside.
+# by token). PostgreSQL and Redis are on an internal network, unreachable from outside.
 # More instances: set JOOBQUI_SELF_HOSTED_REPLICAS once setup is finished (they share /data; all state is in Redis and
 # PostgreSQL).
 #

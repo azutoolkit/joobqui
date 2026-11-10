@@ -96,7 +96,7 @@ The Alerts page shows firing alerts, rules and their history. Operators create, 
 - **Account recovery**: "Forgot password" mails a 30-minute single-use link; optional email confirmation of new accounts (`JOOBQUI_REQUIRE_EMAIL_VERIFICATION`). Both need SMTP and `JOOBQUI_PUBLIC_URL`
 - **Data governance**: Erase an account (`accounts:erase`, or `POST /api/v1/users/:id/erase`) or export what is held about it (`GET /api/v1/users/:id/export`); dead letters and finished workflows can expire (`JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`); job classes can seal chosen fields at rest with `JOOBQUI_PAYLOAD_KEY` (see "What this is not" below)
 
-The full list of API calls, roles and error codes is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Back-up, recovery, secret rotation and incident steps are in [`OPERATIONS.md`](OPERATIONS.md).
+The full list of API calls, roles and error codes is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). How to deploy, scale, manage and troubleshoot a self-hosted server and its workers is in the documentation at https://www.joobq.io/docs/ (source: `docs/site/operate/`, `docs/site/workers/`, `docs/site/troubleshooting/`); [`OPERATIONS.md`](OPERATIONS.md) is the maintainers' runbook behind it.
 
 ### What each role can do
 

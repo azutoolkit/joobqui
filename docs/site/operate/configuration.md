@@ -26,8 +26,8 @@ never shown or sent back, only whether one is **set**. **Replace** enters a new 
 secrets are sealed with the server's secrets key (`JOOBQUI_SECRETS_KEY`, generated at setup); if that key changes, the
 page lists the saved secrets it can no longer open, and they must be entered again.
 
-Read-only values (listen address and port, `CRYSTAL_ENV`, `JOOBQ_ENV`, `LOG_LEVEL`) are shown for reference, and so are
-the paths on the server's disk (`JOOBQUI_UI_DIR`, `JOOBQUI_WORKFLOW_ARCHIVE_DIR`): set those in the environment.
+The page lists only what the console manages. The listen address and port, `CRYSTAL_ENV`, `LOG_LEVEL` and paths on
+the server's disk (`JOOBQUI_UI_DIR`, `JOOBQUI_WORKFLOW_ARCHIVE_DIR`) belong to the process: set them in the environment.
 
 ## Saving, live settings and restarts
 
@@ -54,7 +54,7 @@ allowed.
 
 Settings marked **live** take effect within seconds on every web instance, without a restart: mail (SMTP), the client
 address header, the SDK gateway token and whether environment admin tokens may manage access. They are read for every
-message or request. `--worker` processes use them from their next start.
+message or request.
 
 Every other setting is applied when the server starts. After saving one, a **Restart to apply** banner lists what waits
 for a restart. **Restart** restarts the instance that answers: it stops taking requests, lets the ones in flight finish,

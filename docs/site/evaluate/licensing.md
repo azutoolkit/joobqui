@@ -95,4 +95,4 @@ and batch services, `JoobQ::Timeout.run`, the metrics and the alert manager. Pro
 `JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. The key is a paid
 key of a licensed deployment or your organization's 14-day trial key.
 
-[Troubleshooting: 402 pro_required](/troubleshooting/#_402-pro-required)
+[Troubleshooting: 402 pro_required](/troubleshooting/licence#_402-pro-required)
