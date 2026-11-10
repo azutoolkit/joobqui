@@ -383,6 +383,14 @@ public final class JoobQClient {
         public BatchOptions onSuccess(BatchJob job) { this.onSuccess = job; return this; }
         public BatchOptions onFailure(BatchJob job) { this.onFailure = job; return this; }
         public BatchOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
+
+        /** A copy of these options with {@code context} in place of their own (this one is left as it is). */
+        BatchOptions withContext(Map<String, Object> context) {
+            BatchOptions copy = new BatchOptions().description(description).onComplete(onComplete).onSuccess(onSuccess)
+                .onFailure(onFailure);
+            copy.context = new LinkedHashMap<>(context);
+            return copy;
+        }
     }
 
     /** A Pro batch just created: its id, member count and each member's {@code {jid, queue, status}}. */
@@ -1133,12 +1141,13 @@ public final class JoobQClient {
             return client.rateLimit(key, limit, periodMs);
         }
 
-        /** {@link JoobQClient#createBatch}; the members and callbacks carry this handler's context. */
+        /** {@link JoobQClient#createBatch}; the members and callbacks carry this handler's context, with the options'
+         *  own {@code context} laid over it. {@code options} is not changed. */
         public BatchCreated createBatch(List<BatchJob> jobs, BatchOptions options) throws IOException, InterruptedException {
-            options.context = merged(options.context);
-            return client.createBatch(jobs, options);
+            return client.createBatch(jobs, options.withContext(merged(options.context)));
         }
 
+        /** {@link JoobQClient#getBatch}: a Pro batch's progress. */
         public BatchStatus getBatch(String batchId) throws IOException, InterruptedException {
             return client.getBatch(batchId);
         }

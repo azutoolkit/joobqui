@@ -88,29 +88,48 @@ is the Core bulk enqueue, a different thing.)
 
 - **Create** one with `POST /sdk/batches` (`create_batch` / `createBatch` / `CreateBatch`): `{description?, jobs: [...],
   on_complete?, on_success?, on_failure?}`. `jobs` holds 1 to 1000 members, each what `POST /sdk/jobs` takes; each
-  `on_*` is a callback job of the same shape (queue, job_type, payload, max_retries and the other options). One call
-  creates, fills and seals the batch: no member can be added later. The answer is `201 {batch_id, total, jobs: [{jid,
-  queue, status}]}`. Validation is all or nothing, as for `/sdk/jobs/batch` (`jobs[3]: ...`, `on_failure: ...`). A
-  member may not set `unique_key` (`422 batch_member_unique`: a deduplicated member would never finish, and neither
-  would its batch), two members may not share a `jid`, and a callback may not set `encrypt_fields` (it waits in the
-  batch record, unsealed, until it fires). One audit row (`sdk.batch.create`).
+  `on_*` is a callback job of the same shape (queue, job_type, payload, context, max_retries, expires_ms, timeout_ms).
+  One call creates, fills and seals the batch: no member can be added later. The whole body is at most 256 KiB (the
+  API's `MAX_BODY_BYTES`, `413` above it), which bounds a batch of large payloads before the 1000-member limit. The
+  answer is `201 {batch_id, total, jobs: [{jid, queue, status}]}`. The record and every member are written in one Redis
+  transaction (MULTI/EXEC): a batch exists with all of its members or not at all. One audit row (`sdk.batch.create`,
+  naming the batch id).
+- **Refusals** (`422`, all or nothing, as for `/sdk/jobs/batch`, naming the job: `jobs[3]: ...`, `on_failure: ...`):
+  - a member with a `unique_key` (`batch_member_unique`: a deduplicated member would never finish, and neither would
+    its batch); two members with the same `jid`;
+  - a callback with `encrypt_fields` (it waits in the batch record, unsealed, until it fires), a `unique_key` or a
+    `unique_mode` (it is written by a Redis script that takes no lock), a `delay_ms` or a `run_at_ms` (it runs when the
+    batch gets there). A callback's `expires_ms` counts from when it is enqueued.
 - **Counting:** a member counts once, when it completes or is dead-lettered (a failure with no retry left, a
   non-retryable error, a lease that expired with no retry left, a job that expired before it ran). A retry is not an
-  outcome. An outcome reported twice (at-least-once delivery) counts once.
+  outcome. An outcome reported twice (at-least-once delivery, a retried call) counts once; a jid that is not a member
+  counts nowhere.
 - **Callbacks:** `on_failure` is enqueued at the first dead member, `on_complete` when every member is counted, and
-  `on_success` then too when no member is dead. Each is enqueued once. It is an ordinary job that any worker of its
-  queue runs, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload (a payload that is not an
-  object is kept under `value`) and the jid `batch-<sha256 of "<batch id>:<kind>">`. When several are due at once they
-  are enqueued `on_failure`, `on_success`, `on_complete`; when they run is up to the workers.
+  `on_success` then too when no member is dead. Each callback is written exactly once: its whole job document is built
+  and validated when the batch is created, and the Redis script that counts the outcome making it due also marks it
+  fired, fills in its times (Redis `TIME`) and pushes it onto its queue, in one step. A crash, a timeout or a retried
+  call can neither lose it nor write it twice. It is an ordinary job that any worker of its queue runs, with `"batch":
+  {id, kind, total, succeeded, failed}` set in its payload (replacing a `batch` key of your own; a payload that is not
+  an object is kept under `value`) and the jid `batch-<sha256 of "<batch id>:<kind>">`. When several are due at once
+  they are enqueued `on_failure`, `on_success`, `on_complete`; when they run is up to the workers.
+- **Context:** `create_batch` takes a batch-level `context`, merged key by key into each member's and callback's own
+  context, whose keys win. On a handler's context (`ctx.create_batch`, ...) the handler's `ctx.context` is the base and
+  a `context` you pass is laid over it. Every SDK merges the same way.
 - **Read** the progress with `GET /sdk/batches/:id` (`get_batch` / `getBatch` / `GetBatch`): `{batch_id, description,
   status, total, pending, succeeded, failed, created_at, finished_at}`; `status` is `pending`, then `success` (none
-  dead) or `complete`. An unknown batch answers 404. A handler has both on its context (`ctx.create_batch`, ...): the
-  members and callbacks carry its `ctx.context`.
-- Both routes are Pro: without a licence that covers batches they answer `402 pro_required`.
-- **Limits:** a batch is kept 30 days after its last outcome. A dead member that the console re-drives does not change
-  a batch that already counted it; a member deleted from its queue in the console never reports, so its batch stays
-  `pending`. A callback whose write fails (Redis) is not marked as enqueued: the next outcome, or a read of the batch,
-  enqueues it. Crystal code uses `JoobQPro::Batch` directly.
+  dead) or `complete`. It is a read and writes nothing. An id that is not a UUID, or an unknown batch, answers 404.
+- Both routes are Pro: without a licence that covers batches they answer `402 pro_required`. A batch created under a
+  licence still counts its members and fires its callbacks if the licence lapses before it finishes (they are written
+  by the gateway); only the two routes answer 402 then.
+- **Go:** `EnqueueJobInput.MaxRetries` is `omitempty`, so `0` is not sent and the server's default (3) applies. For a
+  job that must not be retried, return `joobq.NewNonRetryableError` from its handler.
+- **Limits:** a batch is kept at least 30 days after its creation and after its last outcome; when a member is due
+  later (`delay_ms`, `run_at_ms`) or lives longer (`expires_ms`), until its due time plus its lifetime plus 7 days. An
+  outcome that finds no record (past that) is not counted, and the gateway logs a warning with the batch id. A dead
+  member that the console re-drives does not change a batch that already counted it; a member deleted from its queue in
+  the console never reports, so its batch stays `pending`. The callbacks' queues are named in the record and written by
+  the script, which, like the rest of the gateway, needs a single Redis (no Cluster). Crystal code uses
+  `JoobQPro::Batch` directly.
 
 ## Schedules
 

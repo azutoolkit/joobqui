@@ -969,11 +969,24 @@ class JoobQClient:
         `on_complete` once every member completed or was dead-lettered, `on_success` then too when none was dead; each
         once, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload. Answers
         `{batch_id, total, jobs: [{jid, queue, status}]}`. 402 pro_required without a Pro licence."""
-        body: Dict[str, Any] = {"description": description, "jobs": [self._item_body(item, context) for item in jobs]}
+        body: Dict[str, Any] = {"description": description, "jobs": [self._batch_item_body(item, context) for item in jobs]}
         for kind, callback in (("on_complete", on_complete), ("on_success", on_success), ("on_failure", on_failure)):
             if callback is not None:
-                body[kind] = self._item_body(callback, context)
+                body[kind] = self._batch_item_body(callback, context)
         return self._post("/api/v1/sdk/batches", body)
+
+    def _batch_item_body(self, item: Any, context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """One member or callback of `create_batch`: the batch's `context` merged key by key under the job's own (the
+        job's keys win)."""
+        base = dict(context or {})
+        if isinstance(item, dict):
+            spec = dict(item)
+            spec["context"] = {**base, **(spec.get("context") or {})}
+            return self._item_body(spec, None)
+        job_cls, payload, opts = (tuple(item) + ({},))[:3]
+        opts = dict(opts or {})
+        opts["context"] = {**base, **(opts.get("context") or {})}
+        return self._item_body((job_cls, payload, opts), None)
 
     def get_batch(self, batch_id: str) -> Dict[str, Any]:
         """A Pro batch's progress: `{batch_id, description, status, total, pending, succeeded, failed, created_at,

@@ -34,13 +34,18 @@ callbacks, each a job of the same shape. The answer is `201 {batch_id, total, jo
 | `on_complete` | every member has completed or been dead-lettered |
 | `on_success` | every member has completed and none was dead-lettered |
 
-- Each callback is enqueued **once**, as an ordinary job that any worker of its queue runs. Its payload is the one you
-  gave, with `batch: {id, kind, total, succeeded, failed}` added.
+- Each callback is written **exactly once**, as an ordinary job that any worker of its queue runs. Its payload is the
+  one you gave, with `batch: {id, kind, total, succeeded, failed}` set (replacing a `batch` key of your own). Its whole
+  job is built when the batch is created; the Redis script that counts the outcome making it due also pushes it onto
+  its queue, in the same step, so a crash or a retried call can neither lose it nor write it twice. Its jid is `batch-`
+  and a SHA-256 of the batch id and the kind.
 - A member counts once, when it completes or is dead-lettered (retries used up, a non-retryable error, a lease that
   expired with no retry left, a job that expired before it ran). A retry is not an outcome.
 - `get_batch(id)` (`getBatch`, `GetBatch`, `GetBatchAsync`) reads `GET /api/v1/sdk/batches/:id`: `{batch_id, description,
   status, total, pending, succeeded, failed, created_at, finished_at}`. `status` is `pending`, then `success` (no member
-  dead) or `complete`. A handler has both on its context, and the members and callbacks carry its request context.
+  dead) or `complete`. It is a read: it writes nothing. A handler has both on its context.
+- A batch-level `context` is merged key by key into each member's and callback's own context, whose keys win; on a
+  handler's context, the handler's request context is the base.
 
 <!--@include: ../snippets/batch.md-->
 
@@ -51,19 +56,28 @@ failed: 1`), when `get_batch` already answers `complete`.
 ### Rules
 
 - Validation is all or nothing: one invalid member or callback refuses the batch with `422` naming it (`jobs[2]: ...`,
-  `on_failure: ...`) and nothing is stored.
+  `on_failure: ...`) and nothing is stored. The record and the members are written in one Redis transaction.
+- The request body is at most 256 KiB (`413 payload_too_large` above it), which can bound a batch of large payloads
+  before the 1000-member limit.
 - A member may not set a `unique_key` (`422 batch_member_unique`): a deduplicated member would never finish, and neither
   would its batch. Two members may not share a `jid`.
-- A callback may not set `encrypt_fields`: it waits in the batch record, unsealed, until it fires.
-- Without a Pro key, or with one that does not cover batches, both routes answer `402 pro_required`.
+- A callback may not set `encrypt_fields` (it waits in the batch record, unsealed, until it fires), a `unique_key` or a
+  `unique_mode`, a `delay_ms` or a `run_at_ms` (it runs when the batch gets there). Its `expires_ms` counts from when it
+  is enqueued.
+- Without a Pro key, or with one that does not cover batches, both routes answer `402 pro_required`. A batch created
+  under a licence still counts its members and fires its callbacks if the licence lapses before it finishes.
+- In Go, `MaxRetries: 0` is not sent (the field is `omitempty`), so the server's default of 3 applies; for a member that
+  must not be retried, return `joobq.NewNonRetryableError` from its handler.
 
 ### Limits
 
-- A batch is kept 30 days after its last outcome; `get_batch` then answers `404`.
+- A batch is kept at least 30 days after its creation and after its last outcome; when a member is due later or lives
+  longer, until its due time plus its lifetime plus 7 days. After that `get_batch` answers `404`, and an outcome that
+  finds no batch is not counted (the gateway logs a warning with the batch id).
 - A dead member that you re-drive from the console does not change a batch that already counted it. A member you delete
   from its queue in the console never reports, so its batch stays `pending`.
-- If a callback cannot be written (Redis unreachable), it is not marked as sent: the next member outcome, or a
-  `get_batch`, writes it. Its jid is the same on every attempt (`batch-` and a SHA-256 of the batch id and the kind).
+- If Redis is unreachable when a member ends, its outcome is not recorded and the worker's call fails, so the worker
+  reports it again; the count and the callbacks happen once, on the call that reaches Redis.
 
 ### Crystal
 

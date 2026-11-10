@@ -1141,13 +1141,18 @@ export class JoobQClient {
   async createBatch(jobs: BatchJob[], options: CreateBatchOptions = {}): Promise<BatchCreated> {
     const body: Record<string, unknown> = {
       description: options.description ?? null,
-      jobs: jobs.map((item) => this.itemBody(item, options.context)),
+      jobs: jobs.map((item) => this.batchItemBody(item, options.context)),
     }
     for (const [kind, callback] of [['on_complete', options.onComplete], ['on_success', options.onSuccess], ['on_failure', options.onFailure]] as const) {
-      if (callback) body[kind] = this.itemBody(callback, options.context)
+      if (callback) body[kind] = this.batchItemBody(callback, options.context)
     }
     const res = await this.post<{ batch_id: string; total: number; jobs: Array<{ jid: string; queue: string; status: string }> }>('/api/v1/sdk/batches', body)
     return { batchId: res.batch_id, total: res.total, jobs: res.jobs }
+  }
+
+  /** One member or callback of `createBatch`: the batch's `context` merged key by key under the job's own (the job's keys win). */
+  private batchItemBody(item: BatchJob, context?: RequestContext): Record<string, unknown> {
+    return this.itemBody({ ...item, context: { ...(context ?? {}), ...(item.context ?? {}) } } as BatchJob, context)
   }
 
   /** A Pro batch's progress (`GET /sdk/batches/:id`). */

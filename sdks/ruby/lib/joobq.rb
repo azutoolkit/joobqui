@@ -802,9 +802,9 @@ module JoobQ
     # once, with `{"batch" => {id, kind, total, succeeded, failed}}` merged into its payload. Answers
     # `{"batch_id", "total", "jobs"}`; 402 pro_required without a Pro licence.
     def create_batch(jobs, on_complete: nil, on_success: nil, on_failure: nil, description: nil, context: {})
-      body = { description: description, jobs: jobs.map { |item| item_body(item, context) } }
+      body = { description: description, jobs: jobs.map { |item| batch_item_body(item, context) } }
       { on_complete: on_complete, on_success: on_success, on_failure: on_failure }.each do |kind, callback|
-        body[kind] = item_body(callback, context) unless callback.nil?
+        body[kind] = batch_item_body(callback, context) unless callback.nil?
       end
       post("/api/v1/sdk/batches", body)
     end
@@ -817,6 +817,20 @@ module JoobQ
     end
 
     # One job of `enqueue_many` or `create_batch`: a hash of `enqueue_job` arguments or `[JobClass, payload, opts]`.
+    # One member or callback of `create_batch`: the batch's `context` merged key by key under the job's own (the job's
+    # keys win).
+    def batch_item_body(item, context)
+      base = context || {}
+      if item.is_a?(Hash)
+        spec = item.transform_keys(&:to_sym)
+        item_body(spec.merge(context: base.merge(spec[:context] || {})), base)
+      else
+        job_cls, payload, opts = item
+        opts = (opts || {}).transform_keys(&:to_sym)
+        item_body([job_cls, payload, opts.merge(context: base.merge(opts[:context] || {}))], base)
+      end
+    end
+
     def item_body(item, context)
       if item.is_a?(Hash)
         spec = item.transform_keys(&:to_sym)

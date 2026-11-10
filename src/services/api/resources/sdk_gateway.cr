@@ -122,7 +122,7 @@ module JoobQUI::Api::Resources
       @blueprints = blueprints || SdkBlueprints.new(@redis)
       @notifier = notifier || SdkNotify.new(@redis, -> { RedisConfig.current.client })
       @writer = SdkJobWriter.new(@redis, @notifier)
-      @batches = SdkBatches.new(@redis, @writer)
+      @batches = SdkBatches.new(@redis, @writer, @notifier)
       @schedule_store = schedule_store || JoobQUI::Schedules::SdkStore.new(@redis)
       @queue_throttles = QueueThrottles.new(@redis)
     end
@@ -195,8 +195,9 @@ module JoobQUI::Api::Resources
 
     # Creates a Pro batch: validates every member and callback (all or nothing, as `enqueue_jobs`), then writes the
     # record and the members (`SdkBatches#create`). A member may not set `unique_key`: one deduplicated would never
-    # finish, and neither would its batch. A callback may not seal fields: it waits in the batch record, in plain text,
-    # until it fires.
+    # finish, and neither would its batch. A callback is written when the batch reaches its point, by the script that
+    # counts the outcome, so it may not seal fields (it waits in the record, in plain text), be unique (the script
+    # takes no lock) or be delayed (it runs when the batch gets there).
     def create_batch(req : Endpoints::Sdk::CreateBatchRequest, api_req : Request) : Views::SdkBatchCreated
       require_batches!
       unless 1 <= req.jobs.size <= SdkBatches::MAX_MEMBERS
@@ -223,6 +224,10 @@ module JoobQUI::Api::Resources
           SdkGateway.refuse_engine_queue!(cb.queue)
           guard_unique_mode(cb)
           raise Invalid.new("a callback may not set encrypt_fields") unless cb.encrypt_fields.empty?
+          raise Invalid.new("a callback may not set unique_key") if cb.unique_key.try(&.strip.presence)
+          raise Invalid.new("a callback may not set unique_mode") unless cb.unique_mode == "while_locked"
+          raise Invalid.new("a callback may not set delay_ms (it runs when the batch gets there)") unless cb.delay_ms == 0
+          raise Invalid.new("a callback may not set run_at_ms (it runs when the batch gets there)") if cb.run_at_ms
         rescue ex : Invalid
           raise Invalid.new("#{kind}: #{ex.message}")
         end
@@ -231,19 +236,23 @@ module JoobQUI::Api::Resources
       if members.map(&.[1]).uniq!.size != members.size
         raise Invalid.new("jobs: two members have the same jid")
       end
+      id = UUID.random.to_s
       queues = req.jobs.map(&.queue).uniq!
-      api_req.audit("sdk.batch.create", "#{req.jobs.size} jobs", "queues #{Api.clean(queues.first(5).join(", "), 200)}#{queues.size > 5 ? ", ..." : ""}")
-      @batches.create(req, members)
+      api_req.audit("sdk.batch.create", "batch #{id}", "#{req.jobs.size} jobs; queues #{Api.clean(queues.first(5).join(", "), 200)}#{queues.size > 5 ? ", ..." : ""}")
+      @batches.create(id, req, members)
     end
 
-    # A Pro batch's progress; 404 for an unknown batch.
+    # A Pro batch's progress; 404 for an id that is not a UUID or an unknown batch. A read: it writes nothing.
     def batch_status(id : String) : Views::SdkBatchStatus
       require_batches!
-      @batches.status(id) || raise NotFound.new("Batch #{Api.clean(id, 64).inspect} does not exist")
+      not_found = NotFound.new("Batch #{Api.clean(id, 64).inspect} does not exist")
+      raise not_found unless SdkBatches.normalize(id)
+      @batches.status(id) || raise not_found
     end
 
     # Counts a batch member that just ended (`completed` or `dead`) in its batch. Raises when Redis does: the caller keeps
-    # the job's outcome retryable, and the count is idempotent (a jid counts once).
+    # the job's outcome retryable, and the count is idempotent (a jid counts once). No licence check: a batch created
+    # under a licence still counts its members and fires its callbacks if the licence lapses before it finishes.
     private def count_in_batch(doc : Hash(String, JSON::Any)?, outcome : String) : Nil
       return unless doc
       batch_id = doc["batch_id"]?.try(&.as_s?) || return
