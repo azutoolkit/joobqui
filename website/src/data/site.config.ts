@@ -63,6 +63,8 @@ export interface SiteConfig {
   controlPlaneLogin: string;
   /** Where "Contact sales" and Enterprise CTAs point. */
   contactUrl: string;
+  /** The legal entity behind the site, shown on the Terms and the Privacy Policy (keep equal to the Stripe account). */
+  company: { legalName: string; tradingName: string; address: string[]; supportEmail: string };
   versions: { core: string; pro: string; crystal: string };
   products: Product[];
   nav: NavLink[];
@@ -97,6 +99,12 @@ export const site: SiteConfig = {
   controlPlaneLogin: 'Licence portal',
   // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
   contactUrl: 'mailto:sales@joobq.io',
+  company: {
+    legalName: 'Alojia, LLC',
+    tradingName: 'JoobQ',
+    address: ['303 Lawrence Ave', 'Hasbrouck Heights, NJ 07604', 'United States'],
+    supportEmail: 'support@joobq.io',
+  },
   // The current releases, from each repository's shard.yml and joobqui's shard.lock: joobq `version: 0.5.6`
   // (`crystal: ">= 1.22.0"`) and joobq-pro `version: 0.4.1` (tag v0.4.1, `crystal: ">= 1.22.0"`, needs joobq
   // ">= 0.5.6, < 0.6.0"). crystal is that floor (joobqui itself builds with >= 1.22.2).

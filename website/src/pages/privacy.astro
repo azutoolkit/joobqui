@@ -1,47 +1,120 @@
 ---
-// PLACEHOLDER pending legal review. Stripe's Checkout and customer portal link to this page; replace the text with
-// a policy reviewed by counsel before taking live payments (OPERATIONS.md, "Stripe").
+// Stripe's Checkout and customer portal link to this page. It must describe what the license portal (src/services/control_plane,
+// src/services/licensing) really stores; when the portal starts storing or sending something new, update the lists here.
+// Have counsel review before changing the legal-basis, transfer and rights sections.
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
+
+const { company } = site;
+const updated = 'November 10, 2026';
 ---
 
-<BaseLayout title="Privacy Policy" description="What the JoobQ license portal stores about you and why.">
+<BaseLayout title="Privacy Policy" description="What the JoobQ license portal stores about you, why, who processes it and how to reach us.">
   <article class="container-x max-w-3xl py-20">
     <p class="eyebrow">Legal</p>
     <h1 class="mt-3 text-3xl font-semibold">Privacy Policy</h1>
-    <p class="mt-6 rounded-lg border border-line-strong p-4 text-sm" role="note">
-      <strong>Draft placeholder, pending legal review.</strong> It lists what the license portal stores today; the
-      reviewed policy will replace it before live payments.
-    </p>
+    <p class="mt-2 text-sm text-muted">Last updated {updated}</p>
     <div class="mt-10 space-y-8 text-muted">
       <section>
-        <h2 class="text-lg font-semibold text-ink">What the license portal stores</h2>
+        <h2 class="text-lg font-semibold text-ink">1. Who we are</h2>
+        <p class="mt-2">
+          {company.legalName}, doing business as {company.tradingName}, {company.address.join(', ')}, runs the JoobQ license
+          portal at app.joobq.io and this website. We are the controller of the personal information described here. The
+          self-hosted JoobQUI console you run yourself is operated by you, not by us.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">2. What the license portal stores</h2>
         <ul class="mt-2 list-disc space-y-1 pl-5">
-          <li>Your account: email address, username, a bcrypt hash of your password, and your two-factor settings.</li>
-          <li>Your organization: its name, its members and their roles, and an audit log of changes.</li>
-          <li>Your deployments: their HTTPS origin and label, and what each one reports when it renews its license (the number of active users and workers, the Pro features in use, the version and an instance id).</li>
-          <li>Billing: your Stripe customer and subscription identifiers and the state of your license. Card details, billing addresses and tax ids are collected and kept by Stripe, not by us.</li>
+          <li><strong class="text-ink">Your account:</strong> email address, username, a bcrypt hash of your password (never the password), and your two-factor settings.</li>
+          <li><strong class="text-ink">Your organization:</strong> its name, its members and their roles, and an audit log of changes made in the portal.</li>
+          <li><strong class="text-ink">Your deployments:</strong> each server's HTTPS address and label, and what it reports when it renews its license: the number of active users and workers, the Pro features in use, the software version and an instance id.</li>
+          <li><strong class="text-ink">Billing:</strong> your Stripe customer and subscription identifiers, your plan, and the state of your license (active, past due, cancelled). Card numbers, billing addresses and tax ids are collected and kept by Stripe, not by us.</li>
+          <li><strong class="text-ink">Technical data:</strong> the IP address, browser and time of requests, kept in security and operational logs.</li>
+          <li><strong class="text-ink">Messages:</strong> what you send to our support and sales addresses.</li>
         </ul>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">What it does not store</h2>
+        <h2 class="text-lg font-semibold text-ink">3. What it does not store</h2>
         <p class="mt-2">
-          Your job data. The self-hosted console runs in your infrastructure and reads your Redis there; the
-          portal never connects to it.
+          Your job data. The self-hosted console runs in your infrastructure and reads your Redis and PostgreSQL there; the
+          portal never connects to them. Only the license check-in described above leaves your network.
         </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">Who processes it</h2>
+        <h2 class="text-lg font-semibold text-ink">4. Why we use it</h2>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li>To provide the service you asked for: your account, licenses, billing and support.</li>
+          <li>To keep it secure: sign-in checks, rate limits, abuse prevention and the audit log.</li>
+          <li>To send service emails: verification, password reset, receipts, license notices and security alerts. We do not send marketing email without your consent.</li>
+          <li>To meet legal, tax and accounting duties and to enforce our <a class="text-accent underline" href={url('/terms')}>Terms of Service</a>.</li>
+        </ul>
+        <p class="mt-2">We do not sell personal information and we do not use it for advertising.</p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">5. Cookies and this website</h2>
         <p class="mt-2">
-          Render (hosting and database), Stripe (payments, tax) and our email provider (verification and
-          password-reset messages). [To be completed with counsel: legal basis, retention periods, international
-          transfers, your rights and how to exercise them.]
+          The portal sets a session cookie that keeps you signed in and protects against forged requests; it is needed for the
+          service to work. This marketing website sets no advertising or analytics cookies.
         </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">Contact</h2>
-        <p class="mt-2">Requests about your data: <a class="text-accent underline" href={site.contactUrl}>{site.contactUrl.replace(/^mailto:/, '')}</a>. See also the <a class="text-accent underline" href={url('/terms')}>Terms of Service</a>.</p>
+        <h2 class="text-lg font-semibold text-ink">6. Who processes it</h2>
+        <p class="mt-2">We share personal information only with the providers that help us run the service, under their own privacy terms:</p>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li><strong class="text-ink">Stripe</strong>: payments, invoicing and tax calculation.</li>
+          <li><strong class="text-ink">Render</strong>: hosting and the portal's database.</li>
+          <li><strong class="text-ink">Our email provider</strong>: verification, password-reset and license messages.</li>
+        </ul>
+        <p class="mt-2">
+          We may also disclose information when the law requires it, to protect our rights or users, or in a merger or sale of
+          the business. Our providers may process data in the United States and other countries.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">7. How long we keep it</h2>
+        <p class="mt-2">
+          Account and organization data is kept while your account exists. When you ask us to delete it, we remove it, except
+          what we must keep for tax, accounting or legal reasons (such as billing records) and security
+          logs, which are kept for a limited time. Audit entries are kept for the retention period set for the portal.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">8. Security</h2>
+        <p class="mt-2">
+          Passwords are stored as bcrypt hashes, two-factor authentication is available, connections use HTTPS, and every
+          license check-in is signed by the server's own key. No system is perfectly secure; tell us at once if you find a problem.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">9. Your choices and rights</h2>
+        <p class="mt-2">
+          You can ask us to access, correct, export or delete your personal information, and to stop processing it. Depending
+          on where you live (for example in the EEA, the UK, California and other US states), you may have specific rights and
+          the right to complain to your regulator. Write to
+          <a class="text-accent underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a>; we answer within
+          30 days and will verify your identity first. You will not be treated differently for using these rights.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">10. Children</h2>
+        <p class="mt-2">The service is for businesses and developers and is not directed to children under 16. We do not knowingly collect their information.</p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">11. Changes</h2>
+        <p class="mt-2">
+          We will post any change here and update the date above; for a material change we will also email the account owner.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">12. Contact</h2>
+        <address class="mt-2 not-italic">
+          {company.legalName}, doing business as {company.tradingName}<br />
+          {company.address.map((line) => (<>{line}<br /></>))}
+          <a class="text-accent underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a>
+        </address>
+        <p class="mt-2">See also the <a class="text-accent underline" href={url('/terms')}>Terms of Service</a>.</p>
       </section>
     </div>
   </article>

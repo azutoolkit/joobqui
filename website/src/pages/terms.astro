@@ -1,59 +1,181 @@
 ---
-// PLACEHOLDER pending legal review. Stripe's Checkout and customer portal link to this page; replace the text with
-// terms reviewed by counsel before taking live payments (OPERATIONS.md, "Stripe").
+// Stripe's Checkout and customer portal link to this page. Billing facts here must match the portal (OPERATIONS.md,
+// "Stripe": monthly prices, cancellation at period end, 7-day grace, refund and dispute handling) and `licenceTerms`
+// in src/data/pricing.ts. Have counsel review before changing the liability or governing-law sections.
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
+
+const { company } = site;
+const updated = 'November 10, 2026';
 ---
 
-<BaseLayout title="Terms of Service" description="Terms for JoobQUI self-hosted licenses sold through the JoobQ license portal.">
+<BaseLayout title="Terms of Service" description="Terms for JoobQUI self-hosted licenses and JoobQ Pro sold through the JoobQ license portal.">
   <article class="container-x max-w-3xl py-20">
     <p class="eyebrow">Legal</p>
     <h1 class="mt-3 text-3xl font-semibold">Terms of Service</h1>
-    <p class="mt-6 rounded-lg border border-line-strong p-4 text-sm" role="note">
-      <strong>Draft placeholder, pending legal review.</strong> This page is not yet a binding agreement. It
-      describes how the license portal works today; the final terms will replace it before live payments.
-    </p>
+    <p class="mt-2 text-sm text-muted">Last updated {updated}</p>
     <div class="mt-10 space-y-8 text-muted">
       <section>
-        <h2 class="text-lg font-semibold text-ink">1. What you buy</h2>
+        <h2 class="text-lg font-semibold text-ink">1. Who we are and what these terms cover</h2>
         <p class="mt-2">
-          A subscription to a license for the self-hosted JoobQUI console: a license, which each server fetches when an
-          organization admin connects it with Sign in with JoobQ, for the number of seats, deployments and features of your plan (Starter, Team or Enterprise). You run the
-          console, your workers and your Redis in your own infrastructure. JoobQ, the open-source queue, stays
-          MIT licensed and needs no license.
+          These terms are an agreement between you (or the organization you represent) and {company.legalName}, doing
+          business as {company.tradingName} ("JoobQ", "we", "us"). They cover the JoobQ license portal at app.joobq.io,
+          the paid licenses sold through it, and this website. By creating an account, buying a license or connecting a
+          server you accept them. If you accept for an organization, you confirm you may bind it.
         </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">2. Billing and taxes</h2>
+        <h2 class="text-lg font-semibold text-ink">2. What you buy</h2>
         <p class="mt-2">
-          Starter and Team are billed monthly in advance through Stripe, our payment processor. Applicable taxes
-          are calculated and added at checkout. Enterprise is sold under terms agreed with you.
+          A subscription to a license for the self-hosted JoobQUI console, for the seats, deployments and features of your plan
+          (Starter, Team or Enterprise), together with a JoobQ Pro key for each licensed deployment. Each server fetches its license
+          when an admin of your organization connects it with Sign in with JoobQ, and renews it by checking in with the portal.
+          You run the console, your workers and your Redis and PostgreSQL in your own infrastructure; we host only the portal.
+        </p>
+        <p class="mt-2">
+          JoobQ, the open-source queue, is MIT licensed under its own license and needs no subscription. These terms do not
+          restrict your rights under that license.
         </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">3. Renewal, failed payments and cancellation</h2>
+        <h2 class="text-lg font-semibold text-ink">3. Accounts</h2>
         <p class="mt-2">
-          A subscription renews each month until cancelled. You can cancel or change plans at any time from the
-          billing portal; a cancellation takes effect at the end of the paid month. If a renewal payment fails,
-          your license stays active for a grace period of 7 days while Stripe retries the payment, and stops after
-          it. A refunded or disputed payment ends the license at once.
+          Keep your credentials and two-factor settings secret and give us accurate information. You are responsible for
+          what happens under your account and by the members of your organization. Tell us at
+          <a class="text-accent underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a> if you suspect
+          unauthorized access.
         </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">4. Acceptable use</h2>
+        <h2 class="text-lg font-semibold text-ink">4. License</h2>
         <p class="mt-2">
-          Use the license only for your own organization and within your plan's limits; do not share, resell or
-          circumvent the license or its checks.
+          While your subscription is active and paid, we grant you a non-exclusive, non-transferable, non-sublicensable
+          right to run the licensed JoobQUI server and JoobQ Pro for your own organization, within your plan's seats,
+          deployments and features. The software and its license checks remain ours or our licensors'; no ownership transfers.
         </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">5. Warranty, liability and governing law</h2>
-        <p class="mt-2">[To be written with counsel: warranty disclaimer, limitation of liability, governing law, changes to these terms.]</p>
+        <h2 class="text-lg font-semibold text-ink">5. Billing and taxes</h2>
+        <p class="mt-2">
+          Starter and Team are billed monthly in advance, in US dollars, through Stripe, our payment processor. You are charged
+          at checkout when the subscription starts and again on the same day each month. The prices shown at checkout apply.
+          Applicable taxes are calculated and added at checkout. Enterprise is sold under terms agreed with you in writing.
+        </p>
+        <p class="mt-2">
+          We may change prices for future periods with at least 30 days' notice by email; a change takes effect at your
+          next renewal and you may cancel before it.
+        </p>
       </section>
       <section>
-        <h2 class="text-lg font-semibold text-ink">6. Contact</h2>
-        <p class="mt-2">Questions: <a class="text-accent underline" href={site.contactUrl}>{site.contactUrl.replace(/^mailto:/, '')}</a>. See also the <a class="text-accent underline" href={url('/privacy')}>Privacy Policy</a>.</p>
+        <h2 class="text-lg font-semibold text-ink">6. Renewal, cancellation, refunds and failed payments</h2>
+        <p class="mt-2">
+          A subscription renews each month until cancelled. You can cancel, or switch between Starter and Team, at any time
+          from the billing portal. A cancellation takes effect at the end of the paid month and your license runs until then.
+          Plan changes are prorated by Stripe.
+        </p>
+        <p class="mt-2">
+          Fees are non-refundable, except where the law requires it or we say otherwise in writing, and we do not refund
+          partial months. If you believe you were charged in error, write to us within 30 days and we will review it.
+        </p>
+        <p class="mt-2">
+          If a renewal payment fails, your license stays active for a grace period of 7 days while Stripe retries the
+          payment, and stops after it. A refunded or disputed (charged back) payment ends the license at once. If the portal
+          cannot be reached, a paid period is not ended for up to 7 days after your server's last successful check-in.
+        </p>
+        <p class="mt-2">
+          When a license lapses, the console's operations stop until you renew; the SDK gateway keeps serving, so your workers
+          and producers keep running jobs and workflows.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">7. Free trial of JoobQ Pro</h2>
+        <p class="mt-2">
+          An organization can request a 14-day JoobQ Pro trial key once, from the portal. A trial is free, needs no payment
+          method, ends on its own and does not become a subscription.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">8. Acceptable use</h2>
+        <p class="mt-2">You agree not to:</p>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li>share, resell, sublicense or provide the license or a Pro key to anyone outside your organization;</li>
+          <li>circumvent, disable or tamper with the license, the Pro key or their checks, or exceed your plan's limits;</li>
+          <li>attack, overload or probe the portal, or use it to break the law or others' rights;</li>
+          <li>use the portal to store data other than what it asks for, such as your job data.</li>
+        </ul>
+        <p class="mt-2">We may suspend an account or license that breaks this section, after notice where that is practical.</p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">9. Your data</h2>
+        <p class="mt-2">
+          Your job data, workflow histories and payloads stay in your own infrastructure; the portal does not connect to it.
+          You are responsible for backing up your servers, including the <code>/data</code> volume that holds the license and
+          generated secrets. How we handle the information the portal does hold is described in our
+          <a class="text-accent underline" href={url('/privacy')}>Privacy Policy</a>.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">10. Support and availability</h2>
+        <p class="mt-2">
+          We provide support by email at <a class="text-accent underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a>
+          and aim to answer in a reasonable time. Unless an Enterprise agreement says otherwise, we offer no uptime commitment
+          or service-level agreement for the portal. We may update, improve or discontinue features, with reasonable notice
+          for changes that reduce what you paid for.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">11. Warranty disclaimer</h2>
+        <p class="mt-2">
+          The software, the portal and the licenses are provided "as is" and "as available". To the extent the law allows,
+          we disclaim all warranties, express or implied, including merchantability, fitness for a particular purpose and
+          non-infringement, and we do not promise that they will be uninterrupted or error free.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">12. Limitation of liability</h2>
+        <p class="mt-2">
+          To the extent the law allows, we are not liable for indirect, incidental, special, consequential or punitive damages,
+          or for lost profits, revenue, data or goodwill, and our total liability for all claims relating to the portal and the
+          licenses is limited to the fees you paid us in the 12 months before the event that gave rise to the claim. Nothing in
+          these terms limits liability that cannot be limited by law.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">13. Term and termination</h2>
+        <p class="mt-2">
+          These terms last while you have an account or an active license. You may stop at any time by cancelling and
+          disconnecting your servers. We may end your access for a material breach that you do not fix within a reasonable time
+          after notice, or at once for abuse or unpaid, refunded or disputed fees. Sections that by their nature should
+          survive (including 11, 12 and 14) do.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">14. Governing law and disputes</h2>
+        <p class="mt-2">
+          These terms are governed by the laws of the State of New Jersey and applicable US federal law, without regard to
+          conflict-of-laws rules. The state and federal courts located in Bergen County, New Jersey have exclusive
+          jurisdiction over disputes, and you and we consent to them. Before filing a claim, please contact us so we can try to
+          resolve it informally.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">15. Changes to these terms</h2>
+        <p class="mt-2">
+          We may update these terms. For a material change we will email the account owner or post a notice on the portal at
+          least 30 days ahead; continuing to use a license after that date accepts the change. The "Last updated" date above
+          shows the current version.
+        </p>
+      </section>
+      <section>
+        <h2 class="text-lg font-semibold text-ink">16. Contact</h2>
+        <address class="mt-2 not-italic">
+          {company.legalName}, doing business as {company.tradingName}<br />
+          {company.address.map((line) => (<>{line}<br /></>))}
+          <a class="text-accent underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a>
+          (sales: <a class="text-accent underline" href={site.contactUrl}>{site.contactUrl.replace(/^mailto:/, '')}</a>)
+        </address>
+        <p class="mt-2">See also the <a class="text-accent underline" href={url('/privacy')}>Privacy Policy</a>.</p>
       </section>
     </div>
   </article>

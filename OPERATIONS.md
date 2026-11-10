@@ -411,8 +411,8 @@ In the Stripe dashboard:
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
 - **Customer portal:** cancellation at period end only; plan switching only between the Starter and Team prices, no
-  quantity change; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
-  pending legal review).
+  quantity change; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (`website/src/pages`; keep the billing facts in
+  `terms.astro` equal to this section).
 - **Restricted key** (`rk_test_`): write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,
   Invoices, Charges and Disputes.
 - **Stripe Tax** on (Checkout sends `automatic_tax`, collects the billing address and tax ids).
