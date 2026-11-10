@@ -339,7 +339,7 @@ static site is free.
 ### Portal domain, identity, mail and Stripe (app.joobq.io)
 
 `render.yaml` sets the non-secret values: the custom domain `app.joobq.io`, `JOOBQUI_PUBLIC_ORIGIN` and
-`JOOBQUI_AUTH_ISSUER` (both `https://app.joobq.io`), `JOOBQUI_AUTH_MODE=authly`, `JOOBQUI_AUTH_KEY_ID=identity-v1`, the
+`JOOBQUI_AUTH_ISSUER` (both `https://app.joobq.io`), `JOOBQUI_AUTH_MODE=authly`, `JOOBQUI_AUTH_KEY_ID=identity-v2`, the
 Secret File paths, `SMTP_PORT=587`, `JOOBQUI_SIGNUP_POLICY=closed`, `JOOBQUI_STRIPE_LIVE_MODE=false` and
 `JOOBQUI_BILLING_GRACE_DAYS=7`. The issuer is written into every licence key sold: set it before identity is switched
 on and never change it. Do these steps in order, **before** the Blueprint change reaches the service (with Authly on,
@@ -347,7 +347,7 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 
 1. **DNS.** At the `joobq.io` DNS host, a CNAME `app` -> `joobqui-control-plane.onrender.com`. In Render > the service
    > Settings > Custom Domains, check `app.joobq.io` is listed and verified (Render issues its certificate).
-2. **Authly keys.** On a trusted machine: `python3 scripts/init-authly-signing.py --directory secrets/authly-app --key-id identity-v1`.
+2. **Authly keys.** On a trusted machine: `python3 scripts/init-authly-signing.py --directory secrets/authly-v2 --key-id identity-v2`.
    Upload two Secret Files (service > Environment > Secret Files): `signing_key.pem` as `authly_signing_key.pem` and
    `public_keys.json` as `authly_public_keys.json` (Render mounts them under `/etc/secrets/`).
 3. **Secrets** (service > Environment): `JOOBQUI_SECRETS_KEY` (`openssl rand -hex 32`) and the SMTP credentials

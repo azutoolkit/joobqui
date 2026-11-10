@@ -78,14 +78,21 @@ services:
       - key: JOOBQUI_AUTH_ISSUER
         value: https://app.joobq.io
       - key: JOOBQUI_AUTH_KEY_ID
-        value: identity-v1
+        value: identity-v2
       # Render Secret Files (dashboard > Environment > Secret Files), made by
-      # `scripts/init-authly-signing.py --key-id identity-v1`. Keep an offline copy of the PEM: licence keys sold are
+      # `scripts/init-authly-signing.py --key-id identity-v2`. Keep an offline copy of the PEM: licence keys sold are
       # verified with it.
       - key: JOOBQUI_AUTH_SIGNING_KEY_FILE
         value: /etc/secrets/authly_signing_key.pem
       - key: JOOBQUI_AUTH_PUBLIC_KEYS_FILE
         value: /etc/secrets/authly_public_keys.json
+      # The JoobQ Pro signing key (Ed25519, PKCS#8 PEM), a Secret File too: every licensed server gets its Pro key signed
+      # with it at each check-in. Its public half is compiled into the self-hosted image and joobq-pro under this id.
+      # Without the file the portal starts, issues no Pro key and says so in its log.
+      - key: JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE
+        value: /etc/secrets/pro_signing_key.pem
+      - key: JOOBQ_PRO_LICENSE_SIGNING_KID
+        value: joobq-pro-prod-1
       # Seals second-factor and channel secrets (`openssl rand -hex 32`). Back it up; changing it makes them unreadable.
       - key: JOOBQUI_SECRETS_KEY
         sync: false

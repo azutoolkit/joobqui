@@ -200,11 +200,12 @@ module JoobQUI::Licensing
   # (`JOOBQ_PRO_PUBLIC_KEYS`, JSON `{kid => base64url}`) is read only where `TrustedKeys::OVERRIDE_ALLOWED` (not by a
   # release build).
   #
-  # NOTE: `joobq-pro-2026-11` is the THROWAWAY dev/CI key (joobq-pro#22). Before go-live a real Ed25519 keypair is
-  # generated; its public half replaces this and its private half becomes the portal's `JOOBQ_PRO_LICENSE_SIGNING_KEY`.
+  # `joobq-pro-prod-1` is the portal's Pro signing key: its private half is the portal's
+  # `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE`. The development key that stood here before (`joobq-pro-2026-11`) is gone from
+  # both lists: its private half is held outside the portal, so anything it signed must not be accepted.
   module ProTrustedKeys
     BAKED = {
-      "joobq-pro-2026-11" => "rUsuZUC5D1FqD7dwSzyBnALtM_xSa7_MneCSGHIXK7c",
+      "joobq-pro-prod-1" => "wwPv2GLqAz1lMG0NOPggbxNERkKVifWBB8kWrm0Cxxw",
     }
 
     MAX_KEYS = 16
@@ -241,11 +242,11 @@ module JoobQUI::Licensing
 
   # Loads the portal's Ed25519 Pro signing key (raw 32-byte seed) with its kid.
   #   - `JOOBQ_PRO_LICENSE_SIGNING_KEY` / `_FILE` — PKCS#8 PEM private key.
-  #   - `JOOBQ_PRO_LICENSE_SIGNING_KID`          — the kid naming its public half (default `joobq-pro-2026-11`).
+  #   - `JOOBQ_PRO_LICENSE_SIGNING_KID`          — the kid naming its public half (default `joobq-pro-prod-1`).
   # Fails closed: when the key is absent, `resolve` returns nil, so the issuer mints nothing. `require!` raises in
   # production, so a misconfigured portal refuses to mint rather than minting an unsigned/forged token.
   module ProSigningKey
-    DEFAULT_KID = "joobq-pro-2026-11"
+    DEFAULT_KID = "joobq-pro-prod-1"
 
     record Key, seed : Bytes, kid : String
 

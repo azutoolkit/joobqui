@@ -27,7 +27,7 @@ CI since.
 3. Check the two repository secrets CI needs: `azutoolkit/joobqui` > **Settings** > **Secrets and variables** >
    **Actions**:
    - `JOOBQ_PRO_TOKEN`: a fine-grained token that can read `azutoolkit/joobq-pro` (Contents: read-only).
-   - `JOOBQ_PRO_LICENSE`: a Pro key for the workflow scenarios. This one changes in step 3; leave it for now.
+   - `JOOBQ_PRO_LICENSE` is no longer needed: CI makes a Pro key of its own for each run.
 4. Open **Actions**, pick the latest **CI** run on `master` and choose **Re-run all jobs**.
 
 **Check:** the run lasts minutes, not seconds, and its jobs show logs. A red job with logs is progress: send me the
@@ -35,56 +35,34 @@ failing job and I fix it.
 
 ---
 
-## 2. Licence signing key (public half)
+## 2. Licence signing key: done in code, one switch left on Render
 
-A release image verifies licences only against a key compiled into it. Today none is compiled in, so no customer
-server could be licensed. The image build now refuses to finish until one is there.
+The public half of the new key (`identity-v2`, RSA 3072 bits) is compiled into the self-hosted server
+(`src/services/licensing/trusted_keys.cr`), and `render.yaml` names `identity-v2` as the id the portal signs with. The
+key it replaces (`identity-v1`) is trusted nowhere any more.
 
-The key pair is the portal's identity key (`identity-v1`). If you already made it for Render, skip to step 3 of this
-section.
+What is left is the switch on Render, in step 4.1: replace the two key files there. The portal needs the new files
+and the new id together. Whichever arrives first (the files, or the merge that sets `identity-v2`), the deploy in
+between fails to start and Render keeps the previous version running; the portal comes up on the new key once both
+are in place.
 
-1. On a trusted machine, in a checkout of the repository:
+Consequences of the switch: everyone signed in to the portal is signed out, and a server connected under the old key
+must be connected again.
 
-   ```bash
-   python3 scripts/init-authly-signing.py --directory secrets/authly-app --key-id identity-v1
-   ```
-
-   It writes `signing_key.pem` (private), `public_key.pem` and `public_keys.json` in `secrets/authly-app/`, and never
-   overwrites an existing key.
-2. Back up `signing_key.pem` outside Render and outside the repository. **Losing it invalidates every licence ever
-   sold; it cannot be replaced without re-issuing all of them.**
-3. Send me the contents of `public_key.pem` (it starts with `-----BEGIN PUBLIC KEY-----`). It is safe to share.
-4. **(Claude)** I compile it into `src/services/licensing/trusted_keys.cr` under the id `identity-v1`.
-
-**Check:** after my change, `docker run --rm <image> ./joobqui version` prints `"license_keys":"compiled"`.
+**Check:** `docker run --rm <image> ./joobqui version` prints `"license_keys":"compiled"`.
 
 ---
 
-## 3. JoobQ Pro signing key
+## 3. JoobQ Pro signing key: done in code, one upload left on Render
 
-The Pro key compiled in today is a throwaway development key, and the portal has no key to sign Pro keys with. Paying
-customers would get Core only.
+The public half of the new key (`joobq-pro-prod-1`) is compiled in here (`src/services/licensing/pro_token.cr`) and in
+`azutoolkit/joobq-pro`; the development key (`joobq-pro-2026-11`) is gone from both. `render.yaml` points the portal
+at `/etc/secrets/pro_signing_key.pem` under that id.
 
-1. On a trusted machine, generate the key pair:
-
-   ```bash
-   openssl genpkey -algorithm ed25519 -out pro_signing_key.pem
-   ```
-
-2. Print its public value (43 characters, letters, digits, `-` and `_`):
-
-   ```bash
-   openssl pkey -in pro_signing_key.pem -pubout -outform DER | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=\n'
-   ```
-
-3. Choose an id for the key that is **not** `joobq-pro-2026-11` (that id belongs to the throwaway key), for example
-   `joobq-pro-prod-1`.
-4. Back up `pro_signing_key.pem` outside Render and outside the repository.
-5. Send me the id and the public value from step 2. Both are safe to share.
-6. **(Claude)** I replace the throwaway key with yours here (`src/services/licensing/pro_token.cr`) and in
-   `azutoolkit/joobq-pro`, release joobq-pro, update this repository to that release, and switch CI's workflow
-   scenarios to a key of their own.
-7. Keep the file for step 4, where it goes onto Render.
+1. Upload `secrets/pro_signing_key.pem` to Render as a Secret File named `pro_signing_key.pem` (step 4.1).
+2. Release joobq-pro: merge its branch `claude/eager-keller-lj1jnz` to `master` (its CI tags 0.4.3). Until then this
+   repository pins joobq-pro by commit in `shard.yml`; afterwards that line goes back to `version: "~> 0.4.3"`.
+3. The repository secret `JOOBQ_PRO_LICENSE` is no longer used: CI makes a key of its own for each run. Delete it.
 
 **Check:** after step 4, the portal's **Deployments & licensing** page shows the Pro entitlement as **Active** for a
 licensed organization, and a connected server answers `"pro": true` under `features` at `/api/v1/capabilities`.
@@ -100,11 +78,10 @@ background is in `OPERATIONS.md`, "Deploying to Render".
 
 | What | Where | Value |
 |---|---|---|
-| `authly_signing_key.pem` | Secret Files | `signing_key.pem` from step 2 |
-| `authly_public_keys.json` | Secret Files | `public_keys.json` from step 2 |
-| `pro_signing_key.pem` | Secret Files | The file from step 3 |
-| `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE` | Environment | `/etc/secrets/pro_signing_key.pem` |
-| `JOOBQ_PRO_LICENSE_SIGNING_KID` | Environment | The id you chose in step 3 |
+| `authly_signing_key.pem` | Secret Files | `secrets/authly-v2/signing_key.pem` (replaces the old file) |
+| `authly_public_keys.json` | Secret Files | `secrets/authly-v2/public_keys.json` (replaces the old file) |
+| `pro_signing_key.pem` | Secret Files | `secrets/pro_signing_key.pem` |
+| `JOOBQUI_AUTH_KEY_ID` | Environment | `identity-v2`, only if you set it by hand: `render.yaml` sets it on merge |
 | `JOOBQUI_SECRETS_KEY` | Environment | `openssl rand -hex 32` |
 | `JOOBQUI_ENCRYPTION_KEYS` | Environment | `echo "primary:$(openssl rand -base64 32)"` |
 | `GITHUB_TOKEN` | Environment | A token that can read `azutoolkit/joobq-pro` (for the build) |

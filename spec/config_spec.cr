@@ -80,13 +80,13 @@ describe "session settings" do
     JoobQUI.boot_problems(ready, true).should eq({[] of String, [] of String})
   end
 
-  it "warns (never refuses) when no licence verification keys are configured in production" do
+  it "has a licence verification key in production without any setting, and refuses a broken override" do
     base = {"CRYSTAL_ENV" => "production", "JOOBQUI_SDK_TOKEN" => "ab" * 20, "SMTP_HOST" => "smtp.example.org",
             "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org", "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP"}
-    refusals, warnings = JoobQUI.boot_problems(base, false)
-    refusals.should be_empty
-    warnings.join.should contain("no licence verification key compiled in")
-    # With a key ring supplied, the warning goes away.
+    # The portal's key is compiled in (`TrustedKeys::BAKED`), so nothing is missing and nothing is warned about. (With
+    # no key compiled in, this is where "no licence verification key compiled in" would be warned, never refused.)
+    JoobQUI.boot_problems(base, false).should eq({[] of String, [] of String})
+    # A key ring supplied in a development build is as good.
     JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_PUBLIC_KEYS" => LICENSE_PUBLIC_KEYS_JSON}), false).should eq({[] of String, [] of String})
     # A broken trust root refuses rather than silently running unlicensed.
     refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_PUBLIC_KEYS" => "{not valid json"}), false)

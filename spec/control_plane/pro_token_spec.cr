@@ -109,7 +109,7 @@ describe JoobQUI::Licensing::ProToken do
   end
 
   it "exposes the embedded joobq-pro verification key by kid" do
-    JoobQUI::Licensing::ProTrustedKeys.resolve.has_key?("joobq-pro-2026-11").should be_true
+    JoobQUI::Licensing::ProTrustedKeys.resolve.has_key?("joobq-pro-prod-1").should be_true
   end
 end
 

@@ -17,12 +17,16 @@ module JoobQUI::Licensing
   module TrustedKeys
     # Compiled-in licence-verification public keys, keyed by `kid`.
     #
-    # TODO(go-live): embed the production licence public key here before the first release image, e.g.
-    #   BAKED = {"<prod-kid>" => "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}
-    # The matching RSA private key stays in the control plane (`JOOBQUI_AUTH_SIGNING_KEY`, `JOOBQUI_AUTH_KEY_ID`); only
-    # the public half is ever baked here. Until it is, a release build trusts no key and its licensed gate fails closed
-    # (see `boot_problems`).
-    BAKED = {} of String => String
+    # `identity-v2` is the public half of the portal's identity key: the key `app.joobq.io` signs licences with
+    # (`JOOBQUI_AUTH_KEY_ID` in render.yaml, `spec/licensing_hardening_spec.cr` keeps the two in step). The private half
+    # stays on the portal (`JOOBQUI_AUTH_SIGNING_KEY_FILE`); only public keys belong here.
+    #
+    # To rotate: add the new key here beside the old one and ship an image, switch the portal to the new id, and remove
+    # the old entry once no licence signed with it can still be valid. A release build with no entry here can verify no
+    # licence at all, and its image cannot be built (`joobqui-selfhosted version` then says `"license_keys":"none"`).
+    BAKED = {
+      "identity-v2" => "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAo78OUQTG7Ztl4kv3KstY\nhtSBnY5SAlmh0KKZlGd2z3cuquYq1MZYIypfzOzO8mmMtRzri8imbt6bqly/wOjK\nhxF8eWZBbBWMFqdVA1ATp+AOl+7i77C+uFptxUVBZWMjXsDWTjVMWsPqARq0Xkkh\n+FC06E6UTQ3xhujjtIsGVm1SfV0NgOuNjsD8pt0CNdmKgKe2AASrtajeXfb8nnkh\noVWwb952eAkIsCqYAx2SUdb0aKFLufB/5zAX/Pl8XBCNX0gQekdbYShoE7j60e+w\n+KMzshQ7X2pHsd6gNpS6cKf1hhuUaH55G4dj+XK+KsjDHY5x0VUIf2Ghycqze4Vj\nxIE/NitFp1udlAV8bumwvYcRWXhUdI/SRh0CaG8gEGZ4irY27q/zEKaHI7RmDmBJ\nKN7bSQNl5hyEzxn+pbpgwhcF6K9hotQ8MfIFz1S/u/W1ykPLqQC5GFC5MicwrQF/\nAP1KadKHauOajY+oYFUxqo8CdArT6fSHrdeZ7VJjN+Y1AgMBAAE=\n-----END PUBLIC KEY-----\n",
+    }
 
     MAX_KEYS = 16
 

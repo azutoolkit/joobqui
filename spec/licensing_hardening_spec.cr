@@ -230,4 +230,25 @@ describe "Self-hosted licence hardening" do
     pro.has_key?("forged-kid").should be_false
     LH::L::ProTrustedKeys.ignored_override?({"JOOBQ_PRO_PUBLIC_KEYS" => forged}, override_allowed: false).should be_true
   end
+
+  it "has the portal's licence key compiled in, under the id the portal signs with" do
+    baked = LH::L::TrustedKeys::BAKED
+    baked.should_not be_empty
+    LH::L::TrustedKeys.validate!(baked) # an id, an RSA public key, 2048 bits or more
+    # The id is the portal's JOOBQUI_AUTH_KEY_ID: a licence signed under another id finds no key here.
+    blueprint = File.read(File.join(__DIR__, "..", "render.yaml"))
+    portal_id = blueprint.match(/- key: JOOBQUI_AUTH_KEY_ID\s+value: (\S+)/).not_nil![1]
+    baked.has_key?(portal_id).should be_true
+    LH::L::TrustedKeys.resolve({} of String => String, override_allowed: false).should eq(baked)
+  end
+
+  it "has the portal's Pro signing key compiled in, and not the development key" do
+    blueprint = File.read(File.join(__DIR__, "..", "render.yaml"))
+    portal_id = blueprint.match(/- key: JOOBQ_PRO_LICENSE_SIGNING_KID\s+value: (\S+)/).not_nil![1]
+    LH::L::ProTrustedKeys::BAKED.has_key?(portal_id).should be_true
+    LH::L::ProSigningKey::DEFAULT_KID.should eq(portal_id)
+    LH::L::ProTrustedKeys::BAKED.has_key?("joobq-pro-2026-11").should be_false
+    # joobq-pro verifies the same keys itself: the two lists must agree, or a key the portal signs is refused there.
+    JoobQPro::Licensing::PUBLIC_KEYS.should eq(LH::L::ProTrustedKeys::BAKED)
+  end
 end
