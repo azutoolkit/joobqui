@@ -15,6 +15,36 @@ flowchart LR
 
 <p class="diagram-caption">Workers and producers talk only to the server. Nothing connects to a worker.</p>
 
+## Queue workers and workflow workers
+
+A worker does one or both of two kinds of work, depending on what it registers. They behave differently when
+something fails, so know which you are running.
+
+| | Queue worker | Workflow worker <Badge type="warning" text="Pro" /> |
+|---|---|---|
+| Registers | Jobs | Workflows (their blueprints and step handlers) |
+| Runs | A job: one handler, start to finish | One **step** of a workflow run at a time |
+| Who decides what comes next | Nobody: a job is done when its handler returns | The workflow engine inside the server: the next step, a retry, a wait, a compensation |
+| Listens on | The queues of its jobs | The task queue of its workflows (`workflows` unless the blueprint names another) |
+| Where the state is | The job itself, in its queue | The run's history, kept by the server. A worker holds none of it |
+| A failure | Retried with backoff while the job has retries left (3 by default), then a dead letter | Retried only if the step declares retries. When a step fails for good, the compensations of the completed steps run, newest first, and the run ends `failed` |
+| The worker dies in the middle | The job runs again, with one retry used | The step runs again only if it declares retries. Finished steps are never run again |
+| No worker is alive | Jobs wait in their queue | Runs wait at their current step, until a step's or the run's timeout |
+| Needs | Nothing beyond the SDK token | A JoobQ Pro key on the server: without one, registering a workflow answers `402 pro_required` |
+| Watch it on | **Queues**, **Jobs**, **Dead letters** | **Workflows** |
+
+Both are the same program and the same deployment: a worker that registers jobs is a queue worker, one that registers
+workflows is a workflow worker, and one that registers both is both. They share its `concurrency`.
+
+**Run them as separate processes when their needs differ.** Typical reasons:
+
+- A backlog of bulk jobs should not take the slots that workflow steps wait for.
+- They scale on different signals: queue size for jobs, steps waiting for workflows.
+- You want to pause or cap one without the other. Pause, concurrency and throttle apply per queue, and a task queue is
+  a queue: give workflows a task queue of their own name.
+
+How to write each is in [Jobs](/develop/jobs) and [Durable workflows](/develop/workflows/).
+
 ## Find your page
 
 <CardGrid>

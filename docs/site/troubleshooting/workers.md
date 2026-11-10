@@ -19,6 +19,18 @@ A worker that does not show up, work that is not picked up, and calls the server
 A worker retries quietly while the server cannot be reached (250 ms, doubling up to 5 seconds), so a wrong address
 shows as a worker that runs but never registers.
 
+## Is it a job or a workflow step?
+
+The same symptom has different causes for the two kinds of work a worker does
+([Queue workers and workflow workers](/workers/#queue-workers-and-workflow-workers)):
+
+| You see | Queue worker (jobs) | Workflow worker (steps) |
+|---|---|---|
+| Work is not picked up | No worker serves the job's queue, or the queue is paused, capped or throttled | No worker serves the blueprint's task queue, or the server has no Pro key |
+| Work failed | Look at the **Dead letters** page | Look at the run on the **Workflows** page: the failed step and its error are in its history |
+| Work ran twice | At-least-once delivery after a lost lease | The same, for one step. Finished steps are not repeated |
+| Work did not run again after a crash | The job had no retries left | The step declares no retries |
+
 ## 503 sdk_token_not_configured, 401 sdk_token_required
 
 The server has no SDK token (`503`), or the worker sends no token or a different one (`401`). Save one on the console's

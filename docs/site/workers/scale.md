@@ -27,6 +27,21 @@ Take them in that order. Any number of workers may serve the same queue; the ser
 - A worker blocked for longer than the lease loses its tasks (`LeaseExpired`). For CPU-heavy handlers in a language
   with one interpreter thread, prefer more processes with a lower `concurrency`.
 
+## Queue workers and workflow workers scale differently
+
+| | Queue worker | Workflow worker |
+|---|---|---|
+| Add workers when | `joobqui_queue_size` of its queues grows | Runs stay at a step for longer than the step takes, or steps time out waiting for a worker (`schedule_to_start_ms`) |
+| One unit of work | A whole job | One step. A run of ten steps is ten tasks, possibly on ten different workers |
+| What limits a single run | The job's handler | The slowest step, and how long each step waits for a free slot |
+| `prefetch` | Helps short jobs | Keep it low for long steps: a prefetched step waits in one worker while another may be idle |
+
+Steps of one run that are declared parallel run at the same time only if enough slots are free on the task queue, so
+size a workflow worker for the widest parallel group you expect, times the runs in flight.
+
+A worker that does both shares one `concurrency` between jobs and steps. Split them into two deployments when one kind
+starves the other: see [Queue workers and workflow workers](./index.md#queue-workers-and-workflow-workers).
+
 ## Cap it
 
 These are set on the server and apply to every worker, whatever its language: see

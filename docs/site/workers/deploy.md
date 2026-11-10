@@ -28,6 +28,10 @@ language:
 
 How to reference the SDK, and what a worker does on the wire, is in [SDKs: install and connect](/develop/).
 
+A worker that registers jobs is a **queue worker**; one that registers workflows is a **workflow worker** and needs a
+JoobQ Pro key on the server. One program can be both: see
+[Queue workers and workflow workers](./index.md#queue-workers-and-workflow-workers).
+
 ## 3. Run it as a service
 
 Package it like any other long-running process of yours. Three rules:
@@ -58,6 +62,8 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile
    ```
 
 3. Enqueue a job of a type the worker registered, and watch it complete on the **Jobs** page.
+
+4. For a workflow worker: start a run of one of its workflows and watch it complete on the **Workflows** page.
 
 If it does not: [Worker troubleshooting](/troubleshooting/workers).
 

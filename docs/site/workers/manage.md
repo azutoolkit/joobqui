@@ -15,6 +15,20 @@ Replace workers a few at a time; the others keep serving the queues.
 A task that needs longer than the drain is cut off and run again. Keep tasks short, or raise `drain_timeout` and the
 stop timeout together.
 
+## Deploying a queue worker and a workflow worker
+
+The steps above are the same for both. What differs is what a deploy can break:
+
+| | Queue worker | Workflow worker |
+|---|---|---|
+| New code takes effect | At the next job | For runs started after the new blueprint is registered. Runs in flight keep the blueprint they started with |
+| Old and new side by side | Safe if both can read the jobs already queued | Safe for the blueprint. Keep the handlers of steps that runs in flight still need |
+| A task cut off by a kill | Runs again, one retry used | Runs again only if the step declares retries |
+| Stopping every worker | Jobs wait | Runs wait at their step, and can time out |
+
+So for a workflow worker: declare retries on steps, and do not remove or rename a step's handler while runs that use
+it are open.
+
 ## Changing workflow code
 
 Runs in flight outlive a deploy. A run keeps the blueprint it started with: a worker that registers a changed
