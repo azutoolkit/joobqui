@@ -1,40 +1,66 @@
 #!/usr/bin/env bash
-# Proves that the header named by JOOBQUI_CLIENT_IP_HEADER on the portal is the caller's real address and cannot be
-# forged by the caller. Run it from any machine after setting the variable; it needs curl only.
+# Proves that the header named by JOOBQUI_CLIENT_IP_HEADER on the portal is the caller's real address: a caller cannot
+# forge it, and the proxy does send it. Run it from any machine after setting the variable; it needs curl only.
 #
 #   script/probe-client-address [https://app.joobq.io] [Header-Name]
 #
-# It asks the portal 12 times in a row to connect a server (POST /v1/licensing/device/authorize, limited to 10 a
-# minute per caller address when that address is trusted), each time with a different forged address in the header
-# and in X-Forwarded-For.
+# Check 1, forgery: one request to connect a server (POST /v1/licensing/device/authorize) carrying a forged value in
+#   the header. PASS when the edge refuses it (403, not the portal's JSON answer) or the portal never sees it.
+# Check 2, presence: twelve ordinary requests, each with a different forged X-Forwarded-For (the header the portal
+#   must NOT read). The route allows 10 a minute per caller, and only when the caller's address is trusted. PASS when
+#   a 429 arrives; twelve 200s mean the proxy does not send the header (or the portal reads X-Forwarded-For).
 #
-#   PASS: a 429 arrives. The proxy overwrote the forged values, so every request counted as one caller.
-#   FAIL: twelve 200s. Either a caller can forge the header (each request counted as a new caller) or the proxy does
-#         not send it at all (the portal then applies no per-caller limit). Unset the variable or name another header.
-#
-# The requests it makes leave up to 10 pending connection requests, which expire by themselves in a few minutes.
+# Check 2 leaves up to 10 pending connection requests, which expire by themselves in a few minutes.
 set -euo pipefail
 
 portal="${1:-https://app.joobq.io}"
 header="${2:-CF-Connecting-IP}"
-limited=0
+body_file="$(mktemp)"
+trap 'rm -f "$body_file"' EXIT
 
+ask() { # ask <extra header>...; prints the status, leaves the body in $body_file
+  local args=()
+  for extra in "$@"; do args+=(-H "$extra"); done
+  curl -sS -o "$body_file" -w '%{http_code}' -m 20 -X POST "$portal/v1/licensing/device/authorize" \
+    -H 'Content-Type: application/json' "${args[@]}" \
+    -d '{"origin":"https://probe.example.com","name":"client-address-probe","software_version":"probe"}'
+}
+
+stop() {
+  echo "$1" >&2
+  echo "response body:" >&2
+  head -c 600 "$body_file" >&2
+  echo >&2
+  exit 2
+}
+
+echo "check 1: a forged $header"
+status="$(ask "$header: 198.51.100.1")"
+if [ "$status" = 403 ] && ! grep -q '"error"' "$body_file"; then
+  echo "  403 from the edge: PASS, a caller cannot send $header"
+elif [ "$status" = 200 ] || [ "$status" = 429 ]; then
+  echo "  $status from the portal: FAIL, a forged $header reaches the portal" >&2
+  echo "  (if check 2 passes with 12 more forged values the proxy overwrites it; as it stands, do not trust it)" >&2
+  exit 1
+else
+  stop "  unexpected status $status: the probe proves nothing, fix that first"
+fi
+
+echo "check 2: twelve ordinary requests"
+limited=0
 for i in $(seq 1 12); do
-  forged="198.51.100.$i"
-  status="$(curl -sS -o /dev/null -w '%{http_code}' -m 20 -X POST "$portal/v1/licensing/device/authorize" \
-    -H 'Content-Type: application/json' -H "$header: $forged" -H "X-Forwarded-For: $forged" \
-    -d '{"origin":"https://probe.example.com","name":"client-address-probe","software_version":"probe"}')"
-  echo "request $i as $forged: $status"
+  status="$(ask "X-Forwarded-For: 198.51.100.$i")"
+  echo "  request $i: $status"
   case "$status" in
     429) limited=1 ;;
     200) ;;
-    *) echo "unexpected status $status: the probe proves nothing, fix that first" >&2; exit 2 ;;
+    *) stop "  unexpected status $status: the probe proves nothing, fix that first" ;;
   esac
 done
 
 if [ "$limited" = 1 ]; then
-  echo "PASS: $header is set by the proxy and a caller cannot forge it"
+  echo "PASS: the proxy sends $header, a caller cannot forge it, and X-Forwarded-For is not what the portal reads"
 else
-  echo "FAIL: no request was limited; $header is forgeable or absent" >&2
+  echo "FAIL: no request was limited; the proxy does not send $header to the portal" >&2
   exit 1
 fi
