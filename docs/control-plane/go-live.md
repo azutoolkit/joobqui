@@ -35,31 +35,32 @@ failing job and I fix it.
 
 ---
 
-## 2. Licence signing key: done in code, one switch left on Render
+## 2. Licence signing key: done
 
 The public half of the new key (`identity-v2`, RSA 3072 bits) is compiled into the self-hosted server
 (`src/services/licensing/trusted_keys.cr`), and `render.yaml` names `identity-v2` as the id the portal signs with. The
 key it replaces (`identity-v1`) is trusted nowhere any more.
 
-What is left is the switch on Render, in step 4.1: replace the two key files there. The portal needs the new files
-and the new id together. Whichever arrives first (the files, or the merge that sets `identity-v2`), the deploy in
-between fails to start and Render keeps the previous version running; the portal comes up on the new key once both
-are in place.
+This is merged to `master` (`0f60dc3`) and the portal on Render runs on the new key: `JOOBQUI_AUTH_KEY_ID` is
+`identity-v2` and `joobqui-control-plane doctor` reports `"identity":"configured"`. Issue 57 is closed.
 
-Consequences of the switch: everyone signed in to the portal is signed out, and a server connected under the old key
-must be connected again.
+Consequences of the switch: everyone signed in to the portal was signed out, and a server connected under the old key
+must be connected again. Back up `secrets/authly-v2/signing_key.pem` outside Render and the repository.
 
 **Check:** `docker run --rm <image> ./joobqui version` prints `"license_keys":"compiled"`.
 
 ---
 
-## 3. JoobQ Pro signing key: done in code, one upload left on Render
+## 3. JoobQ Pro signing key: merged, three follow-ups
 
 The public half of the new key (`joobq-pro-prod-1`) is compiled in here (`src/services/licensing/pro_token.cr`) and in
 `azutoolkit/joobq-pro`; the development key (`joobq-pro-2026-11`) is gone from both. `render.yaml` points the portal
-at `/etc/secrets/pro_signing_key.pem` under that id.
+at `/etc/secrets/pro_signing_key.pem` under that id. This is merged to `master` (`0f60dc3`) and issue 58 is closed;
+what is left:
 
-1. Upload `secrets/pro_signing_key.pem` to Render as a Secret File named `pro_signing_key.pem` (step 4.1).
+1. Upload `secrets/pro_signing_key.pem` to Render as a Secret File named `pro_signing_key.pem` (step 4.1), if not
+   done yet, and confirm after a deploy that the portal's log does not say that Pro tokens will not be issued
+   (`doctor` does not check this file).
 2. Release joobq-pro: merge its branch `claude/eager-keller-lj1jnz` to `master` (its CI tags 0.4.3). Until then this
    repository pins joobq-pro by commit in `shard.yml`; afterwards that line goes back to `version: "~> 0.4.3"`.
 3. The repository secret `JOOBQ_PRO_LICENSE` is no longer used: CI makes a key of its own for each run. Delete it.
@@ -144,10 +145,11 @@ prints `"identity":"configured"`, `"billing":"live"` and `"signup":"open"`. Then
 
 ## 5. Publish the image
 
-Needs steps 1, 2 and 3 done and the branch merged to `master`.
+Needs step 1 done. The branch is merged to `master` (`0f60dc3`).
 
-1. Tell me to merge. The push to `master` runs CI; its last job builds the self-hosted image and pushes
-   `ghcr.io/azutoolkit/joobqui-selfhosted` as `:latest`, `:master` and `:sha-<commit>`.
+1. Re-run CI on `master` (step 1). Its last job builds the self-hosted image and pushes
+   `ghcr.io/azutoolkit/joobqui-selfhosted` as `:latest`, `:master` and `:sha-<commit>`. The image build has not run
+   anywhere yet: send me the job if it fails.
 2. Make the package public (a new package starts private): GitHub > `azutoolkit` > **Packages** >
    `joobqui-selfhosted` > **Package settings** > **Change visibility** > **Public**.
 3. Tag the release, which publishes `:v0.1.0`:
