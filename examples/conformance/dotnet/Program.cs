@@ -1,6 +1,7 @@
 // .NET conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -189,6 +190,32 @@ namespace Conformance
                     });
                 }),
                 // #endregion rate-limit
+                JobDefinition<App>.Define("conf.batchmember", Queue, 0, (p, ctx) =>
+                {
+                    if (p?["fail"]?.GetValue<bool>() == true) throw new InvalidOperationException("batch member failed on purpose");
+                    return Task.FromResult<object?>(new Dictionary<string, object?> { ["n"] = Num(p?["n"]) });
+                }),
+                // #region batch
+                JobDefinition<App>.Define("conf.produce_batch", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var members = new[] { 1, 2, 3 }.Select(n =>
+                        new BatchJob(Queue, "conf.batchmember", new { probe, n, fail = n == 3 }, MaxRetries: 0)).ToList();
+                    var done = new BatchJob(Queue, "conf.batchdone", new { probe });
+                    var res = await ctx.CreateBatchAsync(members, onComplete: done, onFailure: done, description: "conformance " + probe);
+                    return await Report(ctx, "produce_batch", p, new() { ["batch_id"] = res.BatchId, ["total"] = res.Total });
+                }),
+                JobDefinition<App>.Define("conf.batchdone", Queue, 3, async (p, ctx) =>
+                {
+                    var batch = p!["batch"]!; // {id, kind, total, succeeded, failed}
+                    var status = await ctx.GetBatchAsync(batch["id"]!.GetValue<string>());
+                    return await Report(ctx, "batchdone", p, new()
+                    {
+                        ["kind"] = batch["kind"]?.GetValue<string>(), ["total"] = Num(batch["total"]), ["succeeded"] = Num(batch["succeeded"]),
+                        ["failed"] = Num(batch["failed"]), ["status"] = status.Status,
+                    });
+                }),
+                // #endregion batch
                 // #region client-reads
                 JobDefinition<App>.Define("conf.wfclient", Queue, 3, async (p, ctx) =>
                 {

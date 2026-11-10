@@ -73,6 +73,36 @@ module JoobQUI::Api::Endpoints::Sdk
     validate period_ms, gte: 1_i64, lte: 86_400_000_i64, message: "period_ms must be between 1 and 86400000 (24h)"
   end
 
+  # `POST /sdk/batches`: a Pro batch, created, filled and sealed in one call. `jobs` are its members (1 to 1000, each what
+  # `POST /sdk/jobs` takes, without a `unique_key`); each `on_*` is a callback job, enqueued once when the batch reaches
+  # that point, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload.
+  struct CreateBatchRequest
+    include Contract
+
+    getter description : String? = nil
+    @[URI::Params::Field(ignore: true)]
+    getter jobs : Array(EnqueueJobRequest) = [] of EnqueueJobRequest
+    @[URI::Params::Field(ignore: true)]
+    getter on_complete : EnqueueJobRequest? = nil
+    @[URI::Params::Field(ignore: true)]
+    getter on_success : EnqueueJobRequest? = nil
+    @[URI::Params::Field(ignore: true)]
+    getter on_failure : EnqueueJobRequest? = nil
+
+    def initialize(@jobs = [] of EnqueueJobRequest, @description = nil, @on_complete = nil, @on_success = nil,
+                   @on_failure = nil)
+    end
+
+    # The callbacks by kind, in the order they fire when several are due at once.
+    def callbacks : Array(Tuple(String, EnqueueJobRequest))
+      list = [] of Tuple(String, EnqueueJobRequest)
+      on_failure.try { |cb| list << {"on_failure", cb} }
+      on_success.try { |cb| list << {"on_success", cb} }
+      on_complete.try { |cb| list << {"on_complete", cb} }
+      list
+    end
+  end
+
   # `POST /sdk/schedules`: a code-declared cron/recurring job or workflow schedule, registered idempotently by name.
   struct RegisterScheduleRequest
     include Contract

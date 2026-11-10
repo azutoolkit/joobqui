@@ -161,6 +161,33 @@ def reenqueue_unique_job(payload, ctx):
     report(ctx, "reenqueue_unique", payload)
 
 
+@job("conf.batchmember", queue=QUEUE)
+def batchmember_job(payload, ctx):
+    if payload.get("fail"):
+        raise RuntimeError("batch member failed on purpose")
+    return {"n": payload.get("n")}
+
+
+# region batch
+@job("conf.produce_batch", queue=QUEUE)
+def produce_batch_job(payload, ctx):
+    probe = payload["probe"]
+    members = [{"queue": QUEUE, "job_type": "conf.batchmember", "payload": {"probe": probe, "n": n, "fail": n == 3},
+                "max_retries": 0} for n in (1, 2, 3)]
+    done = {"queue": QUEUE, "job_type": "conf.batchdone", "payload": {"probe": probe}}
+    res = ctx.create_batch(members, on_complete=done, on_failure=done, description="conformance " + probe)
+    report(ctx, "produce_batch", payload, batch_id=res["batch_id"], total=res["total"])
+
+
+@job("conf.batchdone", queue=QUEUE)
+def batchdone_job(payload, ctx):
+    batch = payload["batch"]  # {id, kind, total, succeeded, failed}
+    status = ctx.get_batch(batch["id"])["status"]
+    report(ctx, "batchdone", payload, kind=batch["kind"], total=batch["total"], succeeded=batch["succeeded"],
+           failed=batch["failed"], status=status)
+# endregion batch
+
+
 # region schedule
 @job("conf.register_sched", queue=QUEUE)
 def register_sched_job(payload, ctx):
@@ -478,7 +505,8 @@ def main():
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
               produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
-              uniqueslow_job, produce_unique_job, reenqueue_unique_job, wfclient_job, wfupdate_job, mw_job, mw_skip_job):
+              uniqueslow_job, produce_unique_job, reenqueue_unique_job, batchmember_job, produce_batch_job,
+              batchdone_job, wfclient_job, wfupdate_job, mw_job, mw_skip_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

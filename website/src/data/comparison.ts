@@ -75,10 +75,10 @@ export const comparison: ComparisonGroup[] = [
       // joobq src/joobq/middlewares/timeout.cr: a job past `expires` is dead-lettered before it runs.
       { feature: 'Job expiry', oss: true, pro: true, console: false },
       // joobqui sdk_gateway.cr: POST /sdk/jobs/batch (Core, 1 to 500 jobs), unique `while_locked` Core, the two release
-      // modes and POST /sdk/rate-limit answer 402 pro_required without a Pro key. joobq-pro: Batch (callbacks), UniqueJobs,
-      // RateLimiter, Timeout.
+      // modes, POST /sdk/rate-limit and POST /sdk/batches (callbacks as jobs) answer 402 pro_required without a Pro key.
+      // joobq-pro: Batch (callbacks), UniqueJobs, RateLimiter, Timeout.
       { feature: 'Batch enqueue', oss: false, pro: false, console: 'SDK `enqueue_many`, 1 to 500 jobs' },
-      { feature: 'Batches with completion callbacks', oss: false, pro: { text: 'Crystal only', partial: true }, console: false },
+      { feature: 'Batches with completion callbacks', oss: false, pro: true, console: 'SDK `create_batch`, callbacks run as jobs' },
       { feature: 'Unique jobs', oss: false, pro: true, console: 'SDKs: `while_locked`; the release modes need Pro' },
       { feature: 'Rate limiting (per key, across processes)', oss: false, pro: true, console: { text: 'SDK `rate_limit`', note: 1 } },
       { feature: 'Run timeouts', oss: false, pro: true, console: false },

@@ -2473,6 +2473,76 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkBatchCreated": {
+        "properties": {
+          "batch_id": {
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkJobEnqueued"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch_id",
+          "total",
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkBatchStatus": {
+        "properties": {
+          "batch_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "failed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "finished_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "succeeded": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch_id",
+          "status",
+          "total",
+          "pending",
+          "succeeded",
+          "failed",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.SdkBlueprintRegistered": {
         "properties": {
           "blueprint_hash": {
@@ -6411,6 +6481,140 @@
           "Schedules"
         ],
         "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/batches": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.CreateBatchEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "description": {
+                    "type": "string"
+                  },
+                  "jobs": {
+                    "items": {
+                      "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest"
+                    },
+                    "type": "array"
+                  },
+                  "on_complete": {
+                    "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest"
+                  },
+                  "on_failure": {
+                    "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest"
+                  },
+                  "on_success": {
+                    "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkBatchCreated"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Create a Pro batch of jobs with completion callbacks, filled and sealed in one call (Pro)",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/batches/{id}": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.BatchStatusEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkBatchStatus"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer"
+            ]
+          }
+        ],
+        "summary": "Read a Pro batch's progress: pending, succeeded and failed members (Pro)",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "viewer"
       }
     },
     "/api/v1/sdk/blueprints": {

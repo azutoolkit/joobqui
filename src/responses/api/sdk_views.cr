@@ -29,6 +29,20 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # A Pro batch just created (`POST /sdk/batches`): its id, how many members it has and each member's enqueue answer.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkBatchCreated, batch_id : String, total : Int32, jobs : Array(SdkJobEnqueued) do
+    include JSON::Serializable
+  end
+
+  # A Pro batch's progress (`GET /sdk/batches/:id`). `status` is `pending` until every member has completed or been
+  # dead-lettered, then `success` (none dead) or `complete`.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkBatchStatus, batch_id : String, description : String?, status : String, total : Int32, pending : Int32,
+    succeeded : Int32, failed : Int32, created_at : Int64, finished_at : Int64? do
+    include JSON::Serializable
+  end
+
   # The result of registering a code-declared schedule: its id, kind ("job"/"workflow") and whether it was new.
   @[JSON::Serializable::Options(emit_nulls: true)]
   record SdkScheduleRegistered, id : String, name : String, kind : String, created : Bool do

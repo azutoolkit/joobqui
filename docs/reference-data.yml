@@ -109,6 +109,8 @@ pro_gateway_routes:
   "POST /api/v1/sdk/workflows/:id/search-attributes": When the server started without a valid Pro key (client read).
   "POST /api/v1/sdk/blueprints": When the server started without a valid Pro key (a blueprint registers a workflow definition).
   "POST /api/v1/sdk/rate-limit": Whenever the key is not valid at the time of the call.
+  "POST /api/v1/sdk/batches": Whenever the key is not valid, or does not cover batches, at the time of the call.
+  "GET /api/v1/sdk/batches/:id": Whenever the key is not valid, or does not cover batches, at the time of the call.
   "POST /api/v1/sdk/schedules": >-
     Only for `kind` `workflow`, when the key is not valid at the time of the call (the call is audited first). A server
     that started without a key but has one now answers `503 unavailable` instead. A `job` schedule is Core.

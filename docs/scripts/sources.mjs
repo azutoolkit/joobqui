@@ -121,6 +121,17 @@ function methods(source) {
 }
 
 /**
+ * A call of method `name` in a Crystal body: `name(`, or, for a `!` method, also the bare call that is a statement of its
+ * own (`require_batches!` alone on its line, or before `if`/`unless`). Not a symbol (`:name`), another receiver's method
+ * (`x.name`), a longer name (`name_more`) or the name inside a string.
+ */
+function calls(name) {
+  const quoted = name.replace(/[!?]/g, '\\$&');
+  const bare = name.endsWith('!') ? `|^\\s*${quoted}(?:\\s*$|\\s+(?:if|unless)\\b)` : '';
+  return new RegExp(`(?<![\\w.:"'])${quoted}\\(${bare}`, 'm');
+}
+
+/**
  * The SDK gateway routes that answer 402 pro_required: a method of SdkGateway that raises ProRequired itself
  * (`client!`, `Pro.require!`, `workflow_reads!`, `raise ProRequired`) or calls one that does.
  */
@@ -133,7 +144,7 @@ export function gatedGatewayRoutes() {
     grew = false;
     for (const [n, body] of Object.entries(bodies)) {
       if (gated.has(n)) continue;
-      if ([...gated].some((g) => new RegExp(`\\b${g.replace(/[!?]/g, '\\$&')}\\(`).test(body))) {
+      if ([...gated].some((g) => calls(g).test(body))) {
         gated.add(n);
         grew = true;
       }

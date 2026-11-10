@@ -15,6 +15,8 @@ describe JoobQUI::Api::Resources::SdkGateway do
     doc["openapi"].as_s.should eq("3.1.0")
     paths = doc["paths"].as_h.keys.sort!
     paths.should eq([
+      "/api/v1/sdk/batches",
+      "/api/v1/sdk/batches/{id}",
       "/api/v1/sdk/blueprints",
       "/api/v1/sdk/jobs",
       "/api/v1/sdk/jobs/batch",

@@ -753,6 +753,14 @@ class ExecutionContext:
     def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
         return self.client.rate_limit(key, limit, period_ms)
 
+    def create_batch(self, jobs: List[Any], **kwargs: Any) -> Dict[str, Any]:
+        """`JoobQClient.create_batch`; the members and callbacks carry this handler's context."""
+        merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
+        return self.client.create_batch(jobs, context=merged_ctx, **kwargs)
+
+    def get_batch(self, batch_id: str) -> Dict[str, Any]:
+        return self.client.get_batch(batch_id)
+
     def describe_workflow(self, workflow_id: str) -> Dict[str, Any]:
         return self.client.describe_workflow(workflow_id)
 
@@ -908,27 +916,59 @@ class JoobQClient:
         """Enqueues many jobs with `POST /sdk/jobs/batch` (500 per call). Each item is `(JobClass, payload)`,
         `(JobClass, payload, {"delay_ms": ..., "jid": ..., "unique_key": ...})` or a dict of `enqueue_job` arguments
         (`queue`, `job_type`, `payload`, ...). Answers one `{jid, queue, status}` per job, in order."""
-        bodies = []
-        for item in jobs:
-            if isinstance(item, dict):
-                spec = dict(item)
-                spec.setdefault("context", context)
-                bodies.append(self._job_body(spec.pop("queue"), spec.pop("job_type"), spec.pop("payload", None), **spec))
-                continue
-            job_cls, payload, opts = (tuple(item) + ({},))[:3]
-            bodies.append(self._job_body(job_cls.queue, job_cls.resolved_name(), payload,
-                                         context=opts.get("context", context), jid=opts.get("jid"),
-                                         max_retries=job_cls.retries, delay_ms=opts.get("delay_ms", 0),
-                                         run_at_ms=opts.get("run_at_ms"),
-                                         expires_ms=opts.get("expires_ms", job_cls.expires_ms),
-                                         timeout_ms=opts.get("timeout_ms"),
-                                         encrypt_fields=list(job_cls.encrypted_fields or []),
-                                         unique_key=opts.get("unique_key"), unique_ttl_ms=job_cls.unique_ttl_ms,
-                                         unique_mode=opts.get("unique_mode", "while_locked")))
+        bodies = [self._item_body(item, context) for item in jobs]
         out: List[Dict[str, Any]] = []
         for start in range(0, len(bodies), 500):
             out.extend(self._post("/api/v1/sdk/jobs/batch", {"jobs": bodies[start:start + 500]}).get("jobs", []))
         return out
+
+    def _item_body(self, item: Any, context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """One job of `enqueue_many` or `create_batch`: a dict of `enqueue_job` arguments or `(JobClass, payload[, opts])`."""
+        if isinstance(item, dict):
+            spec = dict(item)
+            spec.setdefault("context", context)
+            return self._job_body(spec.pop("queue"), spec.pop("job_type"), spec.pop("payload", None), **spec)
+        job_cls, payload, opts = (tuple(item) + ({},))[:3]
+        return self._job_body(job_cls.queue, job_cls.resolved_name(), payload,
+                              context=opts.get("context", context), jid=opts.get("jid"),
+                              max_retries=job_cls.retries, delay_ms=opts.get("delay_ms", 0),
+                              run_at_ms=opts.get("run_at_ms"),
+                              expires_ms=opts.get("expires_ms", job_cls.expires_ms),
+                              timeout_ms=opts.get("timeout_ms"),
+                              encrypt_fields=list(job_cls.encrypted_fields or []),
+                              unique_key=opts.get("unique_key"), unique_ttl_ms=job_cls.unique_ttl_ms,
+                              unique_mode=opts.get("unique_mode", "while_locked"))
+
+    def create_batch(self, jobs: List[Any], *, on_complete: Any = None, on_success: Any = None, on_failure: Any = None,
+                     description: Optional[str] = None, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Creates a Pro batch with `POST /sdk/batches`: 1 to 1000 member jobs (the shapes `enqueue_many` takes, without a
+        `unique_key`) and callback jobs (the same shapes). `on_failure` is enqueued at the first dead member,
+        `on_complete` once every member completed or was dead-lettered, `on_success` then too when none was dead; each
+        once, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload. Answers
+        `{batch_id, total, jobs: [{jid, queue, status}]}`. 402 pro_required without a Pro licence."""
+        body: Dict[str, Any] = {"description": description, "jobs": [self._batch_item_body(item, context) for item in jobs]}
+        for kind, callback in (("on_complete", on_complete), ("on_success", on_success), ("on_failure", on_failure)):
+            if callback is not None:
+                body[kind] = self._batch_item_body(callback, context)
+        return self._post("/api/v1/sdk/batches", body)
+
+    def _batch_item_body(self, item: Any, context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """One member or callback of `create_batch`: the batch's `context` merged key by key under the job's own (the
+        job's keys win)."""
+        base = dict(context or {})
+        if isinstance(item, dict):
+            spec = dict(item)
+            spec["context"] = {**base, **(spec.get("context") or {})}
+            return self._item_body(spec, None)
+        job_cls, payload, opts = (tuple(item) + ({},))[:3]
+        opts = dict(opts or {})
+        opts["context"] = {**base, **(opts.get("context") or {})}
+        return self._item_body((job_cls, payload, opts), None)
+
+    def get_batch(self, batch_id: str) -> Dict[str, Any]:
+        """A Pro batch's progress: `{batch_id, description, status, total, pending, succeeded, failed, created_at,
+        finished_at}`; `status` is pending, then success (no member dead) or complete."""
+        return self._get(f"/api/v1/sdk/batches/{_seg(batch_id)}")
 
     def enqueue_async(self, job_cls: Type[Job], payload: Any = None, **kwargs: Any) -> "Future[Dict[str, Any]]":
         """`enqueue` on a background thread: the future holds `{jid, queue, status}` once the gateway stored the job

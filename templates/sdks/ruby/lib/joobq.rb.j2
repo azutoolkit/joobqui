@@ -695,6 +695,15 @@ module JoobQ
       @client.rate_limit(key, limit, period_ms)
     end
 
+    # `Client#create_batch`; the members and callbacks carry this handler's context.
+    def create_batch(jobs, context: {}, **opts)
+      @client.create_batch(jobs, context: @context.merge(context), **opts)
+    end
+
+    def get_batch(id)
+      @client.get_batch(id)
+    end
+
     def describe_workflow(id)
       @client.describe_workflow(id)
     end
@@ -760,23 +769,60 @@ module JoobQ
     # `[JobClass, payload, { delay_ms:, jid:, unique_key: }]` or a hash of `enqueue_job` arguments. Answers one
     # `{"jid", "queue", "status"}` per job, in order.
     def enqueue_many(jobs, context: {})
-      bodies = jobs.map do |item|
-        if item.is_a?(Hash)
-          spec = item.transform_keys(&:to_sym)
-          job_body(context: context, **spec)
-        else
-          job_cls, payload, opts = item
-          opts = (opts || {}).transform_keys(&:to_sym)
-          job_body(queue: job_cls.queue, job_type: job_cls.job_name, payload: payload || {},
-                   context: opts.fetch(:context, context), jid: opts[:jid], max_retries: job_cls.retries,
-                   delay_ms: opts.fetch(:delay_ms, 0), run_at_ms: opts[:run_at_ms],
-                   expires_ms: opts[:expires_ms], timeout_ms: opts[:timeout_ms],
-                   encrypt_fields: job_cls.encrypted_fields,
-                   unique_key: opts[:unique_key], unique_mode: opts.fetch(:unique_mode, "while_locked"),
-                   unique_ttl_ms: job_cls.unique_ttl_ms)
-        end
-      end
+      bodies = jobs.map { |item| item_body(item, context) }
       bodies.each_slice(500).flat_map { |slice| post("/api/v1/sdk/jobs/batch", { jobs: slice })["jobs"] || [] }
+    end
+
+    # Creates a Pro batch with POST /sdk/batches: 1 to 1000 member jobs (the shapes `enqueue_many` takes, without a
+    # `unique_key`) and callback jobs (the same shapes). `on_failure` is enqueued at the first dead member,
+    # `on_complete` once every member completed or was dead-lettered, `on_success` then too when none was dead; each
+    # once, with `{"batch" => {id, kind, total, succeeded, failed}}` merged into its payload. Answers
+    # `{"batch_id", "total", "jobs"}`; 402 pro_required without a Pro licence.
+    def create_batch(jobs, on_complete: nil, on_success: nil, on_failure: nil, description: nil, context: {})
+      body = { description: description, jobs: jobs.map { |item| batch_item_body(item, context) } }
+      { on_complete: on_complete, on_success: on_success, on_failure: on_failure }.each do |kind, callback|
+        body[kind] = batch_item_body(callback, context) unless callback.nil?
+      end
+      post("/api/v1/sdk/batches", body)
+    end
+
+    # A Pro batch's progress with GET /sdk/batches/:id: `{"batch_id", "description", "status", "total", "pending",
+    # "succeeded", "failed", "created_at", "finished_at"}`; `status` is pending, then success (no member dead) or
+    # complete.
+    def get_batch(id)
+      get("/api/v1/sdk/batches/#{segment(id)}")
+    end
+
+    # One member or callback of `create_batch`: the batch's `context` merged key by key under the job's own (the job's
+    # keys win).
+    def batch_item_body(item, context)
+      base = context || {}
+      if item.is_a?(Hash)
+        spec = item.transform_keys(&:to_sym)
+        item_body(spec.merge(context: base.merge(spec[:context] || {})), base)
+      else
+        job_cls, payload, opts = item
+        opts = (opts || {}).transform_keys(&:to_sym)
+        item_body([job_cls, payload, opts.merge(context: base.merge(opts[:context] || {}))], base)
+      end
+    end
+
+    # One job of `enqueue_many` or `create_batch`: a hash of `enqueue_job` arguments or `[JobClass, payload, opts]`.
+    def item_body(item, context)
+      if item.is_a?(Hash)
+        spec = item.transform_keys(&:to_sym)
+        job_body(context: context, **spec)
+      else
+        job_cls, payload, opts = item
+        opts = (opts || {}).transform_keys(&:to_sym)
+        job_body(queue: job_cls.queue, job_type: job_cls.job_name, payload: payload || {},
+                 context: opts.fetch(:context, context), jid: opts[:jid], max_retries: job_cls.retries,
+                 delay_ms: opts.fetch(:delay_ms, 0), run_at_ms: opts[:run_at_ms],
+                 expires_ms: opts[:expires_ms], timeout_ms: opts[:timeout_ms],
+                 encrypt_fields: job_cls.encrypted_fields,
+                 unique_key: opts[:unique_key], unique_mode: opts.fetch(:unique_mode, "while_locked"),
+                 unique_ttl_ms: job_cls.unique_ttl_ms)
+      end
     end
 
     # `enqueue` on a thread of its own: `value` on the returned thread waits for `{"jid", "queue", "status"}` (or raises

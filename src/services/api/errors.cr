@@ -88,6 +88,15 @@ module JoobQUI::Api
     end
   end
 
+  # 422 for a Pro batch member with a `unique_key`: a deduplicated member would never finish, so its batch never would.
+  class BatchMemberUnique < Azu::Response::ValidationError
+    include ClientMessage
+
+    def initialize(message : String)
+      super(message, code: "batch_member_unique")
+    end
+  end
+
   class UpgradeRequired < Azu::Response::UpgradeRequired
     include ClientMessage
 

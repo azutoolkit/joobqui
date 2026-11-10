@@ -6,7 +6,7 @@
 |---|---|---|
 | Edition | Core | Pro |
 | Purpose | Store many jobs in one call | Run callbacks when a group of jobs finishes |
-| API | `enqueue_many` in every SDK, `POST /api/v1/sdk/jobs/batch` (1 to 500 jobs) | `JoobQPro::Batch` (`on_complete`, `on_success`, `on_failure`), Crystal only |
+| API | `enqueue_many` in every SDK, `POST /api/v1/sdk/jobs/batch` (1 to 500 jobs) | `create_batch` in every SDK, `POST /api/v1/sdk/batches` (1 to 1000 jobs, `on_complete`, `on_success`, `on_failure`); `JoobQPro::Batch` in Crystal |
 | Afterwards | The jobs are independent | The batch tracks its members' outcomes |
 
 See [Batch enqueue and batches](./batches.md).

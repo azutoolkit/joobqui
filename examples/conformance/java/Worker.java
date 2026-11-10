@@ -1,5 +1,9 @@
 // Java conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
 import io.joobq.JoobQClient;
+import io.joobq.JoobQClient.BatchCreated;
+import io.joobq.JoobQClient.BatchJob;
+import io.joobq.JoobQClient.BatchOptions;
+import io.joobq.JoobQClient.BatchStatus;
 import io.joobq.JoobQClient.ChildOptions;
 import io.joobq.JoobQClient.ContinueAsNewOptions;
 import io.joobq.JoobQClient.DSL;
@@ -209,6 +213,16 @@ public final class Worker {
             Thread.sleep(2000);
             return report(ctx, "uniqueslow", p, map("n", m(p).get("n")));
         });
+        JobDefinition<App> batchmember = JobDefinition.<App>of("conf.batchmember", QUEUE, 0, (p, ctx) -> {
+            if (Boolean.TRUE.equals(m(p).get("fail"))) throw new RuntimeException("batch member failed on purpose");
+            return map("n", m(p).get("n"));
+        });
+        JobDefinition<App> batchdone = JobDefinition.<App>of("conf.batchdone", QUEUE, 3, (p, ctx) -> {
+            Map<String, Object> batch = m(m(p).get("batch")); // {id, kind, total, succeeded, failed}
+            BatchStatus status = ctx.getBatch((String) batch.get("id"));
+            return report(ctx, "batchdone", p, map("kind", batch.get("kind"), "total", batch.get("total"),
+                "succeeded", batch.get("succeeded"), "failed", batch.get("failed"), "status", status.status()));
+        });
         List<JobDefinition<App>> jobs = List.of(
             // #region job-define
             JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
@@ -271,6 +285,19 @@ public final class Worker {
                     "allowed3", r3.allowed(), "retry3", r3.retryAfterMs()));
             }),
             // #endregion rate-limit
+            batchmember,
+            batchdone,
+            // #region batch
+            JobDefinition.<App>of("conf.produce_batch", QUEUE, 3, (p, ctx) -> {
+                Object probe = m(p).get("probe");
+                List<BatchJob> members = new ArrayList<>();
+                for (int n = 1; n <= 3; n++) members.add(BatchJob.of(batchmember, map("probe", probe, "n", n, "fail", n == 3)));
+                BatchJob done = BatchJob.of(batchdone, map("probe", probe));
+                BatchCreated res = ctx.createBatch(members, new BatchOptions().onComplete(done).onFailure(done)
+                    .description("conformance " + probe));
+                return report(ctx, "produce_batch", p, map("batch_id", res.batchId(), "total", res.total()));
+            }),
+            // #endregion batch
             // #region client-reads
             JobDefinition.<App>of("conf.wfclient", QUEUE, 3, (p, ctx) -> {
                 String wfId = (String) m(p).get("wf_id");

@@ -369,6 +369,39 @@ public final class JoobQClient {
         public StartWorkflowOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
     }
 
+    /** The description and callback jobs of a Pro batch ({@link #createBatch}); {@code context} is carried by every
+     *  member and callback (their own context wins). An unset callback is not sent. */
+    public static final class BatchOptions {
+        String description;
+        BatchJob onComplete;
+        BatchJob onSuccess;
+        BatchJob onFailure;
+        Map<String, Object> context = new LinkedHashMap<>();
+
+        public BatchOptions description(String description) { this.description = description; return this; }
+        public BatchOptions onComplete(BatchJob job) { this.onComplete = job; return this; }
+        public BatchOptions onSuccess(BatchJob job) { this.onSuccess = job; return this; }
+        public BatchOptions onFailure(BatchJob job) { this.onFailure = job; return this; }
+        public BatchOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
+
+        /** A copy of these options with {@code context} in place of their own (this one is left as it is). */
+        BatchOptions withContext(Map<String, Object> context) {
+            BatchOptions copy = new BatchOptions().description(description).onComplete(onComplete).onSuccess(onSuccess)
+                .onFailure(onFailure);
+            copy.context = new LinkedHashMap<>(context);
+            return copy;
+        }
+    }
+
+    /** A Pro batch just created: its id, member count and each member's {@code {jid, queue, status}}. */
+    public record BatchCreated(String batchId, int total, List<Map<String, Object>> jobs) {
+    }
+
+    /** A Pro batch's progress: {@code status} is pending, then success (no member dead) or complete. */
+    public record BatchStatus(String batchId, String description, String status, int total, int pending, int succeeded,
+                              int failed, long createdAt, Long finishedAt) {
+    }
+
     /** One slot of a sliding-window rate limit (Pro): {@code allowed} false means throttled, {@code retryAfterMs}
      *  the wait before the next slot frees. */
     public record RateLimitResult(boolean allowed, long retryAfterMs) {
@@ -1108,6 +1141,17 @@ public final class JoobQClient {
             return client.rateLimit(key, limit, periodMs);
         }
 
+        /** {@link JoobQClient#createBatch}; the members and callbacks carry this handler's context, with the options'
+         *  own {@code context} laid over it. {@code options} is not changed. */
+        public BatchCreated createBatch(List<BatchJob> jobs, BatchOptions options) throws IOException, InterruptedException {
+            return client.createBatch(jobs, options.withContext(merged(options.context)));
+        }
+
+        /** {@link JoobQClient#getBatch}: a Pro batch's progress. */
+        public BatchStatus getBatch(String batchId) throws IOException, InterruptedException {
+            return client.getBatch(batchId);
+        }
+
         public boolean signalWorkflow(String workflowId, String signalName, Object payload) throws IOException, InterruptedException {
             return client.signalWorkflow(workflowId, signalName, payload);
         }
@@ -1214,6 +1258,53 @@ public final class JoobQClient {
             }
         }
         return out;
+    }
+
+    /**
+     * Creates a Pro batch with {@code POST /sdk/batches}: 1 to 1000 member jobs (without a unique key) and the callback
+     * jobs of {@code o}. {@code onFailure} is enqueued at the first dead member, {@code onComplete} once every member
+     * completed or was dead-lettered, {@code onSuccess} then too when none was dead; each once, with
+     * {@code {"batch": {id, kind, total, succeeded, failed}}} merged into its payload. 402 pro_required without a Pro
+     * licence.
+     */
+    @SuppressWarnings("unchecked")
+    public BatchCreated createBatch(List<BatchJob> jobs, BatchOptions o) throws IOException, InterruptedException {
+        List<Object> members = new ArrayList<>();
+        for (BatchJob j : jobs) members.add(batchJobBody(j, o.context));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("description", o.description);
+        body.put("jobs", members);
+        if (o.onComplete != null) body.put("on_complete", batchJobBody(o.onComplete, o.context));
+        if (o.onSuccess != null) body.put("on_success", batchJobBody(o.onSuccess, o.context));
+        if (o.onFailure != null) body.put("on_failure", batchJobBody(o.onFailure, o.context));
+        Map<String, Object> res = post("/api/v1/sdk/batches", body);
+        List<Map<String, Object>> answers = new ArrayList<>();
+        if (res.get("jobs") instanceof List<?> l) for (Object a : l) answers.add((Map<String, Object>) a);
+        return new BatchCreated(String.valueOf(res.get("batch_id")), num(res.get("total")).intValue(), answers);
+    }
+
+    /** A Pro batch's progress with {@code GET /sdk/batches/:id}. */
+    public BatchStatus getBatch(String batchId) throws IOException, InterruptedException {
+        Map<String, Object> res = get("/api/v1/sdk/batches/" + seg(batchId));
+        Object description = res.get("description");
+        Object finished = res.get("finished_at");
+        return new BatchStatus(String.valueOf(res.get("batch_id")), description == null ? null : String.valueOf(description),
+            String.valueOf(res.get("status")), num(res.get("total")).intValue(), num(res.get("pending")).intValue(),
+            num(res.get("succeeded")).intValue(), num(res.get("failed")).intValue(), num(res.get("created_at")).longValue(),
+            finished instanceof Number n ? n.longValue() : null);
+    }
+
+    private static Number num(Object value) {
+        return value instanceof Number n ? n : 0;
+    }
+
+    private Map<String, Object> batchJobBody(BatchJob j, Map<String, Object> batchContext) {
+        EnqueueOptions o = j.options() == null ? new EnqueueOptions() : j.options();
+        Map<String, Object> body = jobBody(j.job(), j.payload(), o);
+        Map<String, Object> ctx = new LinkedHashMap<>(batchContext);
+        ctx.putAll(o.context);
+        body.put("context", context(ctx));
+        return body;
     }
 
     private Map<String, Object> jobBody(JobDefinition<?> job, Object payload, EnqueueOptions o) {

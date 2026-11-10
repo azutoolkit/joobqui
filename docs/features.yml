@@ -157,13 +157,13 @@
   source: 'joobq-pro v0.4.1 src/batches/batch.cr, src/durable/batches.cr'
 
 - id: pro-batches-sdk
-  name: 'Batches with completion callbacks from the SDKs'
+  name: 'Batches with completion callbacks from the SDKs (create_batch, get_batch)'
   tier: pro
   page: develop/batches.md
-  status: coming
+  status: shipped
   languages: sdks
-  conformance: []
-  source: 'no gateway route at this commit (src/endpoints/api/sdk_endpoints.cr)'
+  conformance: [job_batch]
+  source: 'src/services/api/sdk_batches.cr (SdkBatches), src/services/api/resources/sdk_gateway.cr (create_batch, batch_status, count_in_batch), templates/sdks/CONTRACT.md (Batches (Pro))'
 
 - id: dead-letters
   name: 'Dead letters (browse, re-drive, purge, export)'

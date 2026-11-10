@@ -1,5 +1,5 @@
 // Rust conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
-use joobq::{gate, input, json, now_ms, output, retry_policy, update_input, ChildOptions, Compensation, ContinueAsNew, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, ScopeOptions, StepOptions, UpdateOptions, Value, WaitOptions, Worker, Workflow};
+use joobq::{gate, input, json, now_ms, output, retry_policy, update_input, BatchOptions, ChildOptions, Compensation, ContinueAsNew, EnqueueJob, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, ScopeOptions, StepOptions, UpdateOptions, Value, WaitOptions, Worker, Workflow};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::env;
@@ -111,6 +111,7 @@ fn main() {
     let producer_unique = uniqueslow.clone();
     let reenqueue_unique = uniqueslow.clone();
 
+    let batch_queue = queue.clone();
     let jobs: Vec<JobDef<App>> = vec![
         // #region job-define
         JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
@@ -195,6 +196,32 @@ fn main() {
             ctx.enqueue(&reenqueue_unique, json!({"probe": p["probe"], "n": 3}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
             report(ctx, "reenqueue_unique", &p, json!({}))
         }),
+        JobDef::new("conf.batchmember", queue.clone(), |p: Value, _ctx: &Ctx| {
+            if p["fail"].as_bool().unwrap_or(false) {
+                return Err(Error::new("batch member failed on purpose"));
+            }
+            Ok(json!({"n": p["n"]}))
+        }),
+        // #region batch
+        JobDef::new("conf.produce_batch", queue.clone(), move |p: Value, ctx: &Ctx| {
+            let member = |n: i64| EnqueueJob {
+                queue: batch_queue.clone(), job_type: "conf.batchmember".into(),
+                payload: json!({"probe": p["probe"], "n": n, "fail": n == 3}), max_retries: 0, ..Default::default()
+            };
+            let done = EnqueueJob { queue: batch_queue.clone(), job_type: "conf.batchdone".into(), payload: json!({"probe": p["probe"]}), ..Default::default() };
+            let res = ctx.create_batch(vec![member(1), member(2), member(3)], BatchOptions {
+                on_complete: Some(done.clone()), on_failure: Some(done),
+                description: Some(format!("conformance {}", p["probe"].as_str().unwrap_or(""))), ..Default::default()
+            })?;
+            report(ctx, "produce_batch", &p, json!({"batch_id": res.batch_id, "total": res.total}))
+        }),
+        JobDef::new("conf.batchdone", queue.clone(), |p: Value, ctx: &Ctx| {
+            let batch = &p["batch"]; // {id, kind, total, succeeded, failed}
+            let status = ctx.get_batch(batch["id"].as_str().unwrap_or(""))?;
+            report(ctx, "batchdone", &p, json!({"kind": batch["kind"], "total": batch["total"], "succeeded": batch["succeeded"],
+                "failed": batch["failed"], "status": status.status}))
+        }),
+        // #endregion batch
         // #region client-reads
         JobDef::new("conf.wfclient", queue.clone(), |p: Value, ctx: &Ctx| {
             let wf = p["wf_id"].as_str().unwrap_or("").to_string();
