@@ -29,7 +29,7 @@ COPY db/ ./db/
 COPY public/ ./public/
 RUN crystal build src/self_hosted.cr --release --static -o /app/joobqui-selfhosted && rm -rf /root/.cache/crystal \
  && /app/joobqui-selfhosted version | grep -q '"license_keys":"compiled"' \
- || { echo "the image must trust only the licence keys compiled into the binary (a --release build without -Ddev_bypass)" >&2; exit 1; }
+ || { echo "the image must trust only the licence keys compiled into the binary, and have one: a --release build without -Ddev_bypass, with the production licence public key in src/services/licensing/trusted_keys.cr (BAKED). \"license_keys\":\"none\" means BAKED is empty and no customer's licence could be verified." >&2; exit 1; }
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
 # GitHub links the ghcr package to the repository from the source label, so the repository's Actions token may push it.
