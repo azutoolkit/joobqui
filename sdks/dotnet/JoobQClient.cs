@@ -844,6 +844,12 @@ namespace JoobQ
         public string? ServiceName { get; set; } = Environment.GetEnvironmentVariable("JOOBQ_SERVICE_NAME");
         public string? Team { get; set; } = Environment.GetEnvironmentVariable("JOOBQ_TEAM");
 
+        /// <summary>
+        /// How long one gateway call may take. A worker lowers it: a call that hangs for longer than a lease would let
+        /// every lease the worker holds expire while its tasks still run.
+        /// </summary>
+        public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
         public JoobQClient(string gatewayUrl, string token, HttpClient? http = null, Func<Dictionary<string, object?>>? contextProvider = null)
         {
             _gatewayUrl = gatewayUrl.TrimEnd('/');
@@ -1138,8 +1144,10 @@ namespace JoobQ
             using var req = new HttpRequestMessage(method, _gatewayUrl + path);
             if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-            using var res = await _http.SendAsync(req, ct);
-            var text = await res.Content.ReadAsStringAsync(ct);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(RequestTimeout);
+            using var res = await _http.SendAsync(req, limit.Token);
+            var text = await res.Content.ReadAsStringAsync(limit.Token);
             if ((int)res.StatusCode >= 300) throw new GatewayException((int)res.StatusCode, text);
             return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
         }
@@ -1478,6 +1486,10 @@ namespace JoobQ
         public async Task RunAsync(CancellationToken cancellationToken = default)
         {
             using var linked = cancellationToken.Register(Stop);
+            // One hung call must not outlast the leases: a poll waits PollTimeoutMs at the gateway, and a sixth of a
+            // lease on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+            var bound = TimeSpan.FromMilliseconds(PollTimeoutMs + LeaseTtlMs / 6);
+            if (bound > TimeSpan.Zero && _client.RequestTimeout > bound) _client.RequestTimeout = bound;
             using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => { c.Cancel = true; Stop(); });
             using var intr = PosixSignalRegistration.Create(PosixSignal.SIGINT, c => { c.Cancel = true; Stop(); });
             var stop = _stop.Token;

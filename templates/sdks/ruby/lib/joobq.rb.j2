@@ -756,10 +756,14 @@ module JoobQ
 
   class Client
     attr_reader :gateway_url, :token
+    # Seconds one gateway call may take. A worker lowers it (`Worker#initialize`): a call that hangs for longer than a
+    # lease would let every lease the worker holds expire while its tasks still run.
+    attr_accessor :request_timeout
 
     def initialize(gateway_url:, token:, context_provider: nil)
       @gateway_url = gateway_url.sub(%r{/+\z}, "")
       @token = token
+      @request_timeout = 60
       @context_provider = context_provider
       @uri = URI.parse(@gateway_url)
       @connection_key = :"joobq_http_#{object_id}" # one kept-alive connection per thread
@@ -1056,7 +1060,8 @@ module JoobQ
       http = Net::HTTP.new(@uri.hostname, @uri.port)
       http.use_ssl = @uri.scheme == "https"
       http.open_timeout = 10
-      http.read_timeout = 60
+      http.read_timeout = @request_timeout
+      http.write_timeout = @request_timeout
       http.keep_alive_timeout = 30
       http.start
       Thread.current[@connection_key] = http
@@ -1271,6 +1276,11 @@ module JoobQ
       @lease_ttl_ms = lease_ttl_ms
       @poll_timeout_ms = poll_timeout_ms
       @drain_timeout = drain_timeout
+      # One hung call must not outlast the leases: a poll waits `poll_timeout_ms` at the gateway, and a sixth of a lease
+      # on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+      bound = (poll_timeout_ms / 1000.0) + (lease_ttl_ms / 6000.0)
+      current = client.respond_to?(:request_timeout) ? client.request_timeout : nil
+      client.request_timeout = bound if current.is_a?(Numeric) && current > bound
       # Leases held beyond the free slots, so a handler that finishes finds its next task at once.
       @prefetch = [prefetch.nil? ? [@concurrency / 2, 1].max : prefetch.to_i, 0].max
       # Outcomes queued for the acker before handlers wait for it.

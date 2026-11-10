@@ -1225,6 +1225,11 @@ public final class JoobQClient {
     private final Supplier<Map<String, Object>> contextProvider;
     public String serviceName = System.getenv("JOOBQ_SERVICE_NAME");
     public String team = System.getenv("JOOBQ_TEAM");
+    /**
+     * Milliseconds one gateway call may take. A worker lowers it: a call that hangs for longer than a lease would let
+     * every lease the worker holds expire while its tasks still run.
+     */
+    public volatile long requestTimeoutMs = 60_000;
 
     public JoobQClient(String gatewayUrl, String token) {
         this(gatewayUrl, token, Map::of);
@@ -1626,7 +1631,7 @@ public final class JoobQClient {
 
     private HttpRequest request(String path, Map<String, Object> body) {
         return HttpRequest.newBuilder(URI.create(gatewayUrl + path))
-            .timeout(Duration.ofSeconds(60))
+            .timeout(Duration.ofMillis(requestTimeoutMs))
             .header("Authorization", "Bearer " + token)
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(Json.write(body)))
@@ -1639,7 +1644,7 @@ public final class JoobQClient {
 
     private Map<String, Object> get(String path) throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder(URI.create(gatewayUrl + path))
-            .timeout(Duration.ofSeconds(60))
+            .timeout(Duration.ofMillis(requestTimeoutMs))
             .header("Authorization", "Bearer " + token)
             .GET()
             .build());
@@ -2033,6 +2038,10 @@ public final class JoobQClient {
 
         /** Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks, sends their outcomes and deregisters. */
         public void run() throws InterruptedException {
+            // One hung call must not outlast the leases: a poll waits pollTimeoutMs at the gateway, and a sixth of a
+            // lease on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+            long bound = pollTimeoutMs + leaseTtlMs / 6;
+            if (bound > 0 && client.requestTimeoutMs > bound) client.requestTimeoutMs = bound;
             Thread hook = new Thread(() -> {
                 stop();
                 try {

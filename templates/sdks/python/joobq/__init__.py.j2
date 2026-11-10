@@ -827,6 +827,9 @@ class JoobQClient:
         self.context_provider = context_provider
         self._url = urllib.parse.urlsplit(self.gateway_url)
         self._local = threading.local()  # one kept-alive connection per thread
+        # Seconds one gateway call may take. A worker lowers it (`JoobQWorker`): a call that hangs for longer than a
+        # lease would let every lease the worker holds expire while its tasks still run.
+        self.request_timeout: float = 60.0
         self._async: Optional[ThreadPoolExecutor] = None
         self._async_lock = threading.Lock()
 
@@ -1203,14 +1206,14 @@ class JoobQClient:
         if proxy:
             p = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
             if scheme == "https":
-                conn = http.client.HTTPSConnection(p.hostname, p.port or 80, timeout=60)
+                conn = http.client.HTTPSConnection(p.hostname, p.port or 80, timeout=self.request_timeout)
                 conn.set_tunnel(host, port)
             else:
-                conn = http.client.HTTPConnection(p.hostname, p.port or 80, timeout=60)
+                conn = http.client.HTTPConnection(p.hostname, p.port or 80, timeout=self.request_timeout)
                 self._local.absolute = True
         else:
             cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-            conn = cls(host, port, timeout=60)
+            conn = cls(host, port, timeout=self.request_timeout)
         self._local.conn = conn
         self._local.used = False
         return conn
@@ -1472,6 +1475,11 @@ class JoobQWorker:
         self.team = team
         self.lease_ttl_ms = lease_ttl_ms
         self.poll_timeout_ms = poll_timeout_ms
+        # One hung call must not outlast the leases: a poll waits `poll_timeout_ms` at the gateway, and a sixth of a
+        # lease on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+        bound = poll_timeout_ms / 1000.0 + lease_ttl_ms / 6000.0
+        if getattr(client, "request_timeout", None) is not None and client.request_timeout > bound:
+            client.request_timeout = bound
         self.drain_timeout_sec = drain_timeout_sec
         # Leases held beyond the free slots, so a handler that finishes finds its next task at once.
         self.prefetch = max(0, prefetch if prefetch is not None else max(1, self.concurrency // 2))

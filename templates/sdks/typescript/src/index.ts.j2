@@ -1039,6 +1039,11 @@ export function failureFields(error: unknown, retryable = true): Record<string, 
 }
 
 export class JoobQClient {
+  /**
+   * Milliseconds one gateway call may take. A worker lowers it: a call that hangs for longer than a lease would let
+   * every lease the worker holds expire while its tasks still run.
+   */
+  requestTimeoutMs = 60_000
   private readonly gatewayUrl: string
   private readonly token: string
   private readonly contextProvider?: () => RequestContext
@@ -1410,6 +1415,7 @@ export class JoobQClient {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(Math.max(1, Math.floor(this.requestTimeoutMs))), // whole milliseconds only
     })
     if (!res.ok) {
       throw new GatewayError(res.status, await res.text())
@@ -1526,6 +1532,23 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
   constructor(client: JoobQClient, options: WorkerOptions<TApp>) {
     this.client = client
     this.options = { ...options, taskQueues: [...(options.taskQueues ?? [])] }
+    // One hung call must not outlast the leases: a poll waits `pollTimeoutMs` at the gateway, and a sixth of a lease
+    // on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+    const bound = Math.floor((options.pollTimeoutMs ?? 5000) + (options.leaseTtlMs ?? 30000) / 6)
+    if (client.requestTimeoutMs > bound) client.requestTimeoutMs = bound
+  }
+
+  private refused = 0
+
+  /**
+   * Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes on
+   * retrying, and without this line it would sit idle with nothing in its output.
+   */
+  private reportRefusal(what: string, err: unknown): void {
+    if (!(err instanceof GatewayError) || err.status < 400 || err.status >= 500 || err.status === 408 || err.status === 429) return
+    if (this.refused === err.status) return
+    this.refused = err.status
+    console.error(`joobq: the gateway refuses this worker (${what}): ${err.message}. Retrying; check the SDK token and the server's licence.`)
   }
 
   private get concurrency(): number {
@@ -1698,7 +1721,9 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
           leaseTtlMs: this.leaseTtlMs,
         })
         backoff = pollIntervalMs
-      } catch {
+        this.refused = 0
+      } catch (err) {
+        this.reportRefusal('poll for tasks', err)
         await this.changed.wait(backoff + Math.random() * 100)
         backoff = Math.min(backoff * 2, 5000)
         continue
@@ -1797,8 +1822,10 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     while (this.running) {
       try {
         await this.register()
+        this.refused = 0
         break
-      } catch {
+      } catch (err) {
+        this.reportRefusal('register', err)
         await this.changed.wait(backoff)
         backoff = Math.min(backoff * 2, 5000)
       }

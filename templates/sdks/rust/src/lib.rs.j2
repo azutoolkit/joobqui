@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -1260,6 +1260,9 @@ pub struct JoobQClient {
     pub gateway_url: String,
     token: String,
     agent: ureq::Agent,
+    /// Milliseconds one gateway call may take, shared by the clones of this client. A worker lowers it: a call that
+    /// hangs for longer than a lease would let every lease the worker holds expire while its tasks still run.
+    request_timeout_ms: Arc<AtomicU64>,
     pub service_name: Option<String>,
     pub team: Option<String>,
 }
@@ -1277,9 +1280,20 @@ impl JoobQClient {
             gateway_url: gateway_url.into().trim_end_matches('/').to_string(),
             token: token.into(),
             agent,
+            request_timeout_ms: Arc::new(AtomicU64::new(60_000)),
             service_name: std::env::var("JOOBQ_SERVICE_NAME").ok(),
             team: std::env::var("JOOBQ_TEAM").ok(),
         }
+    }
+
+    /// Milliseconds one gateway call may take (60 000 until a worker lowers it).
+    pub fn request_timeout_ms(&self) -> u64 {
+        self.request_timeout_ms.load(Ordering::SeqCst)
+    }
+
+    /// Sets how long one gateway call may take, for this client and its clones.
+    pub fn set_request_timeout_ms(&self, ms: u64) {
+        self.request_timeout_ms.store(ms.max(1), Ordering::SeqCst);
     }
 
     pub fn endpoint(&self, path: &str) -> String {
@@ -1296,7 +1310,11 @@ impl JoobQClient {
 
     /// One call to the gateway: a JSON body (with its Content-Type) when there is one, none for a GET.
     fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
-        let req = self.agent.request(method, &self.endpoint(path)).set("Authorization", &format!("Bearer {}", self.token));
+        let req = self
+            .agent
+            .request(method, &self.endpoint(path))
+            .timeout(Duration::from_millis(self.request_timeout_ms()))
+            .set("Authorization", &format!("Bearer {}", self.token));
         let res = match body {
             Some(b) => req.send_json(b),
             None => req.call(),
@@ -1850,6 +1868,12 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
             let _ = signal_hook::flag::register(sig, self.stop.clone());
         }
         let me = Arc::new(self);
+        // One hung call must not outlast the leases: a poll waits `poll_timeout_ms` at the gateway, and a sixth of a
+        // lease on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+        let bound = me.poll_timeout_ms + me.lease_ttl_ms / 6;
+        if bound > 0 && me.client.request_timeout_ms() > bound {
+            me.client.set_request_timeout_ms(bound);
+        }
         let concurrency = me.concurrency.max(1);
         let capacity = concurrency + me.prefetch.unwrap_or((concurrency / 2).max(1));
         let sent = Arc::new(Mutex::new(HashSet::new()));

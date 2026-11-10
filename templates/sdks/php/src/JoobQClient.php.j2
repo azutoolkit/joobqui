@@ -880,6 +880,12 @@ final class JoobQClient
     /** @var (callable(): array)|null */
     private $contextProvider;
 
+    /**
+     * Seconds one gateway call may take. A worker lowers it (`JoobQWorker`): a call that hangs for longer than a lease
+     * would let every lease the worker holds expire while its tasks still run.
+     */
+    public float $requestTimeout = 60.0;
+
     /** This process's kept-alive curl handle (a forked process makes its own: `$curlPid`). */
     private ?\CurlHandle $curl = null;
     private int $curlPid = 0;
@@ -1254,7 +1260,7 @@ final class JoobQClient
             CURLOPT_URL => $this->gatewayUrl . $path,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT => 60,
+            CURLOPT_TIMEOUT_MS => (int)round($this->requestTimeout * 1000),
         ] + $method);
         return $ch;
     }
@@ -1301,7 +1307,7 @@ final class JoobQClient
                 'header' => "Authorization: Bearer {$this->token}\r\nContent-Type: application/json\r\n",
                 'content' => json_encode((object)$body, JSON_THROW_ON_ERROR),
             ];
-        $ctx = stream_context_create(['http' => $http + ['ignore_errors' => true, 'timeout' => 60]]);
+        $ctx = stream_context_create(['http' => $http + ['ignore_errors' => true, 'timeout' => $this->requestTimeout]]);
         $raw = @file_get_contents($this->gatewayUrl . $path, false, $ctx);
         if ($raw === false) {
             throw new \RuntimeException("JoobQ Gateway request failed: {$path}");
@@ -1429,6 +1435,12 @@ final class JoobQWorker
         $this->app = $appContext;
         $this->prefetch = max(0, $prefetch ?? max(1, intdiv(max(1, $concurrency), 2)));
         $this->ackBuffer = max(1, $ackBuffer ?? 4 * max(1, $concurrency));
+        // One hung call must not outlast the leases: a poll waits `pollTimeoutMs` at the gateway, and a sixth of a
+        // lease on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
+        $bound = $pollTimeoutMs / 1000 + $leaseTtlMs / 6000;
+        if ($client->requestTimeout > $bound) {
+            $client->requestTimeout = $bound;
+        }
     }
 
     public function use(callable $middleware): self

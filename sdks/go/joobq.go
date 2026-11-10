@@ -1819,6 +1819,7 @@ type Worker[TApp any] struct {
 	stop        chan struct{}
 	stopOnce    sync.Once
 	transport   atomic.Pointer[transport]
+	refused     atomic.Int64 // the status the gateway last refused this worker with (0: none), so it is said once
 }
 
 func NewWorker[TApp any](client *Client, workerID string, queues []string, app TApp) *Worker[TApp] {
@@ -2034,11 +2035,21 @@ func (w *Worker[TApp]) Run(ctx context.Context) error {
 	}
 	capacity := int64(concurrency + prefetch)
 	taskCtx := context.Background() // running tasks finish even after ctx is cancelled
+	// One hung call must not outlast the leases: a poll waits PollTimeout at the gateway, and a sixth of a lease on top
+	// keeps a renewal that hangs well inside the lease (10 s with the defaults).
+	if hc := w.Client.HTTPClient; hc != nil {
+		if bound := w.PollTimeout + time.Duration(w.LeaseTTLMs)*time.Millisecond/6; bound > 0 && (hc.Timeout == 0 || hc.Timeout > bound) {
+			hc.Timeout = bound
+		}
+	}
 	backoff := 250 * time.Millisecond
 	for !w.stopped() {
-		if err := w.register(ctx, concurrency); err == nil {
+		err := w.register(ctx, concurrency)
+		if err == nil {
+			w.refused.Store(0)
 			break
 		}
+		w.reportRefusal("register", err)
 		w.pause(&backoff)
 	}
 
@@ -2086,9 +2097,11 @@ func (w *Worker[TApp]) Run(ctx context.Context) error {
 		}
 		tasks, err := w.Client.PollTasksWithLease(taskCtx, w.WorkerID, w.TaskQueues, int(min(room, 100)), w.PollTimeout.Milliseconds(), w.LeaseTTLMs)
 		if err != nil {
+			w.reportRefusal("poll for tasks", err)
 			w.pause(&backoff)
 			continue
 		}
+		w.refused.Store(0)
 		backoff = 250 * time.Millisecond
 		t.mu.Lock()
 		for _, task := range tasks {
@@ -2147,6 +2160,18 @@ func (w *Worker[TApp]) register(ctx context.Context, concurrency int) error {
 		w.sent[name] = true
 	}
 	return w.Client.RegisterWorker(ctx, w.WorkerID, w.TaskQueues, concurrency)
+}
+
+// reportRefusal says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it
+// goes on retrying, and without this line it would sit idle with nothing in its output.
+func (w *Worker[TApp]) reportRefusal(what string, err error) {
+	var gw *GatewayError
+	if !errors.As(err, &gw) || gw.Status < 400 || gw.Status >= 500 || gw.Status == 408 || gw.Status == 429 {
+		return
+	}
+	if w.refused.Swap(int64(gw.Status)) != int64(gw.Status) {
+		fmt.Fprintf(os.Stderr, "joobq: the gateway refuses this worker (%s): %v. Retrying; check the SDK token and the server's licence.\n", what, err)
+	}
 }
 
 func (w *Worker[TApp]) pause(backoff *time.Duration) {
