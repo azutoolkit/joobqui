@@ -816,7 +816,6 @@ module JoobQ
       get("/api/v1/sdk/batches/#{segment(id)}")
     end
 
-    # One job of `enqueue_many` or `create_batch`: a hash of `enqueue_job` arguments or `[JobClass, payload, opts]`.
     # One member or callback of `create_batch`: the batch's `context` merged key by key under the job's own (the job's
     # keys win).
     def batch_item_body(item, context)
@@ -831,6 +830,7 @@ module JoobQ
       end
     end
 
+    # One job of `enqueue_many` or `create_batch`: a hash of `enqueue_job` arguments or `[JobClass, payload, opts]`.
     def item_body(item, context)
       if item.is_a?(Hash)
         spec = item.transform_keys(&:to_sym)

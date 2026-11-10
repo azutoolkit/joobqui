@@ -59,16 +59,22 @@ module JoobQUI::Api
         return string.sub(doc, 1, i - 1) .. value .. string.sub(doc, j + 1)
       end
       local function fire(kind)
+        -- The push comes before the mark, and a queue that is some other kind of key is not pushed to: the callback
+        -- stays unfired (reported back as `!<kind>` and logged), the member's outcome still counts, a later call tries again.
         local doc = redis.call('HGET', KEYS[1], 'cb:' .. kind)
         if not doc then return end
-        if redis.call('HSETNX', KEYS[1], 'fired:' .. kind, num(now)) == 0 then return end
+        if redis.call('HEXISTS', KEYS[1], 'fired:' .. kind) == 1 then return end
         local queue = redis.call('HGET', KEYS[1], 'cbq:' .. kind)
+        if not queue then table.insert(out, '!' .. kind) return end
+        local qtype = redis.call('TYPE', queue)['ok']
+        if qtype ~= 'none' and qtype ~= 'list' then table.insert(out, '!' .. kind) return end
         local lifetime = tonumber(redis.call('HGET', KEYS[1], 'cbx:' .. kind)) or 0
         doc = put(doc, 'batch', '{"id":' .. cjson.encode(ARGV[3]) .. ',"kind":"' .. kind .. '","total":' .. num(total) ..
           ',"succeeded":' .. num(s) .. ',"failed":' .. num(f) .. '}')
         doc = put(doc, 'enqueued_at', num(now))
         doc = put(doc, 'expires', num(now + lifetime))
         redis.call('RPUSH', queue, doc)
+        redis.call('HSET', KEYS[1], 'fired:' .. kind, num(now))
         redis.call('PUBLISH', ARGV[5] .. queue, ARGV[4])
         table.insert(out, queue)
       end
@@ -147,14 +153,21 @@ module JoobQUI::Api
         Log.warn { "An outcome of batch #{id} found no batch record (expired or never written); not counted" }
         return
       end
-      reply[3..].uniq.each { |queue| @notifier.wake(queue) } # the script published to the other instances
+      unfired, queues = reply[3..].partition(&.starts_with?("!"))
+      unfired.uniq.each do |kind|
+        Log.error { "Batch #{id}: callback #{kind.lchop("!")} was not written: its queue is not a list key; it is tried again on the next outcome" }
+      end
+      queues.uniq.each { |queue| @notifier.wake(queue) } # the script published to the other instances
     end
 
     # The batch's progress, or nil when it is unknown (or past its TTL). A read: it writes nothing.
     def status(batch_id : String) : Views::SdkBatchStatus?
       id = SdkBatches.normalize(batch_id) || return
-      fields = @redis.hgetall(SdkBatches.key(id))
-      return nil if fields.empty?
+      names = ["doc", "total", "succeeded", "failed", "created_at", "finished_at"]
+      values = @redis.hmget(SdkBatches.key(id), names)
+      return nil if values.all?(&.nil?)
+      fields = {} of String => String
+      names.each_with_index { |name, i| values[i].try { |value| fields[name] = value.to_s } }
       doc = JSON.parse(fields["doc"]? || "{}")
       total = fields["total"]?.try(&.to_i?) || 0
       succeeded = fields["succeeded"]?.try(&.to_i?) || 0

@@ -100,6 +100,8 @@ is the Core bulk enqueue, a different thing.)
   - a callback with `encrypt_fields` (it waits in the batch record, unsealed, until it fires), a `unique_key` or a
     `unique_mode` (it is written by a Redis script that takes no lock), a `delay_ms` or a `run_at_ms` (it runs when the
     batch gets there). A callback's `expires_ms` counts from when it is enqueued.
+  - a callback whose `queue` names a Redis key that is not a queue. If that key turns into another kind of key later,
+    the callback is not written (and not marked written): the server logs it, and the next outcome tries again.
 - **Counting:** a member counts once, when it completes or is dead-lettered (a failure with no retry left, a
   non-retryable error, a lease that expired with no retry left, a job that expired before it ran). A retry is not an
   outcome. An outcome reported twice (at-least-once delivery, a retried call) counts once; a jid that is not a member

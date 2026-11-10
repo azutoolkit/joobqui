@@ -289,6 +289,42 @@ describe "SDK Pro batches" do
     BatchSpec.status(server, id)["status"].as_s.should eq("success")
   end
 
+  it "passes a callback's payload through unchanged around the batch summary" do
+    server = AccessSpec.server
+    payload = JSON.parse(%({"a": [], "o": {}, "n": 12345678901234567, "f": 1.5, "s": "é\\"\\\\", "pct": "%d %s"}))
+    body = {"jobs"        => JSON.parse([BatchSpec.member(1)].to_json),
+            "on_complete" => JSON.parse({queue: BatchSpec::DONE, job_type: "Done", payload: payload}.to_json)}
+    reply = BatchSpec.post("/api/v1/sdk/batches", body, server)
+    reply.status.should eq(201)
+    BatchSpec.complete(server, BatchSpec.poll(server)[0]).status.should eq(200)
+    got = BatchSpec.callbacks["on_complete"][0]["payload"].as_h.reject("batch")
+    got.should eq(payload.as_h)
+  end
+
+  it "refuses a callback whose queue names another kind of Redis key, and never marks one it could not write" do
+    server = AccessSpec.server
+    BatchSpec.redis.hset("batch-spec-hash", "x", "1")
+    body = {"jobs"        => JSON.parse([BatchSpec.member(1)].to_json),
+            "on_complete" => JSON.parse({queue: "batch-spec-hash", job_type: "Done", payload: {} of String => String}.to_json)}
+    BatchSpec.post("/api/v1/sdk/batches", body, server).status.should eq(422)
+    # the queue turns into another kind of key after the batch was made: the member still counts, the callback is not
+    # marked fired, and it is written once the queue can take it
+    created = BatchSpec.create(server, [BatchSpec.member(1)], %w[on_complete])
+    id = created["batch_id"].as_s
+    jid = created["jobs"][0]["jid"].as_s
+    key = JoobQUI::Api::SdkBatches.key(id)
+    BatchSpec.redis.del(BatchSpec::DONE)
+    BatchSpec.redis.hset(BatchSpec::DONE, "x", "1")
+    server.sdk_gateway.batches.record(id, jid, "completed")
+    BatchSpec.redis.hget(key, "fired:on_complete").should be_nil
+    BatchSpec.status(server, id)["succeeded"].as_i.should eq(1)
+    BatchSpec.redis.del(BatchSpec::DONE)
+    server.sdk_gateway.batches.record(id, jid, "completed")
+    BatchSpec.callbacks.transform_values(&.size).should eq({"on_complete" => 1})
+  ensure
+    BatchSpec.redis.del("batch-spec-hash")
+  end
+
   it "counts an outcome of a jid that is not a member nowhere" do
     server = AccessSpec.server
     id = BatchSpec.create(server, [BatchSpec.member(1)])["batch_id"].as_s

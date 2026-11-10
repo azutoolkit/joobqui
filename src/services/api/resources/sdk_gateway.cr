@@ -228,6 +228,8 @@ module JoobQUI::Api::Resources
           raise Invalid.new("a callback may not set unique_mode") unless cb.unique_mode == "while_locked"
           raise Invalid.new("a callback may not set delay_ms (it runs when the batch gets there)") unless cb.delay_ms == 0
           raise Invalid.new("a callback may not set run_at_ms (it runs when the batch gets there)") if cb.run_at_ms
+          queue_type = @redis.type(cb.queue)
+          raise Invalid.new("queue #{cb.queue} names a Redis key that is not a queue") unless queue_type.in?("none", "list")
         rescue ex : Invalid
           raise Invalid.new("#{kind}: #{ex.message}")
         end
