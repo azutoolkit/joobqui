@@ -133,7 +133,7 @@ Add the SDK to your project and register a job named `WelcomeEmailJob` on the `e
 
 {% tabs %}
 {% tab title="💎 Crystal" %}
-Crystal workers use the JoobQ shards and talk to the server's Redis directly, not to the SDK gateway (the bundled Redis is internal to the Compose project: for workers elsewhere, use a Redis both can reach, and see [Workers](https://www.joobq.io/docs/operate/workers) for `joobqui-selfhosted --worker` with a join token):
+Crystal workers use the JoobQ shards and talk to the server's Redis directly, not to the SDK gateway (the bundled Redis is internal to the Compose project: for workers elsewhere, use a Redis both can reach, and see [Workers and instances](https://www.joobq.io/docs/operate/workers.html) for `joobqui-selfhosted --worker` with a join token):
 
 {% code title="shard.yml" %}
 ```yaml

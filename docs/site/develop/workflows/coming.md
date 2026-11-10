@@ -7,6 +7,8 @@ limits, sagas, signals, timers, queries, conditional steps, child workflows, con
 cancellation scopes, update handlers and change gates. See [Conditions, child workflows and continue-as-new](./constructs.md)
 and [Scopes, updates and change gates](./scopes-updates.md).
 
-Still Crystal only: named update validators (`validator:`), worker build ids, replay and migration
-([Operating runs](./operations.md)). Batches with completion
-callbacks from the SDKs are not designed yet: see [Batch enqueue and batches](../batches.md#pro-batches).
+Batches with completion callbacks are in the SDKs too (`create_batch`, `get_batch`): see
+[Batch enqueue and batches](../batches.md#pro-batches).
+
+Still Crystal only: named update validators (`validator:`; an SDK update checks a `validate:` reference instead),
+worker build ids, replay and migration ([Operating runs](./operations.md)).

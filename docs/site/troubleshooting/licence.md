@@ -87,12 +87,13 @@ tier does not include single sign-on.
 
 ## 402 pro_required
 
-**What you see.** An SDK call (start or signal a workflow, register a blueprint, `rate_limit`, a client read, a `workflow`
-schedule, an enqueue with `unique_mode` `until_executing` or `until_executed`) answers `402` with the code `pro_required`.
-The console has no workflow or alert pages.
+**What you see.** An SDK call (start or signal a workflow, register a blueprint, `rate_limit`, `create_batch` or
+`get_batch`, a client read, a `workflow` schedule, an enqueue with `unique_mode` `until_executing` or `until_executed`)
+answers `402` with the code `pro_required`. The console has no workflow or alert pages.
 
 **Why.** The deployment has no valid JoobQ Pro key, or it had none when the server started. A key issued to another
-deployment or organization does not count: the server ignores it and logs a line. Core is unaffected.
+deployment or organization does not count: the server ignores it and logs a line. Core is unaffected. The two batch
+calls also answer it when the key's licence does not cover batches (the message says so).
 
 **What to do.**
 1. `GET /api/v1/capabilities` (no sign-in needed): `features.pro` says whether this server has Pro on.

@@ -51,6 +51,13 @@ crystal tool format
 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 \
   DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef \
   crystal spec
+# One binary for the whole suite needs more memory than a CI runner has: CI runs four, one after the other (same
+# environment, plus CONTROL_TEST_DATABASE_URL for spec/control_plane and spec/identity). A new spec directory goes in one
+# of them, in .github/workflows/ci.yml too, or CI never runs it:
+crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
+crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
+crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
+crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
 # The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):
 SETTINGS_BOOT_SMOKE=1 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 DATABASE_URL=... SESSION_SECRET=... \
   crystal spec spec/settings/boot_smoke_spec.cr
@@ -76,6 +83,19 @@ JOOBQUI_DATA_DIR=tmp/data HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.outp
 
 # End to end run of the whole stack under a real browser (see frontend/docs/e2e.md)
 script/e2e
+
+# Local stack: the licence portal and a licensed self-hosted console on https://localhost:4444/ui/ (docs/local-development.md)
+script/dev-console
+# Then SDK workers in 8 languages and continuous traffic against it (examples/polyglot-demo/README.md)
+script/polyglot-demo
+
+# Regenerate the 8 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
+./bin/joobqui-selfhosted sdk:generate [--lang LANG]
+# The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
+script/sdk-conformance [--languages python,go,...]
+
+# The documentation site (docs/site, VitePress): generate the reference pages, run the gates, build (Node 20+)
+script/docs-check
 
 # Console checks (in frontend/)
 pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e
@@ -110,8 +130,14 @@ src/
 └── utils/              # account_tokens.cr, bounded_ttl_cache.cr, lease.cr (Lease, Leader, Leaders), session_revocations.cr
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
-script/e2e              # End to end run against the real stack
-spec/                   # Crystal specs (spec/api, spec/control_plane, spec/identity, spec/operations, spec/handlers, spec/services, spec/schedules, spec/crypto, spec/golden, and top-level specs)
+script/e2e              # End to end run against the real stack (also dev-console, polyglot-demo, sdk-conformance, docs-check)
+sdks/                   # The 8 generated SDKs (python, typescript, ruby, go, rust, java, php, dotnet): never edit by hand
+templates/sdks/         # Their Crinja templates and CONTRACT.md, the worker contract every SDK implements
+examples/               # conformance/<lang>/ (the workers script/sdk-conformance drives) and polyglot-demo/
+openapi/                # joobq-sdk.openapi.json, written by `joobqui-selfhosted sdk:openapi`
+docs/site/              # The customer documentation site (VitePress), served at https://www.joobq.io/docs/
+website/                # The joobq.io website (Astro)
+spec/                   # Crystal specs: api, bootstrap, control_plane, crypto, db, e2e, golden, handlers, identity, schedules, services, settings, utils, workflows, top-level *_spec.cr, support/ (helpers)
 OPERATIONS.md           # Runbook for operators
 public/                 # templates/error.html (Azu's error page); the Dockerfile adds public/ui (the built console)
 ```
@@ -229,7 +255,25 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 
 `JoobQUI.migrate!` applies `CQL::Migration(version)` classes from `db/migrations/` (at the repository root, not under `src/`) using CQL's ledger, advisory lock and DDL transactions, with `auto_sync: false`. Shared setup is in `src/initializers/database.cr`; self-hosted mappings are in `src/db/schema.cr`, control-plane mappings in `src/db/control_plane_schema.cr`, and control-plane migrations in `db/migrations/control_plane/`. Use `schema.table`, `schema.<table>.create!`, and `schema.alter`; reserve SQL for PostgreSQL features the DSL cannot express. The application subclass only filters CQL's global registry by profile. There is no legacy ledger import, schema-repair layer or old-data backfill: recreate disposable development databases that only have the old ledger. New classes belong in `JoobQUI::Migrations` or `JoobQUI::ControlPlane::Migrations`, implement `up` and `down`, and update schema and model properties. PostgreSQL uses CQL's built-in driver. See OPERATIONS.md and `spec/db/migrations_spec.cr` for fresh installs, profile isolation, readiness, failure rollback and down/up tests.
 
-### 7. Leader leases and several instances
+### 7. SDK gateway and SDKs
+
+`/api/v1/sdk/*` is the Polyglot SDK Gateway (`Resources::SdkGateway`, `src/services/api/resources/sdk_gateway.cr`; endpoints in
+`src/endpoints/api/sdk_endpoints.cr`, bodies in `src/requests/api/sdk_requests.cr`). It authenticates with
+`JOOBQUI_SDK_TOKEN` and offers only producer and worker calls: jobs (`SdkJobWriter`, `src/services/api/sdk_job_writer.cr`,
+writes SDK jobs onto their queues or the delayed set, with sealed fields, uniqueness, lifetimes and timeouts; the schedule runner writes through it too), schedules, Pro rate limits, Pro batches
+(`SdkBatches`, `src/services/api/sdk_batches.cr`), workflow starts, signals, updates and client reads (Pro), blueprints
+(`SdkBlueprints`, compiled into engine definitions), and leased tasks (poll, heartbeat, complete, fail, ack) with a
+sweeper that takes back expired leases and promotes delayed jobs. `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
+describes only these routes.
+
+The SDKs in `sdks/` are rendered from `templates/sdks/<lang>/` by `SdkGenerator` (`src/services/sdk_generator.cr`,
+`joobqui-selfhosted sdk:generate`); `templates/sdks/CONTRACT.md` is the contract they implement (running workers, jobs,
+batches, workflows, the worker loop) and `script/sdk-conformance` checks it in every language. A worker runs inside the
+customer's application, headless, with the application's own singletons: no SDK carries an application object, and a
+handler reads the producer's request context from `ctx.context` (`ec.Meta` in Go, `ctx.context()` in Java,
+`$ctx->context` in PHP, `ctx.Context` in .NET).
+
+### 8. Leader leases and several instances
 
 Code that must run on one instance of the web process asks `Leaders.start(role, redis)` (`src/utils/lease.cr`) and checks `Leaders.leader?(role)` / `leader.leader?` before acting; `alerts` (sending notifications) and `retention` (audit purge) use it, and `Api::Retention` (dead letters) runs in every instance and takes its own short lease (`joobqui:retention:lease`, 5 minutes) for each pass and gives it back when the pass ends, so passes never overlap and the later one finds nothing left. On SIGINT or SIGTERM `src/app.cr` calls `api.stop` and `Leaders.stop_all`, which releases the leases so another instance takes over at once (a crash or kill leaves them to expire, up to 30 s). A `Lease` is `SET NX PX` with a random owner token, extended and released only by the owner; a `Leader` stops claiming leadership once its lease can have passed to someone else. State that must be shared goes in Redis with the `joobqui:` prefix (throttles, revocations, schedule state) or PostgreSQL, not in a process variable; what is deliberately per instance is listed in `OPERATIONS.md`. Shared mutable state in a process (caches, counters, memo tables) is guarded by `Sync::Mutex`.
 
@@ -394,6 +438,9 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 27. **CQL `save!` vs `update!` and `select_rows`**: `record.update!(**attrs)` writes directly to the DB without running validations, callbacks, or optimistic locking (use `record.save!` when needed); partial column queries (`Model.select(:id, :name)`) must call `.select_rows` (returning `Model::Row`) rather than `.all` when non-nil struct fields are omitted; `schema.table` columns default to `null: false` whereas `schema.alter` `add_column` defaults to `null: true`
 28. **Shutdown order (`JoobQPro.shutdown` before `JoobQ.shutdown`)**: always stop `JoobQPro` before `JoobQ` (`src/initializers/shutdown.cr`) so workflow workers resign the scheduler leader lease and stop dispatching activities before queues drain
 29. **Cooperative fiber timeouts (`JoobQ::Timeout`)**: timed-out job fibers continue running in the background after `JobTimeoutError` is raised; use `ctx.dedupe_key` to keep external side effects idempotent
+30. **Edit `templates/sdks/**`, never `sdks/`**: `sdks/` is generated by `sdk:generate`, and CI's sdk-conformance job regenerates it and fails on any difference (`git diff --exit-code sdks/`). Run it twice: the second run must change nothing
+31. **A Pro batch's callbacks are written only by the `RECORD` script** (`SdkBatches`): it counts an outcome and, in the same step, marks a due callback fired and pushes it onto its queue. Do not enqueue a callback from Crystal code, or it can be lost or written twice
+32. **The gateway's Lua scripts need a single Redis**: the task claim, the batch counting and the callbacks touch keys of different queues in one script, so Redis Cluster is not supported (neither is Sentinel)
 
 ## Middleware Stack
 

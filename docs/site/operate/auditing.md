@@ -2,9 +2,10 @@
 
 Every state-changing call (`POST`, `PUT`, `DELETE`) is recorded as `METHOD /path` with its actor, role, outcome and request
 id. Routes that know better record their own action (`token.create`, `user.role`, `mfa.reset`, `workflow.bulk_cancel`,
-...). The SDK gateway records `sdk.job.enqueue`, `sdk.job.enqueue_batch` (one row for a batch), `sdk.workflow.start`,
-`sdk.workflow.signal`, `sdk.schedule.register` and `sdk.blueprint.register`. Command-line tasks record actor
-`cli:<user>`.
+...). The SDK gateway records `sdk.job.enqueue`, `sdk.job.enqueue_batch` (one row for a batch enqueue),
+`sdk.batch.create` (one row for a Pro batch, naming its id), `sdk.workflow.start`, `sdk.workflow.signal`,
+`sdk.schedule.register` and `sdk.blueprint.register`; an SDK update is `workflow.update` and a search-attribute change
+`workflow.attributes`, as from the console. Command-line tasks record actor `cli:<user>`.
 
 <Screenshot name="audit" alt="The console's Audit page: filters for actor, action, outcome and dates, CSV and JSON export, and rows with time, actor, action, target, outcome and source address." caption="The Audit page, with CSV and JSON export (mock data)." />
 

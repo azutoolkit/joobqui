@@ -101,7 +101,7 @@ jobs:
           crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
           crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
           crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
-          crystal spec --no-debug --threads 2 spec/*_spec.cr spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/workflows
+          crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
       - name: Settings start-order smoke (Settings::Boot before the app is loaded)
         env:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci

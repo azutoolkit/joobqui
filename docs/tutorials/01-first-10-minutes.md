@@ -9,7 +9,7 @@ icon: rocket
 
 *Tutorial · Core · JoobQUI*
 
-You will run a worker whose job fails, find the failed job on JoobQUI's **Dead letters** page, fix the cause and re-drive it until it succeeds. You need the `order_worker` project from [Your first background job](https://www.joobq.io/docs/tutorials/first-background-job), a self-hosted JoobQUI you can sign in to as an operator ([Deploy self-hosted JoobQUI](../how-to/deploy-licensed-self-hosted.md)), and the URL of the Redis it uses.
+You will run a worker whose job fails, find the failed job on JoobQUI's **Dead letters** page, fix the cause and re-drive it until it succeeds. You need the `order_worker` project (see [Jobs](https://www.joobq.io/docs/develop/jobs.html)), a self-hosted JoobQUI you can sign in to as an operator ([Deploy self-hosted JoobQUI](../how-to/deploy-licensed-self-hosted.md)), and the URL of the Redis it uses.
 
 {% stepper %}
 {% step %}
@@ -114,5 +114,5 @@ You have recovered a failed job from the console: the job went back to its queue
 ## Next steps
 
 - [Triage, redrive and export dead letters](../how-to/triage-and-redrive-dead-letters.md): handle many dead letters at once.
-- [Retries, backoff and the DLQ](https://www.joobq.io/docs/explanation/retries-and-dead-letters): what happened between the two failures.
+- [Dead letters](https://www.joobq.io/docs/develop/dead-letters.html): what happened between the two failures.
 - [Build a durable workflow and saga](02-your-first-durable-workflow.md): the next tutorial.

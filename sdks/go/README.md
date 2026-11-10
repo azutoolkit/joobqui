@@ -1,7 +1,9 @@
 # JoobQ SDK for Go
 
 A thin worker and producer client for the JoobQ SDK gateway of a self-hosted JoobQUI server: register jobs and
-workflow blueprints, run their tasks with retries, heartbeats and graceful shutdown, and enqueue jobs or start workflows.
+workflow blueprints, run their tasks with retries, heartbeats and graceful shutdown, and enqueue jobs (up to 500 in one
+call with `EnqueueMany`) or start workflows. With JoobQ Pro on the server: batches with completion callbacks (`CreateBatch`,
+`GetBatch`) and a shared sliding-window rate limit (`RateLimit`).
 JoobQUI version 0.1.0; an SDK talks to a server of its own version or later.
 
 - Requirements: Go 1.22 or newer; standard library only.

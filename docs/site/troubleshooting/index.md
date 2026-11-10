@@ -38,6 +38,8 @@ Find what you see in the left column. Every entry on the pages behind it says wh
 | `LeaseExpired`; a step or a run timed out | [Worker troubleshooting](./workers.md#a-job-or-step-failed-with-leaseexpired) |
 | `422` on a blueprint | [Worker troubleshooting](./workers.md#_422-on-a-blueprint-the-worker-logs-a-refused-blueprint) |
 | The dead letter queue keeps growing | [Worker troubleshooting](./workers.md#the-dead-letter-queue-keeps-growing) |
+| `422 batch_member_unique` | [Worker troubleshooting](./workers.md#_422-batch-member-unique) |
+| A Pro batch stays `pending`; a callback did not fire | [Worker troubleshooting](./workers.md#a-batch-stays-pending) |
 | Schedules do not fire; throughput is low | [Worker troubleshooting](./workers.md#schedules-do-not-fire) |
 
 ## Before you ask for help

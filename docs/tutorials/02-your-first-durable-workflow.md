@@ -9,7 +9,7 @@ icon: diagram-project
 
 *Tutorial · Pro · JoobQUI*
 
-You will run a workflow that waits for an `approve` signal, run a checkout whose failed payment releases its inventory reservation, and look at both runs in JoobQUI. You need the `order_workflow` project from [Your first Pro workflow](https://www.joobq.io/docs/tutorials/first-pro-workflow) and a self-hosted JoobQUI with the URL of its Redis.
+You will run a workflow that waits for an `approve` signal, run a checkout whose failed payment releases its inventory reservation, and look at both runs in JoobQUI. You need the `order_workflow` project (see [Durable workflows](https://www.joobq.io/docs/develop/workflows/)) and a self-hosted JoobQUI with the URL of its Redis.
 
 {% stepper %}
 {% step %}
@@ -164,6 +164,6 @@ You have run a workflow that waited for outside input and a saga that undid its 
 
 ## Next steps
 
-- [Workflows and sagas](https://www.joobq.io/docs/explanation/durable-workflows): how the history and compensation work.
+- [Durable workflows](https://www.joobq.io/docs/develop/workflows/): how the history and compensation work.
 - [Operate workflows in production](../how-to/operate-workflows-in-production.md): signal, cancel and retry runs from the console.
 - [Automate schedules and alerts](03-schedules-and-alerts.md): the next tutorial.

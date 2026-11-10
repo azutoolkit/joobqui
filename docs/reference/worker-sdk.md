@@ -50,7 +50,7 @@ The SDKs carry no licence check: every feature runs on the server. **Jobs are Co
 
 ## 0. Installation
 
-Install commands for all nine languages are on one page: [Install the SDKs](https://www.joobq.io/docs/reference/sdk-installation) (registry packages: **Roadmap**, joobqui #40). Every SDK worker needs `JOOBQ_GATEWAY_URL` (the JoobQUI origin) and `JOOBQUI_SDK_TOKEN` (the server's token).
+Install commands for all nine languages are on one page: [SDKs: install and connect](https://www.joobq.io/docs/develop/) (registry packages: **Roadmap**, joobqui #40). Every SDK worker needs `JOOBQ_GATEWAY_URL` (the JoobQUI origin) and `JOOBQUI_SDK_TOKEN` (the server's token).
 
 ---
 
