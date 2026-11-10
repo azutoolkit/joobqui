@@ -25,6 +25,13 @@ final class VatInvoiceApp
     ) {
     }
 
+    /** The application, built once when the process boots. The worker runs inside it, so handlers use it directly. */
+    public static function instance(): self
+    {
+        static $app = null;
+        return $app ??= new self();
+    }
+
     public function renderInvoicePdf(string $orderId, string $tenantId, int $amountCents, string $country): array
     {
         usleep(25000);
@@ -59,7 +66,7 @@ final class GenerateVatInvoicePdfJob extends Job
             throw new NonRetryableException("VAT number rejected by the tax authority for order {$orderId}");
         }
 
-        return $ctx->app->renderInvoicePdf($orderId, $tenantId, $amountCents, $country);
+        return VatInvoiceApp::instance()->renderInvoicePdf($orderId, $tenantId, $amountCents, $country);
     }
 }
 
@@ -90,13 +97,13 @@ $sdkToken   = getenv('JOOBQUI_SDK_TOKEN') ?: 'demo-polyglot-sdk-token';
 $workerId   = getenv('JOOBQ_WORKER_ID') ?: ('php-vat-invoicing-' . getmypid());
 $queues     = ['invoicing-php'];
 
-$app = new VatInvoiceApp();
+$app = VatInvoiceApp::instance();
 $client = new JoobQClient($gatewayUrl, $sdkToken, fn () => [
     'origin_service' => $app->serviceName,
     'tax_authority' => $app->taxAuthority,
 ]);
 
-$worker = new JoobQWorker($client, $workerId, $queues, $app, serviceName: $app->serviceName);
+$worker = new JoobQWorker($client, $workerId, $queues, serviceName: $app->serviceName);
 $worker->registerJob(GenerateVatInvoicePdfJob::class)->registerWorkflow($monthlyTaxFilingWorkflow);
 
 echo "[php] Starting {$app->serviceName} worker={$workerId}\n";

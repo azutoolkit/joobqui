@@ -13,11 +13,18 @@ import (
 	joobq "github.com/azutoolkit/joobq-sdk-go"
 )
 
-// LogisticsApp simulates a Go microservice container holding carrier clients and warehouse routing state.
+// LogisticsApp simulates a Go microservice's own services: carrier clients and warehouse routing state.
 type LogisticsApp struct {
 	ServiceName string
 	Region      string
 	Carriers    []string
+}
+
+// app is the application, built once when the process boots. The worker runs inside it, so handlers use it directly.
+var app = &LogisticsApp{
+	ServiceName: "logistics-fulfillment-service",
+	Region:      "us-east-1",
+	Carriers:    []string{"FedEx-Priority", "UPS-Air", "DHL-Express"},
 }
 
 func (a *LogisticsApp) AllocateShipment(orderID, warehouse string, simulateFault bool) (map[string]any, error) {
@@ -36,13 +43,13 @@ func (a *LogisticsApp) AllocateShipment(orderID, warehouse string, simulateFault
 }
 
 // 1. Declarative Job Definition (mirrors JoobQ::Job)
-var AllocateWarehouseShipmentJob = joobq.DefineJob[*LogisticsApp](
+var AllocateWarehouseShipmentJob = joobq.DefineJob(
 	"AllocateWarehouseShipmentJob",
 	joobq.JobOptions{
 		Queue:   "fulfillment-go",
 		Retries: 3,
 	},
-	func(data map[string]any, ec *joobq.ExecutionContext[*LogisticsApp]) (any, error) {
+	func(data map[string]any, ec *joobq.ExecutionContext) (any, error) {
 		orderID, _ := data["order_id"].(string)
 		if orderID == "" {
 			orderID = "ord_go_100"
@@ -53,7 +60,7 @@ var AllocateWarehouseShipmentJob = joobq.DefineJob[*LogisticsApp](
 		}
 		simulateFault, _ := data["simulate_carrier_fault"].(bool)
 
-		manifest, err := ec.App.AllocateShipment(orderID, warehouse, simulateFault)
+		manifest, err := app.AllocateShipment(orderID, warehouse, simulateFault)
 		if err != nil {
 			return nil, err
 		}
@@ -73,26 +80,26 @@ var AllocateWarehouseShipmentJob = joobq.DefineJob[*LogisticsApp](
 )
 
 // 2. Declarative Workflow Definition (mirrors JoobQPro::Workflows::DSL)
-var InternationalCustomsWorkflow = joobq.Workflow[*LogisticsApp]("InternationalCustomsWorkflow", joobq.WorkflowOptions{
+var InternationalCustomsWorkflow = joobq.Workflow("InternationalCustomsWorkflow", joobq.WorkflowOptions{
 	Version:   1,
 	TimeoutMs: 900000,
 	TaskQueue: "fulfillment-go",
 }).
 	Step(
 		"validate-hs-tariff-codes",
-		func(in map[string]any, ec *joobq.ExecutionContext[*LogisticsApp]) (any, error) {
+		func(in map[string]any, ec *joobq.ExecutionContext) (any, error) {
 			return map[string]any{"hs_code": "8471.30.01", "duty_status": "cleared"}, nil
 		},
-		joobq.WithInput[*LogisticsApp](map[string]any{"order_id": joobq.Input("order_id")}),
-		joobq.WithRetry[*LogisticsApp](joobq.RetryPolicy(3, 500, 2.0, 10000)),
+		joobq.WithInput(map[string]any{"order_id": joobq.Input("order_id")}),
+		joobq.WithRetry(joobq.RetryPolicy(3, 500, 2.0, 10000)),
 	).
 	Step(
 		"book-air-waybill",
-		func(in map[string]any, ec *joobq.ExecutionContext[*LogisticsApp]) (any, error) {
+		func(in map[string]any, ec *joobq.ExecutionContext) (any, error) {
 			orderID := fmt.Sprint(in["order_id"])
-			return ec.App.AllocateShipment(orderID, "eu-central-fra", false)
+			return app.AllocateShipment(orderID, "eu-central-fra", false)
 		},
-		joobq.WithInput[*LogisticsApp](map[string]any{
+		joobq.WithInput(map[string]any{
 			"order_id": joobq.Input("order_id"),
 			"hs_code":  joobq.Output("validate-hs-tariff-codes", "hs_code"),
 		}),
@@ -112,12 +119,6 @@ func main() {
 		workerID = fmt.Sprintf("go-logistics-%d", os.Getpid())
 	}
 
-	app := &LogisticsApp{
-		ServiceName: "logistics-fulfillment-service",
-		Region:      "us-east-1",
-		Carriers:    []string{"FedEx-Priority", "UPS-Air", "DHL-Express"},
-	}
-
 	client := joobq.NewClient(gatewayURL, sdkToken)
 	client.ServiceName = app.ServiceName
 	client.ContextProvider = func(ctx context.Context) map[string]any {
@@ -127,7 +128,7 @@ func main() {
 		}
 	}
 
-	worker := joobq.NewWorker[*LogisticsApp](client, workerID, []string{"fulfillment-go"}, app)
+	worker := joobq.NewWorker(client, workerID, []string{"fulfillment-go"})
 	worker.RegisterJob(AllocateWarehouseShipmentJob).RegisterWorkflow(InternationalCustomsWorkflow)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

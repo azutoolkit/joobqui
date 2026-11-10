@@ -9,27 +9,17 @@ QUEUE = ENV.fetch("CONF_QUEUE")
 WF_QUEUE = ENV.fetch("CONF_WF_QUEUE")
 RESULTS = ENV.fetch("CONF_RESULTS_QUEUE")
 
-# The application's container: what every handler must receive.
-class App
-  attr_reader :marker
+# worker_middleware: task id -> what ran, in order. Module state, as an application keeps its own.
+module Traces
+  @traces = {}
+  @lock = Mutex.new
 
-  def initialize
-    @marker = ENV.fetch("CONF_APP_MARKER")
-    @calls = Hash.new(0)
-    @traces = {} # worker_middleware: task id -> what ran, in order
-    @lock = Mutex.new
-  end
-
-  def trace(task_id, mark)
+  def self.add(task_id, mark)
     @lock.synchronize { (@traces[task_id] ||= []) << mark }
   end
 
-  def traces(task_id)
+  def self.of(task_id)
     @lock.synchronize { (@traces[task_id] || []).dup }
-  end
-
-  def count(key)
-    @lock.synchronize { @calls[key] += 1 }
   end
 end
 
@@ -45,7 +35,7 @@ class ContextJob
   include JoobQ::Job
   job_name "conf.context"
   queue QUEUE
-  def self.perform(p, ctx) = report(ctx, "context", p, app_marker: ctx.app.marker, tenant: ctx.context["tenant_id"], x: p["x"])
+  def self.perform(p, ctx) = report(ctx, "context", p, tenant: ctx.context["tenant_id"], x: p["x"])
 end
 # endregion job-define
 
@@ -312,9 +302,9 @@ MW_TASKS = %w[conf.mw conf.mw_skip].freeze
 M1 = lambda do |ctx, nxt|
   next nxt.call unless MW_TASKS.include?(ctx.task["name"])
 
-  ctx.app.trace(ctx.task["id"], "m1")
+  Traces.add(ctx.task["id"], "m1")
   out = nxt.call
-  report(ctx, "mw", ctx.task["payload"], trace: ctx.app.traces(ctx.task["id"]), output: out)
+  report(ctx, "mw", ctx.task["payload"], trace: Traces.of(ctx.task["id"]), output: out)
   out
 end
 
@@ -322,7 +312,7 @@ end
 M2 = lambda do |ctx, nxt|
   next nxt.call unless MW_TASKS.include?(ctx.task["name"])
 
-  ctx.app.trace(ctx.task["id"], "m2")
+  Traces.add(ctx.task["id"], "m2")
   next({ skipped: true }) if ctx.task["name"] == "conf.mw_skip"
 
   { wrapped: nxt.call }
@@ -334,7 +324,7 @@ class MwJob
   job_name "conf.mw"
   queue QUEUE
   def self.perform(_p, ctx)
-    ctx.app.trace(ctx.task["id"], "handler")
+    Traces.add(ctx.task["id"], "handler")
     { x: 1 }
   end
 end
@@ -416,7 +406,7 @@ def wf(kind, **opts) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task
 workflows = [
   # region wf-steps
   wf("steps")
-    .step("a", ->(i, ctx) { { doubled: i["x"] * 2, marker: ctx.app.marker, tenant: ctx.context["tenant_id"] } }, input: { x: input("x") })
+    .step("a", ->(i, ctx) { { doubled: i["x"] * 2, tenant: ctx.context["tenant_id"] } }, input: { x: input("x") })
     .step("b", ->(i, _ctx) { { plus_one: i["v"] + 1 } }, input: { v: output("a", "doubled") }),
   # endregion wf-steps
   # region wf-retry
@@ -520,7 +510,7 @@ workflows = [
 # region worker
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))
 worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"), task_queues: [QUEUE, WF_QUEUE],
-                           app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
+                           concurrency: 8, service_name: "conformance-#{LANG}",
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
  OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,

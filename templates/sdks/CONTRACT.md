@@ -27,24 +27,31 @@ sweeper; each change is claimed atomically), not from a separate gateway image. 
 before the licence, so SDK workers keep running when a licence lapses. Customer-facing explanation:
 `docs/explanation/how-workers-run-your-code.md`; measured throughput: `bench/BASELINE.md`.
 
-## Application context
+## Running workers
 
-A worker is built once with the application's own container (database pools, clients, configuration) and hands it to
-every job, activity and compensation it runs:
+A worker runs inside the customer's application. Boot the application as it boots for a web request (configuration,
+database pools, clients), then start the worker in a process of its own, headless, the way Sidekiq runs a Rails app in
+worker mode: handlers use the application's own singletons and dependency injection, and no SDK carries an application
+object. A dependency that differs per tenant is looked up from the request context, in a middleware or the handler.
 
-| Language   | Worker option                          | In a handler            |
-|------------|----------------------------------------|-------------------------|
-| Python     | `JoobQWorker(..., app_context=app)`    | `ctx.app`, `ctx.context` |
-| TypeScript | `new JoobQWorker({ ..., app })`        | `ctx.app`, `ctx.context` |
-| Ruby       | `JoobQ::Worker.new(..., app: app)`     | `ctx.app`, `ctx.context` |
-| Go         | `joobq.NewWorker(client, id, queues, app)` | `ec.App`, `ec.Meta` |
-| Rust       | `Worker::new(client, id, queues, app)` | `ctx.app`, `ctx.context` |
-| Java       | `new JoobQWorker<>(client, id, queues, app)` | `ctx.app()`, `ctx.context()` |
-| PHP        | `new JoobQWorker($client, $id, $queues, $app)` | `$ctx->app`, `$ctx->context` |
-| .NET       | `new JoobQWorker<TApp>(client, id, queues, app)` | `ctx.App`, `ctx.Context` |
+| Language   | Start a worker                                               | Request context in a handler |
+|------------|--------------------------------------------------------------|------------------------------|
+| Python     | `JoobQWorker(client, id, queues).start()`                    | `ctx.context`                |
+| TypeScript | `new JoobQWorker(client, { workerId, taskQueues }).start()`  | `ctx.context`                |
+| Ruby       | `JoobQ::Worker.new(client:, worker_id:, task_queues:).start` | `ctx.context`                |
+| Go         | `joobq.NewWorker(client, id, queues).Run(ctx)`               | `ec.Meta`                    |
+| Rust       | `Worker::new(client, id, queues).run()`                      | `ctx.context`                |
+| Java       | `new JoobQWorker(client, id, queues).run()`                  | `ctx.context()`              |
+| PHP        | `(new JoobQWorker($client, $id, $queues))->run()`            | `$ctx->context`              |
+| .NET       | `await new JoobQWorker(client, id, queues).RunAsync()`       | `ctx.Context`                |
 
-`context` is the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...). Work a handler
-starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context on.
+`context` is the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...), the
+counterpart of Rails' `CurrentAttributes` that Sidekiq carries with a job. Work a handler starts through its context
+(`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on.
+
+PHP runs tasks in forked pool processes (with ext-pcntl), each a copy of the booted application made at the fork. A
+connection opened before the fork would be shared by every process, so open connections lazily or in
+`onProcessStart: fn () => ...`, which each pool process calls once before it takes tasks (Resque's `after_fork`).
 
 ## Jobs
 
@@ -346,8 +353,8 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   process over a pipe and gets its outcome back; while the outcome queue is full it hands out none. It
   replaces a process that died (what it held is left to its lease) and on SIGTERM/SIGINT drains as above (the pool
   processes ignore the signal; the parent ends them once they are done). Processes share no
-  state: each has its own copy of the app (`appFactory` builds one per process, else the app is copied at the fork, and
-  a connection opened before the fork is shared, so open connections lazily or in `appFactory`). Without ext-pcntl the
+  state: each is a copy of the booted application made at the fork, and a connection opened before the fork is shared, so
+  open connections lazily or in `onProcessStart` (called once in each pool process before it takes tasks). Without ext-pcntl the
   worker runs one task at a time and makes its calls itself.
   The other SDKs run `concurrency` tasks concurrently in one process.
 

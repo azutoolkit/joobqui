@@ -10,9 +10,9 @@ public final class Bench {
         String concurrency = System.getenv("BENCH_CONCURRENCY");
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQUI_SDK_TOKEN"));
         client.serviceName = "sdk-gateway-bench";
-        JoobQWorker<Object> worker = new JoobQWorker<>(client, System.getenv("BENCH_WORKER_ID"), List.of(queue), new Object())
+        JoobQWorker worker = new JoobQWorker(client, System.getenv("BENCH_WORKER_ID"), List.of(queue))
             .concurrency(concurrency == null ? 8 : Integer.parseInt(concurrency));
-        worker.register(JobDefinition.<Object>of("bench.noop", queue, 0, (p, ctx) -> null));
+        worker.register(JobDefinition.of("bench.noop", queue, 0, (p, ctx) -> null));
         worker.run();
     }
 }

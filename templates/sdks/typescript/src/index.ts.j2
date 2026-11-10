@@ -152,18 +152,18 @@ function extractStepDependencies(spec: unknown): string[] {
   return deps
 }
 
-export type TaskHandler<TApp = Record<string, unknown>, TPayload = any, TResult = unknown> = (
+export type TaskHandler<TPayload = any, TResult = unknown> = (
   payload: TPayload,
-  ctx: ExecutionContext<TApp>,
+  ctx: ExecutionContext,
 ) => TResult | Promise<TResult>
 
-export type TaskMiddleware<TApp = Record<string, unknown>> = (
-  ctx: ExecutionContext<TApp>,
+export type TaskMiddleware = (
+  ctx: ExecutionContext,
   next: () => Promise<unknown>,
 ) => Promise<unknown>
 
-export interface CompensationDef<TApp = Record<string, unknown>> {
-  handler: TaskHandler<TApp, any, any>
+export interface CompensationDef {
+  handler: TaskHandler<any, any>
   input?: unknown
 }
 
@@ -200,32 +200,32 @@ function handlerName(fn: unknown): string | null {
   return name && name !== 'anonymous' ? name : null
 }
 
-export function compensation<TApp = Record<string, unknown>>(
-  handler: TaskHandler<TApp, any, any>,
+export function compensation(
+  handler: TaskHandler<any, any>,
   options?: { input?: unknown },
-): CompensationDef<TApp> {
+): CompensationDef {
   return { handler, input: options?.input }
 }
 
-export interface JobDefinition<TApp = Record<string, unknown>, TPayload = any, TResult = unknown> {
+export interface JobDefinition<TPayload = any, TResult = unknown> {
   name: string
   queue: string
   retries: number
   expiresMs?: number
   encryptedFields: string[]
   uniqueTtlMs?: number
-  perform: TaskHandler<TApp, TPayload, TResult>
+  perform: TaskHandler<TPayload, TResult>
 }
 
-export function defineJob<TApp = Record<string, unknown>, TPayload = any, TResult = unknown>(options: {
+export function defineJob<TPayload = any, TResult = unknown>(options: {
   name: string
   queue?: string
   retries?: number
   expiresMs?: number
   encryptedFields?: string[]
   uniqueTtlMs?: number
-  perform: TaskHandler<TApp, TPayload, TResult>
-}): JobDefinition<TApp, TPayload, TResult> {
+  perform: TaskHandler<TPayload, TResult>
+}): JobDefinition<TPayload, TResult> {
   return {
     name: options.name,
     queue: options.queue ?? 'default',
@@ -281,9 +281,9 @@ export interface UpdateOutcome {
   message: string | null
 }
 
-interface InternalUpdate<TApp = Record<string, unknown>> {
+interface InternalUpdate {
   name: string
-  handler?: TaskHandler<TApp, any, any>
+  handler?: TaskHandler<any, any>
   validate?: DataRef
   message?: string
   input?: unknown
@@ -299,12 +299,12 @@ export interface ScopeOption {
   nonCancellable?: boolean
 }
 
-export interface WorkflowStepOption<TApp = Record<string, unknown>> {
+export interface WorkflowStepOption {
   input?: unknown
   /** Run the step only on one side of a change (see `gate()`). */
   gate?: Gate
   retry?: RetryPolicy
-  compensate?: CompensationDef<TApp>
+  compensate?: CompensationDef
   /** Earlier steps this one also waits for, on top of what precedes it (a `parallel` branch may name an earlier
    * sibling). */
   after?: string[]
@@ -319,7 +319,7 @@ export interface WorkflowStepOption<TApp = Record<string, unknown>> {
 }
 
 /** Options of a `waitFor`. */
-export interface WaitForOption<TApp = Record<string, unknown>> {
+export interface WaitForOption {
   signal: string
   /** How long to wait for the signal (default 600000). */
   timeoutMs?: number
@@ -328,31 +328,31 @@ export interface WaitForOption<TApp = Record<string, unknown>> {
   /** Wait only when this reference is truthy; otherwise the wait is skipped. */
   onlyIf?: DataRef
   /** Undoes the wait when the run fails; its input defaults to the signal's payload. */
-  compensate?: CompensationDef<TApp>
+  compensate?: CompensationDef
   /** Run only on one side of a change (see `gate()`). */
   gate?: Gate
 }
 
 /** Options of a `timer`. */
-export interface TimerOption<TApp = Record<string, unknown>> {
+export interface TimerOption {
   forMs: number
   /** Earlier steps this one also waits for. */
   after?: string[]
   /** Wait only when this reference is truthy; otherwise the timer is skipped. */
   onlyIf?: DataRef
   /** Undoes the timer when the run fails; its input defaults to the timer's output. */
-  compensate?: CompensationDef<TApp>
+  compensate?: CompensationDef
   /** Run only on one side of a change (see `gate()`). */
   gate?: Gate
 }
 
 /** Options of a `child` workflow node. */
-export interface ChildOption<TApp = Record<string, unknown>> {
+export interface ChildOption {
   /** The child run's input, resolved by the engine: references only (`input()`, `output()`, `ref()`), in objects and
    * arrays. The parent run's input when omitted. */
   input?: unknown
   /** Undoes the child when the parent run fails; its input defaults to the child's output. */
-  compensate?: CompensationDef<TApp>
+  compensate?: CompensationDef
   /** Earlier steps this one also waits for. */
   after?: string[]
   /** Start the child only when this reference is truthy; otherwise the node is skipped. */
@@ -374,17 +374,17 @@ export interface ContinueAsNewOption {
   maxEvents?: number
 }
 
-interface InternalWorkflowNode<TApp = Record<string, unknown>> {
+interface InternalWorkflowNode {
   kind: 'step' | 'wait_for' | 'timer' | 'child' | 'parallel' | 'sequence' | 'scope'
   name: string
-  handler?: TaskHandler<TApp, any, any>
+  handler?: TaskHandler<any, any>
   inputSpec?: unknown
   retry?: RetryPolicy
-  compensate?: CompensationDef<TApp>
+  compensate?: CompensationDef
   signalName?: string
   timeoutMs?: number
   durationMs?: number
-  children?: InternalWorkflowNode<TApp>[]
+  children?: InternalWorkflowNode[]
   after?: string[]
   heartbeatMs?: number
   scheduleToStartMs?: number
@@ -396,18 +396,18 @@ interface InternalWorkflowNode<TApp = Record<string, unknown>> {
   nonCancellable?: boolean
 }
 
-export class WorkflowBlueprint<TApp = Record<string, unknown>> {
+export class WorkflowBlueprint {
   readonly name: string
   readonly version: number
   /** The whole run's deadline, enforced by the engine; none by default. */
   readonly timeoutMs?: number
   readonly taskQueue: string
-  private readonly nodes: InternalWorkflowNode<TApp>[] = []
+  private readonly nodes: InternalWorkflowNode[] = []
   private readonly queries = new Map<string, DataRef>()
   private readonly declaredSteps = new Set<string>()
   private continuation?: Record<string, unknown>
   private readonly changes = new Map<string, { min: number; max: number }>()
-  private readonly updates = new Map<string, InternalUpdate<TApp>>()
+  private readonly updates = new Map<string, InternalUpdate>()
   private inScope = false
 
   constructor(
@@ -461,8 +461,8 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
    * The engine enforces them. */
   step<TPayload = any, TResult = unknown>(
     name: string,
-    handler: TaskHandler<TApp, TPayload, TResult>,
-    options?: WorkflowStepOption<TApp>,
+    handler: TaskHandler<TPayload, TResult>,
+    options?: WorkflowStepOption,
   ): this {
     this.checkCondition(name, options?.onlyIf)
     this.validateAndRegister(name, options?.input, options?.after)
@@ -485,7 +485,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
 
   /** A durable wait for `signal`. `after` names earlier steps it also waits for; `onlyIf` waits only when the
    * reference is truthy; `compensate` undoes it (its input defaults to the signal's payload) when the run fails. */
-  waitFor(name: string, options: WaitForOption<TApp>): this {
+  waitFor(name: string, options: WaitForOption): this {
     this.checkCondition(name, options.onlyIf)
     this.validateAndRegister(name, undefined, options.after)
     this.nodes.push({
@@ -503,7 +503,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
 
   /** A durable wait of `forMs`. `after` names earlier steps it also waits for; `onlyIf` waits only when the
    * reference is truthy; `compensate` undoes it (its input defaults to the timer's output) when the run fails. */
-  timer(name: string, options: TimerOption<TApp>): this {
+  timer(name: string, options: TimerOption): this {
     this.checkCondition(name, options.onlyIf)
     this.validateAndRegister(name, undefined, options.after)
     this.nodes.push({
@@ -523,7 +523,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
    * objects and arrays; the run's input when omitted). A child is not retried: give the child's own steps retries, and
    * the child workflow a `timeoutMs`. The child workflow must be registered before a run reaches this step. No handler
    * runs in this worker for it. */
-  child(name: string, workflowDef: WorkflowBlueprint<any> | string, options?: ChildOption<TApp>): this {
+  child(name: string, workflowDef: WorkflowBlueprint | string, options?: ChildOption): this {
     if (options?.input !== undefined && options.input !== null) template(options.input, `${name}.input`)
     this.checkCondition(name, options?.onlyIf)
     this.validateAndRegister(name, options?.input, options?.after)
@@ -572,7 +572,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
    * truthy or the update is rejected with `message`; then `handler` runs as a step of the run (its payload is `input`,
    * by default the update's input, and its return value is the result), or, without one, `result` (a template of
    * references) is the result. References may read the run (`input()`, `output()`) and `updateInput()`. */
-  update(name: string, handler?: TaskHandler<TApp, any, any> | null, options: UpdateOption = {}): this {
+  update(name: string, handler?: TaskHandler<any, any> | null, options: UpdateOption = {}): this {
     if (this.updates.has(name)) throw new Error(`Duplicate update '${name}' in workflow '${this.name}'`)
     if (options.validate !== undefined && options.validate !== null && !(options.validate instanceof DataRef)) {
       throw new Error(`update '${name}': validate must be a reference (updateInput(), input(), output(), ref())`)
@@ -596,7 +596,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
    * with a null output. A `nonCancellable` scope holds cleanup that still runs when the workflow is cancelled, times
    * out or fails (it cannot have a timeout). A running step sees a cancel through `ctx.heartbeat()`. Scopes do not
    * nest. */
-  scope(name: string, build: (b: WorkflowBlueprint<TApp>) => void, options: ScopeOption = {}): this {
+  scope(name: string, build: (b: WorkflowBlueprint) => void, options: ScopeOption = {}): this {
     if (this.inScope) {
       throw new Error(`scope '${name}' in workflow '${this.name}' is inside another scope: scopes do not nest`)
     }
@@ -618,8 +618,8 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
   }
 
   /** A builder for a group's children: it sees the steps declared so far. */
-  private group(kind: string, inScope = this.inScope): WorkflowBlueprint<TApp> {
-    const sub = new WorkflowBlueprint<TApp>(`${this.name}:${kind}`, {
+  private group(kind: string, inScope = this.inScope): WorkflowBlueprint {
+    const sub = new WorkflowBlueprint(`${this.name}:${kind}`, {
       version: this.version,
       timeoutMs: this.timeoutMs,
       taskQueue: this.taskQueue,
@@ -629,7 +629,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     return sub
   }
 
-  parallel(build: (b: WorkflowBlueprint<TApp>) => void): this {
+  parallel(build: (b: WorkflowBlueprint) => void): this {
     const sub = this.group('parallel')
     build(sub)
     for (const s of sub.declaredSteps) this.declaredSteps.add(s)
@@ -637,7 +637,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     return this
   }
 
-  sequence(build: (b: WorkflowBlueprint<TApp>) => void): this {
+  sequence(build: (b: WorkflowBlueprint) => void): this {
     const sub = this.group('sequence')
     build(sub)
     for (const s of sub.declaredSteps) this.declaredSteps.add(s)
@@ -647,7 +647,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
 
   /** The workflow's structure as data, as the worker registers it with the gateway (`CONTRACT.md`). */
   toBlueprint(): Record<string, unknown> {
-    const node = (n: InternalWorkflowNode<TApp>): Record<string, unknown> => {
+    const node = (n: InternalWorkflowNode): Record<string, unknown> => {
       const out: Record<string, unknown> = { name: n.name, kind: n.kind }
       if (n.kind === 'parallel' || n.kind === 'sequence' || n.kind === 'scope') {
         out.children = (n.children ?? []).map(node)
@@ -714,11 +714,11 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
    * as the engine resolved it). Each runs its step once: the engine conducts the run (it retries, compensates and
    * waits). A step's input is resolved against the run's input (the task's payload) and the outputs of the steps that
    * completed (the task's checkpoints). */
-  activities(): Map<string, TaskHandler<TApp>> {
-    const found = new Map<string, TaskHandler<TApp>>()
-    const checkpointsOf = (ctx: ExecutionContext<TApp>) => ctx.task.checkpoints ?? {}
+  activities(): Map<string, TaskHandler> {
+    const found = new Map<string, TaskHandler>()
+    const checkpointsOf = (ctx: ExecutionContext) => ctx.task.checkpoints ?? {}
 
-    const visit = (nodes: InternalWorkflowNode<TApp>[]): void => {
+    const visit = (nodes: InternalWorkflowNode[]): void => {
       for (const node of nodes) {
         if (node.kind === 'sequence' || node.kind === 'parallel' || node.kind === 'scope') {
           visit(node.children ?? [])
@@ -747,7 +747,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
 }
 
 /** An update handler as the blueprint sends it (each field only when set). */
-function updateSpec(update: InternalUpdate<any>): Record<string, unknown> {
+function updateSpec(update: InternalUpdate): Record<string, unknown> {
   const spec: Record<string, unknown> = {}
   if (update.handler) spec.handler = true
   if (update.validate) spec.validate = update.validate.expr
@@ -776,11 +776,11 @@ function activityName(workflowName: string, step: string, compensate = false): s
 }
 
 /** A workflow blueprint. `timeoutMs` is the whole run's deadline (none by default), enforced by the engine. */
-export function workflow<TApp = Record<string, unknown>>(
+export function workflow(
   name: string,
   options?: { version?: number; timeoutMs?: number; taskQueue?: string },
-): WorkflowBlueprint<TApp> {
-  return new WorkflowBlueprint<TApp>(name, options)
+): WorkflowBlueprint {
+  return new WorkflowBlueprint(name, options)
 }
 
 export interface LeasedTask {
@@ -807,8 +807,7 @@ export interface TaskTransport {
   cancelRequested(leaseToken: string): boolean
 }
 
-export class ExecutionContext<TApp = Record<string, unknown>> {
-  readonly app: TApp
+export class ExecutionContext {
   readonly task: LeasedTask
   readonly workerId: string
   readonly client: JoobQClient
@@ -819,7 +818,6 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   private beatCancel = false
 
   constructor(
-    app: TApp,
     task: LeasedTask,
     workerId: string,
     client: JoobQClient,
@@ -827,7 +825,6 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     transport?: TaskTransport,
   ) {
     this.transport = transport
-    this.app = app
     this.task = task
     this.workerId = workerId
     this.client = client
@@ -870,7 +867,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   }
 
   async enqueue<TPayload>(
-    jobDef: JobDefinition<any, TPayload, any>,
+    jobDef: JobDefinition<TPayload, any>,
     payload: TPayload,
     options?: { jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; uniqueTtlMs?: number; context?: RequestContext },
   ): Promise<{ jid: string; queue: string; status: string }> {
@@ -888,7 +885,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   }
 
   async start(
-    workflowDef: WorkflowBlueprint<any>,
+    workflowDef: WorkflowBlueprint,
     inputData?: unknown,
     options?: { id?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
   ): Promise<{ id: string; created: boolean; status: string }> {
@@ -991,7 +988,7 @@ export interface EnqueueJobOptions {
 }
 
 /** One job of `enqueueMany` or `createBatch`: `{ job, payload, ... }` or what `enqueueJob` takes. */
-export type BatchJob = EnqueueJobOptions | { job: JobDefinition<any, any, any>; payload: unknown; jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; context?: RequestContext }
+export type BatchJob = EnqueueJobOptions | { job: JobDefinition<any, any>; payload: unknown; jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; context?: RequestContext }
 
 /** The callbacks of a Pro batch (`createBatch`), each a job of the shapes `BatchJob` takes. */
 export interface CreateBatchOptions {
@@ -1059,7 +1056,7 @@ export class JoobQClient {
   }
 
   async enqueue<TPayload>(
-    jobDef: JobDefinition<any, TPayload, any>,
+    jobDef: JobDefinition<TPayload, any>,
     payload: TPayload,
     options?: { jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; uniqueTtlMs?: number; context?: RequestContext },
   ): Promise<{ jid: string; queue: string; status: string }> {
@@ -1166,7 +1163,7 @@ export class JoobQClient {
   }
 
   async start(
-    workflowDef: WorkflowBlueprint<any>,
+    workflowDef: WorkflowBlueprint,
     inputData?: unknown,
     options?: { id?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
   ): Promise<{ id: string; created: boolean; status: string }> {
@@ -1291,7 +1288,7 @@ export class JoobQClient {
 
   /** Sends a workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one. */
   async registerBlueprint(
-    workflowDef: WorkflowBlueprint<any>,
+    workflowDef: WorkflowBlueprint,
     workerId?: string,
   ): Promise<{ name: string; blueprint_hash: string; created: boolean; definition: string | null }> {
     return this.post('/api/v1/sdk/blueprints', {
@@ -1418,13 +1415,9 @@ export class JoobQClient {
   }
 }
 
-export interface WorkerOptions<TApp> {
+export interface WorkerOptions {
   workerId: string
   taskQueues?: string[]
-  /** The application's container, handed to every handler as `ctx.app` (`appContext` is the earlier name). */
-  app?: TApp
-  appContext?: TApp
-  scopeFactory?: (task: LeasedTask) => TApp | Promise<TApp>
   concurrency?: number
   serviceName?: string
   team?: string
@@ -1474,7 +1467,7 @@ class Waker {
 }
 
 /**
- * In-app worker: runs up to `concurrency` jobs and workflow steps at once with the app's context, and on
+ * In-app worker: runs up to `concurrency` jobs and workflow steps at once inside the booted application, and on
  * SIGTERM/SIGINT (or `stop()`) drains the running tasks, sends their outcomes and deregisters.
  *
  * Its gateway calls run beside the handlers, never in their way: a poll loop keeps a small buffer of leased tasks (free
@@ -1496,12 +1489,12 @@ async function within(p: Promise<unknown>, ms: number): Promise<boolean> {
   }
 }
 
-export class JoobQWorker<TApp = Record<string, unknown>> {
+export class JoobQWorker {
   readonly client: JoobQClient
-  private readonly options: WorkerOptions<TApp> & { taskQueues: string[] }
-  private readonly handlers = new Map<string, TaskHandler<TApp>>()
-  private readonly middlewares: TaskMiddleware<TApp>[] = []
-  private readonly workflows = new Map<string, WorkflowBlueprint<TApp>>()
+  private readonly options: WorkerOptions & { taskQueues: string[] }
+  private readonly handlers = new Map<string, TaskHandler>()
+  private readonly middlewares: TaskMiddleware[] = []
+  private readonly workflows = new Map<string, WorkflowBlueprint>()
   private readonly blueprintsSent = new Set<string>()
   private running = false
   // The transport: every lease held (buffered, running or waiting for its ack), the buffer, the outcome queue.
@@ -1523,7 +1516,7 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     cancelRequested: (token) => this.cancelled.get(token) ?? false,
   }
 
-  constructor(client: JoobQClient, options: WorkerOptions<TApp>) {
+  constructor(client: JoobQClient, options: WorkerOptions) {
     this.client = client
     this.options = { ...options, taskQueues: [...(options.taskQueues ?? [])] }
   }
@@ -1544,20 +1537,20 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     return this.options.leaseTtlMs ?? 30000
   }
 
-  use(mw: TaskMiddleware<TApp>): this {
+  use(mw: TaskMiddleware): this {
     this.middlewares.push(mw)
     return this
   }
 
-  registerJob<TPayload = any, TResult = unknown>(jobDef: JobDefinition<TApp, TPayload, TResult>): this {
+  registerJob(jobDef: JobDefinition<any, any>): this {
     if (jobDef.queue && !this.options.taskQueues.includes(jobDef.queue)) {
       this.options.taskQueues.push(jobDef.queue)
     }
-    this.handlers.set(jobDef.name, jobDef.perform as TaskHandler<TApp>)
+    this.handlers.set(jobDef.name, jobDef.perform as TaskHandler)
     return this
   }
 
-  registerWorkflow(workflowDef: WorkflowBlueprint<TApp>): this {
+  registerWorkflow(workflowDef: WorkflowBlueprint): this {
     if (workflowDef.taskQueue && !this.options.taskQueues.includes(workflowDef.taskQueue)) {
       this.options.taskQueues.push(workflowDef.taskQueue)
     }
@@ -1567,8 +1560,8 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     return this
   }
 
-  handleJob<TPayload = any, TResult = unknown>(name: string, handler: TaskHandler<TApp, TPayload, TResult>): this {
-    this.handlers.set(name, handler as TaskHandler<TApp>)
+  handleJob<TPayload = any, TResult = unknown>(name: string, handler: TaskHandler<TPayload, TResult>): this {
+    this.handlers.set(name, handler as TaskHandler)
     return this
   }
 
@@ -1579,10 +1572,7 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
       await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(new NonRetryableError(`No handler registered for ${task.name}`), false) })
       return { status: 'failed' }
     }
-    const app = this.options.scopeFactory
-      ? await this.options.scopeFactory(task)
-      : ((this.options.app ?? this.options.appContext ?? {}) as TApp)
-    const ctx = new ExecutionContext<TApp>(app, task, workerId, this.client, this.leaseTtlMs, this.transportOn ? this.taskTransport : undefined)
+    const ctx = new ExecutionContext(task, workerId, this.client, this.leaseTtlMs, this.transportOn ? this.taskTransport : undefined)
 
     let idx = -1
     const dispatch = async (i: number): Promise<unknown> => {

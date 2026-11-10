@@ -618,11 +618,10 @@ module JoobQ
   end
 
   class ExecutionContext
-    attr_reader :app, :task, :worker_id, :client, :context, :lease_ttl_ms
+    attr_reader :task, :worker_id, :client, :context, :lease_ttl_ms
 
-    def initialize(app, task, worker_id, client, lease_ttl_ms = 30_000, transport = nil)
+    def initialize(task, worker_id, client, lease_ttl_ms = 30_000, transport = nil)
       @transport = transport
-      @app = app
       @task = task
       @worker_id = worker_id
       @client = client
@@ -1251,20 +1250,18 @@ module JoobQ
     end
   end
 
-  # In-app worker: runs up to `concurrency` jobs and workflow steps at once on threads with the app's context (`app:`),
+  # In-app worker: runs up to `concurrency` jobs and workflow steps at once on threads inside the booted application,
   # and on SIGTERM/SIGINT (or `stop`) drains the running tasks, sends their outcomes and deregisters. Its gateway calls
   # run beside the handlers (`Transport`), never in their way.
   class Worker
     attr_reader :task_queues
 
-    def initialize(client:, worker_id:, task_queues: [], app: nil, app_context: nil, scope_factory: nil, concurrency: 4,
-                   service_name: nil, team: nil, lease_ttl_ms: 30_000, poll_timeout_ms: 5_000, drain_timeout: 30.0,
-                   prefetch: nil, ack_buffer: nil, ack_linger_ms: 5)
+    def initialize(client:, worker_id:, task_queues: [], concurrency: 4, service_name: nil, team: nil,
+                   lease_ttl_ms: 30_000, poll_timeout_ms: 5_000, drain_timeout: 30.0, prefetch: nil, ack_buffer: nil,
+                   ack_linger_ms: 5)
       @client = client
       @worker_id = worker_id
       @task_queues = Array(task_queues).dup
-      @app_context = app.nil? ? app_context : app
-      @scope_factory = scope_factory
       @concurrency = [concurrency.to_i, 1].max
       @service_name = service_name
       @team = team
@@ -1318,8 +1315,7 @@ module JoobQ
         return { "status" => "failed" }
       end
 
-      app = @scope_factory ? @scope_factory.call(task) : @app_context
-      ctx = ExecutionContext.new(app, task, @worker_id, @client, @lease_ttl_ms, @transport)
+      ctx = ExecutionContext.new(task, @worker_id, @client, @lease_ttl_ms, @transport)
 
       runner = @middlewares.reverse.inject(-> { handler.call(task["payload"], ctx) }) do |next_fn, mw|
         -> { mw.call(ctx, next_fn) }

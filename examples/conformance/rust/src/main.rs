@@ -3,34 +3,20 @@ use joobq::{gate, input, json, now_ms, output, retry_policy, update_input, Batch
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::env;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
-/// The application's container: what every handler must receive.
-struct App {
-    marker: String,
-    calls: Mutex<HashMap<String, u32>>,
-    /// worker_middleware: task id -> what ran, in order.
-    traces: Mutex<HashMap<String, Vec<String>>>,
+/// worker_middleware: task id -> what ran, in order. Static state, as an application keeps its own.
+static TRACES: LazyLock<Mutex<HashMap<String, Vec<String>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn trace(task_id: &str, mark: &str) -> Vec<String> {
+    let mut traces = TRACES.lock().unwrap();
+    let t = traces.entry(task_id.to_string()).or_default();
+    t.push(mark.to_string());
+    t.clone()
 }
 
-impl App {
-    fn count(&self, key: &str) -> u32 {
-        let mut calls = self.calls.lock().unwrap();
-        let n = calls.entry(key.to_string()).or_insert(0);
-        *n += 1;
-        *n
-    }
-
-    fn trace(&self, task_id: &str, mark: &str) -> Vec<String> {
-        let mut traces = self.traces.lock().unwrap();
-        let t = traces.entry(task_id.to_string()).or_default();
-        t.push(mark.to_string());
-        t.clone()
-    }
-
-    fn traced(&self, task_id: &str) -> Vec<String> {
-        self.traces.lock().unwrap().get(task_id).cloned().unwrap_or_default()
-    }
+fn traced(task_id: &str) -> Vec<String> {
+    TRACES.lock().unwrap().get(task_id).cloned().unwrap_or_default()
 }
 
 const MW_TASKS: [&str; 2] = ["conf.mw", "conf.mw_skip"];
@@ -41,9 +27,9 @@ fn m1(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value
     if !MW_TASKS.contains(&ctx.task.name.as_str()) {
         return next();
     }
-    ctx.app.trace(&ctx.task.id, "m1");
+    trace(&ctx.task.id, "m1");
     let out = next()?;
-    report(ctx, "mw", &ctx.task.payload, json!({"trace": ctx.app.traced(&ctx.task.id), "output": out}))?;
+    report(ctx, "mw", &ctx.task.payload, json!({"trace": traced(&ctx.task.id), "output": out}))?;
     Ok(out)
 }
 
@@ -52,7 +38,7 @@ fn m2(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value
     if !MW_TASKS.contains(&ctx.task.name.as_str()) {
         return next();
     }
-    ctx.app.trace(&ctx.task.id, "m2");
+    trace(&ctx.task.id, "m2");
     if ctx.task.name == "conf.mw_skip" {
         return Ok(json!({"skipped": true}));
     }
@@ -60,7 +46,7 @@ fn m2(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value
 }
 // #endregion middleware
 
-type Ctx = ExecutionContext<App>;
+type Ctx = ExecutionContext;
 
 fn var(k: &str) -> String {
     env::var(k).unwrap_or_default()
@@ -112,10 +98,10 @@ fn main() {
     let reenqueue_unique = uniqueslow.clone();
 
     let batch_queue = queue.clone();
-    let jobs: Vec<JobDef<App>> = vec![
+    let jobs: Vec<JobDef> = vec![
         // #region job-define
         JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
-            report(ctx, "context", &p, json!({"app_marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
+            report(ctx, "context", &p, json!({"tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
         }),
         // #endregion job-define
         // #region job-retry
@@ -247,7 +233,7 @@ fn main() {
         }),
         // #endregion wf-update-client
         JobDef::new("conf.mw", queue.clone(), |_p: Value, ctx: &Ctx| {
-            ctx.app.trace(&ctx.task.id, "handler");
+            trace(&ctx.task.id, "handler");
             Ok(json!({"x": 1}))
         }),
         JobDef::new("conf.mw_skip", queue.clone(), |p: Value, ctx: &Ctx| {
@@ -330,11 +316,11 @@ fn main() {
         Ok(json!({"renamed": i["name"]}))
     }
     // #endregion wf-update-handler
-    let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
+    let wf = |kind: &str| Workflow::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
         // #region wf-steps
         wf("steps")
-            .step_with("a", |i: Value, ctx: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")})),
+            .step_with("a", |i: Value, ctx: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2, "tenant": ctx.context.get("tenant_id")})),
                 StepOptions { input: json!({"x": input(Some("x"))}), ..Default::default() })
             .step_with("b", |i: Value, _ctx: &Ctx| Ok(json!({"plus_one": i["v"].as_i64().unwrap_or(0) + 1})),
                 StepOptions { input: json!({"v": output("a", Some("doubled"))}), ..Default::default() }),
@@ -460,8 +446,7 @@ fn main() {
     // #region worker
     let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
     client.service_name = Some(format!("conformance-{}", lang));
-    let mut worker = Worker::new(client, var("CONF_WORKER_ID"), vec![queue.clone(), wf_queue.clone()],
-        App { marker: var("CONF_APP_MARKER"), calls: Mutex::new(HashMap::new()), traces: Mutex::new(HashMap::new()) });
+    let mut worker = Worker::new(client, var("CONF_WORKER_ID"), vec![queue.clone(), wf_queue.clone()]);
     worker.concurrency = 8;
     worker.lease_ttl_ms = var("CONF_LEASE_TTL_MS").parse().unwrap_or(30_000);
     for j in jobs {

@@ -85,13 +85,13 @@
   source: 'src/services/api/sdk_job_writer.cr (MIN/MAX_EXPIRES_MS, MIN/MAX_TIMEOUT_MS), src/services/api/resources/sdk_gateway.cr (CLAIM run_deadline_ms, renew_lease, dead_letter_expired, requeue_expired), spec/api/sdk_job_deadlines_spec.cr'
 
 - id: job-context
-  name: 'Request context and the application container (ctx.app, ctx.context)'
+  name: 'Request context (ctx.context)'
   tier: core
   page: develop/middleware.md
   status: shipped
   languages: sdks
   conformance: [job_context]
-  source: 'templates/sdks/CONTRACT.md (Application context)'
+  source: 'templates/sdks/CONTRACT.md (Running workers)'
 
 - id: unique-while-locked
   name: 'Unique jobs, while_locked (unique_key + unique_ttl_ms)'

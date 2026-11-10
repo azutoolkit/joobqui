@@ -57,8 +57,8 @@ public final class JoobQClient {
 
     /** A job, activity or compensation: its input and the context. */
     @FunctionalInterface
-    public interface Handler<TApp> {
-        Object handle(Object input, ExecutionContext<TApp> ctx) throws Exception;
+    public interface Handler {
+        Object handle(Object input, ExecutionContext ctx) throws Exception;
     }
 
     /**
@@ -67,8 +67,8 @@ public final class JoobQClient {
      * Registered with {@link JoobQWorker#use}.
      */
     @FunctionalInterface
-    public interface Middleware<TApp> {
-        Object handle(ExecutionContext<TApp> ctx, Next next) throws Exception;
+    public interface Middleware {
+        Object handle(ExecutionContext ctx, Next next) throws Exception;
     }
 
     /** The rest of the middleware chain and, at its end, the task's handler. */
@@ -99,7 +99,7 @@ public final class JoobQClient {
     /** A reference to the workflow input or a step's output, resolved when the step runs. */
     public record DataRef(String expr) {}
 
-    public record Compensation<TApp>(Handler<TApp> handler, Object input) {}
+    public record Compensation(Handler handler, Object input) {}
 
     /** A change gate (built with {@link DSL#gate(String, Integer, Integer)}): the versions of {@code change} a node runs for. */
     public record Gate(String change, Integer min, Integer max) {
@@ -166,16 +166,16 @@ public final class JoobQClient {
         }
 
         /** A compensation; {@code input} is a reference or a value (the step's output when null). */
-        public static <TApp> Compensation<TApp> compensation(Handler<TApp> handler, Object input) {
-            return new Compensation<>(handler, input);
+        public static Compensation compensation(Handler handler, Object input) {
+            return new Compensation(handler, input);
         }
 
-        public static <TApp> Compensation<TApp> compensation(Handler<TApp> handler) {
-            return new Compensation<>(handler, null);
+        public static Compensation compensation(Handler handler) {
+            return new Compensation(handler, null);
         }
 
-        public static <TApp> WorkflowBlueprint<TApp> workflow(String name) {
-            return new WorkflowBlueprint<>(name);
+        public static WorkflowBlueprint workflow(String name) {
+            return new WorkflowBlueprint(name);
         }
 
         @SuppressWarnings("unchecked")
@@ -260,14 +260,14 @@ public final class JoobQClient {
     }
 
     /** A job type: name, queue, retries and sealed fields, with its handler. */
-    public static final class JobDefinition<TApp> {
+    public static final class JobDefinition {
         private final String name;
         private final String queue;
         private final int retries;
         private List<String> encryptedFields = List.of();
-        private final Handler<TApp> handler;
+        private final Handler handler;
 
-        public JobDefinition(String name, String queue, int retries, List<String> encryptedFields, Handler<TApp> handler) {
+        public JobDefinition(String name, String queue, int retries, List<String> encryptedFields, Handler handler) {
             this.name = name;
             this.queue = queue;
             this.retries = retries;
@@ -275,12 +275,12 @@ public final class JoobQClient {
             this.handler = handler;
         }
 
-        public static <TApp> JobDefinition<TApp> of(String name, String queue, int retries, Handler<TApp> handler) {
-            return new JobDefinition<>(name, queue, retries, List.of(), handler);
+        public static JobDefinition of(String name, String queue, int retries, Handler handler) {
+            return new JobDefinition(name, queue, retries, List.of(), handler);
         }
 
         /** The payload fields the gateway seals before storing the job (JOOBQUI_PAYLOAD_KEYS). */
-        public JobDefinition<TApp> encryptedFields(String... fields) {
+        public JobDefinition encryptedFields(String... fields) {
             this.encryptedFields = List.of(fields);
             return this;
         }
@@ -289,7 +289,7 @@ public final class JoobQClient {
         public String getQueue() { return queue; }
         public int getRetries() { return retries; }
         public List<String> getEncryptedFields() { return encryptedFields; }
-        public Handler<TApp> getHandler() { return handler; }
+        public Handler getHandler() { return handler; }
     }
 
     /** Per-call options of an enqueue; the queue, retries and sealed fields come from the definition. */
@@ -412,10 +412,10 @@ public final class JoobQClient {
      * engine enforces: {@code after} (earlier steps it also waits for), {@code timeoutMs} (one attempt),
      * {@code heartbeatMs}, {@code scheduleToStartMs} and {@code onlyIf}. Unset options are not sent.
      */
-    public static final class StepOptions<TApp> {
+    public static final class StepOptions {
         Object input;
         RetryPolicy retry;
-        Compensation<TApp> compensate;
+        Compensation compensate;
         List<String> after = List.of();
         Long timeoutMs;
         Long heartbeatMs;
@@ -423,30 +423,30 @@ public final class JoobQClient {
         DataRef onlyIf;
         Gate gate;
 
-        public static <TApp> StepOptions<TApp> input(Object input) {
-            StepOptions<TApp> o = new StepOptions<>();
+        public static StepOptions input(Object input) {
+            StepOptions o = new StepOptions();
             o.input = input;
             return o;
         }
 
-        public static <TApp> StepOptions<TApp> none() { return new StepOptions<>(); }
-        public StepOptions<TApp> retry(RetryPolicy retry) { this.retry = retry; return this; }
-        public StepOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+        public static StepOptions none() { return new StepOptions(); }
+        public StepOptions retry(RetryPolicy retry) { this.retry = retry; return this; }
+        public StepOptions compensate(Compensation c) { this.compensate = c; return this; }
         /** Earlier steps this one also waits for, on top of what precedes it (a {@code parallel} branch can name a sibling). */
-        public StepOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
+        public StepOptions after(String... steps) { this.after = List.of(steps); return this; }
         /** How long one attempt may run (the engine's default is 24 h); a timed-out attempt is retried by the policy. */
-        public StepOptions<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        public StepOptions timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
         /** How long (at least 1000 ms) the handler may go without calling {@link ExecutionContext#heartbeat()}. */
-        public StepOptions<TApp> heartbeatMs(long heartbeatMs) { this.heartbeatMs = heartbeatMs; return this; }
+        public StepOptions heartbeatMs(long heartbeatMs) { this.heartbeatMs = heartbeatMs; return this; }
         /** How long (at least 1000 ms) the step may wait for a worker to take it. */
-        public StepOptions<TApp> scheduleToStartMs(long scheduleToStartMs) { this.scheduleToStartMs = scheduleToStartMs; return this; }
+        public StepOptions scheduleToStartMs(long scheduleToStartMs) { this.scheduleToStartMs = scheduleToStartMs; return this; }
         /**
          * Runs the step only when this reference is truthy (not null, false or ""); otherwise the engine marks it
          * {@code skipped} and later references to its output are null.
          */
-        public StepOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        public StepOptions onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
         /** Runs the step only on one side of a change ({@link DSL#gate(String, Integer, Integer)}); skipped otherwise. */
-        public StepOptions<TApp> gate(Gate gate) { this.gate = gate; return this; }
+        public StepOptions gate(Gate gate) { this.gate = gate; return this; }
     }
 
     /**
@@ -454,24 +454,24 @@ public final class JoobQClient {
      * waits for), {@code onlyIf} (run it only when the reference is truthy) and {@code compensate} (undo it when the run
      * fails; the compensation's input defaults to the node's output). Unset options are not sent.
      */
-    public static final class WaitOptions<TApp> {
+    public static final class WaitOptions {
         List<String> after = List.of();
         DataRef onlyIf;
-        Compensation<TApp> compensate;
+        Compensation compensate;
         Gate gate;
 
-        public static <TApp> WaitOptions<TApp> none() { return new WaitOptions<>(); }
+        public static WaitOptions none() { return new WaitOptions(); }
         /** Earlier steps this node also waits for, on top of what precedes it. */
-        public WaitOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
+        public WaitOptions after(String... steps) { this.after = List.of(steps); return this; }
         /** Waits only when this reference is truthy (not null, false or ""); otherwise the node is {@code skipped}. */
-        public WaitOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        public WaitOptions onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
         /** Undoes the wait or timer when the run fails; the compensation's input defaults to the node's output. */
-        public WaitOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+        public WaitOptions compensate(Compensation c) { this.compensate = c; return this; }
         /** Waits only on one side of a change ({@link DSL#gate(String, Integer, Integer)}); skipped otherwise. */
-        public WaitOptions<TApp> gate(Gate gate) { this.gate = gate; return this; }
+        public WaitOptions gate(Gate gate) { this.gate = gate; return this; }
 
-        StepOptions<TApp> toStepOptions() {
-            StepOptions<TApp> o = new StepOptions<>();
+        StepOptions toStepOptions() {
+            StepOptions o = new StepOptions();
             o.after = after;
             o.onlyIf = onlyIf;
             o.compensate = compensate;
@@ -486,33 +486,33 @@ public final class JoobQClient {
      * options are not sent. There is no retry or timeout: the engine does not retry or time out a child (give the child
      * workflow's steps retries, and the child workflow a {@code timeoutMs}).
      */
-    public static final class ChildOptions<TApp> {
+    public static final class ChildOptions {
         Object input;
-        Compensation<TApp> compensate;
+        Compensation compensate;
         List<String> after = List.of();
         DataRef onlyIf;
         Gate gate;
 
         /** The child's input: references only ({@link DSL#input()}, {@link DSL#output(String)}, {@link DSL#ref(String)}),
          *  in maps and lists. A literal value is refused when the blueprint is built. */
-        public static <TApp> ChildOptions<TApp> input(Object input) {
-            ChildOptions<TApp> o = new ChildOptions<>();
+        public static ChildOptions input(Object input) {
+            ChildOptions o = new ChildOptions();
             o.input = input;
             return o;
         }
 
-        public static <TApp> ChildOptions<TApp> none() { return new ChildOptions<>(); }
+        public static ChildOptions none() { return new ChildOptions(); }
         /** Undoes the child when the parent run fails; the compensation's input defaults to the child's output. */
-        public ChildOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+        public ChildOptions compensate(Compensation c) { this.compensate = c; return this; }
         /** Earlier steps the child also waits for, on top of what precedes it. */
-        public ChildOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
+        public ChildOptions after(String... steps) { this.after = List.of(steps); return this; }
         /** Starts the child only when this reference is truthy (not null, false or ""); otherwise it is {@code skipped}. */
-        public ChildOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        public ChildOptions onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
         /** Starts the child only on one side of a change ({@link DSL#gate(String, Integer, Integer)}); skipped otherwise. */
-        public ChildOptions<TApp> gate(Gate gate) { this.gate = gate; return this; }
+        public ChildOptions gate(Gate gate) { this.gate = gate; return this; }
 
-        StepOptions<TApp> toStepOptions() {
-            StepOptions<TApp> o = new StepOptions<>();
+        StepOptions toStepOptions() {
+            StepOptions o = new StepOptions();
             o.input = input;
             o.compensate = compensate;
             o.after = after;
@@ -575,44 +575,44 @@ public final class JoobQClient {
      * ({@link DSL#input()}, {@link DSL#output(String)}, {@link DSL#updateInput()}, {@link DSL#ref(String)}), in maps and
      * lists. Unset options are not sent.
      */
-    public static final class UpdateOptions<TApp> {
-        Handler<TApp> handler;
+    public static final class UpdateOptions {
+        Handler handler;
         DataRef validate;
         String message;
         Object input;
         Object result;
         Long timeoutMs;
 
-        public static <TApp> UpdateOptions<TApp> none() { return new UpdateOptions<>(); }
+        public static UpdateOptions none() { return new UpdateOptions(); }
         /** The handler, run by the engine as a step of the run; it receives the resolved input as its payload. */
-        public static <TApp> UpdateOptions<TApp> handler(Handler<TApp> handler) {
-            UpdateOptions<TApp> o = new UpdateOptions<>();
+        public static UpdateOptions handler(Handler handler) {
+            UpdateOptions o = new UpdateOptions();
             o.handler = handler;
             return o;
         }
         /** A reference that must be truthy, or the update is rejected (with {@link #message(String)}). */
-        public UpdateOptions<TApp> validate(DataRef condition) { this.validate = condition; return this; }
+        public UpdateOptions validate(DataRef condition) { this.validate = condition; return this; }
         /** The message a rejected update carries. */
-        public UpdateOptions<TApp> message(String message) { this.message = message; return this; }
+        public UpdateOptions message(String message) { this.message = message; return this; }
         /** The handler's payload: a template of references (the update's input when unset). */
-        public UpdateOptions<TApp> input(Object input) { this.input = input; return this; }
+        public UpdateOptions input(Object input) { this.input = input; return this; }
         /** The result of an update without a handler: a template of references. */
-        public UpdateOptions<TApp> result(Object result) { this.result = result; return this; }
+        public UpdateOptions result(Object result) { this.result = result; return this; }
         /** How long the handler may run. */
-        public UpdateOptions<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        public UpdateOptions timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
     }
 
     /** A code-first workflow, the same DSL as {@code JoobQPro::Workflows::DSL}. */
-    public static final class WorkflowBlueprint<TApp> {
-        record Node<TApp>(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal,
-                          long ms, List<Node<TApp>> children, List<String> after, String workflow, ScopeOptions scope) {
-            Node(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal, long ms,
-                 List<Node<TApp>> children, List<String> after, String workflow) {
+    public static final class WorkflowBlueprint {
+        record Node(String kind, String name, Handler handler, StepOptions options, String signal,
+                    long ms, List<Node> children, List<String> after, String workflow, ScopeOptions scope) {
+            Node(String kind, String name, Handler handler, StepOptions options, String signal, long ms,
+                 List<Node> children, List<String> after, String workflow) {
                 this(kind, name, handler, options, signal, ms, children, after, workflow, null);
             }
 
-            Node(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal, long ms,
-                 List<Node<TApp>> children, List<String> after) {
+            Node(String kind, String name, Handler handler, StepOptions options, String signal, long ms,
+                 List<Node> children, List<String> after) {
                 this(kind, name, handler, options, signal, ms, children, after, null, null);
             }
         }
@@ -621,12 +621,12 @@ public final class JoobQClient {
         private int version = 1;
         private Long timeoutMs; // none by default: the run has no deadline
         private String taskQueue = "workflows";
-        private final List<Node<TApp>> nodes = new ArrayList<>();
+        private final List<Node> nodes = new ArrayList<>();
         private final Map<String, DataRef> queries = new LinkedHashMap<>();
         private final Set<String> declared;
         private Map<String, Object> continuation; // the continue_as_new policy, null when there is none
         private final Map<String, int[]> changes = new LinkedHashMap<>(); // change id -> {min, max}
-        private final Map<String, UpdateOptions<TApp>> updates = new LinkedHashMap<>();
+        private final Map<String, UpdateOptions> updates = new LinkedHashMap<>();
         private final boolean inScope; // a group built inside a scope: scopes do not nest
 
         public WorkflowBlueprint(String name) {
@@ -639,11 +639,11 @@ public final class JoobQClient {
             this.inScope = inScope;
         }
 
-        public WorkflowBlueprint<TApp> version(int version) { this.version = version; return this; }
+        public WorkflowBlueprint version(int version) { this.version = version; return this; }
         /** The whole run's deadline (none by default): the engine ends the run {@code timed_out} when it passes. */
-        public WorkflowBlueprint<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
-        public WorkflowBlueprint<TApp> taskQueue(String taskQueue) { this.taskQueue = taskQueue; return this; }
-        public WorkflowBlueprint<TApp> query(String name, DataRef expr) { queries.put(name, expr); return this; }
+        public WorkflowBlueprint timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        public WorkflowBlueprint taskQueue(String taskQueue) { this.taskQueue = taskQueue; return this; }
+        public WorkflowBlueprint query(String name, DataRef expr) { queries.put(name, expr); return this; }
 
         private void declare(String step, Object input, List<String> after) {
             if (!declared.add(step)) throw new IllegalArgumentException("Duplicate step '" + step + "' in workflow '" + name + "'");
@@ -661,7 +661,7 @@ public final class JoobQClient {
             }
         }
 
-        public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler) {
+        public WorkflowBlueprint step(String name, Handler handler) {
             return step(name, handler, StepOptions.none());
         }
 
@@ -677,62 +677,62 @@ public final class JoobQClient {
             }
         }
 
-        public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler, StepOptions<TApp> options) {
+        public WorkflowBlueprint step(String name, Handler handler, StepOptions options) {
             checkCondition(name, options.onlyIf);
             declare(name, options.input, options.after);
-            nodes.add(new Node<>("step", name, handler, options, null, 0, List.of(), options.after));
+            nodes.add(new Node("step", name, handler, options, null, 0, List.of(), options.after));
             return this;
         }
 
         /** A step with a retry policy and a compensation, its input the workflow input. */
-        public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler, RetryPolicy retry, Compensation<TApp> compensate) {
-            return step(name, handler, StepOptions.<TApp>none().retry(retry).compensate(compensate));
+        public WorkflowBlueprint step(String name, Handler handler, RetryPolicy retry, Compensation compensate) {
+            return step(name, handler, StepOptions.none().retry(retry).compensate(compensate));
         }
 
         /**
          * A durable wait for a signal; its output is the signal's payload. {@code after} names earlier steps it also
          * waits for (the engine enforces it).
          */
-        public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs, String... after) {
-            return waitFor(name, signal, timeoutMs, WaitOptions.<TApp>none().after(after));
+        public WorkflowBlueprint waitFor(String name, String signal, long timeoutMs, String... after) {
+            return waitFor(name, signal, timeoutMs, WaitOptions.none().after(after));
         }
 
         /**
          * A durable wait for a signal with the options the engine enforces: {@code after}, {@code onlyIf} and
          * {@code compensate} (undoes it when the run fails; its input defaults to the signal's payload).
          */
-        public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs, WaitOptions<TApp> options) {
-            StepOptions<TApp> o = options.toStepOptions();
+        public WorkflowBlueprint waitFor(String name, String signal, long timeoutMs, WaitOptions options) {
+            StepOptions o = options.toStepOptions();
             checkCondition(name, o.onlyIf);
             declare(name, null, o.after);
-            nodes.add(new Node<>("wait_for", name, null, o, signal, timeoutMs, List.of(), o.after));
+            nodes.add(new Node("wait_for", name, null, o, signal, timeoutMs, List.of(), o.after));
             return this;
         }
 
         /** A durable wait for a time. {@code after} names earlier steps it also waits for (the engine enforces it). */
-        public WorkflowBlueprint<TApp> timer(String name, long forMs, String... after) {
-            return timer(name, forMs, WaitOptions.<TApp>none().after(after));
+        public WorkflowBlueprint timer(String name, long forMs, String... after) {
+            return timer(name, forMs, WaitOptions.none().after(after));
         }
 
         /**
          * A durable wait for a time with the options the engine enforces: {@code after}, {@code onlyIf} and
          * {@code compensate} (undoes it when the run fails; its input defaults to the timer's output).
          */
-        public WorkflowBlueprint<TApp> timer(String name, long forMs, WaitOptions<TApp> options) {
-            StepOptions<TApp> o = options.toStepOptions();
+        public WorkflowBlueprint timer(String name, long forMs, WaitOptions options) {
+            StepOptions o = options.toStepOptions();
             checkCondition(name, o.onlyIf);
             declare(name, null, o.after);
-            nodes.add(new Node<>("timer", name, null, o, null, forMs, List.of(), o.after));
+            nodes.add(new Node("timer", name, null, o, null, forMs, List.of(), o.after));
             return this;
         }
 
         /** Runs another workflow (by its name) as a node, with the parent run's input; see {@link #child(String, String, ChildOptions)}. */
-        public WorkflowBlueprint<TApp> child(String name, String workflow) {
+        public WorkflowBlueprint child(String name, String workflow) {
             return child(name, workflow, ChildOptions.none());
         }
 
         /** Runs another workflow (a blueprint) as a node; see {@link #child(String, String, ChildOptions)}. */
-        public WorkflowBlueprint<TApp> child(String name, WorkflowBlueprint<?> workflow, ChildOptions<TApp> options) {
+        public WorkflowBlueprint child(String name, WorkflowBlueprint workflow, ChildOptions options) {
             return child(name, workflow.getName(), options);
         }
 
@@ -744,13 +744,13 @@ public final class JoobQClient {
          * {@code timeoutMs}. The child workflow must be registered before a run reaches this node. No handler runs for
          * it in this worker.
          */
-        public WorkflowBlueprint<TApp> child(String name, String workflow, ChildOptions<TApp> options) {
+        public WorkflowBlueprint child(String name, String workflow, ChildOptions options) {
             if (workflow == null || workflow.isBlank()) throw new IllegalArgumentException("Child '" + name + "' in workflow '" + this.name + "' needs a workflow name");
             if (options.input != null) DSL.template(options.input, name + ".input");
-            StepOptions<TApp> o = options.toStepOptions();
+            StepOptions o = options.toStepOptions();
             checkCondition(name, o.onlyIf);
             declare(name, o.input, o.after);
-            nodes.add(new Node<>("child", name, null, o, null, 0, List.of(), o.after, workflow));
+            nodes.add(new Node("child", name, null, o, null, 0, List.of(), o.after, workflow));
             return this;
         }
 
@@ -759,7 +759,7 @@ public final class JoobQClient {
          * the engine starts a fresh run of this workflow with the policy's input (references only; the same input when
          * unset), at most {@code maxRuns} runs. The next runs keep the first run's context.
          */
-        public WorkflowBlueprint<TApp> continueAsNew(ContinueAsNewOptions options) {
+        public WorkflowBlueprint continueAsNew(ContinueAsNewOptions options) {
             Map<String, Object> policy = new LinkedHashMap<>();
             if (options.input != null) policy.put("input", DSL.template(options.input, "continue_as_new.input"));
             if (options.onlyIf != null) policy.put("only_if", options.onlyIf.expr());
@@ -770,7 +770,7 @@ public final class JoobQClient {
         }
 
         /** Declares a change with versions 0 to 1; see {@link #change(String, int, int)}. */
-        public WorkflowBlueprint<TApp> change(String id) {
+        public WorkflowBlueprint change(String id) {
             return change(id, 0, 1);
         }
 
@@ -779,14 +779,14 @@ public final class JoobQClient {
          * {@code max}, runs that went past it on the old path keep 0; nodes pick a side with
          * {@code gate(DSL.gate(id, min, max))}. Raise {@code min} only once no open run is on an older path.
          */
-        public WorkflowBlueprint<TApp> change(String id, int min, int max) {
+        public WorkflowBlueprint change(String id, int min, int max) {
             if (min > max) throw new IllegalArgumentException("change '" + id + "' in workflow '" + name + "': min is above max");
             changes.put(id, new int[] {min, max});
             return this;
         }
 
         /** An update whose handler runs as a step of the run, with the update's input as its payload. */
-        public WorkflowBlueprint<TApp> update(String name, Handler<TApp> handler) {
+        public WorkflowBlueprint update(String name, Handler handler) {
             return update(name, UpdateOptions.handler(handler));
         }
 
@@ -795,7 +795,7 @@ public final class JoobQClient {
          * ({@link DSL#input()}, {@link DSL#output(String)}) and {@link DSL#updateInput()}. A duplicate name, or a literal
          * in {@code input} or {@code result}, is refused.
          */
-        public WorkflowBlueprint<TApp> update(String name, UpdateOptions<TApp> options) {
+        public WorkflowBlueprint update(String name, UpdateOptions options) {
             if (updates.containsKey(name)) throw new IllegalArgumentException("Duplicate update '" + name + "' in workflow '" + this.name + "'");
             if (options.input != null) DSL.template(options.input, "update " + name + ".input");
             if (options.result != null) DSL.template(options.result, "update " + name + ".result");
@@ -804,7 +804,7 @@ public final class JoobQClient {
         }
 
         /** A cancellation scope without options; see {@link #scope(String, Consumer, ScopeOptions)}. */
-        public WorkflowBlueprint<TApp> scope(String name, Consumer<WorkflowBlueprint<TApp>> build) {
+        public WorkflowBlueprint scope(String name, Consumer<WorkflowBlueprint> build) {
             return scope(name, build, ScopeOptions.none());
         }
 
@@ -815,32 +815,32 @@ public final class JoobQClient {
          * is cancelled, times out or fails. A running step sees a cancel through {@link ExecutionContext#heartbeat()}.
          * Scopes do not nest, and a scope needs at least one node.
          */
-        public WorkflowBlueprint<TApp> scope(String name, Consumer<WorkflowBlueprint<TApp>> build, ScopeOptions options) {
+        public WorkflowBlueprint scope(String name, Consumer<WorkflowBlueprint> build, ScopeOptions options) {
             if (inScope) throw new IllegalArgumentException("scope '" + name + "' in workflow '" + this.name + "' is inside another scope: scopes do not nest");
             if (options.nonCancellable && options.timeoutMs != null) {
                 throw new IllegalArgumentException("scope '" + name + "' is nonCancellable and cannot time out");
             }
-            WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(this.name, declared, true);
+            WorkflowBlueprint sub = new WorkflowBlueprint(this.name, declared, true);
             build.accept(sub);
             if (sub.nodes.isEmpty()) throw new IllegalArgumentException("scope '" + name + "' in workflow '" + this.name + "' has no steps");
-            nodes.add(new Node<>("scope", name, null, null, null, 0, sub.nodes, List.of(), null, options));
+            nodes.add(new Node("scope", name, null, null, null, 0, sub.nodes, List.of(), null, options));
             return this;
         }
 
         /** Runs the branches built on the given blueprint concurrently; its output is {child: output}. */
-        public WorkflowBlueprint<TApp> parallel(Consumer<WorkflowBlueprint<TApp>> build) {
+        public WorkflowBlueprint parallel(Consumer<WorkflowBlueprint> build) {
             return group("parallel", build);
         }
 
         /** Runs the nodes built on the given blueprint in order; its output is {child: output}. */
-        public WorkflowBlueprint<TApp> sequence(Consumer<WorkflowBlueprint<TApp>> build) {
+        public WorkflowBlueprint sequence(Consumer<WorkflowBlueprint> build) {
             return group("sequence", build);
         }
 
-        private WorkflowBlueprint<TApp> group(String kind, Consumer<WorkflowBlueprint<TApp>> build) {
-            WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(name, declared, inScope);
+        private WorkflowBlueprint group(String kind, Consumer<WorkflowBlueprint> build) {
+            WorkflowBlueprint sub = new WorkflowBlueprint(name, declared, inScope);
             build.accept(sub);
-            nodes.add(new Node<>(kind, kind + "_" + (nodes.size() + 1), null, null, null, 0, sub.nodes, List.of()));
+            nodes.add(new Node(kind, kind + "_" + (nodes.size() + 1), null, null, null, 0, sub.nodes, List.of()));
             return this;
         }
 
@@ -882,7 +882,7 @@ public final class JoobQClient {
             return out;
         }
 
-        private static Map<String, Object> updateSpec(String name, UpdateOptions<?> u) {
+        private static Map<String, Object> updateSpec(String name, UpdateOptions u) {
             Map<String, Object> spec = new LinkedHashMap<>();
             if (u.handler != null) spec.put("handler", true);
             if (u.validate != null) spec.put("validate", u.validate.expr());
@@ -893,9 +893,9 @@ public final class JoobQClient {
             return spec;
         }
 
-        private static <TApp> List<Object> blueprintNodes(List<Node<TApp>> nodes) {
+        private static List<Object> blueprintNodes(List<Node> nodes) {
             List<Object> out = new ArrayList<>();
-            for (Node<TApp> n : nodes) {
+            for (Node n : nodes) {
                 Map<String, Object> node = new LinkedHashMap<>();
                 node.put("name", n.name());
                 node.put("kind", n.kind());
@@ -912,7 +912,7 @@ public final class JoobQClient {
                     }
                     case "timer" -> node.put("for_ms", n.ms());
                     case "child" -> {
-                        StepOptions<TApp> o = n.options();
+                        StepOptions o = n.options();
                         node.put("workflow", n.workflow());
                         if (o.input != null) node.put("input", DSL.template(o.input, n.name() + ".input"));
                     }
@@ -922,16 +922,16 @@ public final class JoobQClient {
                         else DSL.references(n.options().input, refs);
                         node.put("activity", null);
                         node.put("references", refs);
-                        StepOptions<TApp> o = n.options();
+                        StepOptions o = n.options();
                         if (o.timeoutMs != null) node.put("timeout_ms", o.timeoutMs);
                         if (o.heartbeatMs != null) node.put("heartbeat_ms", o.heartbeatMs);
                         if (o.scheduleToStartMs != null) node.put("schedule_to_start_ms", o.scheduleToStartMs);
                         if (o.retry != null) node.put("retry", retryMap(o.retry));
                     }
                 }
-                StepOptions<TApp> o = n.options();
+                StepOptions o = n.options();
                 if (o != null) { // a step, wait, timer or child
-                    Compensation<TApp> c = o.compensate;
+                    Compensation c = o.compensate;
                     if (c != null) {
                         List<String> crefs = new ArrayList<>();
                         DSL.references(c.input() == null ? DSL.output(n.name()) : c.input(), crefs);
@@ -967,8 +967,8 @@ public final class JoobQClient {
          * Update handlers are under {@code <workflow>/@update/<name>} and get the task's payload as is (the engine
          * resolved their input already).
          */
-        public Map<String, Handler<TApp>> activities() {
-            Map<String, Handler<TApp>> found = new LinkedHashMap<>();
+        public Map<String, Handler> activities() {
+            Map<String, Handler> found = new LinkedHashMap<>();
             collectActivities(nodes, found);
             updates.forEach((update, u) -> {
                 if (u.handler != null) found.put(updateActivityName(name, update), u.handler);
@@ -981,17 +981,17 @@ public final class JoobQClient {
             return workflowName + "/@update/" + update;
         }
 
-        private void collectActivities(List<Node<TApp>> list, Map<String, Handler<TApp>> found) {
-            for (Node<TApp> node : list) {
+        private void collectActivities(List<Node> list, Map<String, Handler> found) {
+            for (Node node : list) {
                 switch (node.kind()) {
                     case "sequence", "parallel", "scope" -> collectActivities(node.children(), found);
                     default -> {
-                        StepOptions<TApp> o = node.options();
+                        StepOptions o = node.options();
                         if (node.kind().equals("step")) { // wait_for, timer and child: the engine runs them
                             found.put(activityName(name, node.name(), false), (input, ctx) ->
                                 node.handler().handle(DSL.resolve(o.input, input, ctx.getTask().checkpoints()), ctx));
                         }
-                        Compensation<TApp> comp = o == null ? null : o.compensate; // a step, wait, timer or child can be undone
+                        Compensation comp = o == null ? null : o.compensate; // a step, wait, timer or child can be undone
                         if (comp != null) {
                             Object spec = comp.input() != null ? comp.input() : DSL.output(node.name());
                             found.put(activityName(name, node.name(), true), (input, ctx) ->
@@ -1034,9 +1034,8 @@ public final class JoobQClient {
         boolean cancelRequested(String leaseToken);
     }
 
-    /** What a handler gets besides its input: the app's container, the request context, the task. */
-    public static final class ExecutionContext<TApp> {
-        private final TApp app;
+    /** What a handler gets besides its input: the request context and the task. */
+    public static final class ExecutionContext {
         private final LeasedTask task;
         private final String workerId;
         private final Map<String, Object> context;
@@ -1047,13 +1046,12 @@ public final class JoobQClient {
         private boolean beaten;
         private volatile boolean beatCancel;
 
-        public ExecutionContext(TApp app, LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs) {
-            this(app, task, workerId, client, leaseTtlMs, null);
+        public ExecutionContext(LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs) {
+            this(task, workerId, client, leaseTtlMs, null);
         }
 
-        public ExecutionContext(TApp app, LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs, TaskTransport transport) {
+        public ExecutionContext(LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs, TaskTransport transport) {
             this.transport = transport;
-            this.app = app;
             this.task = task;
             this.workerId = workerId;
             this.context = new LinkedHashMap<>(task.context());
@@ -1061,8 +1059,6 @@ public final class JoobQClient {
             this.leaseTtlMs = leaseTtlMs;
         }
 
-        public TApp app() { return app; }
-        public TApp getApp() { return app; }
         /** The request context the producer attached (tenant_id, request_id, traceparent, ...). */
         public Map<String, Object> context() { return context; }
         public Map<String, Object> getContext() { return context; }
@@ -1113,7 +1109,7 @@ public final class JoobQClient {
         }
 
         /** Enqueues a defined job (its queue, retries and sealed fields), carrying this handler's context on. */
-        public String enqueue(JobDefinition<?> job, Object payload, EnqueueOptions options) throws IOException, InterruptedException {
+        public String enqueue(JobDefinition job, Object payload, EnqueueOptions options) throws IOException, InterruptedException {
             options.context = merged(options.context);
             return client.enqueue(job, payload, options);
         }
@@ -1222,12 +1218,12 @@ public final class JoobQClient {
     }
 
     /** Enqueues a defined job now (or after its delay) with its queue, retries and sealed fields. */
-    public String enqueue(JobDefinition<?> job, Object payload, EnqueueOptions o) throws IOException, InterruptedException {
+    public String enqueue(JobDefinition job, Object payload, EnqueueOptions o) throws IOException, InterruptedException {
         return String.valueOf(post("/api/v1/sdk/jobs", jobBody(job, payload, o)).get("jid"));
     }
 
     /** {@link #enqueue} without waiting: the future completes with the jid once the gateway stored the job. */
-    public CompletableFuture<String> enqueueAsync(JobDefinition<?> job, Object payload, EnqueueOptions o) {
+    public CompletableFuture<String> enqueueAsync(JobDefinition job, Object payload, EnqueueOptions o) {
         HttpRequest req = request("/api/v1/sdk/jobs", jobBody(job, payload, o));
         return http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
             if (res.statusCode() >= 300) throw new java.util.concurrent.CompletionException(new GatewayException(res.statusCode(), res.body()));
@@ -1237,8 +1233,8 @@ public final class JoobQClient {
     }
 
     /** One job for {@link #enqueueMany}: a definition, its payload and options. */
-    public record BatchJob(JobDefinition<?> job, Object payload, EnqueueOptions options) {
-        public static BatchJob of(JobDefinition<?> job, Object payload) { return new BatchJob(job, payload, new EnqueueOptions()); }
+    public record BatchJob(JobDefinition job, Object payload, EnqueueOptions options) {
+        public static BatchJob of(JobDefinition job, Object payload) { return new BatchJob(job, payload, new EnqueueOptions()); }
     }
 
     /**
@@ -1307,7 +1303,7 @@ public final class JoobQClient {
         return body;
     }
 
-    private Map<String, Object> jobBody(JobDefinition<?> job, Object payload, EnqueueOptions o) {
+    private Map<String, Object> jobBody(JobDefinition job, Object payload, EnqueueOptions o) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("queue", job.getQueue());
         body.put("job_type", job.getName());
@@ -1468,7 +1464,7 @@ public final class JoobQClient {
     }
 
     /** Sends a workflow's blueprint; the gateway keeps each new content hash ({@code created}) and ignores a known one. */
-    public Map<String, Object> registerBlueprint(WorkflowBlueprint<?> workflow, String workerId) throws IOException, InterruptedException {
+    public Map<String, Object> registerBlueprint(WorkflowBlueprint workflow, String workerId) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", workflow.getName());
         body.put("sdk_language", "java");
@@ -1631,8 +1627,8 @@ public final class JoobQClient {
     }
 
     /**
-     * In-app worker: runs up to {@code concurrency} jobs and workflow tasks at once with the app's container, and on
-     * SIGTERM/SIGINT (a shutdown hook) or {@link #stop()} drains, sends the outcomes and deregisters.
+     * In-app worker: runs up to {@code concurrency} jobs and workflow tasks at once inside the booted application,
+     * and on SIGTERM/SIGINT (a shutdown hook) or {@link #stop()} drains, sends the outcomes and deregisters.
      *
      * <p>Its gateway calls run on threads of their own, so a handler never waits for HTTP: a poller keeps a small buffer
      * of leased tasks (free slots plus {@code prefetch}), an acker sends the outcomes handlers queue
@@ -1640,14 +1636,13 @@ public final class JoobQClient {
      * unavailable; a task stays leased until its outcome is acknowledged; when {@code ackBuffer} outcomes wait, handlers
      * wait), and a heartbeater renews every lease the worker holds in one call ({@code POST /sdk/tasks/heartbeat}).
      */
-    public static final class JoobQWorker<TApp> {
+    public static final class JoobQWorker {
         private final JoobQClient client;
         private final String workerId;
         private final List<String> queues;
-        private final TApp app;
-        private final Map<String, Handler<TApp>> handlers = new ConcurrentHashMap<>();
-        private final List<Middleware<TApp>> middlewares = new java.util.concurrent.CopyOnWriteArrayList<>();
-        private final Map<String, WorkflowBlueprint<TApp>> workflows = new LinkedHashMap<>();
+        private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
+        private final List<Middleware> middlewares = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final Map<String, WorkflowBlueprint> workflows = new LinkedHashMap<>();
         private final Set<String> blueprintsSent = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean stopping = new AtomicBoolean();
         private final java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
@@ -1660,35 +1655,34 @@ public final class JoobQClient {
         private long drainTimeoutMs = 30_000;
         private volatile Transport transport;
 
-        public JoobQWorker(JoobQClient client, String workerId, List<String> queues, TApp app) {
+        public JoobQWorker(JoobQClient client, String workerId, List<String> queues) {
             this.client = client;
             this.workerId = workerId;
             this.queues = new ArrayList<>(queues);
-            this.app = app;
         }
 
-        public JoobQWorker<TApp> concurrency(int n) { this.concurrency = Math.max(1, n); return this; }
-        public JoobQWorker<TApp> leaseTtlMs(long ms) { this.leaseTtlMs = ms; return this; }
-        public JoobQWorker<TApp> pollTimeoutMs(long ms) { this.pollTimeoutMs = ms; return this; }
-        public JoobQWorker<TApp> drainTimeoutMs(long ms) { this.drainTimeoutMs = ms; return this; }
+        public JoobQWorker concurrency(int n) { this.concurrency = Math.max(1, n); return this; }
+        public JoobQWorker leaseTtlMs(long ms) { this.leaseTtlMs = ms; return this; }
+        public JoobQWorker pollTimeoutMs(long ms) { this.pollTimeoutMs = ms; return this; }
+        public JoobQWorker drainTimeoutMs(long ms) { this.drainTimeoutMs = ms; return this; }
         /** Leases held beyond the free slots, so a handler that finishes finds its next task at once (default concurrency / 2). */
-        public JoobQWorker<TApp> prefetch(int n) { this.prefetch = Math.max(0, n); return this; }
+        public JoobQWorker prefetch(int n) { this.prefetch = Math.max(0, n); return this; }
         /** Outcomes queued for the acker before handlers wait for it (default 4 x concurrency). */
-        public JoobQWorker<TApp> ackBuffer(int n) { this.ackBuffer = Math.max(1, n); return this; }
+        public JoobQWorker ackBuffer(int n) { this.ackBuffer = Math.max(1, n); return this; }
         /** How long the acker waits for more outcomes before it sends a batch (default 5 ms). */
-        public JoobQWorker<TApp> ackLingerMs(long ms) { this.ackLingerMs = Math.max(0, ms); return this; }
+        public JoobQWorker ackLingerMs(long ms) { this.ackLingerMs = Math.max(0, ms); return this; }
 
         private void addQueue(String q) {
             if (q != null && !q.isEmpty() && !queues.contains(q)) queues.add(q);
         }
 
-        public JoobQWorker<TApp> register(JobDefinition<TApp> job) {
+        public JoobQWorker register(JobDefinition job) {
             addQueue(job.getQueue());
             handlers.put(job.getName(), job.getHandler());
             return this;
         }
 
-        public JoobQWorker<TApp> register(WorkflowBlueprint<TApp> wf) {
+        public JoobQWorker register(WorkflowBlueprint wf) {
             addQueue(wf.getTaskQueue());
             workflows.put(wf.getName(), wf);
             // The engine conducts the workflow's runs and sends each step as its own task.
@@ -1701,7 +1695,7 @@ public final class JoobQClient {
          * refuses, 4xx, is logged and not sent again), then the worker.
          */
         private void registerAll() throws IOException, InterruptedException {
-            for (Map.Entry<String, WorkflowBlueprint<TApp>> e : workflows.entrySet()) {
+            for (Map.Entry<String, WorkflowBlueprint> e : workflows.entrySet()) {
                 if (blueprintsSent.contains(e.getKey())) continue;
                 try {
                     client.registerBlueprint(e.getValue(), workerId);
@@ -1714,7 +1708,7 @@ public final class JoobQClient {
             client.registerWorker(workerId, queues, concurrency);
         }
 
-        public JoobQWorker<TApp> handle(String name, Handler<TApp> handler) {
+        public JoobQWorker handle(String name, Handler handler) {
             handlers.put(name, handler);
             return this;
         }
@@ -1723,14 +1717,14 @@ public final class JoobQClient {
          * Appends a middleware around every task's handler; the first one registered is the outermost.
          * Register them before {@link #run()}.
          */
-        public JoobQWorker<TApp> use(Middleware<TApp> mw) {
+        public JoobQWorker use(Middleware mw) {
             middlewares.add(java.util.Objects.requireNonNull(mw, "middleware"));
             return this;
         }
 
         /** Runs the middlewares from index {@code i} inward, then the handler. */
-        private static <TApp> Object runChain(List<Middleware<TApp>> chain, int i, Handler<TApp> handler, Object payload,
-                                              ExecutionContext<TApp> ctx) throws Exception {
+        private static Object runChain(List<Middleware> chain, int i, Handler handler, Object payload,
+                                       ExecutionContext ctx) throws Exception {
             if (i >= chain.size()) return handler.handle(payload, ctx);
             return chain.get(i).handle(ctx, () -> runChain(chain, i + 1, handler, payload, ctx));
         }
@@ -1743,13 +1737,13 @@ public final class JoobQClient {
         }
 
         public void processTask(LeasedTask task) {
-            Handler<TApp> handler = handlers.get(task.name());
+            Handler handler = handlers.get(task.name());
             String token = task.leaseToken();
             if (handler == null) {
                 settle(token, failItem(new NonRetryableException("No handler registered for " + task.name()), false));
                 return;
             }
-            ExecutionContext<TApp> ctx = new ExecutionContext<>(app, task, workerId, client, leaseTtlMs, transport);
+            ExecutionContext ctx = new ExecutionContext(task, workerId, client, leaseTtlMs, transport);
             Object output;
             try {
                 output = runChain(List.copyOf(middlewares), 0, handler, task.payload(), ctx);

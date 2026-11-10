@@ -1,25 +1,30 @@
-# Middleware and app context
+# Middleware and request context
 
-## The application container and the request context
+## Your application and the request context
 
-A worker is built once with your application's container (database pools, clients, configuration) and hands it to every
-job, workflow step and compensation it runs. The handler also gets the request context the producer attached
-(`tenant_id`, `request_id`, `traceparent`, ...). Work a handler starts through its context (`ctx.enqueue*`,
-`ctx.start*`) carries that context on.
+A worker runs inside your application. Boot the application as it boots for a web request (configuration, database
+pools, clients), then start the worker in a process of its own, headless, the way Sidekiq runs a Rails app in worker
+mode. Handlers use your application's own singletons and dependency injection: no SDK hands them an application object.
 
-| Language | Worker option | In a handler |
+A handler also gets the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...), the
+counterpart of Rails' `CurrentAttributes` that Sidekiq carries with a job. Look up what differs per tenant from it, in a
+middleware or the handler. Work a handler starts through its context (`ctx.enqueue*`, `ctx.start*`,
+`ctx.create_batch`) carries that context on.
+
+| Language | Start a worker | Request context in a handler |
 |---|---|---|
-| Python | `JoobQWorker(..., app_context=app)` | `ctx.app`, `ctx.context` |
-| TypeScript | `new JoobQWorker({ ..., app })` | `ctx.app`, `ctx.context` |
-| Ruby | `JoobQ::Worker.new(..., app: app)` | `ctx.app`, `ctx.context` |
-| Go | `joobq.NewWorker(client, id, queues, app)` | `ec.App`, `ec.Meta` |
-| Rust | `Worker::new(client, id, queues, app)` | `ctx.app`, `ctx.context` |
-| Java | `new JoobQWorker<>(client, id, queues, app)` | `ctx.app()`, `ctx.context()` |
-| PHP | `new JoobQWorker($client, $id, $queues, $app)` | `$ctx->app`, `$ctx->context` |
-| .NET | `new JoobQWorker<TApp>(client, id, queues, app)` | `ctx.App`, `ctx.Context` |
+| Python | `JoobQWorker(client, id, queues).start()` | `ctx.context` |
+| TypeScript | `new JoobQWorker(client, { workerId, taskQueues }).start()` | `ctx.context` |
+| Ruby | `JoobQ::Worker.new(client:, worker_id:, task_queues:).start` | `ctx.context` |
+| Go | `joobq.NewWorker(client, id, queues).Run(ctx)` | `ec.Meta` |
+| Rust | `Worker::new(client, id, queues).run()` | `ctx.context` |
+| Java | `new JoobQWorker(client, id, queues).run()` | `ctx.context()` |
+| PHP | `(new JoobQWorker($client, $id, $queues))->run()` | `$ctx->context` |
+| .NET | `await new JoobQWorker(client, id, queues).RunAsync()` | `ctx.Context` |
 
-A Crystal application holds its container where its classes reach it: JoobQ builds jobs and activities itself, so there is
-no `ctx.app`. PHP forks its worker processes: each has its own copy of the app (`appFactory` builds one per process).
+A Crystal application works the same way: JoobQ builds jobs and activities itself, and they reach the application where
+its classes live. PHP forks its worker processes, each a copy of the booted application made at the fork: open
+connections lazily or in `onProcessStart: fn () => ...`, which each process calls once before it takes tasks.
 
 <!--@include: ../snippets/job-define.md-->
 

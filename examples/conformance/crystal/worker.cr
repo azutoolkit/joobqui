@@ -23,20 +23,6 @@ module Conf
   SEALED  = "#{QUEUE}-sealed"
   RESULTS = ENV["CONF_RESULTS_QUEUE"]? || "conf-results-crystal"
 
-  # The application's container. A Crystal app holds it where its classes reach it: JoobQ builds jobs and activities
-  # itself, so there is no `ctx.app` (and no request context) to hand over.
-  class App
-    getter marker = ENV["CONF_APP_MARKER"]? || ""
-    @calls = Hash(String, Int32).new(0)
-    @lock = Mutex.new
-
-    def count(key : String) : Int32
-      @lock.synchronize { @calls[key] += 1 }
-    end
-  end
-
-  class_getter app = App.new
-
   def self.now_ms : Int64
     Time.utc.to_unix_ms
   end
@@ -85,7 +71,7 @@ module Conf
 
     def perform
       case kind
-      when "conf.context" then Conf.report("context", probe, {"app_marker" => Conf.any(Conf.app.marker), "x" => Conf.any(x)})
+      when "conf.context" then Conf.report("context", probe, {"x" => Conf.any(x)})
         # region job-retry
       when "conf.retry"
         raise "transient failure on attempt #{attempt}" if attempt < 3
@@ -145,7 +131,7 @@ module Conf
 
   class StepA
     def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
-      Conf.any({doubled: input["x"].as_i64 * 2, marker: Conf.app.marker})
+      Conf.any({doubled: input["x"].as_i64 * 2})
     end
   end
 

@@ -48,6 +48,10 @@ class CrmApplication
   end
 end
 
+# The application, booted once when the process starts. The worker runs inside it, so handlers call it directly; the
+# tenant a job is for comes from its request context (`ctx.context["tenant_id"]`).
+CRM = CrmApplication.new
+
 # 1. Declarative Job Definition (mirrors `JoobQ::Job`)
 class TransactionalEmailJob
   include JoobQ::Job
@@ -62,7 +66,7 @@ class TransactionalEmailJob
     template  = (data["template"] || "order_confirmed").to_s
     recipient = (data["recipient"] || "ops@#{tenant_id}.example.com").to_s
 
-    ctx.app.deliver_email(
+    CRM.deliver_email(
       tenant_id: tenant_id,
       template: template,
       recipient: recipient,
@@ -77,19 +81,19 @@ CustomerOnboardingWorkflow = JoobQ.workflow("CustomerOnboardingWorkflow", versio
        ->(inp, ctx) {
          tenant_id = (ctx.context["tenant_id"] || inp["tenant_id"] || "acme-new").to_s
          plan = (inp["plan"] || "enterprise").to_s
-         ctx.app.provision_crm_account(tenant_id: tenant_id, plan: plan)
+         CRM.provision_crm_account(tenant_id: tenant_id, plan: plan)
        },
        input: { tenant_id: input(:tenant_id), plan: input(:plan) },
        retry: retry_policy(attempts: 3, initial_ms: 500),
        compensate: compensation(
-         ->(inp, ctx) { ctx.app.deprovision_crm_account(crm_account_id: inp["crm_account_id"]) },
+         ->(inp, ctx) { CRM.deprovision_crm_account(crm_account_id: inp["crm_account_id"]) },
          input: output(:provision_crm_workspace)
        )
 
   step :send_welcome_email,
        ->(inp, ctx) {
          tenant_id = (ctx.context["tenant_id"] || inp["tenant_id"] || "acme-new").to_s
-         ctx.app.deliver_email(
+         CRM.deliver_email(
            tenant_id: tenant_id,
            template: "welcome_onboarding",
            recipient: "founder@#{tenant_id}.io",
@@ -106,20 +110,17 @@ gateway_url = ENV.fetch("JOOBQ_GATEWAY_URL", "http://127.0.0.1:8080")
 sdk_token   = ENV.fetch("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token")
 worker_id   = ENV.fetch("JOOBQ_WORKER_ID", "rb-crm-mailer-#{Process.pid}")
 
-app = CrmApplication.new
-
 client = JoobQ::Client.new(
   gateway_url: gateway_url,
   token: sdk_token,
-  context_provider: -> { { "origin_service" => app.service_name, "region" => app.region } }
+  context_provider: -> { { "origin_service" => CRM.service_name, "region" => CRM.region } }
 )
 
 worker = JoobQ::Worker.new(
   client: client,
   worker_id: worker_id,
-  app_context: app,
   concurrency: 4,
-  service_name: app.service_name,
+  service_name: CRM.service_name,
   team: ENV.fetch("JOOBQ_TEAM", "commerce-checkout")
 )
 
@@ -135,7 +136,7 @@ running = true
 Signal.trap("INT") { running = false }
 Signal.trap("TERM") { running = false }
 
-puts "[ruby] Starting #{app.service_name} worker=#{worker_id} queues=#{worker.task_queues.join(',')}"
+puts "[ruby] Starting #{CRM.service_name} worker=#{worker_id} queues=#{worker.task_queues.join(',')}"
 $stdout.flush
 
 # This app drives the poll loop itself, so it sends the workflow's blueprint itself too (`worker.start` would): a
@@ -151,7 +152,7 @@ begin
     worker_id: worker_id,
     task_queues: worker.task_queues,
     concurrency: 4,
-    service_name: app.service_name,
+    service_name: CRM.service_name,
     team: ENV["JOOBQ_TEAM"]
   )
 rescue StandardError
@@ -166,7 +167,7 @@ while running
         worker_id: worker_id,
         task_queues: worker.task_queues,
         concurrency: 4,
-        service_name: app.service_name,
+        service_name: CRM.service_name,
         team: ENV["JOOBQ_TEAM"]
       )
       last_reg = Time.now.to_f

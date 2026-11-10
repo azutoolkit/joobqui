@@ -10,36 +10,25 @@ using JoobQ;
 
 namespace Conformance
 {
-    /// <summary>The application's container: what every handler must receive.</summary>
-    public sealed class App
+    /// <summary>worker_middleware: task id -> what ran, in order. Static state, as an application keeps its own.</summary>
+    public static class Traces
     {
-        private readonly Dictionary<string, int> _calls = new();
-        private readonly Dictionary<string, List<string>> _traces = new(); // worker_middleware: task id -> what ran, in order
-        public string Marker { get; } = Environment.GetEnvironmentVariable("CONF_APP_MARKER") ?? "";
-
-        public int Count(string key)
-        {
-            lock (_calls)
-            {
-                _calls[key] = _calls.GetValueOrDefault(key) + 1;
-                return _calls[key];
-            }
-        }
+        private static readonly Dictionary<string, List<string>> All = new();
 
         /// <summary>Appends a mark to the task's trace and returns a copy of it.</summary>
-        public List<string> Trace(string taskId, string mark)
+        public static List<string> Add(string taskId, string mark)
         {
-            lock (_traces)
+            lock (All)
             {
-                if (!_traces.TryGetValue(taskId, out var list)) _traces[taskId] = list = new List<string>();
+                if (!All.TryGetValue(taskId, out var list)) All[taskId] = list = new List<string>();
                 list.Add(mark);
                 return new List<string>(list);
             }
         }
 
-        public List<string> Traces(string taskId)
+        public static List<string> Of(string taskId)
         {
-            lock (_traces) return _traces.TryGetValue(taskId, out var list) ? new List<string>(list) : new List<string>();
+            lock (All) return All.TryGetValue(taskId, out var list) ? new List<string>(list) : new List<string>();
         }
     }
 
@@ -62,7 +51,7 @@ namespace Conformance
         static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         static long Num(JsonNode? n) => n == null ? 0 : (long)n.GetValue<double>();
 
-        static async Task<object?> Report(ExecutionContext<App> ctx, string scenario, JsonNode? p, Dictionary<string, object?>? values = null)
+        static async Task<object?> Report(ExecutionContext ctx, string scenario, JsonNode? p, Dictionary<string, object?>? values = null)
         {
             var body = new Dictionary<string, object?> { ["scenario"] = scenario, ["probe"] = p?["probe"]?.GetValue<string>(), ["now_ms"] = NowMs() };
             if (values != null) foreach (var (k, v) in values) body[k] = v;
@@ -74,31 +63,31 @@ namespace Conformance
 
         // #region middleware
         /// <summary>Outer middleware: runs first, reports what ran inside it and the output it got back.</summary>
-        static async Task<object?> M1(ExecutionContext<App> ctx, Func<Task<object?>> next)
+        static async Task<object?> M1(ExecutionContext ctx, Func<Task<object?>> next)
         {
             if (!MwTasks.Contains(ctx.Task.Name)) return await next();
-            ctx.App.Trace(ctx.Task.Id, "m1");
+            Traces.Add(ctx.Task.Id, "m1");
             var output = await next();
-            await Report(ctx, "mw", ctx.Task.Payload, new() { ["trace"] = ctx.App.Traces(ctx.Task.Id), ["output"] = output });
+            await Report(ctx, "mw", ctx.Task.Payload, new() { ["trace"] = Traces.Of(ctx.Task.Id), ["output"] = output });
             return output;
         }
 
         /// <summary>Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next.</summary>
-        static async Task<object?> M2(ExecutionContext<App> ctx, Func<Task<object?>> next)
+        static async Task<object?> M2(ExecutionContext ctx, Func<Task<object?>> next)
         {
             if (!MwTasks.Contains(ctx.Task.Name)) return await next();
-            ctx.App.Trace(ctx.Task.Id, "m2");
+            Traces.Add(ctx.Task.Id, "m2");
             if (ctx.Task.Name == "conf.mw_skip") return new Dictionary<string, object?> { ["skipped"] = true };
             return new Dictionary<string, object?> { ["wrapped"] = await next() };
         }
         // #endregion middleware
 
-        static WorkflowBlueprint<App> Wf(string kind) => Dsl.Workflow<App>($"conf-{kind}-{Lang}", taskQueue: WfQueue);
+        static WorkflowBlueprint Wf(string kind) => Dsl.Workflow($"conf-{kind}-{Lang}", taskQueue: WfQueue);
 
         public static async Task Main()
         {
             // #region job-sealed
-            var sealedJob = JobDefinition<App>.Define("conf.sealed", Queue, 3, (p, ctx) =>
+            var sealedJob = JobDefinition.Define("conf.sealed", Queue, 3, (p, ctx) =>
                 Report(ctx, "sealed", p, new()
                 {
                     ["card_sha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p!["card_number"]!.GetValue<string>()))).ToLowerInvariant(),
@@ -106,41 +95,41 @@ namespace Conformance
                 }),
                 encryptedFields: new[] { "card_number" });
             // #endregion job-sealed
-            var runatJob = JobDefinition<App>.Define("conf.runat", Queue, 3, (p, ctx) =>
+            var runatJob = JobDefinition.Define("conf.runat", Queue, 3, (p, ctx) =>
                 Report(ctx, "runat", p, new()
                 {
                     ["enqueued_before_ms"] = p?["enqueued_before_ms"] == null ? null : Num(p["enqueued_before_ms"]),
                 }));
-            var optJob = JobDefinition<App>.Define("conf.opt", Queue, 3, (p, ctx) =>
+            var optJob = JobDefinition.Define("conf.opt", Queue, 3, (p, ctx) =>
                 Report(ctx, "opt", p, new() { ["tag"] = p?["tag"]?.GetValue<string>() }),
                 uniqueTtlMs: 60000);
-            var uniqueSlowJob = JobDefinition<App>.Define("conf.uniqueslow", Queue, 3, async (p, ctx) =>
+            var uniqueSlowJob = JobDefinition.Define("conf.uniqueslow", Queue, 3, async (p, ctx) =>
             {
                 await Task.Delay(2000);
                 return await Report(ctx, "uniqueslow", p, new() { ["n"] = Num(p?["n"]) });
             });
-            var jobs = new List<JobDefinition<App>>
+            var jobs = new List<JobDefinition>
             {
                 // #region job-define
-                JobDefinition<App>.Define("conf.context", Queue, 3, (p, ctx) =>
-                    Report(ctx, "context", p, new() { ["app_marker"] = ctx.App.Marker, ["tenant"] = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>(), ["x"] = Num(p?["x"]) })),
+                JobDefinition.Define("conf.context", Queue, 3, (p, ctx) =>
+                    Report(ctx, "context", p, new() { ["tenant"] = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>(), ["x"] = Num(p?["x"]) })),
                 // #endregion job-define
                 // #region job-retry
-                JobDefinition<App>.Define("conf.retry", Queue, 3, (p, ctx) =>
+                JobDefinition.Define("conf.retry", Queue, 3, (p, ctx) =>
                 {
                     if (ctx.Attempt < 3) throw new InvalidOperationException($"transient failure on attempt {ctx.Attempt}");
                     return Report(ctx, "retry", p, new() { ["attempt"] = ctx.Attempt });
                 }),
-                JobDefinition<App>.Define("conf.dead", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.dead", Queue, 3, async (p, ctx) =>
                 {
                     await Report(ctx, "dead_attempt", p);
                     throw new NonRetryableException($"permanent failure {p?["probe"]}");
                 }),
                 // #endregion job-retry
-                JobDefinition<App>.Define("conf.exhaust", Queue, 1, (p, ctx) => throw new InvalidOperationException($"always failing {p?["probe"]}")),
+                JobDefinition.Define("conf.exhaust", Queue, 1, (p, ctx) => throw new InvalidOperationException($"always failing {p?["probe"]}")),
                 sealedJob,
                 // #region job-delay
-                JobDefinition<App>.Define("conf.produce", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.produce", Queue, 3, async (p, ctx) =>
                 {
                     var before = NowMs(); // before the call: the gateway counts the delay from when it receives it
                     var jid = await ctx.EnqueueAsync(sealedJob, new { probe = p?["probe"]?.GetValue<string>(), card_number = p?["card_number"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(DelayMs: 1500));
@@ -149,7 +138,7 @@ namespace Conformance
                 // #endregion job-delay
                 runatJob,
                 // #region job-run-at
-                JobDefinition<App>.Define("conf.produce_runat", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.produce_runat", Queue, 3, async (p, ctx) =>
                 {
                     var before = NowMs(); // read before the enqueue call; the job runs at this absolute time + 1500ms
                     var jid = await ctx.EnqueueAsync(runatJob, new { probe = p?["probe"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(RunAtMs: before + 1500));
@@ -158,7 +147,7 @@ namespace Conformance
                 // #endregion job-run-at
                 optJob,
                 // #region job-options
-                JobDefinition<App>.Define("conf.produce_options", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.produce_options", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var key = "optkey-" + probe;
@@ -167,9 +156,9 @@ namespace Conformance
                     return await Report(ctx, "produce_options", p);
                 }),
                 // #endregion job-options
-                JobDefinition<App>.Define("conf.sched", Queue, 3, (p, ctx) => Report(ctx, "sched", p)),
+                JobDefinition.Define("conf.sched", Queue, 3, (p, ctx) => Report(ctx, "sched", p)),
                 // #region schedule
-                JobDefinition<App>.Define("conf.register_sched", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.register_sched", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var res = await ctx.RegisterScheduleAsync(name: "conf-sched-" + Lang + "-" + probe, queue: Queue, jobType: "conf.sched", every: "3 seconds", payload: new { probe });
@@ -177,7 +166,7 @@ namespace Conformance
                 }),
                 // #endregion schedule
                 // #region rate-limit
-                JobDefinition<App>.Define("conf.ratelimit", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.ratelimit", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var key = "rl-" + probe;
@@ -190,13 +179,13 @@ namespace Conformance
                     });
                 }),
                 // #endregion rate-limit
-                JobDefinition<App>.Define("conf.batchmember", Queue, 0, (p, ctx) =>
+                JobDefinition.Define("conf.batchmember", Queue, 0, (p, ctx) =>
                 {
                     if (p?["fail"]?.GetValue<bool>() == true) throw new InvalidOperationException("batch member failed on purpose");
                     return Task.FromResult<object?>(new Dictionary<string, object?> { ["n"] = Num(p?["n"]) });
                 }),
                 // #region batch
-                JobDefinition<App>.Define("conf.produce_batch", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.produce_batch", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var members = new[] { 1, 2, 3 }.Select(n =>
@@ -205,7 +194,7 @@ namespace Conformance
                     var res = await ctx.CreateBatchAsync(members, onComplete: done, onFailure: done, description: "conformance " + probe);
                     return await Report(ctx, "produce_batch", p, new() { ["batch_id"] = res.BatchId, ["total"] = res.Total });
                 }),
-                JobDefinition<App>.Define("conf.batchdone", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.batchdone", Queue, 3, async (p, ctx) =>
                 {
                     var batch = p!["batch"]!; // {id, kind, total, succeeded, failed}
                     var status = await ctx.GetBatchAsync(batch["id"]!.GetValue<string>());
@@ -217,7 +206,7 @@ namespace Conformance
                 }),
                 // #endregion batch
                 // #region client-reads
-                JobDefinition<App>.Define("conf.wfclient", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.wfclient", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var wf = p!["wf_id"]!.GetValue<string>();
@@ -236,7 +225,7 @@ namespace Conformance
                 }),
                 // #endregion client-reads
                 // #region wf-update-client
-                JobDefinition<App>.Define("conf.wfupdate", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.wfupdate", Queue, 3, async (p, ctx) =>
                 {
                     var outcome = await ctx.UpdateWorkflowAsync(p!["wf_id"]!.GetValue<string>(), "echo", new { v = p?["probe"]?.GetValue<string>() }, waitMs: 10000);
                     return await Report(ctx, "wfupdate", p, new()
@@ -247,7 +236,7 @@ namespace Conformance
                 // #endregion wf-update-client
                 uniqueSlowJob,
                 // #region job-unique-mode
-                JobDefinition<App>.Define("conf.produce_unique", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.produce_unique", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var key = "um-" + probe;
@@ -256,46 +245,46 @@ namespace Conformance
                     return await Report(ctx, "produce_unique", p);
                 }),
                 // #endregion job-unique-mode
-                JobDefinition<App>.Define("conf.reenqueue_unique", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.reenqueue_unique", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var key = "um-" + probe;
                     await ctx.EnqueueAsync(uniqueSlowJob, new { probe, n = 3 }, new EnqueueOptions(UniqueKey: key, UniqueMode: "until_executed"));
                     return await Report(ctx, "reenqueue_unique", p);
                 }),
-                JobDefinition<App>.Define("conf.mw", Queue, 3, (p, ctx) =>
+                JobDefinition.Define("conf.mw", Queue, 3, (p, ctx) =>
                 {
-                    ctx.App.Trace(ctx.Task.Id, "handler");
+                    Traces.Add(ctx.Task.Id, "handler");
                     return Task.FromResult<object?>(new Dictionary<string, object?> { ["x"] = 1 });
                 }),
-                JobDefinition<App>.Define("conf.mw_skip", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.mw_skip", Queue, 3, async (p, ctx) =>
                 {
                     await Report(ctx, "mw_skip_ran", p); // must never run: M2 does not call next
                     return new Dictionary<string, object?> { ["ran"] = true };
                 }),
-                JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
+                JobDefinition.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {
                     await Task.Delay((int)(p?["ms"] == null ? 2500 : Num(p["ms"])));
                     return await Report(ctx, "slow", p);
                 }),
             };
 
-            static Task<object?> Ok(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { ok = true });
-            static async Task<object?> Branch(JsonNode? i, ExecutionContext<App> c)
+            static Task<object?> Ok(JsonNode? i, ExecutionContext c) => Task.FromResult<object?>(new { ok = true });
+            static async Task<object?> Branch(JsonNode? i, ExecutionContext c)
             {
                 var start = NowMs();
                 await Task.Delay(1500);
                 return new { start_ms = start, end_ms = NowMs() };
             }
-            static async Task<object?> Timed(JsonNode? i, ExecutionContext<App> c)
+            static async Task<object?> Timed(JsonNode? i, ExecutionContext c)
             {
                 var start = NowMs();
                 await Task.Delay(300);
                 return new { start_ms = start, end_ms = NowMs() };
             }
-            static Task<object?> Declined(JsonNode? i, ExecutionContext<App> c) => throw new CardDeclined("card declined");
+            static Task<object?> Declined(JsonNode? i, ExecutionContext c) => throw new CardDeclined("card declined");
             // #region wf-heartbeat-activity
-            static async Task<object?> Beating(JsonNode? i, ExecutionContext<App> ctx)
+            static async Task<object?> Beating(JsonNode? i, ExecutionContext ctx)
             {
                 // Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
                 if (ctx.Attempt == 1)
@@ -311,22 +300,22 @@ namespace Conformance
                 return new { attempt = ctx.Attempt };
             }
             // #endregion wf-heartbeat-activity
-            static async Task<object?> Sleepy(JsonNode? i, ExecutionContext<App> c)
+            static async Task<object?> Sleepy(JsonNode? i, ExecutionContext c)
             {
                 await Task.Delay(4000);
                 return new { ok = true };
             }
-            static Task<object?> Check(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { go = false, yes = true });
-            static Task<object?> Pre(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { x = 5 });
-            static Task<object?> Count(JsonNode? i, ExecutionContext<App> c)
+            static Task<object?> Check(JsonNode? i, ExecutionContext c) => Task.FromResult<object?>(new { go = false, yes = true });
+            static Task<object?> Pre(JsonNode? i, ExecutionContext c) => Task.FromResult<object?>(new { x = 5 });
+            static Task<object?> Count(JsonNode? i, ExecutionContext c)
             {
                 var n = Num(i?["n"]) + 1;
                 return Task.FromResult<object?>(new { n, more = n < 3 });
             }
-            static Task<object?> ReleaseHold(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { released_hold = i?.DeepClone() });
-            static Task<object?> Charge(JsonNode? i, ExecutionContext<App> c) => throw new NonRetryableException("card declined");
+            static Task<object?> ReleaseHold(JsonNode? i, ExecutionContext c) => Task.FromResult<object?>(new { released_hold = i?.DeepClone() });
+            static Task<object?> Charge(JsonNode? i, ExecutionContext c) => throw new NonRetryableException("card declined");
             // #region wf-scope-activity
-            static async Task<object?> LongStep(JsonNode? i, ExecutionContext<App> ctx)
+            static async Task<object?> LongStep(JsonNode? i, ExecutionContext ctx)
             {
                 // Runs until its scope is cancelled: ctx.HeartbeatAsync() answers true once a cancel was asked for.
                 for (var n = 0; n < 150; n++)
@@ -338,13 +327,13 @@ namespace Conformance
             }
             // #endregion wf-scope-activity
             // #region wf-update-handler
-            static Task<object?> Rename(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { renamed = i?["name"]?.DeepClone() });
+            static Task<object?> Rename(JsonNode? i, ExecutionContext c) => Task.FromResult<object?>(new { renamed = i?["name"]?.DeepClone() });
             // #endregion wf-update-handler
-            var workflows = new List<WorkflowBlueprint<App>>
+            var workflows = new List<WorkflowBlueprint>
             {
                 // #region wf-steps
                 Wf("steps")
-                    .Step("a", (i, ctx) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2, marker = ctx.App.Marker, tenant = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>() }),
+                    .Step("a", (i, ctx) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2, tenant = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>() }),
                         input: new { x = Dsl.Input("x") })
                     .Step("b", (i, ctx) => Task.FromResult<object?>(new { plus_one = Num(i?["v"]) + 1 }), input: new { v = Dsl.Output("a", "doubled") }),
                 // #endregion wf-steps
@@ -359,7 +348,7 @@ namespace Conformance
                 // #region wf-saga
                 Wf("saga")
                     .Step("reserve", (i, ctx) => Task.FromResult<object?>(new { reservation = "res-" + i?["probe"]?.GetValue<string>() }), input: new { probe = Dsl.Input("probe") },
-                        compensate: Dsl.Compensation<App>((i, ctx) => Task.FromResult<object?>(new { released = i }), Dsl.Output("reserve", "reservation")))
+                        compensate: Dsl.Compensation((i, ctx) => Task.FromResult<object?>(new { released = i }), Dsl.Output("reserve", "reservation")))
                     .Step("charge", (i, ctx) => throw new NonRetryableException("card declined")),
                 // #endregion wf-saga
                 // #region wf-parallel
@@ -408,7 +397,7 @@ namespace Conformance
                 Wf("heartbeat").Step("beat", Beating, heartbeatMs: 2500, retry: Dsl.RetryPolicy(attempts: 2, initialMs: 10)),
                 // #endregion wf-heartbeat
                 // #region wf-timeout
-                Dsl.Workflow<App>($"conf-deadline-{Lang}", timeoutMs: 1500, taskQueue: WfQueue).Step("slow", Sleepy),
+                Dsl.Workflow($"conf-deadline-{Lang}", timeoutMs: 1500, taskQueue: WfQueue).Step("slow", Sleepy),
                 // #endregion wf-timeout
                 // #region wf-only-if
                 Wf("cond").Step("check", Check).Step("skipped", Ok, onlyIf: Dsl.Output("check", "go")).Step("ran", Ok, onlyIf: Dsl.Output("check", "yes")),
@@ -421,7 +410,7 @@ namespace Conformance
                     .ContinueAsNew(input: new { n = Dsl.Output("count", "n") }, onlyIf: Dsl.Output("count", "more")),
                 // #endregion wf-continue-as-new
                 // #region wf-wait-compensation
-                Wf("waitsaga").Timer("hold", 300, compensate: Dsl.Compensation<App>(ReleaseHold, Dsl.Output("hold"))).Step("charge", Charge),
+                Wf("waitsaga").Timer("hold", 300, compensate: Dsl.Compensation(ReleaseHold, Dsl.Output("hold"))).Step("charge", Charge),
                 // #endregion wf-wait-compensation
                 // #region wf-scope
                 Wf("scoped").Scope("optional", s => s.Step("long", LongStep, heartbeatMs: 5000)).Step("after", Ok),
@@ -441,7 +430,7 @@ namespace Conformance
 
             // #region worker
             var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN")) { ServiceName = $"conformance-{Lang}" };
-            var worker = new JoobQWorker<App>(client, Env("CONF_WORKER_ID"), new[] { Queue, WfQueue }, new App())
+            var worker = new JoobQWorker(client, Env("CONF_WORKER_ID"), new[] { Queue, WfQueue })
             {
                 Concurrency = 8,
                 LeaseTtlMs = long.TryParse(Env("CONF_LEASE_TTL_MS"), out var ttl) ? ttl : 30000,

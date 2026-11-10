@@ -282,9 +282,8 @@ type LeasedTask struct {
 	HeartbeatMs *int64 `json:"heartbeat_ms"`
 }
 
-type ExecutionContext[TApp any] struct {
+type ExecutionContext struct {
 	Ctx      context.Context
-	App      TApp
 	Task     LeasedTask
 	WorkerID string
 	Client   *Client
@@ -302,7 +301,7 @@ type taskTransport interface {
 	cancelRequested(leaseToken string) bool
 }
 
-func (ec *ExecutionContext[TApp]) DedupeKey() string {
+func (ec *ExecutionContext) DedupeKey() string {
 	wf := ec.Task.WorkflowID
 	if wf == "" {
 		wf = ec.Task.ID
@@ -318,7 +317,7 @@ func (ec *ExecutionContext[TApp]) DedupeKey() string {
 // said without waiting for the gateway; the worker renews every lease on its own. For a step with
 // a heartbeat timeout (WithHeartbeat, Task.HeartbeatMs) it also tells the engine the step is alive, at most every
 // third of that timeout: the worker's own renewals do not, so a handler that stops calling Heartbeat is timed out.
-func (ec *ExecutionContext[TApp]) Heartbeat() (bool, error) {
+func (ec *ExecutionContext) Heartbeat() (bool, error) {
 	if ec.engineHeartbeat() {
 		return true, nil
 	}
@@ -330,7 +329,7 @@ func (ec *ExecutionContext[TApp]) Heartbeat() (bool, error) {
 
 // engineHeartbeat sends POST /sdk/tasks/:token/heartbeat for a task with HeartbeatMs (throttled) and answers whether
 // the last such call said the run was cancelled. Its errors are swallowed: the next window's beat tries again.
-func (ec *ExecutionContext[TApp]) engineHeartbeat() bool {
+func (ec *ExecutionContext) engineHeartbeat() bool {
 	if ec.Task.HeartbeatMs == nil || *ec.Task.HeartbeatMs <= 0 || ec.Client == nil {
 		return false
 	}
@@ -353,7 +352,7 @@ func (ec *ExecutionContext[TApp]) engineHeartbeat() bool {
 	return ec.beatCancel
 }
 
-func (ec *ExecutionContext[TApp]) EnqueueJob(in EnqueueJobInput) (string, error) {
+func (ec *ExecutionContext) EnqueueJob(in EnqueueJobInput) (string, error) {
 	merged := map[string]any{}
 	for k, v := range ec.Meta {
 		merged[k] = v
@@ -366,49 +365,49 @@ func (ec *ExecutionContext[TApp]) EnqueueJob(in EnqueueJobInput) (string, error)
 }
 
 // CreateBatch creates a Pro batch (Client.CreateBatch); the members and callbacks carry the task's context.
-func (ec *ExecutionContext[TApp]) CreateBatch(jobs []EnqueueJobInput, o BatchOptions) (BatchCreated, error) {
+func (ec *ExecutionContext) CreateBatch(jobs []EnqueueJobInput, o BatchOptions) (BatchCreated, error) {
 	o.Context = mergeContext(ec.Meta, o.Context)
 	return ec.Client.CreateBatch(ec.Ctx, jobs, o)
 }
 
 // GetBatch returns a Pro batch's progress (Client.GetBatch).
-func (ec *ExecutionContext[TApp]) GetBatch(batchID string) (BatchStatus, error) {
+func (ec *ExecutionContext) GetBatch(batchID string) (BatchStatus, error) {
 	return ec.Client.GetBatch(ec.Ctx, batchID)
 }
 
 // SignalWorkflow sends a signal to a workflow run (Client.SignalWorkflow with the task's context).
-func (ec *ExecutionContext[TApp]) SignalWorkflow(workflowID, signalName string, payload any) error {
+func (ec *ExecutionContext) SignalWorkflow(workflowID, signalName string, payload any) error {
 	return ec.Client.SignalWorkflow(ec.Ctx, workflowID, signalName, payload)
 }
 
 // UpdateWorkflow sends an update to a running workflow and waits up to waitMs for its outcome (Pro;
 // Client.UpdateWorkflow with the task's context).
-func (ec *ExecutionContext[TApp]) UpdateWorkflow(workflowID, name string, input any, updateID string, waitMs int64) (map[string]any, error) {
+func (ec *ExecutionContext) UpdateWorkflow(workflowID, name string, input any, updateID string, waitMs int64) (map[string]any, error) {
 	return ec.Client.UpdateWorkflow(ec.Ctx, workflowID, name, input, updateID, waitMs)
 }
 
 // DescribeWorkflow returns one run (Pro; Client.DescribeWorkflow with the task's context).
-func (ec *ExecutionContext[TApp]) DescribeWorkflow(workflowID string) (map[string]any, error) {
+func (ec *ExecutionContext) DescribeWorkflow(workflowID string) (map[string]any, error) {
 	return ec.Client.DescribeWorkflow(ec.Ctx, workflowID)
 }
 
 // WorkflowResult returns the run at the end of the chain, waiting up to waitMs (Pro; Client.WorkflowResult).
-func (ec *ExecutionContext[TApp]) WorkflowResult(workflowID string, waitMs int64) (map[string]any, error) {
+func (ec *ExecutionContext) WorkflowResult(workflowID string, waitMs int64) (map[string]any, error) {
 	return ec.Client.WorkflowResult(ec.Ctx, workflowID, waitMs)
 }
 
 // WorkflowHistory returns the run's events after afterSeq, at most limit (Pro; Client.WorkflowHistory).
-func (ec *ExecutionContext[TApp]) WorkflowHistory(workflowID string, afterSeq int64, limit int) ([]map[string]any, error) {
+func (ec *ExecutionContext) WorkflowHistory(workflowID string, afterSeq int64, limit int) ([]map[string]any, error) {
 	return ec.Client.WorkflowHistory(ec.Ctx, workflowID, afterSeq, limit)
 }
 
 // QueryWorkflow asks the run a read-only question (Pro; Client.QueryWorkflow).
-func (ec *ExecutionContext[TApp]) QueryWorkflow(workflowID, name string) (any, error) {
+func (ec *ExecutionContext) QueryWorkflow(workflowID, name string) (any, error) {
 	return ec.Client.QueryWorkflow(ec.Ctx, workflowID, name)
 }
 
 // UpsertWorkflowAttributes sets and/or removes search attributes of the open run (Pro; Client.UpsertWorkflowAttributes).
-func (ec *ExecutionContext[TApp]) UpsertWorkflowAttributes(workflowID string, set map[string]any, remove []string) (map[string]any, error) {
+func (ec *ExecutionContext) UpsertWorkflowAttributes(workflowID string, set map[string]any, remove []string) (map[string]any, error) {
 	return ec.Client.UpsertWorkflowAttributes(ec.Ctx, workflowID, set, remove)
 }
 
@@ -420,14 +419,14 @@ type JobOptions struct {
 	UniqueTTLMs     int64
 }
 
-type JobDefinition[TApp any] struct {
+type JobDefinition struct {
 	Name            string
 	Queue           string
 	Retries         int
 	ExpiresMs       int64
 	EncryptedFields []string
 	UniqueTTLMs     int64
-	Perform         func(payload map[string]any, ec *ExecutionContext[TApp]) (any, error)
+	Perform         func(payload map[string]any, ec *ExecutionContext) (any, error)
 }
 
 // EnqueueOptions are the per-call options of JobDefinition.Enqueue; the queue, type, retries and sealed fields come
@@ -443,7 +442,7 @@ type EnqueueOptions struct {
 	UniqueMode string
 }
 
-func (j *JobDefinition[TApp]) input(payload any, o EnqueueOptions) EnqueueJobInput {
+func (j *JobDefinition) input(payload any, o EnqueueOptions) EnqueueJobInput {
 	expires := o.ExpiresMs // per-call wins; otherwise the definition's expiry
 	if expires == 0 {
 		expires = j.ExpiresMs
@@ -453,21 +452,21 @@ func (j *JobDefinition[TApp]) input(payload any, o EnqueueOptions) EnqueueJobInp
 }
 
 // Job is the enqueue input for this definition, for Client.EnqueueMany.
-func (j *JobDefinition[TApp]) Job(payload any, o EnqueueOptions) EnqueueJobInput {
+func (j *JobDefinition) Job(payload any, o EnqueueOptions) EnqueueJobInput {
 	return j.input(payload, o)
 }
 
 // Enqueue enqueues the job now (or after o.DelayMs) with the definition's queue, retries and sealed fields.
-func (j *JobDefinition[TApp]) Enqueue(ctx context.Context, c *Client, payload any, o EnqueueOptions) (string, error) {
+func (j *JobDefinition) Enqueue(ctx context.Context, c *Client, payload any, o EnqueueOptions) (string, error) {
 	return c.EnqueueJob(ctx, j.input(payload, o))
 }
 
 // EnqueueFrom enqueues the job from inside a handler, carrying the handler's request context on.
-func (j *JobDefinition[TApp]) EnqueueFrom(ec *ExecutionContext[TApp], payload any, o EnqueueOptions) (string, error) {
+func (j *JobDefinition) EnqueueFrom(ec *ExecutionContext, payload any, o EnqueueOptions) (string, error) {
 	return ec.EnqueueJob(j.input(payload, o))
 }
 
-func DefineJob[TApp any](name string, opts JobOptions, perform func(payload map[string]any, ec *ExecutionContext[TApp]) (any, error)) *JobDefinition[TApp] {
+func DefineJob(name string, opts JobOptions, perform func(payload map[string]any, ec *ExecutionContext) (any, error)) *JobDefinition {
 	q := opts.Queue
 	if q == "" {
 		q = "default"
@@ -476,7 +475,7 @@ func DefineJob[TApp any](name string, opts JobOptions, perform func(payload map[
 	if r <= 0 {
 		r = 3
 	}
-	return &JobDefinition[TApp]{
+	return &JobDefinition{
 		Name:            name,
 		Queue:           q,
 		Retries:         r,
@@ -542,23 +541,23 @@ func funcName(fn any) any {
 	return f.Name()
 }
 
-type CompensationSpec[TApp any] struct {
-	Handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error)
+type CompensationSpec struct {
+	Handler func(in map[string]any, ec *ExecutionContext) (any, error)
 	Input   any
 }
 
-func Compensation[TApp any](handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error), input ...any) *CompensationSpec[TApp] {
+func Compensation(handler func(in map[string]any, ec *ExecutionContext) (any, error), input ...any) *CompensationSpec {
 	var in any
 	if len(input) > 0 {
 		in = input[0]
 	}
-	return &CompensationSpec[TApp]{Handler: handler, Input: in}
+	return &CompensationSpec{Handler: handler, Input: in}
 }
 
-type StepConfig[TApp any] struct {
+type StepConfig struct {
 	Input      any
 	Retry      *RetryPolicySpec
-	Compensate *CompensationSpec[TApp]
+	Compensate *CompensationSpec
 	// After names earlier steps this one also waits for (WithAfter).
 	After []string
 	// TimeoutMs, HeartbeatMs and ScheduleToStartMs are the engine's limits (WithTimeout, WithHeartbeat,
@@ -594,54 +593,54 @@ func GateRange(change string, min, max int) GateSpec {
 
 // WithGate runs the node (a step, wait, timer or child) only on one side of a change declared with
 // WorkflowBlueprint.Change; otherwise the engine marks it skipped. It panics on a gate with neither a Min nor a Max.
-func WithGate[TApp any](gate GateSpec) StepOption[TApp] {
+func WithGate(gate GateSpec) StepOption {
 	if gate.Min == nil && gate.Max == nil {
 		panic(fmt.Sprintf("joobq: gate on %q needs a min or a max", gate.Change))
 	}
-	return func(c *StepConfig[TApp]) { c.Gate = &gate }
+	return func(c *StepConfig) { c.Gate = &gate }
 }
 
-type StepOption[TApp any] func(*StepConfig[TApp])
+type StepOption func(*StepConfig)
 
-func WithInput[TApp any](input any) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.Input = input }
+func WithInput(input any) StepOption {
+	return func(c *StepConfig) { c.Input = input }
 }
 
-func WithRetry[TApp any](policy RetryPolicySpec) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.Retry = &policy }
+func WithRetry(policy RetryPolicySpec) StepOption {
+	return func(c *StepConfig) { c.Retry = &policy }
 }
 
-func WithCompensate[TApp any](comp *CompensationSpec[TApp]) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.Compensate = comp }
+func WithCompensate(comp *CompensationSpec) StepOption {
+	return func(c *StepConfig) { c.Compensate = comp }
 }
 
 // WithAfter makes the step also wait for these earlier steps, on top of what precedes it: a Parallel branch can wait
 // for a sibling. The engine enforces it; an unknown step or a cycle is refused when the blueprint is registered.
-func WithAfter[TApp any](steps ...string) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.After = append(c.After, steps...) }
+func WithAfter(steps ...string) StepOption {
+	return func(c *StepConfig) { c.After = append(c.After, steps...) }
 }
 
 // WithTimeout limits how long one attempt of the step may run (the engine's default is 24 h); a timed-out attempt is
 // retried by the step's retry policy.
-func WithTimeout[TApp any](ms int64) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.TimeoutMs = ms }
+func WithTimeout(ms int64) StepOption {
+	return func(c *StepConfig) { c.TimeoutMs = ms }
 }
 
 // WithHeartbeat (at least 1000 ms) is how long the handler may go without calling ec.Heartbeat() before the engine
 // times the attempt out.
-func WithHeartbeat[TApp any](ms int64) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.HeartbeatMs = ms }
+func WithHeartbeat(ms int64) StepOption {
+	return func(c *StepConfig) { c.HeartbeatMs = ms }
 }
 
 // WithScheduleToStart (at least 1000 ms) is how long the step may wait for a worker to take it.
-func WithScheduleToStart[TApp any](ms int64) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.ScheduleToStartMs = ms }
+func WithScheduleToStart(ms int64) StepOption {
+	return func(c *StepConfig) { c.ScheduleToStartMs = ms }
 }
 
 // WithOnlyIf runs the node (a step, wait, timer or child) only when ref is truthy (not null, false or ""); otherwise
 // the engine marks it skipped and later references to its output are null.
-func WithOnlyIf[TApp any](ref DataRef) StepOption[TApp] {
-	return func(c *StepConfig[TApp]) { c.OnlyIf = &ref }
+func WithOnlyIf(ref DataRef) StepOption {
+	return func(c *StepConfig) { c.OnlyIf = &ref }
 }
 
 // ContinueAsNewOptions is the workflow's continue-as-new policy (WorkflowBlueprint.ContinueAsNew); a zero field is
@@ -667,10 +666,10 @@ type ScopeOptions struct {
 }
 
 // UpdateOptions describe an update handler (WorkflowBlueprint.Update); a zero field is not sent.
-type UpdateOptions[TApp any] struct {
+type UpdateOptions struct {
 	// Handler runs as a step of the run (the activity <workflow>/@update/<name>, not retried): its input is the
 	// update's input as the engine resolved it, and its return value is the update's result. Nil means no handler.
-	Handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error)
+	Handler func(in map[string]any, ec *ExecutionContext) (any, error)
 	// Validate must be truthy or the update is rejected with Message (e.g. UpdateInput("name")); zero means none.
 	Validate DataRef
 	Message  string
@@ -689,11 +688,11 @@ type WorkflowOptions struct {
 	TaskQueue string
 }
 
-type workflowStepNode[TApp any] struct {
+type workflowStepNode struct {
 	Kind       string
 	Name       string
-	Handler    func(in map[string]any, ec *ExecutionContext[TApp]) (any, error)
-	Config     StepConfig[TApp]
+	Handler    func(in map[string]any, ec *ExecutionContext) (any, error)
+	Config     StepConfig
 	SignalName string
 	DurationMs int64
 	TimeoutMs  int64
@@ -701,31 +700,31 @@ type workflowStepNode[TApp any] struct {
 	WorkflowName string
 	// NonCancellable marks a scope that still runs when the workflow is cancelled (Scope).
 	NonCancellable bool
-	Children       []workflowStepNode[TApp]
+	Children       []workflowStepNode
 }
 
-type WorkflowBlueprint[TApp any] struct {
+type WorkflowBlueprint struct {
 	Name      string
 	Version   int
 	TimeoutMs int64
 	TaskQueue string
-	steps     []workflowStepNode[TApp]
+	steps     []workflowStepNode
 	queries   map[string]string
 	// continuation is the serialized continue-as-new policy (ContinueAsNew); nil when none.
 	continuation map[string]any
 	// changes are the declared changes (Change), in declaration order; updates the update handlers (Update).
 	changes []map[string]any
-	updates []updateDef[TApp]
+	updates []updateDef
 	// inScope is set on the builder of a scope's children (and groups inside it): scopes do not nest.
 	inScope bool
 }
 
-type updateDef[TApp any] struct {
+type updateDef struct {
 	name string
-	opts UpdateOptions[TApp]
+	opts UpdateOptions
 }
 
-func (wb *WorkflowBlueprint[TApp]) blueprintName() string { return wb.Name }
+func (wb *WorkflowBlueprint) blueprintName() string { return wb.Name }
 
 // inputTemplate is a child's or continued run's input as the engine resolves it: references (Input, Output, Ref) in
 // maps and slices, turned into their ${...} strings. A literal value panics: compute a constant in a step and refer
@@ -786,7 +785,7 @@ func retryBlueprint(r *RetryPolicySpec) map[string]any {
 // ContinueAsNew sets the workflow's continue-as-new policy: when a run ends (and opts.OnlyIf is truthy) it closes
 // continued_as_new and the engine starts a fresh run of this workflow with opts.Input (references only, resolved by
 // the engine; the same input when nil), at most opts.MaxRuns runs. It panics on a literal value in opts.Input.
-func (wb *WorkflowBlueprint[TApp]) ContinueAsNew(opts ContinueAsNewOptions) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) ContinueAsNew(opts ContinueAsNewOptions) *WorkflowBlueprint {
 	policy := map[string]any{}
 	if opts.Input != nil {
 		policy["input"] = inputTemplate(opts.Input, "continue_as_new.input")
@@ -805,7 +804,7 @@ func (wb *WorkflowBlueprint[TApp]) ContinueAsNew(opts ContinueAsNewOptions) *Wor
 }
 
 // Query declares a query: the console and POST /api/v1/workflows/:id/query answer it from the run's input and step outputs.
-func (wb *WorkflowBlueprint[TApp]) Query(name string, ref DataRef) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Query(name string, ref DataRef) *WorkflowBlueprint {
 	if wb.queries == nil {
 		wb.queries = map[string]string{}
 	}
@@ -814,7 +813,7 @@ func (wb *WorkflowBlueprint[TApp]) Query(name string, ref DataRef) *WorkflowBlue
 }
 
 // ToBlueprint is the workflow's structure as data, as the worker registers it with the gateway (CONTRACT.md).
-func (wb *WorkflowBlueprint[TApp]) ToBlueprint() map[string]any {
+func (wb *WorkflowBlueprint) ToBlueprint() map[string]any {
 	queries := map[string]any{}
 	for k, v := range wb.queries {
 		queries[k] = v
@@ -854,7 +853,7 @@ func (wb *WorkflowBlueprint[TApp]) ToBlueprint() map[string]any {
 }
 
 // updateSpec is an update handler as a blueprint sends it.
-func updateSpec[TApp any](u updateDef[TApp]) map[string]any {
+func updateSpec(u updateDef) map[string]any {
 	spec := map[string]any{}
 	if u.opts.Handler != nil {
 		spec["handler"] = true
@@ -881,7 +880,7 @@ func updateSpec[TApp any](u updateDef[TApp]) map[string]any {
 // reaches a gated node (a fresh run takes max, a run that went past it on the old path keeps 0); nodes pick a side
 // with WithGate. Pass 0, 1 for the usual first change; raise min only once no open run is on an older path. It panics
 // when min is above max.
-func (wb *WorkflowBlueprint[TApp]) Change(id string, min, max int) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Change(id string, min, max int) *WorkflowBlueprint {
 	if min > max {
 		panic(fmt.Sprintf("joobq: change %q in workflow %q: min is above max", id, wb.Name))
 	}
@@ -899,7 +898,7 @@ func (wb *WorkflowBlueprint[TApp]) Change(id string, min, max int) *WorkflowBlue
 // rejected with opts.Message; then opts.Handler runs as a step of the run (its return value is the result), or,
 // without one, opts.Result (a template of references) is the result. References may read the run (Input, Output) and
 // UpdateInput. It panics on a duplicate name or a literal value in opts.Input or opts.Result.
-func (wb *WorkflowBlueprint[TApp]) Update(name string, opts UpdateOptions[TApp]) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Update(name string, opts UpdateOptions) *WorkflowBlueprint {
 	for _, u := range wb.updates {
 		if u.name == name {
 			panic(fmt.Sprintf("joobq: duplicate update %q in workflow %q", name, wb.Name))
@@ -911,11 +910,11 @@ func (wb *WorkflowBlueprint[TApp]) Update(name string, opts UpdateOptions[TApp])
 	if opts.Result != nil {
 		inputTemplate(opts.Result, "update "+name+".result")
 	}
-	wb.updates = append(wb.updates, updateDef[TApp]{name: name, opts: opts})
+	wb.updates = append(wb.updates, updateDef{name: name, opts: opts})
 	return wb
 }
 
-func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
+func blueprintNodes(nodes []workflowStepNode) []map[string]any {
 	out := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
 		node := map[string]any{"name": n.Name, "kind": n.Kind}
@@ -986,7 +985,7 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 	return out
 }
 
-func Workflow[TApp any](name string, opts ...WorkflowOptions) *WorkflowBlueprint[TApp] {
+func Workflow(name string, opts ...WorkflowOptions) *WorkflowBlueprint {
 	var o WorkflowOptions
 	if len(opts) > 0 {
 		o = opts[0]
@@ -1000,7 +999,7 @@ func Workflow[TApp any](name string, opts ...WorkflowOptions) *WorkflowBlueprint
 	if o.TaskQueue == "" {
 		o.TaskQueue = "workflows"
 	}
-	return &WorkflowBlueprint[TApp]{
+	return &WorkflowBlueprint{
 		Name:      name,
 		Version:   o.Version,
 		TimeoutMs: o.TimeoutMs,
@@ -1008,12 +1007,12 @@ func Workflow[TApp any](name string, opts ...WorkflowOptions) *WorkflowBlueprint
 	}
 }
 
-func (wb *WorkflowBlueprint[TApp]) Step(name string, handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error), opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
-	var cfg StepConfig[TApp]
+func (wb *WorkflowBlueprint) Step(name string, handler func(in map[string]any, ec *ExecutionContext) (any, error), opts ...StepOption) *WorkflowBlueprint {
+	var cfg StepConfig
 	for _, fn := range opts {
 		fn(&cfg)
 	}
-	wb.steps = append(wb.steps, workflowStepNode[TApp]{
+	wb.steps = append(wb.steps, workflowStepNode{
 		Kind:    "step",
 		Name:    name,
 		Handler: handler,
@@ -1024,14 +1023,14 @@ func (wb *WorkflowBlueprint[TApp]) Step(name string, handler func(in map[string]
 
 // WaitFor is a durable wait for a signal; its output is the signal's payload. after names earlier steps it also waits
 // for (engine-enforced, as WithAfter).
-func (wb *WorkflowBlueprint[TApp]) WaitFor(name string, signal string, timeoutMs int64, after ...string) *WorkflowBlueprint[TApp] {
-	return wb.WaitForWith(name, signal, timeoutMs, WithAfter[TApp](after...))
+func (wb *WorkflowBlueprint) WaitFor(name string, signal string, timeoutMs int64, after ...string) *WorkflowBlueprint {
+	return wb.WaitForWith(name, signal, timeoutMs, WithAfter(after...))
 }
 
 // WaitForWith is WaitFor with options: WithAfter, WithOnlyIf, WithGate and WithCompensate (which undoes the wait when the run
 // fails; its input defaults to the signal's payload). The other step options do not apply to a wait.
-func (wb *WorkflowBlueprint[TApp]) WaitForWith(name string, signal string, timeoutMs int64, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
-	wb.steps = append(wb.steps, workflowStepNode[TApp]{
+func (wb *WorkflowBlueprint) WaitForWith(name string, signal string, timeoutMs int64, opts ...StepOption) *WorkflowBlueprint {
+	wb.steps = append(wb.steps, workflowStepNode{
 		Kind:       "wait_for",
 		Name:       name,
 		SignalName: signal,
@@ -1042,8 +1041,8 @@ func (wb *WorkflowBlueprint[TApp]) WaitForWith(name string, signal string, timeo
 }
 
 // nodeConfig applies the options of a wait, timer or child.
-func nodeConfig[TApp any](opts []StepOption[TApp]) StepConfig[TApp] {
-	var cfg StepConfig[TApp]
+func nodeConfig(opts []StepOption) StepConfig {
+	var cfg StepConfig
 	for _, fn := range opts {
 		fn(&cfg)
 	}
@@ -1060,7 +1059,7 @@ func nodeConfig[TApp any](opts []StepOption[TApp]) StepConfig[TApp] {
 // child workflow's own steps WithRetry, and the child workflow a WorkflowOptions.TimeoutMs. It panics on WithRetry or
 // WithTimeout, on a literal value in the input, or on a workflow of another type. The child workflow must be
 // registered before a run reaches the node. No handler is registered for a child: the engine runs its workflow.
-func (wb *WorkflowBlueprint[TApp]) Child(name string, workflow any, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Child(name string, workflow any, opts ...StepOption) *WorkflowBlueprint {
 	var childName string
 	switch w := workflow.(type) {
 	case string:
@@ -1077,24 +1076,24 @@ func (wb *WorkflowBlueprint[TApp]) Child(name string, workflow any, opts ...Step
 	if cfg.Input != nil {
 		inputTemplate(cfg.Input, name+".input")
 	}
-	wb.steps = append(wb.steps, workflowStepNode[TApp]{Kind: "child", Name: name, WorkflowName: childName, Config: cfg})
+	wb.steps = append(wb.steps, workflowStepNode{Kind: "child", Name: name, WorkflowName: childName, Config: cfg})
 	return wb
 }
 
 // Parallel runs the branches built on b concurrently; its output is {child: output}.
-func (wb *WorkflowBlueprint[TApp]) Parallel(build func(b *WorkflowBlueprint[TApp])) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Parallel(build func(b *WorkflowBlueprint)) *WorkflowBlueprint {
 	return wb.group("parallel", build)
 }
 
 // Sequence runs the nodes built on b in order; its output is {child: output}.
-func (wb *WorkflowBlueprint[TApp]) Sequence(build func(b *WorkflowBlueprint[TApp])) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Sequence(build func(b *WorkflowBlueprint)) *WorkflowBlueprint {
 	return wb.group("sequence", build)
 }
 
-func (wb *WorkflowBlueprint[TApp]) group(kind string, build func(b *WorkflowBlueprint[TApp])) *WorkflowBlueprint[TApp] {
-	sub := &WorkflowBlueprint[TApp]{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue, inScope: wb.inScope}
+func (wb *WorkflowBlueprint) group(kind string, build func(b *WorkflowBlueprint)) *WorkflowBlueprint {
+	sub := &WorkflowBlueprint{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue, inScope: wb.inScope}
 	build(sub)
-	wb.steps = append(wb.steps, workflowStepNode[TApp]{Kind: kind, Name: fmt.Sprintf("%s_%d", kind, len(wb.steps)+1), Children: sub.steps})
+	wb.steps = append(wb.steps, workflowStepNode{Kind: kind, Name: fmt.Sprintf("%s_%d", kind, len(wb.steps)+1), Children: sub.steps})
 	return wb
 }
 
@@ -1104,7 +1103,7 @@ func (wb *WorkflowBlueprint[TApp]) group(kind string, build func(b *WorkflowBlue
 // scope holds cleanup that still runs when the workflow is cancelled, times out or fails. WithAfter, WithOnlyIf,
 // WithCompensate and WithGate go on its steps. It panics on a scope inside a scope (also through a Parallel or
 // Sequence), on NonCancellable with a TimeoutMs, and on an empty scope.
-func (wb *WorkflowBlueprint[TApp]) Scope(name string, build func(b *WorkflowBlueprint[TApp]), opts ...ScopeOptions) *WorkflowBlueprint[TApp] {
+func (wb *WorkflowBlueprint) Scope(name string, build func(b *WorkflowBlueprint), opts ...ScopeOptions) *WorkflowBlueprint {
 	var o ScopeOptions
 	if len(opts) > 0 {
 		o = opts[0]
@@ -1115,25 +1114,25 @@ func (wb *WorkflowBlueprint[TApp]) Scope(name string, build func(b *WorkflowBlue
 	if o.NonCancellable && o.TimeoutMs > 0 {
 		panic(fmt.Sprintf("joobq: scope %q is non_cancellable and cannot time out", name))
 	}
-	sub := &WorkflowBlueprint[TApp]{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue, inScope: true}
+	sub := &WorkflowBlueprint{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue, inScope: true}
 	build(sub)
 	if len(sub.steps) == 0 {
 		panic(fmt.Sprintf("joobq: scope %q in workflow %q has no steps", name, wb.Name))
 	}
-	wb.steps = append(wb.steps, workflowStepNode[TApp]{Kind: "scope", Name: name, TimeoutMs: o.TimeoutMs, NonCancellable: o.NonCancellable, Children: sub.steps})
+	wb.steps = append(wb.steps, workflowStepNode{Kind: "scope", Name: name, TimeoutMs: o.TimeoutMs, NonCancellable: o.NonCancellable, Children: sub.steps})
 	return wb
 }
 
 // Timer is a durable wait for forMs; its output is {"timer": name, "fired_at": ms}. after names earlier steps it also
 // waits for (engine-enforced, as WithAfter).
-func (wb *WorkflowBlueprint[TApp]) Timer(name string, forMs int64, after ...string) *WorkflowBlueprint[TApp] {
-	return wb.TimerWith(name, forMs, WithAfter[TApp](after...))
+func (wb *WorkflowBlueprint) Timer(name string, forMs int64, after ...string) *WorkflowBlueprint {
+	return wb.TimerWith(name, forMs, WithAfter(after...))
 }
 
 // TimerWith is Timer with options: WithAfter, WithOnlyIf, WithGate and WithCompensate (which undoes the timer when the run
 // fails; its input defaults to the timer's output). The other step options do not apply to a timer.
-func (wb *WorkflowBlueprint[TApp]) TimerWith(name string, forMs int64, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
-	wb.steps = append(wb.steps, workflowStepNode[TApp]{
+func (wb *WorkflowBlueprint) TimerWith(name string, forMs int64, opts ...StepOption) *WorkflowBlueprint {
+	wb.steps = append(wb.steps, workflowStepNode{
 		Kind:       "timer",
 		Name:       name,
 		DurationMs: forMs,
@@ -1148,9 +1147,9 @@ func (wb *WorkflowBlueprint[TApp]) TimerWith(name string, forMs int64, opts ...S
 // runs its workflow). Each runs its step once: the engine conducts the run (it retries, compensates and waits). A
 // step's input is resolved against the run's input (the task's payload) and the outputs of the steps that completed
 // (the task's checkpoints).
-func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
-	found := map[string]TaskHandler[TApp]{}
-	resolve := func(spec any, raw json.RawMessage, ec *ExecutionContext[TApp]) map[string]any {
+func (wb *WorkflowBlueprint) Activities() map[string]TaskHandler {
+	found := map[string]TaskHandler{}
+	resolve := func(spec any, raw json.RawMessage, ec *ExecutionContext) map[string]any {
 		var wfInput map[string]any
 		_ = json.Unmarshal(raw, &wfInput)
 		if wfInput == nil {
@@ -1158,8 +1157,8 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 		}
 		return asMap(ResolveReferences(spec, wfInput, taskCheckpoints(ec)), wfInput)
 	}
-	var visit func(nodes []workflowStepNode[TApp])
-	visit = func(nodes []workflowStepNode[TApp]) {
+	var visit func(nodes []workflowStepNode)
+	visit = func(nodes []workflowStepNode) {
 		for _, n := range nodes {
 			switch n.Kind {
 			case "sequence", "parallel", "scope":
@@ -1167,7 +1166,7 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 			default:
 				node := n
 				if node.Kind == "step" {
-					found[activityName(wb.Name, node.Name, false)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+					found[activityName(wb.Name, node.Name, false)] = func(raw json.RawMessage, ec *ExecutionContext) (any, error) {
 						return callStep(node.Handler, resolve(node.Config.Input, raw, ec), ec)
 					}
 				}
@@ -1177,7 +1176,7 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 					if spec == nil {
 						spec = Output(node.Name)
 					}
-					found[activityName(wb.Name, node.Name, true)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+					found[activityName(wb.Name, node.Name, true)] = func(raw json.RawMessage, ec *ExecutionContext) (any, error) {
 						return callStep(comp.Handler, resolve(spec, raw, ec), ec)
 					}
 				}
@@ -1188,7 +1187,7 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 	for _, u := range wb.updates {
 		if handler := u.opts.Handler; handler != nil {
 			// The engine resolved the handler's input already: the task's payload is it, as is.
-			found[updateActivityName(wb.Name, u.name)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+			found[updateActivityName(wb.Name, u.name)] = func(raw json.RawMessage, ec *ExecutionContext) (any, error) {
 				var in any
 				_ = json.Unmarshal(raw, &in)
 				return callStep(handler, asMap(in, map[string]any{}), ec)
@@ -1212,7 +1211,7 @@ func activityName(workflowName, step string, compensate bool) string {
 }
 
 // taskCheckpoints is every step output the task carries, decoded.
-func taskCheckpoints[TApp any](ec *ExecutionContext[TApp]) map[string]any {
+func taskCheckpoints(ec *ExecutionContext) map[string]any {
 	out := make(map[string]any, len(ec.Task.Checkpoints))
 	for k, raw := range ec.Task.Checkpoints {
 		var v any
@@ -1224,7 +1223,7 @@ func taskCheckpoints[TApp any](ec *ExecutionContext[TApp]) map[string]any {
 }
 
 // callStep runs an activity, turning a panic into an error that carries the panic's stack.
-func callStep[TApp any](h func(map[string]any, *ExecutionContext[TApp]) (any, error), in map[string]any, ec *ExecutionContext[TApp]) (res any, err error) {
+func callStep(h func(map[string]any, *ExecutionContext) (any, error), in map[string]any, ec *ExecutionContext) (res any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = &TracedError{Err: fmt.Errorf("panic: %v", r), frames: callers(4)}
@@ -1761,10 +1760,10 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 	return nil
 }
 
-type TaskHandler[TApp any] func(payload json.RawMessage, ec *ExecutionContext[TApp]) (any, error)
-type Middleware[TApp any] func(ec *ExecutionContext[TApp], next func() (any, error)) (any, error)
+type TaskHandler func(payload json.RawMessage, ec *ExecutionContext) (any, error)
+type Middleware func(ec *ExecutionContext, next func() (any, error)) (any, error)
 
-// Worker runs jobs and workflow steps with the application's container (App, or ScopeFactory per task). Run runs up
+// Worker runs jobs and workflow steps inside the booted application (handlers use its own dependencies). Run runs up
 // to Concurrency tasks at once and on SIGTERM/SIGINT (or ctx cancellation, or Stop) drains the running tasks, sends
 // their outcomes and deregisters.
 //
@@ -1773,12 +1772,10 @@ type Middleware[TApp any] func(ec *ExecutionContext[TApp], next func() (any, err
 // per call after at most AckLinger, retried while the gateway is unavailable; a task stays leased until its outcome is
 // acknowledged; when AckBuffer outcomes wait, handlers wait), and a heartbeater renews every lease the worker holds in
 // one call (POST /sdk/tasks/heartbeat).
-type Worker[TApp any] struct {
+type Worker struct {
 	Client       *Client
 	WorkerID     string
 	TaskQueues   []string
-	AppContext   TApp
-	ScopeFactory func(LeasedTask) TApp
 	Concurrency  int
 	LeaseTTLMs   int64
 	PollTimeout  time.Duration
@@ -1789,8 +1786,8 @@ type Worker[TApp any] struct {
 	AckBuffer int
 	// AckLinger is how long the acker waits for more outcomes before it sends a batch (default 5 ms).
 	AckLinger   time.Duration
-	handlers    map[string]TaskHandler[TApp]
-	middlewares []Middleware[TApp]
+	handlers    map[string]TaskHandler
+	middlewares []Middleware
 	blueprints  map[string]map[string]any
 	sent        map[string]bool
 	stop        chan struct{}
@@ -1798,19 +1795,18 @@ type Worker[TApp any] struct {
 	transport   atomic.Pointer[transport]
 }
 
-func NewWorker[TApp any](client *Client, workerID string, queues []string, app TApp) *Worker[TApp] {
-	return &Worker[TApp]{
+func NewWorker(client *Client, workerID string, queues []string) *Worker {
+	return &Worker{
 		Client:       client,
 		WorkerID:     workerID,
 		TaskQueues:   append([]string{}, queues...),
-		AppContext:   app,
 		Concurrency:  4,
 		LeaseTTLMs:   30000,
 		PollTimeout:  5 * time.Second,
 		DrainTimeout: 30 * time.Second,
 		Prefetch:     -1,
 		AckLinger:    5 * time.Millisecond,
-		handlers:     map[string]TaskHandler[TApp]{},
+		handlers:     map[string]TaskHandler{},
 		blueprints:   map[string]map[string]any{},
 		sent:         map[string]bool{},
 		stop:         make(chan struct{}),
@@ -1818,11 +1814,11 @@ func NewWorker[TApp any](client *Client, workerID string, queues []string, app T
 }
 
 // Stop makes Run stop polling and return once the running tasks have finished and their outcomes are acknowledged.
-func (w *Worker[TApp]) Stop() {
+func (w *Worker) Stop() {
 	w.stopOnce.Do(func() { close(w.stop) })
 }
 
-func (w *Worker[TApp]) stopped() bool {
+func (w *Worker) stopped() bool {
 	select {
 	case <-w.stop:
 		return true
@@ -1988,7 +1984,7 @@ func (t *transport) heartbeat(register func()) {
 }
 
 // Run blocks until SIGTERM/SIGINT, ctx is done or Stop is called.
-func (w *Worker[TApp]) Run(ctx context.Context) error {
+func (w *Worker) Run(ctx context.Context) error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(sigs)
@@ -2109,7 +2105,7 @@ func (w *Worker[TApp]) Run(ctx context.Context) error {
 
 // register registers every workflow's blueprint once (first: a worker that shows up has its blueprints in; one the
 // gateway refuses, 4xx, is logged and not sent again), then the worker.
-func (w *Worker[TApp]) register(ctx context.Context, concurrency int) error {
+func (w *Worker) register(ctx context.Context, concurrency int) error {
 	for name, bp := range w.blueprints {
 		if w.sent[name] {
 			continue
@@ -2126,7 +2122,7 @@ func (w *Worker[TApp]) register(ctx context.Context, concurrency int) error {
 	return w.Client.RegisterWorker(ctx, w.WorkerID, w.TaskQueues, concurrency)
 }
 
-func (w *Worker[TApp]) pause(backoff *time.Duration) {
+func (w *Worker) pause(backoff *time.Duration) {
 	select {
 	case <-w.stop:
 	case <-time.After(*backoff + time.Duration(rand.Intn(100))*time.Millisecond):
@@ -2135,7 +2131,7 @@ func (w *Worker[TApp]) pause(backoff *time.Duration) {
 }
 
 // report sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease.
-func (w *Worker[TApp]) report(call func() error) error {
+func (w *Worker) report(call func() error) error {
 	delay := 250 * time.Millisecond
 	var err error
 	for i := 0; i < 6; i++ {
@@ -2172,12 +2168,12 @@ func errorClass(err error) string {
 	return t.Name()
 }
 
-func (w *Worker[TApp]) Use(mw Middleware[TApp]) *Worker[TApp] {
+func (w *Worker) Use(mw Middleware) *Worker {
 	w.middlewares = append(w.middlewares, mw)
 	return w
 }
 
-func (w *Worker[TApp]) RegisterJob(job *JobDefinition[TApp]) *Worker[TApp] {
+func (w *Worker) RegisterJob(job *JobDefinition) *Worker {
 	hasQueue := false
 	for _, q := range w.TaskQueues {
 		if q == job.Queue {
@@ -2188,7 +2184,7 @@ func (w *Worker[TApp]) RegisterJob(job *JobDefinition[TApp]) *Worker[TApp] {
 	if !hasQueue && job.Queue != "" {
 		w.TaskQueues = append(w.TaskQueues, job.Queue)
 	}
-	w.handlers[job.Name] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+	w.handlers[job.Name] = func(raw json.RawMessage, ec *ExecutionContext) (any, error) {
 		var payload map[string]any
 		_ = json.Unmarshal(raw, &payload)
 		if payload == nil {
@@ -2199,7 +2195,7 @@ func (w *Worker[TApp]) RegisterJob(job *JobDefinition[TApp]) *Worker[TApp] {
 	return w
 }
 
-func (w *Worker[TApp]) RegisterWorkflow(wf *WorkflowBlueprint[TApp]) *Worker[TApp] {
+func (w *Worker) RegisterWorkflow(wf *WorkflowBlueprint) *Worker {
 	hasQueue := false
 	for _, q := range w.TaskQueues {
 		hasQueue = hasQueue || q == wf.TaskQueue
@@ -2215,23 +2211,18 @@ func (w *Worker[TApp]) RegisterWorkflow(wf *WorkflowBlueprint[TApp]) *Worker[TAp
 	return w
 }
 
-func (w *Worker[TApp]) HandleJob(jobType string, h TaskHandler[TApp]) *Worker[TApp] {
+func (w *Worker) HandleJob(jobType string, h TaskHandler) *Worker {
 	w.handlers[jobType] = h
 	return w
 }
 
-func (w *Worker[TApp]) ProcessTask(ctx context.Context, task LeasedTask) error {
+func (w *Worker) ProcessTask(ctx context.Context, task LeasedTask) error {
 	h, ok := w.handlers[task.Name]
 	if !ok {
 		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s", task.Name), false))
 	}
-	app := w.AppContext
-	if w.ScopeFactory != nil {
-		app = w.ScopeFactory(task)
-	}
-	ec := &ExecutionContext[TApp]{
+	ec := &ExecutionContext{
 		Ctx:        ctx,
-		App:        app,
 		Task:       task,
 		WorkerID:   w.WorkerID,
 		Client:     w.Client,
@@ -2269,7 +2260,7 @@ func failItem(class string, err error, retryable bool) map[string]any {
 }
 
 // settle hands the outcome to the acker (waiting while its queue is full); outside Run (ProcessTask called directly) it is sent here.
-func (w *Worker[TApp]) settle(ctx context.Context, task LeasedTask, item map[string]any) error {
+func (w *Worker) settle(ctx context.Context, task LeasedTask, item map[string]any) error {
 	item["token"] = task.LeaseToken
 	if t := w.transport.Load(); t != nil {
 		t.settle(item)

@@ -32,6 +32,7 @@ OrderFulfilment = workflow "OrderCheckoutWorkflow", version: 1, timeout: 15.minu
   step :capture_payment, CapturePayment, input: {order_id: input(:order_id), reservation: output(:reserve_inventory, :reservation_id)}
 end`,
   python: `from joobq import Job, JoobQClient, JoobQWorker, workflow, retry_policy, compensation, input, output
+from billing.services import fraud_engine, inventory, payments  # your application's own services, built at boot
 
 class FraudRiskAssessmentJob(Job):
     queue = "billing-python"
@@ -39,37 +40,38 @@ class FraudRiskAssessmentJob(Job):
     encrypted_fields = ["card_last4"]
     @staticmethod
     def perform(payload, ctx):
-        return ctx.app.score_transaction(payload)
+        return fraud_engine.score_transaction(payload)
 
 OrderCheckoutWorkflow = (
     workflow("OrderCheckoutWorkflow", version=1, timeout_ms=900_000)
-    .step("reserve_inventory", lambda inp, ctx: ctx.app.reserve(inp["sku"]),
+    .step("reserve_inventory", lambda inp, ctx: inventory.reserve(inp["sku"]),
           input={"order_id": input("order_id"), "sku": input("sku")},
           retry=retry_policy(attempts=3, initial_ms=500),
-          compensate=compensation(lambda inp, ctx: ctx.app.release(inp["id"]), input=output("reserve_inventory")))
-    .step("capture_payment", lambda inp, ctx: ctx.app.charge(inp),
+          compensate=compensation(lambda inp, ctx: inventory.release(inp["id"]), input=output("reserve_inventory")))
+    .step("capture_payment", lambda inp, ctx: payments.charge(inp),
           input={"order_id": input("order_id"), "reservation_id": output("reserve_inventory", "id")})
 )
 
 worker = JoobQWorker(client, "py-worker-1", service_name="ai-fraud-billing-service", team="payments-fintech")
 worker.register_job(FraudRiskAssessmentJob).register_workflow(OrderCheckoutWorkflow).start()`,
   typescript: `import { defineJob, workflow, retryPolicy, compensation, input, output, JoobQWorker } from './sdks/typescript'
+import { inventory, payments } from './services' // your application's own services, built at boot
 
 const CapturePaymentJob = defineJob({
   name: 'CapturePaymentJob',
   queue: 'orders-typescript',
   retries: 3,
   encryptedFields: ['card_token'],
-  async perform(payload, ctx) { return await ctx.app.capturePayment(payload.order_id, payload.amount_cents) },
+  async perform(payload, ctx) { return await payments.capturePayment(payload.order_id, payload.amount_cents) },
 })
 
 const OrderCheckoutWorkflow = workflow('OrderCheckoutWorkflow', { version: 1, timeoutMs: 900_000 })
-  .step('reserve-inventory', async (inp, ctx) => ctx.app.reserveStock(inp.sku), {
+  .step('reserve-inventory', async (inp, ctx) => inventory.reserveStock(inp.sku), {
     input: { order_id: input('order_id'), sku: input('sku') },
     retry: retryPolicy({ attempts: 3, initialMs: 500 }),
-    compensate: compensation(async (inp, ctx) => ctx.app.releaseStock(inp.reservationId), { input: output('reserve-inventory') }),
+    compensate: compensation(async (inp, ctx) => inventory.releaseStock(inp.reservationId), { input: output('reserve-inventory') }),
   })
-  .step('capture-stripe-payment', async (inp, ctx) => ctx.app.capturePayment(inp.order_id, inp.amount_cents), {
+  .step('capture-stripe-payment', async (inp, ctx) => payments.capturePayment(inp.order_id, inp.amount_cents), {
     input: { order_id: input('order_id'), reservation_id: output('reserve-inventory', 'reservationId') },
   })
 
@@ -80,48 +82,48 @@ worker.registerJob(CapturePaymentJob).registerWorkflow(OrderCheckoutWorkflow)`,
   retries 3
   encrypted_fields "recipient"
   def self.perform(payload, ctx)
-    ctx.app.deliver_email(payload)
+    Mailer.deliver_email(payload)
   end
 end
 
 CustomerOnboardingWorkflow = JoobQ.workflow("CustomerOnboardingWorkflow", version: 1, timeout_ms: 900_000) do
-  step :provision_crm_workspace, ->(inp, ctx) { ctx.app.provision(inp) },
+  step :provision_crm_workspace, ->(inp, ctx) { Crm.provision(inp) },
        input: { tenant_id: input(:tenant_id), plan: input(:plan) },
        retry: retry_policy(attempts: 3, initial_ms: 500),
-       compensate: compensation(->(inp, ctx) { ctx.app.deprovision(inp["crm_account_id"]) }, input: output(:provision_crm_workspace))
-  step :send_welcome_email, ->(inp, ctx) { ctx.app.deliver_welcome(inp) },
+       compensate: compensation(->(inp, ctx) { Crm.deprovision(inp["crm_account_id"]) }, input: output(:provision_crm_workspace))
+  step :send_welcome_email, ->(inp, ctx) { Mailer.deliver_welcome(inp) },
        input: { tenant_id: input(:tenant_id), crm_account_id: output(:provision_crm_workspace, :crm_account_id) }
 end
 
 worker.register_job(TransactionalEmailJob).register_workflow(CustomerOnboardingWorkflow)`,
-  go: `var AllocateWarehouseShipmentJob = joobq.DefineJob[*App]("AllocateWarehouseShipmentJob", joobq.JobOptions{
+  go: `var AllocateWarehouseShipmentJob = joobq.DefineJob("AllocateWarehouseShipmentJob", joobq.JobOptions{
     Queue: "fulfillment-go", Retries: 3,
-}, func(payload map[string]any, ec *joobq.ExecutionContext[*App]) (any, error) {
-    return ec.App.AllocateShipment(fmt.Sprint(payload["order_id"]))
+}, func(payload map[string]any, ec *joobq.ExecutionContext) (any, error) {
+    return logistics.AllocateShipment(fmt.Sprint(payload["order_id"]))
 })
 
-var InternationalCustomsWorkflow = joobq.Workflow[*App]("InternationalCustomsWorkflow").
+var InternationalCustomsWorkflow = joobq.Workflow("InternationalCustomsWorkflow").
     Step("validate-hs-tariff-codes", validateTariff,
-        joobq.WithInput[*App](map[string]any{"order_id": joobq.Input("order_id")}),
-        joobq.WithRetry[*App](joobq.RetryPolicy(3, 500, 2.0, 10000))).
+        joobq.WithInput(map[string]any{"order_id": joobq.Input("order_id")}),
+        joobq.WithRetry(joobq.RetryPolicy(3, 500, 2.0, 10000))).
     Step("book-air-waybill", bookWaybill,
-        joobq.WithInput[*App](map[string]any{"hs_code": joobq.Output("validate-hs-tariff-codes", "hs_code")}))
+        joobq.WithInput(map[string]any{"hs_code": joobq.Output("validate-hs-tariff-codes", "hs_code")}))
 
 worker.RegisterJob(AllocateWarehouseShipmentJob).RegisterWorkflow(InternationalCustomsWorkflow)`,
   rust: `let job = JobDef::new("SettleLedgerBatchJob", "ledger-rust", |payload, ctx| {
-    ctx.app.post_journal_entry("settlement", 125_000)
+    LEDGER.post_journal_entry("settlement", 125_000)
 }).retries(3).encrypted_fields(vec!["iban".into()]);
 
 let wf = Workflow::new("TreasuryReconciliationWorkflow")
-    .step("lock-escrow-account", |inp, ctx| ctx.app.post_journal_entry("escrow", 125_000),
+    .step("lock-escrow-account", |inp, ctx| LEDGER.post_journal_entry("escrow", 125_000),
           Some(retry_policy(3, 500, 2.0, 10_000)),
-          Some(Compensation::new(|prev, ctx| ctx.app.reverse_journal_entry("escrow"), Some(output("lock-escrow-account", None)))))
-    .step("credit-merchant-payout", |inp, ctx| ctx.app.post_journal_entry("payout", 125_000), None, None);`,
-  java: `var job = JobDefinition.<KycApp>of("SanctionsScreeningJob", "compliance-java", 3,
-    (payload, ctx) -> ctx.getApp().screenEntity("merch_8841", "GB"));
+          Some(Compensation::new(|prev, ctx| LEDGER.reverse_journal_entry("escrow"), Some(output("lock-escrow-account", None)))))
+    .step("credit-merchant-payout", |inp, ctx| LEDGER.post_journal_entry("payout", 125_000), None, None);`,
+  java: `var job = JobDefinition.of("SanctionsScreeningJob", "compliance-java", 3,
+    (payload, ctx) -> KYC.screenEntity("merch_8841", "GB"));
 
-var wf = DSL.<KycApp>workflow("MerchantKycVerificationWorkflow")
-    .step("ofac-sanctions-check", (inp, ctx) -> ctx.getApp().screenEntity("merch_8841", "GB"),
+var wf = DSL.workflow("MerchantKycVerificationWorkflow")
+    .step("ofac-sanctions-check", (inp, ctx) -> KYC.screenEntity("merch_8841", "GB"),
           DSL.retryPolicy(3, 500, 2.0, 10_000),
           DSL.compensation((prev, ctx) -> "{\\"revoked\\":true}", DSL.output("ofac-sanctions-check")))
     .step("issue-kyc-certificate", (inp, ctx) -> "{\\"certificate\\":\\"KYC-VERIFIED-2026\\"}");`,
@@ -130,7 +132,7 @@ var wf = DSL.<KycApp>workflow("MerchantKycVerificationWorkflow")
     public static int $retries = 3;
     public static array $encryptedFields = ['vat_registration_no'];
     public static function perform(array $payload, ExecutionContext $ctx): array {
-        return $ctx->app->renderInvoicePdf($payload['order_id']);
+        return InvoiceRenderer::instance()->renderInvoicePdf($payload['order_id']);
     }
 }
 
@@ -141,13 +143,13 @@ $wf = DSL::workflow('MonthlyTaxFilingWorkflow')
            input: ['total_vat_cents' => DSL::output('aggregate-vat-ledger', 'total_vat_cents')]);
 
 $worker->registerJob(GenerateVatInvoicePdfJob::class)->registerWorkflow($wf);`,
-  dotnet: `var job = JobDefinition<ErpSyncApp>.Define("SyncInventoryLedgerJob", "erp-dotnet", 3,
-    (payload, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -1, "acme-us"));
+  dotnet: `var job = JobDefinition.Define("SyncInventoryLedgerJob", "erp-dotnet", 3,
+    (payload, ctx) => Erp.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -1, "acme-us"));
 
-var wf = Dsl.Workflow<ErpSyncApp>("PurchaseOrderReplenishmentWorkflow")
-    .Step("reconcile-sap-stock", (inp, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -2, "acme-us"),
+var wf = Dsl.Workflow("PurchaseOrderReplenishmentWorkflow")
+    .Step("reconcile-sap-stock", (inp, ctx) => Erp.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -2, "acme-us"),
           retry: Dsl.RetryPolicy(attempts: 3, initialMs: 500),
-          compensate: Dsl.Compensation<ErpSyncApp>((prev, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", +2, "acme-us"), Dsl.Output("reconcile-sap-stock")))
+          compensate: Dsl.Compensation((prev, ctx) => Erp.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", +2, "acme-us"), Dsl.Output("reconcile-sap-stock")))
     .Step("issue-supplier-po", (inp, ctx) => Task.FromResult<object?>(new { po_number = "PO-2026-991" }));`,
 }
 async function copySnippet() {

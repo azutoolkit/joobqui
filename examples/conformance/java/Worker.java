@@ -29,24 +29,20 @@ import java.util.List;
 import java.util.Map;
 
 public final class Worker {
-    /** The application's container: what every handler must receive. */
-    static final class App {
-        final String marker = System.getenv("CONF_APP_MARKER");
-        private final Map<String, Integer> calls = new HashMap<>();
-        private final Map<String, List<String>> traces = new HashMap<>(); // worker_middleware: task id -> what ran, in order
+    /** worker_middleware: task id -> what ran, in order. Static state, as an application keeps its own. */
+    static final Map<String, List<String>> TRACES = new HashMap<>();
 
-        synchronized int count(String key) {
-            return calls.merge(key, 1, Integer::sum);
-        }
-
-        synchronized List<String> trace(String taskId, String mark) {
-            List<String> marks = traces.computeIfAbsent(taskId, k -> new ArrayList<>());
+    static List<String> trace(String taskId, String mark) {
+        synchronized (TRACES) {
+            List<String> marks = TRACES.computeIfAbsent(taskId, k -> new ArrayList<>());
             marks.add(mark);
             return new ArrayList<>(marks);
         }
+    }
 
-        synchronized List<String> traceOf(String taskId) {
-            return new ArrayList<>(traces.getOrDefault(taskId, List.of()));
+    static List<String> traceOf(String taskId) {
+        synchronized (TRACES) {
+            return new ArrayList<>(TRACES.getOrDefault(taskId, List.of()));
         }
     }
 
@@ -64,7 +60,7 @@ public final class Worker {
         return o instanceof Number n ? n.longValue() : 0;
     }
 
-    static Object report(ExecutionContext<App> ctx, String scenario, Object payload, Map<String, Object> values) throws Exception {
+    static Object report(ExecutionContext ctx, String scenario, Object payload, Map<String, Object> values) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("scenario", scenario);
         body.put("probe", m(payload).get("probe"));
@@ -84,33 +80,33 @@ public final class Worker {
 
     // #region middleware
     /** Outer middleware: runs first, reports what ran inside it and the output it got back. */
-    static final Middleware<App> M1 = (ctx, next) -> {
+    static final Middleware M1 = (ctx, next) -> {
         if (!MW_TASKS.contains(ctx.getTask().name())) return next.call();
         String id = ctx.getTask().id();
-        ctx.app().trace(id, "m1");
+        trace(id, "m1");
         Object out = next.call();
-        report(ctx, "mw", ctx.getTask().payload(), map("trace", ctx.app().traceOf(id), "output", out));
+        report(ctx, "mw", ctx.getTask().payload(), map("trace", traceOf(id), "output", out));
         return out;
     };
 
     /** Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next. */
-    static final Middleware<App> M2 = (ctx, next) -> {
+    static final Middleware M2 = (ctx, next) -> {
         if (!MW_TASKS.contains(ctx.getTask().name())) return next.call();
-        ctx.app().trace(ctx.getTask().id(), "m2");
+        trace(ctx.getTask().id(), "m2");
         if (ctx.getTask().name().equals("conf.mw_skip")) return map("skipped", true);
         return map("wrapped", next.call());
     };
     // #endregion middleware
 
-    static WorkflowBlueprint<App> wf(String kind) {
-        return DSL.<App>workflow("conf-" + kind + "-" + LANG).taskQueue(WF_QUEUE);
+    static WorkflowBlueprint wf(String kind) {
+        return DSL.workflow("conf-" + kind + "-" + LANG).taskQueue(WF_QUEUE);
     }
 
-    static Object ok(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object ok(Object i, JoobQClient.ExecutionContext ctx) {
         return map("ok", true);
     }
 
-    static Object branch(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+    static Object branch(Object i, JoobQClient.ExecutionContext ctx) throws Exception {
         long start = System.currentTimeMillis();
         Thread.sleep(1500);
         return map("start_ms", start, "end_ms", System.currentTimeMillis());
@@ -125,41 +121,41 @@ public final class Worker {
     }
     // #endregion wf-non-retryable-error
 
-    static Object timed(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+    static Object timed(Object i, JoobQClient.ExecutionContext ctx) throws Exception {
         long start = System.currentTimeMillis();
         Thread.sleep(300);
         return map("start_ms", start, "end_ms", System.currentTimeMillis());
     }
 
     /** Fails for good: the saga and waitsaga workflows compensate after it. */
-    static Object charge(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object charge(Object i, JoobQClient.ExecutionContext ctx) {
         throw new NonRetryableException("card declined");
     }
 
-    static Object check(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object check(Object i, JoobQClient.ExecutionContext ctx) {
         return map("go", false, "yes", true);
     }
 
-    static Object pre(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object pre(Object i, JoobQClient.ExecutionContext ctx) {
         return map("x", 5);
     }
 
-    static Object count(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object count(Object i, JoobQClient.ExecutionContext ctx) {
         long n = num(m(i).get("n")) + 1;
         return map("n", n, "more", n < 3);
     }
 
-    static Object releaseHold(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object releaseHold(Object i, JoobQClient.ExecutionContext ctx) {
         return map("released_hold", i);
     }
 
-    static Object declined(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object declined(Object i, JoobQClient.ExecutionContext ctx) {
         throw new CardDeclined("card declined");
     }
 
     // #region wf-heartbeat-activity
     /** Attempt 1 never beats and is timed out by heartbeat_ms; later attempts beat and finish. */
-    static Object beating(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+    static Object beating(Object i, JoobQClient.ExecutionContext ctx) throws Exception {
         if (ctx.attempt() == 1) {
             Thread.sleep(6000);
             return map("attempt", ctx.attempt());
@@ -172,14 +168,14 @@ public final class Worker {
     }
     // #endregion wf-heartbeat-activity
 
-    static Object sleepy(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+    static Object sleepy(Object i, JoobQClient.ExecutionContext ctx) throws Exception {
         Thread.sleep(4000);
         return map("ok", true);
     }
 
     // #region wf-scope-activity
     /** Runs until its scope is cancelled: ctx.heartbeat() answers true once a cancel was asked for. */
-    static Object longStep(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+    static Object longStep(Object i, JoobQClient.ExecutionContext ctx) throws Exception {
         for (int n = 0; n < 150; n++) {
             if (ctx.heartbeat()) return map("stopped", true);
             Thread.sleep(200);
@@ -189,61 +185,61 @@ public final class Worker {
     // #endregion wf-scope-activity
 
     // #region wf-update-handler
-    static Object rename(Object i, JoobQClient.ExecutionContext<App> ctx) {
+    static Object rename(Object i, JoobQClient.ExecutionContext ctx) {
         return map("renamed", m(i).get("name"));
     }
     // #endregion wf-update-handler
 
     public static void main(String[] args) throws Exception {
         // #region job-sealed
-        JobDefinition<App> sealed = JobDefinition.<App>of("conf.sealed", QUEUE, 3, (p, ctx) -> {
+        JobDefinition sealed = JobDefinition.of("conf.sealed", QUEUE, 3, (p, ctx) -> {
             byte[] sum = MessageDigest.getInstance("SHA-256").digest(((String) m(p).get("card_number")).getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder();
             for (byte b : sum) hex.append(String.format("%02x", b));
             return report(ctx, "sealed", p, map("card_sha256", hex.toString(), "enqueued_before_ms", m(p).get("enqueued_before_ms")));
         }).encryptedFields("card_number");
         // #endregion job-sealed
-        JobDefinition<App> runat = JobDefinition.<App>of("conf.runat", QUEUE, 3, (p, ctx) ->
+        JobDefinition runat = JobDefinition.of("conf.runat", QUEUE, 3, (p, ctx) ->
             report(ctx, "runat", p, map("enqueued_before_ms", m(p).get("enqueued_before_ms"))));
-        JobDefinition<App> opt = JobDefinition.<App>of("conf.opt", QUEUE, 3, (p, ctx) ->
+        JobDefinition opt = JobDefinition.of("conf.opt", QUEUE, 3, (p, ctx) ->
             report(ctx, "opt", p, map("tag", m(p).get("tag"))));
-        JobDefinition<App> sched = JobDefinition.<App>of("conf.sched", QUEUE, 3, (p, ctx) ->
+        JobDefinition sched = JobDefinition.of("conf.sched", QUEUE, 3, (p, ctx) ->
             report(ctx, "sched", p, Map.of()));
-        JobDefinition<App> uniqueslow = JobDefinition.<App>of("conf.uniqueslow", QUEUE, 3, (p, ctx) -> {
+        JobDefinition uniqueslow = JobDefinition.of("conf.uniqueslow", QUEUE, 3, (p, ctx) -> {
             Thread.sleep(2000);
             return report(ctx, "uniqueslow", p, map("n", m(p).get("n")));
         });
-        JobDefinition<App> batchmember = JobDefinition.<App>of("conf.batchmember", QUEUE, 0, (p, ctx) -> {
+        JobDefinition batchmember = JobDefinition.of("conf.batchmember", QUEUE, 0, (p, ctx) -> {
             if (Boolean.TRUE.equals(m(p).get("fail"))) throw new RuntimeException("batch member failed on purpose");
             return map("n", m(p).get("n"));
         });
-        JobDefinition<App> batchdone = JobDefinition.<App>of("conf.batchdone", QUEUE, 3, (p, ctx) -> {
+        JobDefinition batchdone = JobDefinition.of("conf.batchdone", QUEUE, 3, (p, ctx) -> {
             Map<String, Object> batch = m(m(p).get("batch")); // {id, kind, total, succeeded, failed}
             BatchStatus status = ctx.getBatch((String) batch.get("id"));
             return report(ctx, "batchdone", p, map("kind", batch.get("kind"), "total", batch.get("total"),
                 "succeeded", batch.get("succeeded"), "failed", batch.get("failed"), "status", status.status()));
         });
-        List<JobDefinition<App>> jobs = List.of(
+        List<JobDefinition> jobs = List.of(
             // #region job-define
-            JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
-                report(ctx, "context", p, map("app_marker", ctx.app().marker, "tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
+            JobDefinition.of("conf.context", QUEUE, 3, (p, ctx) ->
+                report(ctx, "context", p, map("tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
             // #endregion job-define
             // #region job-retry
-            JobDefinition.<App>of("conf.retry", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.retry", QUEUE, 3, (p, ctx) -> {
                 if (ctx.attempt() < 3) throw new IllegalStateException("transient failure on attempt " + ctx.attempt());
                 return report(ctx, "retry", p, map("attempt", ctx.attempt()));
             }),
-            JobDefinition.<App>of("conf.dead", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.dead", QUEUE, 3, (p, ctx) -> {
                 report(ctx, "dead_attempt", p, Map.of());
                 throw new NonRetryableException("permanent failure " + m(p).get("probe"));
             }),
             // #endregion job-retry
-            JobDefinition.<App>of("conf.exhaust", QUEUE, 1, (p, ctx) -> {
+            JobDefinition.of("conf.exhaust", QUEUE, 1, (p, ctx) -> {
                 throw new IllegalStateException("always failing " + m(p).get("probe"));
             }),
             sealed,
             // #region job-delay
-            JobDefinition.<App>of("conf.produce", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.produce", QUEUE, 3, (p, ctx) -> {
                 long before = System.currentTimeMillis(); // before the call: the gateway counts the delay from when it receives it
                 String jid = ctx.enqueue(sealed, map("probe", m(p).get("probe"), "card_number", m(p).get("card_number"), "enqueued_before_ms", before), EnqueueOptions.delay(1500));
                 return report(ctx, "produce", p, map("jid", jid));
@@ -251,7 +247,7 @@ public final class Worker {
             // #endregion job-delay
             runat,
             // #region job-run-at
-            JobDefinition.<App>of("conf.produce_runat", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.produce_runat", QUEUE, 3, (p, ctx) -> {
                 long before = System.currentTimeMillis(); // before the call: the gateway schedules at the absolute run_at_ms
                 String jid = ctx.enqueue(runat, map("probe", m(p).get("probe"), "enqueued_before_ms", before), new EnqueueOptions().runAtMs(before + 1500));
                 return report(ctx, "produce_runat", p, map("jid", jid));
@@ -259,7 +255,7 @@ public final class Worker {
             // #endregion job-run-at
             opt,
             // #region job-options
-            JobDefinition.<App>of("conf.produce_options", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.produce_options", QUEUE, 3, (p, ctx) -> {
                 String key = "optkey-" + m(p).get("probe");
                 ctx.enqueue(opt, map("probe", m(p).get("probe"), "tag", "first"), new EnqueueOptions().expiresMs(3600000).timeoutMs(60000).uniqueKey(key).uniqueTtlMs(60000));
                 ctx.enqueue(opt, map("probe", m(p).get("probe"), "tag", "second"), new EnqueueOptions().uniqueKey(key).uniqueTtlMs(60000));
@@ -268,7 +264,7 @@ public final class Worker {
             // #endregion job-options
             sched,
             // #region schedule
-            JobDefinition.<App>of("conf.register_sched", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.register_sched", QUEUE, 3, (p, ctx) -> {
                 String probe = (String) m(p).get("probe");
                 Map<String, Object> res = ctx.registerSchedule("conf-sched-" + LANG + "-" + probe, "conf.sched", QUEUE,
                     ScheduleOptions.every("3 seconds").payload(map("probe", probe)));
@@ -276,7 +272,7 @@ public final class Worker {
             }),
             // #endregion schedule
             // #region rate-limit
-            JobDefinition.<App>of("conf.ratelimit", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.ratelimit", QUEUE, 3, (p, ctx) -> {
                 String key = "rl-" + m(p).get("probe");
                 RateLimitResult r1 = ctx.rateLimit(key, 2, 60000);
                 RateLimitResult r2 = ctx.rateLimit(key, 2, 60000);
@@ -288,7 +284,7 @@ public final class Worker {
             batchmember,
             batchdone,
             // #region batch
-            JobDefinition.<App>of("conf.produce_batch", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.produce_batch", QUEUE, 3, (p, ctx) -> {
                 Object probe = m(p).get("probe");
                 List<BatchJob> members = new ArrayList<>();
                 for (int n = 1; n <= 3; n++) members.add(BatchJob.of(batchmember, map("probe", probe, "n", n, "fail", n == 3)));
@@ -299,7 +295,7 @@ public final class Worker {
             }),
             // #endregion batch
             // #region client-reads
-            JobDefinition.<App>of("conf.wfclient", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.wfclient", QUEUE, 3, (p, ctx) -> {
                 String wfId = (String) m(p).get("wf_id");
                 Object doubled = ctx.queryWorkflow(wfId, "doubled");
                 Map<String, Object> run = ctx.describeWorkflow(wfId);
@@ -314,7 +310,7 @@ public final class Worker {
             }),
             // #endregion client-reads
             // #region wf-update-client
-            JobDefinition.<App>of("conf.wfupdate", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.wfupdate", QUEUE, 3, (p, ctx) -> {
                 Map<String, Object> outcome = ctx.updateWorkflow((String) m(p).get("wf_id"), "echo", map("v", m(p).get("probe")), null, 10_000L);
                 Object result = outcome.get("result");
                 return report(ctx, "wfupdate", p, map("status", outcome.get("status"),
@@ -323,35 +319,35 @@ public final class Worker {
             // #endregion wf-update-client
             uniqueslow,
             // #region job-unique-mode
-            JobDefinition.<App>of("conf.produce_unique", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.produce_unique", QUEUE, 3, (p, ctx) -> {
                 String key = "um-" + m(p).get("probe");
                 ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 1), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
                 ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 2), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
                 return report(ctx, "produce_unique", p, Map.of());
             }),
             // #endregion job-unique-mode
-            JobDefinition.<App>of("conf.reenqueue_unique", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.reenqueue_unique", QUEUE, 3, (p, ctx) -> {
                 String key = "um-" + m(p).get("probe");
                 ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 3), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
                 return report(ctx, "reenqueue_unique", p, Map.of());
             }),
-            JobDefinition.<App>of("conf.mw", QUEUE, 3, (p, ctx) -> {
-                ctx.app().trace(ctx.getTask().id(), "handler");
+            JobDefinition.of("conf.mw", QUEUE, 3, (p, ctx) -> {
+                trace(ctx.getTask().id(), "handler");
                 return map("x", 1);
             }),
-            JobDefinition.<App>of("conf.mw_skip", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.mw_skip", QUEUE, 3, (p, ctx) -> {
                 report(ctx, "mw_skip_ran", p, Map.of()); // must never run: M2 does not call next
                 return map("ran", true);
             }),
-            JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
+            JobDefinition.of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));
                 return report(ctx, "slow", p, Map.of());
             }));
 
-        List<WorkflowBlueprint<App>> workflows = List.of(
+        List<WorkflowBlueprint> workflows = List.of(
             // #region wf-steps
             wf("steps")
-                .step("a", (i, ctx) -> map("doubled", num(m(i).get("x")) * 2, "marker", ctx.app().marker, "tenant", ctx.context().get("tenant_id")),
+                .step("a", (i, ctx) -> map("doubled", num(m(i).get("x")) * 2, "tenant", ctx.context().get("tenant_id")),
                     StepOptions.input(map("x", DSL.input("x"))))
                 .step("b", (i, ctx) -> map("plus_one", num(m(i).get("v")) + 1), StepOptions.input(map("v", DSL.output("a", "doubled")))),
             // #endregion wf-steps
@@ -360,12 +356,12 @@ public final class Worker {
                 long calls = ctx.attempt(); // the engine retries the step: its attempt number counts the calls
                 if (calls < 3) throw new IllegalStateException("flaky call " + calls);
                 return map("calls", calls);
-            }, StepOptions.<App>none().retry(DSL.retryPolicy(3, 100, 2.0, 1000))),
+            }, StepOptions.none().retry(DSL.retryPolicy(3, 100, 2.0, 1000))),
             // #endregion wf-retry
             // #region wf-saga
             wf("saga")
                 .step("reserve", (i, ctx) -> map("reservation", "res-" + m(i).get("probe")),
-                    StepOptions.<App>input(map("probe", DSL.input("probe")))
+                    StepOptions.input(map("probe", DSL.input("probe")))
                         .compensate(DSL.compensation((i, ctx) -> map("released", i), DSL.output("reserve", "reservation"))))
                 .step("charge", Worker::charge),
             // #endregion wf-saga
@@ -389,7 +385,7 @@ public final class Worker {
                 .step("slow", (i, ctx) -> {
                     if (ctx.attempt() == 1) Thread.sleep(60_000);
                     return map("attempt", ctx.attempt());
-                }, StepOptions.<App>none().retry(DSL.retryPolicy(3, 100, 2.0, 1000))),
+                }, StepOptions.none().retry(DSL.retryPolicy(3, 100, 2.0, 1000))),
             wf("overlap").parallel(b -> b.step("s1", Worker::branch).step("s2", Worker::branch)),
             // #region wf-query
             wf("query")
@@ -401,28 +397,28 @@ public final class Worker {
                 .query("released_by", DSL.output("hold", "by")),
             // #endregion wf-query
             wf("blueprint")
-                .step("first", Worker::ok, StepOptions.<App>none().retry(DSL.retryPolicy(2, 100, 2.0, 1000)))
+                .step("first", Worker::ok, StepOptions.none().retry(DSL.retryPolicy(2, 100, 2.0, 1000)))
                 .parallel(b -> b.step("left", Worker::ok).step("right", Worker::ok))
                 .waitFor("gate", "go", 60_000)
                 .step("last", Worker::ok),
             // #region wf-after
-            wf("after").parallel(b -> b.step("a1", Worker::timed).step("a2", Worker::timed, StepOptions.<App>none().after("a1"))),
+            wf("after").parallel(b -> b.step("a1", Worker::timed).step("a2", Worker::timed, StepOptions.none().after("a1"))),
             // #endregion wf-after
             // #region wf-non-retryable
             wf("nonretry").step("decline", Worker::declined,
-                StepOptions.<App>none().retry(DSL.retryPolicy(5, 10, 2.0, 30_000, List.of("CardDeclined")))),
+                StepOptions.none().retry(DSL.retryPolicy(5, 10, 2.0, 30_000, List.of("CardDeclined")))),
             // #endregion wf-non-retryable
             // #region wf-heartbeat
             wf("heartbeat").step("beat", Worker::beating,
-                StepOptions.<App>none().heartbeatMs(2500).retry(DSL.retryPolicy(2, 10, 2.0, 30_000))),
+                StepOptions.none().heartbeatMs(2500).retry(DSL.retryPolicy(2, 10, 2.0, 30_000))),
             // #endregion wf-heartbeat
             // #region wf-timeout
             wf("deadline").timeoutMs(1500).step("slow", Worker::sleepy),
             // #endregion wf-timeout
             // #region wf-only-if
             wf("cond").step("check", Worker::check)
-                .step("skipped", Worker::ok, StepOptions.<App>none().onlyIf(DSL.output("check", "go")))
-                .step("ran", Worker::ok, StepOptions.<App>none().onlyIf(DSL.output("check", "yes"))),
+                .step("skipped", Worker::ok, StepOptions.none().onlyIf(DSL.output("check", "go")))
+                .step("ran", Worker::ok, StepOptions.none().onlyIf(DSL.output("check", "yes"))),
             // #endregion wf-only-if
             // #region wf-child
             wf("parent").step("pre", Worker::pre)
@@ -434,31 +430,31 @@ public final class Worker {
             // #endregion wf-continue-as-new
             // #region wf-wait-compensation
             wf("waitsaga")
-                .timer("hold", 300, WaitOptions.<App>none().compensate(DSL.compensation(Worker::releaseHold, DSL.output("hold"))))
+                .timer("hold", 300, WaitOptions.none().compensate(DSL.compensation(Worker::releaseHold, DSL.output("hold"))))
                 .step("charge", Worker::charge),
             // #endregion wf-wait-compensation
             // #region wf-scope
-            wf("scoped").scope("optional", s -> s.step("long", Worker::longStep, StepOptions.<App>none().heartbeatMs(5000)))
+            wf("scoped").scope("optional", s -> s.step("long", Worker::longStep, StepOptions.none().heartbeatMs(5000)))
                 .step("after", Worker::ok),
             wf("shield").step("charge", Worker::charge)
                 .scope("cleanup", s -> s.step("tidy", Worker::ok), ScopeOptions.none().nonCancellable()),
             // #endregion wf-scope
             // #region wf-update
             wf("upd").waitFor("hold", "go", 60_000)
-                .update("rename", UpdateOptions.<App>handler(Worker::rename).validate(DSL.updateInput("name")).message("name is required"))
-                .update("echo", UpdateOptions.<App>none().result(map("got", DSL.updateInput()))),
+                .update("rename", UpdateOptions.handler(Worker::rename).validate(DSL.updateInput("name")).message("name is required"))
+                .update("echo", UpdateOptions.none().result(map("got", DSL.updateInput()))),
             // #endregion wf-update
             // #region wf-change-gate
             wf("gated").change("fmt", 0, 2)
-                .step("old_way", Worker::ok, StepOptions.<App>none().gate(DSL.gate("fmt", null, 1)))
-                .step("new_way", Worker::ok, StepOptions.<App>none().gate(DSL.gate("fmt", 2, null))));
+                .step("old_way", Worker::ok, StepOptions.none().gate(DSL.gate("fmt", null, 1)))
+                .step("new_way", Worker::ok, StepOptions.none().gate(DSL.gate("fmt", 2, null))));
             // #endregion wf-change-gate
 
         // #region worker
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));
         client.serviceName = "conformance-" + LANG;
         String ttl = System.getenv("CONF_LEASE_TTL_MS");
-        JoobQWorker<App> worker = new JoobQWorker<>(client, System.getenv("CONF_WORKER_ID"), List.of(QUEUE, WF_QUEUE), new App())
+        JoobQWorker worker = new JoobQWorker(client, System.getenv("CONF_WORKER_ID"), List.of(QUEUE, WF_QUEUE))
             .concurrency(8).leaseTtlMs(ttl == null ? 30_000 : Long.parseLong(ttl));
         jobs.forEach(worker::register);
         workflows.forEach(worker::register);

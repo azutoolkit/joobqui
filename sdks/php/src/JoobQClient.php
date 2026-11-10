@@ -778,7 +778,6 @@ final class ExecutionContext
      *   more often than this)
      */
     public function __construct(
-        public readonly mixed $app,
         public readonly array $task,
         public readonly string $workerId,
         public readonly JoobQClient $client,
@@ -1415,10 +1414,11 @@ final class GatewayCalls
  * leased until its outcome is acknowledged; when `ackBuffer` outcomes wait, no new task is handed out), renews every
  * lease in one call (`POST /sdk/tasks/heartbeat`) and re-registers every 10 s, all at once with curl_multi. It replaces a
  * process that died and, on SIGTERM/SIGINT (or `stop()`), stops polling, lets the processes finish what they hold
- * (`drainTimeoutMs`), sends the outcomes and deregisters. Processes share nothing: each has its own copy of the app (from
- * `appFactory` when given, called in every process, else a copy of `$app` made at the fork). State one task changes is
- * not seen by another, and a connection opened before the fork is shared by every process: open connections lazily, or
- * in `appFactory`. Without ext-pcntl it runs one task at a time and makes its calls itself (said once in the log).
+ * (`drainTimeoutMs`), sends the outcomes and deregisters. Processes share nothing: each is a copy of the booted
+ * application made at the fork, so state one task changes is not seen by another, and a connection opened before the
+ * fork is shared by every process. Open connections lazily, or in `onProcessStart`, which each pool process calls once
+ * before it takes tasks (its return value is ignored), like Resque's `after_fork`. Without ext-pcntl it runs one task at a
+ * time and makes its calls itself (said once in the log).
  */
 final class JoobQWorker
 {
@@ -1429,7 +1429,6 @@ final class JoobQWorker
     private array $workflows = [];
     private array $blueprintsSent = [];
     private bool $stopping = false;
-    private mixed $app;
     private readonly int $prefetch;
     private readonly int $ackBuffer;
 
@@ -1437,19 +1436,17 @@ final class JoobQWorker
         private readonly JoobQClient $client,
         private readonly string $workerId,
         array $taskQueues = [],
-        mixed $appContext = null,
         private readonly int $leaseTtlMs = 30000,
         private readonly ?string $serviceName = null,
         private readonly int $pollTimeoutMs = 5000,
         private readonly int $concurrency = 1,
-        private readonly ?\Closure $appFactory = null,
+        private readonly ?\Closure $onProcessStart = null,
         private readonly int $drainTimeoutMs = 30000,
         ?int $prefetch = null,
         ?int $ackBuffer = null,
         private readonly int $ackLingerMs = 5
     ) {
         $this->taskQueues = array_values($taskQueues);
-        $this->app = $appContext;
         $this->prefetch = max(0, $prefetch ?? max(1, intdiv(max(1, $concurrency), 2)));
         $this->ackBuffer = max(1, $ackBuffer ?? 4 * max(1, $concurrency));
     }
@@ -1505,7 +1502,7 @@ final class JoobQWorker
             $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name}"), false);
             return [['status' => 'failed'], $item];
         }
-        $ctx = new ExecutionContext($this->app, $task, $this->workerId, $this->client, $this->leaseTtlMs);
+        $ctx = new ExecutionContext($task, $this->workerId, $this->client, $this->leaseTtlMs);
         $handler = $this->handlers[$name];
         $runner = fn () => $handler($task['payload'] ?? null, $ctx);
         foreach (array_reverse($this->middlewares) as $mw) {
@@ -1658,8 +1655,8 @@ final class JoobQWorker
     {
         pcntl_signal(SIGTERM, SIG_IGN); // the parent drains: it closes the pipe once the work is done
         pcntl_signal(SIGINT, SIG_IGN);
-        if ($this->appFactory !== null) {
-            $this->app = ($this->appFactory)();
+        if ($this->onProcessStart !== null) {
+            ($this->onProcessStart)();
         }
         try {
             while (($line = fgets($pipe)) !== false) {

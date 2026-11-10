@@ -83,7 +83,8 @@ sequenceDiagram
 
 Python, Ruby and Rust use threads, Go goroutines, Java threads, .NET tasks, TypeScript async loops. **PHP** forks: with
 ext-pcntl the worker is a parent that makes the gateway calls and a pool of `concurrency` processes that run one task at a
-time (open connections lazily or in `appFactory`, since each process has its own copy of the app); without ext-pcntl it
-runs one task at a time.
+time. Each process is a copy of your booted application made at the fork, so open connections lazily or in
+`onProcessStart: fn () => ...`, which each process calls once before it takes tasks (like Resque's `after_fork`);
+without ext-pcntl it runs one task at a time.
 
 Every SDK follows the same rules, and every language is tested against a real server.

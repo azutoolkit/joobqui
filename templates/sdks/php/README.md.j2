@@ -6,6 +6,10 @@ JoobQUI version {{ version }}; an SDK talks to a server of its own version or la
 
 - Requirements: PHP 8.1 or newer with the `curl` and `json` extensions; `pcntl` for graceful shutdown.
 - Use: the namespace `JoobQ` (PSR-4, `src/`).
+- Run: boot your application, then start `JoobQWorker` headless in a process of its own; handlers use the application's
+  own services. With `pcntl` each pool process is a copy of the application made at the fork: open connections lazily
+  or in `onProcessStart: fn () => ...`, which each pool process calls once before it takes tasks (like Resque's
+  `after_fork`).
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
 

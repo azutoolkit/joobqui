@@ -252,7 +252,7 @@ dotnet run
 {% endtab %}
 {% endtabs %}
 
-Run the worker as its own long-lived process (a container, a systemd unit, a Kubernetes Deployment) next to your application, not inside a web request. To handle more work, run more worker processes; on SIGTERM a worker finishes the tasks it holds before it exits. Your handlers run in that process, with your application's container in `ctx.app`: [How Workers Run Your Code](../explanation/how-workers-run-your-code.md) explains what that means for retries, workflow changes and payloads.
+Run the worker as its own long-lived process (a container, a systemd unit, a Kubernetes Deployment) next to your application, not inside a web request. To handle more work, run more worker processes; on SIGTERM a worker finishes the tasks it holds before it exits. The worker is your application booted headless, so your handlers run in that process with your application's own dependencies and the job's request context in `ctx.context`: [How Workers Run Your Code](../explanation/how-workers-run-your-code.md) explains what that means for retries, workflow changes and payloads.
 
 {% hint style="info" %}
 **Try it without writing code.** The Compose file's `worker` profile runs the Python example worker (`examples/polyglot-demo/python`) against the server, with the SDK token you add to `deploy/.env` as `JOOBQUI_SDK_TOKEN`:

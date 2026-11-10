@@ -25,7 +25,6 @@ from joobq import (  # noqa: E402
     Job,
     JoobQClient,
     JoobQWorker,
-    LeasedTask,
     NonRetryableError,
     compensation,
     input,
@@ -57,16 +56,16 @@ class FraudEngine:
 
 
 @dataclass
-class BillingAppContainer:
-    """Python application dependency container (DB pool, Stripe client, ML model)."""
+class BillingApp:
+    """The application's own services (DB pool, Stripe client, ML model), built once at boot."""
 
     service_name: str
     region: str
     fraud_engine: FraudEngine
     tenant_id: str = "global"
 
-    def for_tenant(self, tenant_id: str) -> "BillingAppContainer":
-        return BillingAppContainer(
+    def for_tenant(self, tenant_id: str) -> "BillingApp":
+        return BillingApp(
             service_name=self.service_name,
             region=self.region,
             fraud_engine=self.fraud_engine,
@@ -74,7 +73,20 @@ class BillingAppContainer:
         )
 
 
-def evaluate_charge_risk(app: BillingAppContainer, payload: Dict[str, Any]) -> Dict[str, Any]:
+# The application, booted when the process starts. The worker runs inside it, so handlers use it directly.
+APP = BillingApp(
+    service_name="ai-fraud-billing-service",
+    region=os.environ.get("APP_REGION", "us-east-1"),
+    fraud_engine=FraudEngine(),
+)
+
+
+def tenant_app(ctx: ExecutionContext) -> BillingApp:
+    """The services scoped to the tenant the producer attached to this job (`ctx.context`)."""
+    return APP.for_tenant(str(ctx.context.get("tenant_id", "acme-enterprise")))
+
+
+def evaluate_charge_risk(app: BillingApp, payload: Dict[str, Any]) -> Dict[str, Any]:
     amount = int(payload.get("amount_cents", 4900))
     country = str(payload.get("country", "US"))
     verdict = app.fraud_engine.score_transaction(app.tenant_id, amount, country)
@@ -94,7 +106,8 @@ class FraudRiskAssessmentJob(Job):
 
     @staticmethod
     def perform(payload: Dict[str, Any], ctx: ExecutionContext) -> Dict[str, Any]:
-        verdict = evaluate_charge_risk(ctx.app, payload)
+        app = tenant_app(ctx)
+        verdict = evaluate_charge_risk(app, payload)
         order_id = payload.get("order_id", f"ord_{int(time.time())}")
         if payload.get("chain_downstream", True):
             ctx.enqueue_job(
@@ -111,7 +124,7 @@ class FraudRiskAssessmentJob(Job):
             "order_id": order_id,
             "status": "approved",
             "verdict": verdict,
-            "tenant_id": ctx.app.tenant_id,
+            "tenant_id": app.tenant_id,
         }
 
 
@@ -121,7 +134,7 @@ SubscriptionRenewalWorkflow = (
     .step(
         "ml-fraud-screen",
         lambda inp, ctx: evaluate_charge_risk(
-            ctx.app,
+            tenant_app(ctx),
             {"amount_cents": inp.get("amount_cents") or 49900, "country": "US"},
         ),
         input={"subscription_id": input("subscription_id"), "amount_cents": input("amount_cents")},
@@ -171,30 +184,18 @@ def main() -> None:
     sdk_token = os.environ.get("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token")
     worker_id = os.environ.get("JOOBQ_WORKER_ID", f"py-fraud-billing-{os.getpid()}")
 
-    app_container = BillingAppContainer(
-        service_name="ai-fraud-billing-service",
-        region=os.environ.get("APP_REGION", "us-east-1"),
-        fraud_engine=FraudEngine(),
-    )
-
     client = JoobQClient(
         gateway_url=gateway_url,
         token=sdk_token,
         context_provider=lambda: {
-            "origin_service": app_container.service_name,
-            "region": app_container.region,
+            "origin_service": APP.service_name,
+            "region": APP.region,
         },
     )
-
-    def tenant_scope(task: LeasedTask) -> BillingAppContainer:
-        tenant = str((task.context or {}).get("tenant_id", "acme-enterprise"))
-        return app_container.for_tenant(tenant)
 
     worker = JoobQWorker(
         client=client,
         worker_id=worker_id,
-        app_context=app_container,
-        scope_factory=tenant_scope,
         concurrency=6,
         service_name="ai-fraud-billing-service",
         team=os.environ.get("JOOBQ_TEAM", "payments-fintech"),
@@ -215,7 +216,7 @@ def main() -> None:
     signal.signal(signal.SIGINT, shutdown_handler)
     signal.signal(signal.SIGTERM, shutdown_handler)
 
-    print(f"[python] Starting {app_container.service_name} worker={worker_id} queues={worker.task_queues}", flush=True)
+    print(f"[python] Starting {APP.service_name} worker={worker_id} queues={worker.task_queues}", flush=True)
     worker.start(poll_interval_sec=0.35)
 
 
