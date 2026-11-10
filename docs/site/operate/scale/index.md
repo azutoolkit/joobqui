@@ -4,6 +4,18 @@ The server keeps nothing that matters in its own memory: sessions are signed coo
 accounts are in Redis and PostgreSQL. So it scales by running more instances behind a load balancer, with no sticky
 sessions. This page is how; [Capacity](./capacity.md) is how many, and what to size beside them.
 
+```mermaid
+flowchart TB
+  lb["Load balancer<br/>no sticky sessions"] --> i1["Instance 1"] & i2["Instance 2"] & i3["Instance 3"]
+  i1 & i2 & i3 --> redis[("Redis<br/>queues · leases · run-once locks")]
+  i1 & i2 & i3 --> pg[("PostgreSQL<br/>accounts · audit · settings")]
+  i1 & i2 & i3 -.- data[("One /data volume<br/>licence · secrets")]
+  redis -. "alerts lease" .-> i2
+```
+
+<p class="diagram-caption">Every instance answers every request. Work that must run once is done by the instance that
+holds its lease in Redis, here instance 2 for alert notifications.</p>
+
 ## When to add an instance
 
 - **For availability.** Two instances let you replace one without an outage, and survive one dying.

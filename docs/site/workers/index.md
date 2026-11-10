@@ -20,6 +20,23 @@ flowchart LR
 A worker does one or both of two kinds of work, depending on what it registers. They behave differently when
 something fails, so know which you are running.
 
+```mermaid
+flowchart LR
+  subgraph q["Queue worker"]
+    direction LR
+    qa["Your app enqueues<br/>a job"] --> qq[("Queue")] --> qw["Worker runs<br/>the handler"] --> qd["Done, or retried,<br/>or a dead letter"]
+  end
+  subgraph w["Workflow worker · Pro"]
+    direction LR
+    wa["Your app starts<br/>a run"] --> we["Engine in the server<br/>decides the next step"] --> wq[("Task queue")] --> ww["Worker runs<br/>one step"]
+    ww -- "the step's result" --> we
+    we --> wd["Run completed,<br/>or compensated and failed"]
+  end
+```
+
+<p class="diagram-caption">A job is one trip through a queue. A workflow run is a loop: the server's engine hands out
+one step at a time and decides what follows from each result.</p>
+
 | | Queue worker | Workflow worker <Badge type="warning" text="Pro" /> |
 |---|---|---|
 | Registers | Jobs | Workflows (their blueprints and step handlers) |

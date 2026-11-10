@@ -3,6 +3,18 @@
 The server speaks plain HTTP on port 4000. Something in front of it terminates TLS: the Compose file's Caddy, your load
 balancer, or an ingress. This page is what that proxy has to do.
 
+```mermaid
+flowchart LR
+  browser["Browsers<br/>console, live feed"] -- "HTTPS + WebSocket" --> proxy
+  workers["Workers and producers"] -- "HTTPS long poll" --> proxy
+  prom["Prometheus"] -- "HTTPS /metrics" --> proxy
+  proxy["Your TLS proxy<br/>terminates TLS<br/>sets the client address header<br/>checks /joobq/health/check"] -- "HTTP :4000" --> s1["Server instance"]
+  proxy -- "HTTP :4000" --> s2["Server instance"]
+```
+
+<p class="diagram-caption">Everything comes in through one listener. The proxy must be the only way to reach port
+4000.</p>
+
 ## What to configure
 
 | On the proxy | Why |

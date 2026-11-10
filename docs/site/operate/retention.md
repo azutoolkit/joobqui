@@ -1,5 +1,23 @@
 # Backups and retention
 
+```mermaid
+flowchart LR
+  subgraph stores["What the server keeps, and where"]
+    data[("/data volume<br/>licence · connections<br/>generated secrets and their key")]
+    pg[("PostgreSQL<br/>accounts · tokens · audit<br/>channels · settings")]
+    redis[("Redis<br/>queues · dead letters<br/>workflow histories")]
+    archive[("Workflow archive<br/>optional directory")]
+  end
+  data --> b1["Copy the directory"]
+  pg --> b2["pg_dump or snapshots"]
+  redis --> b3["AOF or RDB files"]
+  archive --> b4["Copy the directory"]
+  b1 & b2 -. "restore these two together" .- note["Secrets in /data open<br/>what is sealed in PostgreSQL"]
+```
+
+<p class="diagram-caption">Four stores, four backups. The data volume and PostgreSQL belong together: one holds the
+keys to what the other stores sealed.</p>
+
 ## Back up
 
 Three stores, backed up together and from the same time if you can:

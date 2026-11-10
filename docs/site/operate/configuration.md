@@ -9,6 +9,8 @@ The page is for admins signed in to the console. No API token can read or change
 neither, even with `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`), and other roles see "Admins only". The page stays available when the
 licence has lapsed or the server was disconnected, so its connections can be fixed and it can be connected again.
 
+<Screenshot name="settings-connections" alt="The console's Settings page on its Connections tab: a vertical list of categories on the left (Licence, Workers, Connections, Access, Sign-in and SSO, Mail, Security, Retention, Workflows, Alerts, Runtime, Appearance) and the connection settings with their Save button on the right." caption="Settings shows one category at a time, chosen on the left (mock data)." />
+
 ## Where a value comes from
 
 Each setting shows where its value comes from now, in this order:

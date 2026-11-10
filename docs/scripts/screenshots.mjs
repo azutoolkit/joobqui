@@ -70,7 +70,10 @@ const SHOTS = [
   { name: 'alerts', path: '/alerts' },
   { name: 'access', path: '/access' },
   { name: 'audit', path: '/audit' },
-  { name: 'settings', path: '/settings' },
+  // One Settings tab each: the Licence card, the connections and the SDK gateway token.
+  { name: 'settings', path: '/settings?tab=licence' },
+  { name: 'settings-connections', path: '/settings?tab=connections' },
+  { name: 'settings-security', path: '/settings?tab=security' },
 ];
 
 const { chromium } = loadPlaywright();

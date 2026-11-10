@@ -13,6 +13,7 @@ that run your jobs.
 <Card title="Deploy" link="/operate/deploy/" icon="rocket">What the server needs, the setup page, Docker Compose, a single container, unattended installs, TLS and proxies, first sign-in.</Card>
 <Card title="Scale" link="/operate/scale/" icon="network">More instances behind a load balancer, what runs once, connection pools, Redis and PostgreSQL capacity, limits.</Card>
 <Card title="Manage" link="/operate/lifecycle" icon="terminal">Start, check and stop, settings, licence, access, monitoring, backups, secrets, upgrades.</Card>
+<Card title="Licensing" link="/licensing/" icon="key">How the server registers with the JoobQ portal, and how licences and servers are managed there.</Card>
 <Card title="Troubleshoot" link="/troubleshooting/" icon="activity">Find a symptom or an error code and what to do about it.</Card>
 </CardGrid>
 

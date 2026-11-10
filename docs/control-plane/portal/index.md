@@ -1,8 +1,8 @@
 # Control plane
 
-> Maintainer documentation: these pages describe the portal (app.joobq.io) and are not published on the website. They
-> were moved here from `docs/site/control-plane/`; the public site describes only what a customer does on their own
-> server (the setup page and Sign in with JoobQ).
+> Maintainer documentation: these pages describe the portal (app.joobq.io) in more detail than the website. What a
+> customer does on the portal (access, registering a server, licences, servers, Pro keys) is published in
+> `docs/site/licensing/`; keep the two in step.
 
 The control plane is the JoobQ portal, **[app.joobq.io](https://app.joobq.io/ui/)** (the console calls itself the License
 Portal). It is where you buy a licence for self-hosted JoobQUI and approve the servers that connect to it: a server

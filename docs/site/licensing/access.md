@@ -1,0 +1,78 @@
+# Access the portal
+
+The portal is [app.joobq.io](https://app.joobq.io/ui/). Its pages are **Overview**, **Deployments & licensing**,
+**Members**, **Audit**, **Security** and **Settings**.
+
+::: info Portal members are not console users
+The people on the portal's **Members** page manage the licence. The people who use your self-hosted console have
+accounts on your own server: see [Accounts, SSO, 2FA, roles](/operate/access). Someone can be both: a member of the
+organization can use **Sign in with JoobQ** on a connected server and gets the same role there.
+:::
+
+## Sign up
+
+1. Open [app.joobq.io/ui/](https://app.joobq.io/ui/) and choose to sign up.
+2. Give your email, a user name (3 to 100 characters), a password (12 to 72 bytes) and your organization's name.
+3. Follow the verification link in the mail. It is valid for 24 hours, and you cannot sign in before.
+
+Signing up makes your account and a new organization with you as its admin. The organization has no licence yet:
+[buy one](./manage.md#buy-a-licence).
+
+An email that already has an account answers `409 email_already_registered`: sign in, or reset the password.
+
+## Sign in
+
+Sign in with your email and password. With two-factor authentication on, the portal then asks for a code from your
+authenticator app, or a recovery code.
+
+- Five failed sign-ins for one email within five minutes are refused (`429 rate_limited`).
+- A forgotten password: use the reset link on the sign-in form. The mailed link lasts 30 minutes.
+
+## Organizations
+
+An account can belong to several organizations. Choose one with the **Organization** switcher at the top of the
+sidebar: every page then shows that organization's licence, servers, members and audit trail.
+
+## Members and roles
+
+An admin manages the people of the organization on the **Members** page.
+
+| Role | Can |
+|---|---|
+| Viewer | Read the overview, the licence and the servers |
+| Operator | Also read the audit trail |
+| Admin | Also buy and change the licence, connect and disable servers, create enrollment tokens, manage members and settings |
+
+- **Add someone or change a role**: enter the email of a person who has already signed up, pick the role and save.
+  An unknown email answers `422 account_not_found`.
+- **Remove someone**: their sessions end and their access tokens are deleted.
+- You cannot change your own membership, so an organization always keeps an admin.
+
+Keep at least two admins: only an admin can approve a server, and approval is needed again whenever a server is
+reconnected.
+
+## Two-factor authentication
+
+On the **Security** page:
+
+1. Choose **Set up authenticator** and enter the setup key in your authenticator app.
+2. Enter the app's six-digit code. The portal shows **10 recovery codes** once: store them. Each works once.
+
+Turning two-factor off needs your password and a current code, and signs you out.
+
+## Automation clients
+
+For a script that calls the portal's API, an admin creates an **automation client** on the **Security** page, with
+**Read** or **Read and operate** access. The portal shows its id and secret once. **Rotate secret** replaces the
+secret; **Revoke** ends the client. A client acts for the admin who made it, who must stay a member.
+
+::: warning
+These credentials open your organization's licence and servers. Keep them in a secret manager and revoke what you no
+longer use.
+:::
+
+## What is recorded
+
+The **Audit** page (operator or admin) lists what was done in the organization, newest first: sign-ups, changes to
+members and roles, settings, two-factor changes, and every licence action described in
+[Manage licences and servers](./manage.md#what-is-recorded).

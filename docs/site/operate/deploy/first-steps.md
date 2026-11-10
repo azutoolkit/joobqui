@@ -27,6 +27,8 @@ down. See [Accounts, SSO, 2FA, roles](../access.md).
 Workers in the eight SDK languages authenticate with one token. As an admin, open **Settings → Security**, set
 **SDK gateway token** to a long random value and save. It applies within seconds, on every instance.
 
+<Screenshot name="settings-security" alt="The console's Settings page on its Security tab, with the SDK gateway token field among the security settings and a Save button." caption="Settings → Security: the SDK gateway token every worker sends (mock data)." />
+
 ```sh
 openssl rand -hex 32
 ```

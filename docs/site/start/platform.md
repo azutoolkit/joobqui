@@ -16,7 +16,7 @@ language reach it over HTTPS with one SDK token and never hold the Redis credent
 <Card title="Quickstart" link="/quickstart" icon="rocket">The Compose file: secrets, migrate, start, the first admin.</Card>
 <Card title="Self-hosted server" link="/operate/" icon="server">What it needs, how to start, check and stop it, health checks.</Card>
 <Card title="Configuration" link="/reference/configuration" icon="terminal">Every environment variable, from the example env file.</Card>
-<Card title="Licence and Pro key" link="/operate/licence" icon="key">Install and renew the deployment licence and the Pro key.</Card>
+<Card title="Licensing" link="/licensing/" icon="key">Register the server with the portal; manage licences, servers and Pro keys.</Card>
 </CardGrid>
 
 ## Run it

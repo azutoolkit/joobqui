@@ -15,6 +15,24 @@ Replace workers a few at a time; the others keep serving the queues.
 A task that needs longer than the drain is cut off and run again. Keep tasks short, or raise `drain_timeout` and the
 stop timeout together.
 
+```mermaid
+sequenceDiagram
+  participant P as Your platform
+  participant W as Old worker
+  participant S as Server
+  P->>W: SIGTERM
+  Note over W: stops polling
+  W->>W: finishes the tasks it holds
+  W->>S: reports their outcomes
+  W->>S: deregisters
+  W-->>P: exits
+  Note over P,W: all within drain_timeout, 30 s by default
+  Note over P: only after that: SIGKILL
+  Note over S: a task a kill cut off runs again when its lease expires
+```
+
+<p class="diagram-caption">A graceful stop. The platform's stop timeout must be longer than the worker's drain.</p>
+
 ## Deploying a queue worker and a workflow worker
 
 The steps above are the same for both. What differs is what a deploy can break:

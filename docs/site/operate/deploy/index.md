@@ -4,6 +4,22 @@ Every deployment comes up the same way: the server starts, connects to its licen
 are, and generates its own secrets. What differs is who answers those questions: you on the setup page, or the
 environment.
 
+```mermaid
+flowchart TD
+  start(["The server starts"]) --> lic{"Does it have<br/>a licence in /data?"}
+  lic -- "no, and an enrollment token is set" --> enrol["Registers itself<br/>with the token"]
+  lic -- "no" --> page["Serves the setup page<br/>setup code in the log"]
+  enrol --> conn
+  page -- "an admin approves<br/>Sign in with JoobQ" --> conn
+  lic -- "yes" --> conn{"Does it know<br/>PostgreSQL and Redis?"}
+  conn -- "no" --> page2["Setup page asks<br/>for the connections"]
+  conn -- "yes: saved, or in the environment" --> run
+  page2 -- "Save and start" --> run["Generates missing secrets<br/>applies migrations<br/>serves the console"]
+```
+
+<p class="diagram-caption">What a starting server decides. With <code>JOOBQUI_SETUP=off</code> the two setup-page boxes
+become an exit with one line saying what is missing.</p>
+
 ## Choose a path
 
 | You want | Use |
@@ -44,6 +60,12 @@ What the environment already sets is not asked for. A server configured entirely
 setup page once, only to connect its licence; with an enrollment token it shows no page at all
 ([Unattended install](./unattended.md)). `JOOBQUI_SETUP=off` turns the page off: a server without a licence then
 refuses to start and says how to connect it.
+
+## Register with JoobQ
+
+Step 3 is the registration with the portal: the server asks, an admin of your organization approves, and the server
+fetches its licence. What the admin sees, the other ways to do it (a terminal, an enrollment token) and how to
+reconnect are in [Register a server](/licensing/register).
 
 ## Check it worked
 

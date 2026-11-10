@@ -19,6 +19,15 @@ Find what you see in the left column. Every entry on the pages behind it says wh
 | Redis, PostgreSQL or the `/data` volume was lost | [Recovery](./recovery.md) |
 | "cannot be opened with this key", "its key is missing" | [Recovery](./recovery.md#the-data-volume-or-its-key-is-lost) |
 
+## Licensing
+
+| You see | Go to |
+|---|---|
+| A code denied or expired; the portal cannot be reached | [Setup and licence](./licence.md#connecting-the-server-does-not-finish) |
+| `409 deployment_limit_reached`; no Approve button | [Setup and licence](./licence.md#_409-deployment-limit-reached) |
+| An old Last Heartbeat; a flagged server; a failed renewal | [Setup and licence](./licence.md#a-server-shows-an-old-last-heartbeat) |
+| A connection mail for a server you do not know | [Setup and licence](./licence.md#a-connection-mail-arrived-for-a-server-you-do-not-know) |
+
 ## Workers
 
 | You see | Go to |

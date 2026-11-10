@@ -1,6 +1,7 @@
 # Licence and Pro key
 
-What the two keys unlock is in [Licensing: Core and Pro](/evaluate/licensing). This page is how to install and renew them.
+This page is what an operator does **on the server**. The whole picture, and everything done on the portal (buying a
+licence, approving a server, enrollment tokens, disabling a server, trial keys), is in [Licensing](/licensing/).
 
 ## The deployment licence
 
@@ -76,7 +77,7 @@ without Pro until it is restarted). If Pro is bought after the server started, r
 web process once. A trial key set by hand is
 read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
-<Screenshot name="settings" alt="The console's Settings page: the appearance setting, the connection, and the server versions and the capabilities the console read from GET /api/v1/capabilities." caption="Settings shows the capabilities the console read from GET /api/v1/capabilities; the Pro pages appear only when they are on (mock data)." />
+<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Team tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|

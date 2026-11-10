@@ -3,6 +3,26 @@
 Throughput is the number of tasks your workers run at once, divided by how long a task takes. There are three ways
 to raise the first number, and three controls on the server that cap it on purpose.
 
+## A task's life
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Waiting: enqueued, or a step is due
+  Waiting --> Leased: a worker's poll claims it
+  Leased --> Leased: lease renewed every 10 s
+  Leased --> Done: the handler returned
+  Leased --> Waiting: the handler failed, retries left
+  Leased --> Waiting: the lease expired, one retry used
+  Leased --> Failed: no retries left
+  Done --> [*]
+  Failed --> [*]
+```
+
+<p class="diagram-caption">Every task a worker holds is a lease of 30 seconds that the worker keeps renewing. A worker
+that dies stops renewing, and its tasks go back to waiting. For a job, <em>Failed</em> is the dead letter queue; for a
+workflow step, the engine decides.</p>
+
 ## Raise it
 
 | Step | What changes | When |
@@ -52,6 +72,8 @@ These are set on the server and apply to every worker, whatever its language: se
 | Pause | Workers stop taking the queue's jobs until it is resumed | **Queues** page |
 | Concurrency | At most that many of the queue's tasks run at once, across all workers | **Queues** page |
 | Throttle | At most `limit` jobs per `period`, across all workers; a throttled queue hands out one task per poll | **Queues** page |
+
+<Screenshot name="queues" alt="The console's Queues page: one card per queue with its waiting, running and dead counts, a concurrency slider, and Pause and Clear buttons." caption="The Queues page: pause, concurrency and throttle per queue (mock data)." />
 
 A throttled or paused queue looks like slow workers. Check the **Queues** page before adding more.
 

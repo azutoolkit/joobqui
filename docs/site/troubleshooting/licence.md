@@ -1,7 +1,10 @@
 # Setup and licence
 
-The setup page, connecting the server to its licence, and what a lapsed licence does. How the licence works is in
-[Licence and Pro key](/operate/licence).
+The setup page, registering the server with the portal, and what a lapsed licence does. How it all fits together is
+in [How licensing works](/licensing/).
+
+Two questions settle most cases. On the server: `./joobqui license:status`. On the portal: is the server listed on
+**Deployments & licensing**, and when was its **Last Heartbeat**?
 
 ## The server opens the setup page, or will not start without a licence
 
@@ -99,3 +102,41 @@ deployment or organization does not count: the server ignores it and logs a line
 3. Restart the web process if it started before it had the key: it turns its Pro features on when it starts (a first
    start checks in for the key first).
 See [Licensing: Core and Pro](/evaluate/licensing).
+
+## 409 deployment_limit_reached
+
+**What you see.** A server that tries to connect is refused: the organization has connected as many servers as its
+licence allows.
+
+**What to do.** On **Deployments & licensing**, disable a server you no longer use (disabled servers free their
+slot), or move to a tier with more slots. Replacing a server at the same address needs no slot: see
+[Replace a server](/licensing/manage#replace-a-server).
+
+## The Approve button is missing, or approving is refused
+
+Only an organization **admin**, signed in themselves, can approve a server. A viewer or an operator sees the code but
+cannot approve it: ask an admin, or have one change your role on the **Members** page.
+
+## A server shows an old Last Heartbeat
+
+The server is down, or it cannot reach `app.joobq.io` over HTTPS. Its console keeps working for up to 7 days after
+the last check-in, and Pro until its key runs out (8 days from issue). Check the server's outbound network and proxy,
+then run `./joobqui license:refresh` on it.
+
+## A renewal failed
+
+The licence stays active for 7 days from the start of the unpaid period. Update the payment method under **Upgrade or
+change plan** before then. After it, every server's console answers `402 paid_license_required`; workers keep running.
+Once paid, servers recover at their next check-in.
+
+## A connection mail arrived for a server you do not know
+
+Someone approved a code, or used an enrollment token. Disable the server on **Deployments & licensing**, revoke any
+enrollment token you do not recognise, and check the **Audit** page for who approved it
+(`license.device.approve`).
+
+## The portal sign-in is refused
+
+- `429 rate_limited`: five failed sign-ins for one email within five minutes. Wait, then try again.
+- You never got the verification mail: check the spam folder. The link lasts 24 hours.
+- A lost authenticator: use one of the 10 recovery codes shown when two-factor was set up.
