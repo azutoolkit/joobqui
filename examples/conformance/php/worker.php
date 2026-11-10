@@ -24,6 +24,9 @@ final class Traces
     /** @var array<string, list<string>> */
     public static array $all = [];
 
+    /** The pid of the pool process that ran onProcessStart (null in the parent, which never calls it). */
+    public static ?int $startedIn = null;
+
     /** Appends a mark to a task's trace (one PHP process runs a task's whole chain, so no lock is needed). */
     public static function add(string $taskId, string $mark): array
     {
@@ -31,10 +34,11 @@ final class Traces
         return self::$all[$taskId];
     }
 
-    /** Starts a pool process with no traces of its own (what the parent held before the fork is not its business). */
-    public static function reset(): void
+    /** onProcessStart: a pool process starts with no traces of its own and records that it ran the hook. */
+    public static function started(): void
     {
         self::$all = [];
+        self::$startedIn = getmypid();
     }
 }
 
@@ -352,6 +356,9 @@ final class MwJob extends ConfJob
     public static function perform(array $p, ExecutionContext $ctx): mixed
     {
         Traces::add((string)$ctx->task['id'], 'handler');
+        // onProcessStart ran in the process that runs this task (a pool forks with ext-pcntl and ext-posix).
+        $pooled = function_exists('pcntl_fork') && function_exists('posix_kill');
+        report($ctx, 'process_start', $p, ['pooled' => $pooled, 'process_started' => Traces::$startedIn === getmypid()]);
         return ['x' => 1];
     }
 }
@@ -603,7 +610,7 @@ $workflows = [
 $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE],
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
-    onProcessStart: fn () => Traces::reset());
+    onProcessStart: fn () => Traces::started());
 foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, BatchMemberJob::class, ProduceBatchJob::class, BatchDoneJob::class, SlowJob::class, WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class] as $job) {
     $worker->registerJob($job);
 }

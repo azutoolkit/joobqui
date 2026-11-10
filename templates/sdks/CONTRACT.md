@@ -46,12 +46,16 @@ object. A dependency that differs per tenant is looked up from the request conte
 | .NET       | `await new JoobQWorker(client, id, queues).RunAsync()`       | `ctx.Context`                |
 
 `context` is the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...), the
-counterpart of Rails' `CurrentAttributes` that Sidekiq carries with a job. Work a handler starts through its context
-(`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on.
+counterpart of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7). Work a handler
+starts through its context (`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on.
 
-PHP runs tasks in forked pool processes (with ext-pcntl), each a copy of the booted application made at the fork. A
-connection opened before the fork would be shared by every process, so open connections lazily or in
-`onProcessStart: fn () => ...`, which each pool process calls once before it takes tasks (Resque's `after_fork`).
+PHP runs tasks in forked pool processes whenever ext-pcntl and ext-posix are loaded (whatever `concurrency` is), each a
+copy of the booted application made at the fork. A connection opened before the fork would be shared by every process,
+so open connections lazily or in `onProcessStart: fn () => ...`, which each pool process calls once before it takes tasks
+(Resque's `after_fork`). When the hook throws, that process logs `joobq: onProcessStart failed: <message>` and ends
+(SIGKILL: the parent's destructors and shutdown functions do not run in it) without taking a task; the parent starts the
+next one after a pause that doubles from 0.25 s to 5 s, and after 5 such processes in a row `run()` deregisters and
+throws. Without ext-pcntl or ext-posix the worker runs one task at a time in its own process and never calls the hook.
 
 ## Jobs
 
@@ -348,14 +352,17 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
 - **Shutdown:** SIGTERM or SIGINT (or `stop()`) stops polling, runs what it holds (also the buffered tasks: leaving them
   to their leases would use a retry), sends the outcomes, then deregisters, within 30 s by default (`drain_timeout`);
   what is still unsent then is left to its lease.
-- PHP (no threads) forks: with ext-pcntl the worker is a parent and a pool of `concurrency` processes, each running one
+- PHP (no threads) forks: with ext-pcntl and ext-posix the worker is a parent and a pool of `concurrency` processes (also
+  for `concurrency` 1), each running one
   task at a time. The parent makes every gateway call (the transport above, with `curl_multi`), hands each task to a free
   process over a pipe and gets its outcome back; while the outcome queue is full it hands out none. It
   replaces a process that died (what it held is left to its lease) and on SIGTERM/SIGINT drains as above (the pool
   processes ignore the signal; the parent ends them once they are done). Processes share no
   state: each is a copy of the booted application made at the fork, and a connection opened before the fork is shared, so
-  open connections lazily or in `onProcessStart` (called once in each pool process before it takes tasks). Without ext-pcntl the
-  worker runs one task at a time and makes its calls itself.
+  open connections lazily or in `onProcessStart` (called once in each pool process before it takes tasks; a process whose
+  hook throws ends without a task, is replaced with a growing pause, and 5 in a row stop the worker, see "Running
+  workers"). Without ext-pcntl or ext-posix the worker runs one task at a time, makes its calls itself and does not call
+  `onProcessStart`.
   The other SDKs run `concurrency` tasks concurrently in one process.
 
 ## Batched calls

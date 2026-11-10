@@ -539,6 +539,13 @@ class Suite:
         r = self.result("mw", probe)["payload"]
         check(r.get("trace") == ["m1", "m2", "handler"], f"middleware order: trace {r.get('trace')!r}, expected m1, m2, handler")
         check(r.get("output") == {"wrapped": {"x": 1}}, f"the outer middleware saw {r.get('output')!r}, expected the inner one's wrap")
+        if self.lang == "php":
+            # PHP forks a pool when ext-pcntl and ext-posix are loaded (CI loads both); each pool process must have run
+            # onProcessStart before it took the task. Without them there is no pool and the hook is never called.
+            started = self.result("process_start", probe)["payload"]
+            if started.get("pooled"):
+                check(started.get("process_started") is True,
+                      "onProcessStart did not run in the pool process that ran the task")
         skip = probe + "-skip"
         self.enqueue("conf.mw_skip", {"probe": skip})
         r = self.result("mw", skip)["payload"]

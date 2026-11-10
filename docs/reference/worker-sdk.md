@@ -322,7 +322,7 @@ A step that raises the language's `NonRetryableError` / `NonRetryableException` 
 A worker runs inside your application: boot the application, then start the worker in a process of its own, headless,
 the way Sidekiq runs a Rails app in worker mode. Handlers use the application's own singletons and dependency injection;
 no SDK carries an application object. The request context the producer attached is the per-job state, the counterpart
-of Rails' `CurrentAttributes` that Sidekiq carries with a job.
+of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7).
 
 | Language   | Start a worker                                               | Request context in a handler |
 |------------|--------------------------------------------------------------|------------------------------|
@@ -469,7 +469,7 @@ $worker->run(); // returns after SIGTERM/SIGINT (pcntl) or stop()
 ```
 {% endcode %}
 
-SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters. With ext-pcntl and `concurrency` > 1 the worker forks a pool of `concurrency` processes, each running one task at a time; the parent makes every gateway call (polls, lease renewals, acks), hands each task to a free process over a pipe, keeps the worker registered, replaces a process that dies, and on SIGTERM/SIGINT forwards the signal, waits for the running tasks (`drainTimeoutMs`) and deregisters. The processes share no state: each is a copy of your booted application made at the fork. A connection opened before the fork would be shared by every process, so open connections lazily or in `onProcessStart`, which each process calls once before it takes tasks (like Resque's `after_fork`; its return value is ignored). Without ext-pcntl the worker runs one task at a time and logs that once.
+SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters. Whenever ext-pcntl and ext-posix are loaded (whatever `concurrency` is, 1 included) the worker forks a pool of `concurrency` processes, each running one task at a time; the parent makes every gateway call (polls, lease renewals, acks), hands each task to a free process over a pipe, keeps the worker registered, replaces a process that dies, and on SIGTERM/SIGINT stops polling (the processes ignore the signal), waits for the running tasks (`drainTimeoutMs`), ends the processes and deregisters. The processes share no state: each is a copy of your booted application made at the fork. A connection opened before the fork would be shared by every process, so open connections lazily or in `onProcessStart`, which each process calls once before it takes tasks (like Resque's `after_fork`; its return value is ignored). When the hook throws, that process logs `joobq: onProcessStart failed: <message>` and ends with SIGKILL before it takes a task (your destructors and shutdown functions do not run in it); the parent starts its replacement after a pause that doubles from 0.25 s to 5 s, and after 5 such processes in a row `run()` deregisters and throws a `RuntimeException`. Without ext-pcntl or ext-posix the worker runs one task at a time in its own process, never calls `onProcessStart`, and logs that once when `concurrency` > 1.
 {% endtab %}
 
 {% tab title="🟣 .NET" %}

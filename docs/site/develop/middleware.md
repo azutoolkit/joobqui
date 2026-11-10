@@ -7,9 +7,9 @@ pools, clients), then start the worker in a process of its own, headless, the wa
 mode. Handlers use your application's own singletons and dependency injection: no SDK hands them an application object.
 
 A handler also gets the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...), the
-counterpart of Rails' `CurrentAttributes` that Sidekiq carries with a job. Look up what differs per tenant from it, in a
-middleware or the handler. Work a handler starts through its context (`ctx.enqueue*`, `ctx.start*`,
-`ctx.create_batch`) carries that context on.
+counterpart of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7). Look up
+what differs per tenant from it, in a middleware or the handler. Work a handler starts through its context
+(`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on.
 
 | Language | Start a worker | Request context in a handler |
 |---|---|---|
@@ -23,8 +23,10 @@ middleware or the handler. Work a handler starts through its context (`ctx.enque
 | .NET | `await new JoobQWorker(client, id, queues).RunAsync()` | `ctx.Context` |
 
 A Crystal application works the same way: JoobQ builds jobs and activities itself, and they reach the application where
-its classes live. PHP forks its worker processes, each a copy of the booted application made at the fork: open
-connections lazily or in `onProcessStart: fn () => ...`, which each process calls once before it takes tasks.
+its classes live. PHP forks its worker processes whenever ext-pcntl and ext-posix are loaded, each a copy of the booted
+application made at the fork: open connections lazily or in `onProcessStart: fn () => ...`, which each process calls once
+before it takes tasks (without those extensions the worker runs in one process and does not call it). A process whose
+hook throws logs the error and ends without a task; after 5 in a row the worker stops with an exception.
 
 <!--@include: ../snippets/job-define.md-->
 
