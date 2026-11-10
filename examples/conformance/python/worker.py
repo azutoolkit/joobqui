@@ -21,24 +21,20 @@ WF_QUEUE = os.environ["CONF_WF_QUEUE"]
 RESULTS = os.environ["CONF_RESULTS_QUEUE"]
 
 
-class App:
-    """The application's container: what every handler must receive."""
+# worker_middleware: task id -> what ran, in order. Module state, as an application keeps its own.
+TRACES = {}
+TRACES_LOCK = threading.Lock()
 
-    def __init__(self) -> None:
-        self.marker = os.environ["CONF_APP_MARKER"]
-        self.calls = {}
-        self.traces = {}  # worker_middleware: task id -> what ran, in order
-        self.lock = threading.Lock()
 
-    def trace(self, task_id: str, mark: str) -> list:
-        with self.lock:
-            self.traces.setdefault(task_id, []).append(mark)
-            return list(self.traces[task_id])
+def trace(task_id: str, mark: str) -> list:
+    with TRACES_LOCK:
+        TRACES.setdefault(task_id, []).append(mark)
+        return list(TRACES[task_id])
 
-    def count(self, key: str) -> int:
-        with self.lock:
-            self.calls[key] = self.calls.get(key, 0) + 1
-            return self.calls[key]
+
+def traced(task_id: str) -> list:
+    with TRACES_LOCK:
+        return list(TRACES.get(task_id, []))
 
 
 def now_ms() -> int:
@@ -52,7 +48,7 @@ def report(ctx, scenario, payload, **values):
 # region job-define
 @job("conf.context", queue=QUEUE)
 def context_job(payload, ctx):
-    report(ctx, "context", payload, app_marker=ctx.app.marker, tenant=ctx.context.get("tenant_id"), x=payload.get("x"))
+    report(ctx, "context", payload, tenant=ctx.context.get("tenant_id"), x=payload.get("x"))
 # endregion job-define
 
 
@@ -243,9 +239,9 @@ def m1(ctx, nxt):
     """Outer middleware: runs first, reports what ran inside it and the output it got back."""
     if ctx.task.name not in MW_TASKS:
         return nxt()
-    ctx.app.trace(ctx.task.id, "m1")
+    trace(ctx.task.id, "m1")
     out = nxt()
-    report(ctx, "mw", ctx.task.payload, trace=ctx.app.traces[ctx.task.id], output=out)
+    report(ctx, "mw", ctx.task.payload, trace=traced(ctx.task.id), output=out)
     return out
 
 
@@ -253,7 +249,7 @@ def m2(ctx, nxt):
     """Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next."""
     if ctx.task.name not in MW_TASKS:
         return nxt()
-    ctx.app.trace(ctx.task.id, "m2")
+    trace(ctx.task.id, "m2")
     if ctx.task.name == "conf.mw_skip":
         return {"skipped": True}
     return {"wrapped": nxt()}
@@ -262,7 +258,7 @@ def m2(ctx, nxt):
 
 @job("conf.mw", queue=QUEUE)
 def mw_job(payload, ctx):
-    ctx.app.trace(ctx.task.id, "handler")
+    trace(ctx.task.id, "handler")
     return {"x": 1}
 
 
@@ -273,7 +269,7 @@ def mw_skip_job(payload, ctx):
 
 
 def step_a(inp, ctx):
-    return {"doubled": inp["x"] * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")}
+    return {"doubled": inp["x"] * 2, "tenant": ctx.context.get("tenant_id")}
 
 
 def step_b(inp, ctx):
@@ -499,7 +495,7 @@ def blueprints():
 # region worker
 def main():
     client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQ_SDK_TOKEN"])
-    options = {"app_context": App(), "concurrency": 8, "service_name": f"conformance-{LANG}"}
+    options = {"concurrency": 8, "service_name": f"conformance-{LANG}"}
     if "lease_ttl_ms" in inspect.signature(JoobQWorker.__init__).parameters:
         options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)

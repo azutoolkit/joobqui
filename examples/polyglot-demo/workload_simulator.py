@@ -76,7 +76,7 @@ ADDITIONAL_RUNTIMES = [
         "stack_frames": [
             {"file": "examples/polyglot-demo/rust/src/main.rs", "line": 22, "function": "acme_ledger::LedgerApp::post_journal_entry"},
             {"file": "examples/polyglot-demo/rust/src/main.rs", "line": 37, "function": "acme_ledger::handle_treasury_workflow"},
-            {"file": "sdks/rust/src/lib.rs", "line": 75, "function": "joobq::ExecutionContext<TApp>::step"},
+            {"file": "sdks/rust/src/lib.rs", "line": 75, "function": "joobq::ExecutionContext::step"},
         ],
     },
     {

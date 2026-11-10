@@ -314,9 +314,8 @@ pub struct LeasedTask {
     pub heartbeat_ms: Option<u64>,
 }
 
-/// What a handler gets besides its input: the app's container (`app`), the request context, the task.
-pub struct ExecutionContext<TApp> {
-    pub app: Arc<TApp>,
+/// What a handler gets besides its input: the request context and the task.
+pub struct ExecutionContext {
     pub task: LeasedTask,
     pub worker_id: String,
     /// The request context the producer attached (tenant_id, request_id, traceparent, ...).
@@ -328,10 +327,10 @@ pub struct ExecutionContext<TApp> {
     beat: Mutex<(Option<Instant>, bool)>,
 }
 
-impl<TApp> ExecutionContext<TApp> {
-    pub fn new(app: Arc<TApp>, task: LeasedTask, worker_id: impl Into<String>, client: Option<JoobQClient>, lease_ttl_ms: u64) -> Self {
+impl ExecutionContext {
+    pub fn new(task: LeasedTask, worker_id: impl Into<String>, client: Option<JoobQClient>, lease_ttl_ms: u64) -> Self {
         let context = task.context.clone();
-        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, lease_ttl_ms, transport: None, beat: Mutex::new((None, false)) }
+        ExecutionContext { task, worker_id: worker_id.into(), context, client, lease_ttl_ms, transport: None, beat: Mutex::new((None, false)) }
     }
 
     pub fn attempt(&self) -> i64 {
@@ -390,7 +389,7 @@ impl<TApp> ExecutionContext<TApp> {
     }
 
     /// Enqueues a defined job (its queue, retries and sealed fields), carrying this handler's request context on.
-    pub fn enqueue<A>(&self, job: &JobDef<A>, payload: Value, mut options: EnqueueOptions) -> Result<String> {
+    pub fn enqueue(&self, job: &JobDef, payload: Value, mut options: EnqueueOptions) -> Result<String> {
         options.context = self.merged(&options.context);
         self.client()?.enqueue(job, payload, options)
     }
@@ -463,48 +462,48 @@ impl<TApp> ExecutionContext<TApp> {
 }
 
 /// A handler of jobs, activities and compensations: its input and the context.
-pub type Handler<TApp> = Arc<dyn Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync>;
+pub type Handler = Arc<dyn Fn(Value, &ExecutionContext) -> Result<Value> + Send + Sync>;
 
 /// Worker middleware (`Worker::use_middleware`): gets the task's context and `next`, which runs the rest of the chain
 /// (the next middleware, and the task's handler last) and returns its output.
-pub type Middleware<TApp> = Arc<dyn Fn(&ExecutionContext<TApp>, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync>;
+pub type Middleware = Arc<dyn Fn(&ExecutionContext, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync>;
 
-pub struct Compensation<TApp> {
-    pub handler: Handler<TApp>,
+pub struct Compensation {
+    pub handler: Handler,
     /// The compensation's input (a reference or a value); the node's output (a step's, wait's, timer's or child's)
     /// when `None`.
     pub input: Option<Value>,
 }
 
-impl<TApp> Clone for Compensation<TApp> {
+impl Clone for Compensation {
     fn clone(&self) -> Self {
         Compensation { handler: self.handler.clone(), input: self.input.clone() }
     }
 }
 
-impl<TApp> Compensation<TApp> {
+impl Compensation {
     pub fn new<F>(handler: F, input: Option<Value>) -> Self
     where
-        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext) -> Result<Value> + Send + Sync + 'static,
     {
         Compensation { handler: Arc::new(handler), input }
     }
 }
 
 /// A job type: name, queue, retries and sealed fields, with its handler.
-pub struct JobDef<TApp> {
+pub struct JobDef {
     pub name: String,
     pub queue: String,
     pub retries: i32,
     pub encrypted_fields: Vec<String>,
     pub unique_ttl_ms: Option<i64>,
-    pub handler: Handler<TApp>,
+    pub handler: Handler,
 }
 
-impl<TApp> JobDef<TApp> {
+impl JobDef {
     pub fn new<F>(name: impl Into<String>, queue: impl Into<String>, handler: F) -> Self
     where
-        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext) -> Result<Value> + Send + Sync + 'static,
     {
         JobDef { name: name.into(), queue: queue.into(), retries: 3, encrypted_fields: vec![], unique_ttl_ms: None, handler: Arc::new(handler) }
     }
@@ -644,10 +643,10 @@ pub struct RateLimitResult {
 
 /// Options of a workflow step. `after`, `timeout_ms`, `heartbeat_ms` and `schedule_to_start_ms` are enforced by the
 /// engine (a run the worker conducts itself ignores them).
-pub struct StepOptions<TApp> {
+pub struct StepOptions {
     pub input: Value,
     pub retry: Option<RetryPolicy>,
-    pub compensate: Option<Compensation<TApp>>,
+    pub compensate: Option<Compensation>,
     /// Earlier steps this one also waits for, on top of what precedes it (e.g. a sibling in a `parallel` group).
     pub after: Vec<String>,
     /// How long one attempt may run; a timed-out attempt is retried by the policy.
@@ -663,26 +662,26 @@ pub struct StepOptions<TApp> {
     pub gate: Option<Gate>,
 }
 
-impl<TApp> Default for StepOptions<TApp> {
+impl Default for StepOptions {
     fn default() -> Self {
         StepOptions { input: Value::Null, retry: None, compensate: None, after: vec![], timeout_ms: None, heartbeat_ms: None, schedule_to_start_ms: None, only_if: None, gate: None }
     }
 }
 
 /// Options of a `wait_for` or `timer` node (`Workflow::wait_for_with`, `Workflow::timer_with`), enforced by the engine.
-pub struct WaitOptions<TApp> {
+pub struct WaitOptions {
     /// Earlier steps this node also waits for, on top of what precedes it.
     pub after: Vec<String>,
     /// A reference: the node waits only when it is truthy; otherwise it is skipped.
     pub only_if: Option<Value>,
     /// Undoes the wait when the run fails after it completed (activity `<workflow>/<node>/compensate`); its input
     /// defaults to the node's output (the signal's payload, or the timer's `{timer, fired_at}`).
-    pub compensate: Option<Compensation<TApp>>,
+    pub compensate: Option<Compensation>,
     /// Runs the node only on one side of a change (`Workflow::change`, `gate`); otherwise it is skipped.
     pub gate: Option<Gate>,
 }
 
-impl<TApp> Default for WaitOptions<TApp> {
+impl Default for WaitOptions {
     fn default() -> Self {
         WaitOptions { after: vec![], only_if: None, compensate: None, gate: None }
     }
@@ -690,12 +689,12 @@ impl<TApp> Default for WaitOptions<TApp> {
 
 /// Options of a `child` node (`Workflow::child_with`), enforced by the engine. There is no `retry` or `timeout_ms`:
 /// the engine does not retry or time out a child (give the child workflow's steps retries, the child a `timeout_ms`).
-pub struct ChildOptions<TApp> {
+pub struct ChildOptions {
     /// The child run's input, resolved by the engine: a reference, or objects and arrays of references (a literal
     /// value panics when the blueprint is built). `None` passes the parent run's input.
     pub input: Option<Value>,
     /// Undoes the child when the parent run fails after it completed; its input defaults to the child's output.
-    pub compensate: Option<Compensation<TApp>>,
+    pub compensate: Option<Compensation>,
     /// Earlier steps the child also waits for, on top of what precedes it.
     pub after: Vec<String>,
     /// A reference: the child starts only when it is truthy; otherwise it is skipped.
@@ -704,7 +703,7 @@ pub struct ChildOptions<TApp> {
     pub gate: Option<Gate>,
 }
 
-impl<TApp> Default for ChildOptions<TApp> {
+impl Default for ChildOptions {
     fn default() -> Self {
         ChildOptions { input: None, compensate: None, after: vec![], only_if: None, gate: None }
     }
@@ -728,7 +727,7 @@ impl ChildWorkflow for String {
     }
 }
 
-impl<TApp> ChildWorkflow for &Workflow<TApp> {
+impl ChildWorkflow for &Workflow {
     fn workflow_name(&self) -> String {
         self.name.clone()
     }
@@ -790,10 +789,10 @@ pub struct ScopeOptions {
 
 /// An update handler of a workflow (`Workflow::update`), sent with `JoobQClient::update_workflow`; enforced by the
 /// engine. `UpdateOptions::handler(f)` gives one with a handler, `UpdateOptions::default()` one without.
-pub struct UpdateOptions<TApp> {
+pub struct UpdateOptions {
     /// Runs as the activity `<workflow>/@update/<name>` and returns the update's result. It gets the task's payload
     /// as is (`input`, resolved by the engine), not retried, within `timeout_ms` (default 30 s).
-    pub handler: Option<Handler<TApp>>,
+    pub handler: Option<Handler>,
     /// A reference (e.g. `update_input(Some("name"))`) that must be truthy, or the update is rejected with `message`.
     pub validate: Option<Value>,
     /// The rejection's message when `validate` is not truthy.
@@ -806,17 +805,17 @@ pub struct UpdateOptions<TApp> {
     pub timeout_ms: Option<u64>,
 }
 
-impl<TApp> Default for UpdateOptions<TApp> {
+impl Default for UpdateOptions {
     fn default() -> Self {
         UpdateOptions { handler: None, validate: None, message: None, input: None, result: None, timeout_ms: None }
     }
 }
 
-impl<TApp> UpdateOptions<TApp> {
+impl UpdateOptions {
     /// Options with `handler` as the update's handler (the rest default).
     pub fn handler<F>(handler: F) -> Self
     where
-        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext) -> Result<Value> + Send + Sync + 'static,
     {
         UpdateOptions { handler: Some(Arc::new(handler)), ..Default::default() }
     }
@@ -852,14 +851,14 @@ struct StepLimits {
 }
 
 /// What every runnable node may carry besides its kind: `after`, `only_if`, `compensate` and `gate`.
-struct NodeExtras<TApp> {
+struct NodeExtras {
     after: Vec<String>,
     only_if: Option<Value>,
-    compensate: Option<Compensation<TApp>>,
+    compensate: Option<Compensation>,
     gate: Option<Gate>,
 }
 
-impl<TApp> NodeExtras<TApp> {
+impl NodeExtras {
     /// Adds `after`, `only_if`, `gate` and `compensate` (its references, its input defaulting to the node's output).
     fn apply(&self, name: &str, mut node: Value) -> Value {
         if !self.after.is_empty() {
@@ -880,13 +879,13 @@ impl<TApp> NodeExtras<TApp> {
     }
 }
 
-enum Node<TApp> {
-    Step { name: String, handler: Handler<TApp>, input: Value, retry: Option<RetryPolicy>, limits: StepLimits, extras: NodeExtras<TApp> },
-    WaitFor { name: String, signal: String, timeout_ms: u64, extras: NodeExtras<TApp> },
-    Timer { name: String, duration_ms: u64, extras: NodeExtras<TApp> },
-    Child { name: String, workflow: String, input: Option<Value>, extras: NodeExtras<TApp> },
-    Group { name: String, parallel: bool, children: Vec<Node<TApp>> },
-    Scope { name: String, options: ScopeOptions, children: Vec<Node<TApp>> },
+enum Node {
+    Step { name: String, handler: Handler, input: Value, retry: Option<RetryPolicy>, limits: StepLimits, extras: NodeExtras },
+    WaitFor { name: String, signal: String, timeout_ms: u64, extras: NodeExtras },
+    Timer { name: String, duration_ms: u64, extras: NodeExtras },
+    Child { name: String, workflow: String, input: Option<Value>, extras: NodeExtras },
+    Group { name: String, parallel: bool, children: Vec<Node> },
+    Scope { name: String, options: ScopeOptions, children: Vec<Node> },
 }
 
 fn retry_blueprint(r: &RetryPolicy) -> Value {
@@ -897,7 +896,7 @@ fn retry_blueprint(r: &RetryPolicy) -> Value {
     out
 }
 
-impl<TApp> Node<TApp> {
+impl Node {
     fn blueprint(&self) -> Value {
         match self {
             Node::Step { name, input, retry, limits, extras, .. } => {
@@ -947,24 +946,24 @@ impl<TApp> Node<TApp> {
 
 /// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, child, parallel,
 /// sequence, scope, continue_as_new, change, update).
-pub struct Workflow<TApp> {
+pub struct Workflow {
     pub name: String,
     pub version: u32,
     /// The whole run's deadline (the run ends `timed_out`), enforced by the engine; none by default.
     pub timeout_ms: Option<u64>,
     pub task_queue: String,
     pub queries: HashMap<String, Value>,
-    nodes: Vec<Node<TApp>>,
+    nodes: Vec<Node>,
     declared: HashSet<String>,
     continuation: Option<Value>,
     /// Declared changes, in order: (id, min, max).
     changes: Vec<(String, u64, u64)>,
-    updates: Vec<(String, UpdateOptions<TApp>)>,
+    updates: Vec<(String, UpdateOptions)>,
     /// Built inside a scope (directly or through a group): scopes do not nest.
     in_scope: bool,
 }
 
-impl<TApp: Send + Sync + 'static> Workflow<TApp> {
+impl Workflow {
     pub fn new(name: impl Into<String>) -> Self {
         Workflow { name: name.into(), version: 1, timeout_ms: None, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new(), continuation: None, changes: vec![], updates: vec![], in_scope: false }
     }
@@ -1052,7 +1051,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     /// the result), or, without one, `options.result` (references only) is the result. References may read the run
     /// (`input`, `output`) and `update_input`. Panics on a duplicate name, a `validate` that is not a reference, or a
     /// literal in `input` or `result`.
-    pub fn update(mut self, name: impl Into<String>, options: UpdateOptions<TApp>) -> Self {
+    pub fn update(mut self, name: impl Into<String>, options: UpdateOptions) -> Self {
         let name = name.into();
         assert!(!self.updates.iter().any(|(n, _)| *n == name), "duplicate update {:?} in workflow {:?}", name, self.name);
         if let Some(v) = &options.validate {
@@ -1095,14 +1094,14 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     /// A step that gets the workflow input.
     pub fn step<F>(self, name: impl Into<String>, handler: F) -> Self
     where
-        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext) -> Result<Value> + Send + Sync + 'static,
     {
         self.step_with(name, handler, StepOptions::default())
     }
 
-    pub fn step_with<F>(mut self, name: impl Into<String>, handler: F, options: StepOptions<TApp>) -> Self
+    pub fn step_with<F>(mut self, name: impl Into<String>, handler: F, options: StepOptions) -> Self
     where
-        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext) -> Result<Value> + Send + Sync + 'static,
     {
         let name = name.into();
         self.check_condition(&name, &options.only_if);
@@ -1120,7 +1119,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
 
     /// `wait_for` with options (`after`: earlier steps it also waits for; `only_if`; `compensate`, whose input
     /// defaults to the signal's payload).
-    pub fn wait_for_with(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64, options: WaitOptions<TApp>) -> Self {
+    pub fn wait_for_with(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64, options: WaitOptions) -> Self {
         let name = name.into();
         self.check_condition(&name, &options.only_if);
         self.declare(&name, &Value::Null, &options.after);
@@ -1136,7 +1135,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
 
     /// `timer` with options (`after`: earlier steps it also waits for; `only_if`; `compensate`, whose input
     /// defaults to the timer's output).
-    pub fn timer_with(mut self, name: impl Into<String>, duration_ms: u64, options: WaitOptions<TApp>) -> Self {
+    pub fn timer_with(mut self, name: impl Into<String>, duration_ms: u64, options: WaitOptions) -> Self {
         let name = name.into();
         self.check_condition(&name, &options.only_if);
         self.declare(&name, &Value::Null, &options.after);
@@ -1156,7 +1155,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     /// `child` with options: `input` (references only, resolved by the engine), `compensate`, `after`, `only_if`
     /// (not on itself). Panics on a literal input. Needs the engine:
     /// no handler is registered for it, and a run the worker conducts itself fails at the child.
-    pub fn child_with(mut self, name: impl Into<String>, workflow: impl ChildWorkflow, options: ChildOptions<TApp>) -> Self {
+    pub fn child_with(mut self, name: impl Into<String>, workflow: impl ChildWorkflow, options: ChildOptions) -> Self {
         let name = name.into();
         if let Some(i) = &options.input {
             template(i, &format!("{}.input", name));
@@ -1169,26 +1168,26 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     }
 
     /// Runs the branches built on `b` on threads; its output is {child: output}.
-    pub fn parallel(self, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+    pub fn parallel(self, build: impl FnOnce(Workflow) -> Workflow) -> Self {
         self.group(true, build)
     }
 
     /// Runs the nodes built on `b` in order; its output is {child: output}.
-    pub fn sequence(self, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+    pub fn sequence(self, build: impl FnOnce(Workflow) -> Workflow) -> Self {
         self.group(false, build)
     }
 
     /// A cancellation scope: the nodes built on `b` run in sequence and can be cancelled as a unit (from the console or
     /// API, or after `timeout_ms`) while the rest of the run goes on; a cancelled step counts as finished with a null
     /// output. A running step sees the cancel through `ctx.heartbeat()` (it answers true: stop early). Needs the engine.
-    pub fn scope(self, name: impl Into<String>, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+    pub fn scope(self, name: impl Into<String>, build: impl FnOnce(Workflow) -> Workflow) -> Self {
         self.scope_with(name, ScopeOptions::default(), build)
     }
 
     /// `scope` with options: `timeout_ms`, or `non_cancellable` (cleanup that still runs when the workflow is
     /// cancelled, times out or fails). Panics on a scope inside a scope (also through a `parallel` or `sequence`),
     /// `non_cancellable` with `timeout_ms`, or a scope without steps.
-    pub fn scope_with(mut self, name: impl Into<String>, options: ScopeOptions, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+    pub fn scope_with(mut self, name: impl Into<String>, options: ScopeOptions, build: impl FnOnce(Workflow) -> Workflow) -> Self {
         let name = name.into();
         assert!(!self.in_scope, "scope {:?} in workflow {:?} is inside another scope: scopes do not nest", name, self.name);
         assert!(!(options.non_cancellable && options.timeout_ms.is_some()), "scope {:?} is non_cancellable and cannot time out", name);
@@ -1202,7 +1201,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self
     }
 
-    fn group(mut self, parallel: bool, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+    fn group(mut self, parallel: bool, build: impl FnOnce(Workflow) -> Workflow) -> Self {
         let mut sub = Workflow::new(self.name.clone());
         sub.declared = self.declared.clone();
         sub.in_scope = self.in_scope;
@@ -1218,8 +1217,8 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     /// compensates and waits). A step's input is resolved against the run's input (the task's payload) and the outputs
     /// of the steps that completed (the task's checkpoints). Steps in a scope are included; an update handler is
     /// `<workflow>/@update/<name>` and gets the task's payload as is (the engine resolved its input).
-    pub fn activities(&self) -> HashMap<String, Handler<TApp>> {
-        fn visit<TApp: Send + Sync + 'static>(workflow: &str, nodes: &[Node<TApp>], found: &mut HashMap<String, Handler<TApp>>) {
+    pub fn activities(&self) -> HashMap<String, Handler> {
+        fn visit(workflow: &str, nodes: &[Node], found: &mut HashMap<String, Handler>) {
             for node in nodes {
                 let (name, extras) = match node {
                     Node::Group { children, .. } | Node::Scope { children, .. } => {
@@ -1230,7 +1229,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
                         let (handler, spec) = (handler.clone(), spec.clone());
                         found.insert(
                             activity_name(workflow, name, false),
-                            Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
+                            Arc::new(move |workflow_input: Value, ctx: &ExecutionContext| {
                                 handler(resolve_references(&spec, &workflow_input, &ctx.task.checkpoints), ctx)
                             }),
                         );
@@ -1244,7 +1243,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
                     let comp_spec = c.input.clone().unwrap_or_else(|| output(name, None));
                     found.insert(
                         activity_name(workflow, name, true),
-                        Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
+                        Arc::new(move |workflow_input: Value, ctx: &ExecutionContext| {
                             comp_handler(resolve_references(&comp_spec, &workflow_input, &ctx.task.checkpoints), ctx)
                         }),
                     );
@@ -1367,7 +1366,7 @@ impl JoobQClient {
     }
 
     /// Enqueues a defined job now (or after `delay_ms`) with its queue, retries and sealed fields.
-    pub fn enqueue<A>(&self, job: &JobDef<A>, payload: Value, options: EnqueueOptions) -> Result<String> {
+    pub fn enqueue(&self, job: &JobDef, payload: Value, options: EnqueueOptions) -> Result<String> {
         self.enqueue_job(Self::job(job, payload, options))
     }
 
@@ -1389,7 +1388,7 @@ impl JoobQClient {
     }
 
     /// The enqueue input of a defined job, for `enqueue_many` and `enqueue_async`.
-    pub fn job<A>(job: &JobDef<A>, payload: Value, options: EnqueueOptions) -> EnqueueJob {
+    pub fn job(job: &JobDef, payload: Value, options: EnqueueOptions) -> EnqueueJob {
         EnqueueJob {
             queue: job.queue.clone(),
             job_type: job.name.clone(),
@@ -1726,21 +1725,20 @@ impl Transport {
     }
 }
 
-/// In-app worker: runs up to `concurrency` jobs and workflow steps at once on threads with the app's container, and on
-/// SIGTERM/SIGINT (or `stop_handle()`) drains them, sends their outcomes and deregisters.
+/// In-app worker: runs up to `concurrency` jobs and workflow steps at once on threads inside the booted application,
+/// and on SIGTERM/SIGINT (or `stop_handle()`) drains them, sends their outcomes and deregisters.
 ///
 /// Its gateway calls run on threads of their own, so a handler never waits for HTTP: a poller keeps a small buffer of
 /// leased tasks (free slots plus `prefetch`), an acker sends the outcomes handlers queue (`POST /sdk/tasks/ack`, up to
 /// 100 per call after at most `ack_linger`, retried while the gateway is unavailable; a task stays leased until its
 /// outcome is acknowledged; when `ack_buffer` outcomes wait, handlers wait), and a heartbeater renews every lease the
 /// worker holds in one call (`POST /sdk/tasks/heartbeat`).
-pub struct Worker<TApp> {
+pub struct Worker {
     client: JoobQClient,
     pub worker_id: String,
     pub queues: Vec<String>,
-    app: Arc<TApp>,
-    handlers: HashMap<String, Handler<TApp>>,
-    middlewares: Vec<Middleware<TApp>>,
+    handlers: HashMap<String, Handler>,
+    middlewares: Vec<Middleware>,
     blueprints: Vec<(String, Value)>,
     pub concurrency: usize,
     pub lease_ttl_ms: u64,
@@ -1756,13 +1754,12 @@ pub struct Worker<TApp> {
     transport: Mutex<Option<(Arc<Transport>, SyncSender<Value>)>>,
 }
 
-impl<TApp: Send + Sync + 'static> Worker<TApp> {
-    pub fn new(client: JoobQClient, worker_id: impl Into<String>, queues: Vec<String>, app: TApp) -> Self {
+impl Worker {
+    pub fn new(client: JoobQClient, worker_id: impl Into<String>, queues: Vec<String>) -> Self {
         Worker {
             client,
             worker_id: worker_id.into(),
             queues,
-            app: Arc::new(app),
             handlers: HashMap::new(),
             middlewares: vec![],
             blueprints: vec![],
@@ -1784,13 +1781,13 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         }
     }
 
-    pub fn register_job(mut self, job: JobDef<TApp>) -> Self {
+    pub fn register_job(mut self, job: JobDef) -> Self {
         self.add_queue(&job.queue);
         self.handlers.insert(job.name.clone(), job.handler);
         self
     }
 
-    pub fn register_workflow(mut self, wf: Workflow<TApp>) -> Self {
+    pub fn register_workflow(mut self, wf: Workflow) -> Self {
         self.add_queue(&wf.task_queue.clone());
         self.blueprints.push((wf.name.clone(), wf.to_blueprint()));
         // The engine conducts the workflow's runs and sends each step as its own task.
@@ -1804,14 +1801,14 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
     /// change its output, or not call it: what it returns is acknowledged as the task's output. A panic in a middleware fails the task like a panic in the handler.
     pub fn use_middleware<F>(mut self, mw: F) -> Self
     where
-        F: Fn(&ExecutionContext<TApp>, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync + 'static,
+        F: Fn(&ExecutionContext, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync + 'static,
     {
         self.middlewares.push(Arc::new(mw));
         self
     }
 
     /// Runs the middlewares from `index` on, then the handler.
-    fn run_chain(&self, index: usize, handler: &Handler<TApp>, ctx: &ExecutionContext<TApp>) -> Result<Value> {
+    fn run_chain(&self, index: usize, handler: &Handler, ctx: &ExecutionContext) -> Result<Value> {
         match self.middlewares.get(index) {
             Some(mw) => mw(ctx, &|| self.run_chain(index + 1, handler, ctx)),
             None => handler(ctx.task.payload.clone(), ctx),
@@ -1830,7 +1827,7 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
             self.settle(&token, fail_item(&err));
             return;
         };
-        let mut ctx = ExecutionContext::new(self.app.clone(), task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
+        let mut ctx = ExecutionContext::new(task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
         ctx.transport = self.transport.lock().unwrap().as_ref().map(|(t, _)| t.clone());
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_chain(0, &handler, &ctx)))
             .unwrap_or_else(|p| Err(Error::new(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into())).with_class("Panic")));

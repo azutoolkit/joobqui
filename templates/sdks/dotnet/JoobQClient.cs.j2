@@ -57,20 +57,20 @@ namespace JoobQ
     }
 
     /// <summary>A job, activity or compensation: its input (JSON) and the context; the result is serialized to JSON.</summary>
-    public delegate Task<object?> TaskHandler<TApp>(JsonNode? input, ExecutionContext<TApp> ctx);
+    public delegate Task<object?> TaskHandler(JsonNode? input, ExecutionContext ctx);
 
     /// <summary>
     /// Worker middleware: wraps the handler of one task (a job, or one workflow step: an activity, compensation or update).
     /// <c>next</c> runs the rest of the chain and the handler; what the middleware returns is acknowledged as the task's
     /// output (it may change what <c>next</c> returned, or not call <c>next</c>).
     /// </summary>
-    public delegate Task<object?> Middleware<TApp>(ExecutionContext<TApp> ctx, Func<Task<object?>> next);
+    public delegate Task<object?> Middleware(ExecutionContext ctx, Func<Task<object?>> next);
 
     /// <summary>A compensation of a step, wait, timer or child; <c>Input</c> is a reference or a value (the node's output when null).</summary>
-    public sealed record Compensation<TApp>(TaskHandler<TApp> Handler, object? Input = null);
+    public sealed record Compensation(TaskHandler Handler, object? Input = null);
 
     /// <summary>
-    /// Puts a node on one side of a change (versioning, see <see cref="WorkflowBlueprint{TApp}.Change"/>): the node runs
+    /// Puts a node on one side of a change (versioning, see <see cref="WorkflowBlueprint.Change"/>): the node runs
     /// only for runs whose version of <c>Change</c> is within <c>Min..Max</c> (open ended where null), and is skipped
     /// otherwise. A new run takes the change's <c>max</c>. Make one with <see cref="Dsl.Gate"/>.
     /// </summary>
@@ -82,7 +82,7 @@ namespace JoobQ
 
         /// <summary>
         /// The input of the update being handled (<c>${update.input...}</c>): for an update's <c>validate</c>, <c>input</c>
-        /// and <c>result</c> (see <see cref="WorkflowBlueprint{TApp}.Update"/>).
+        /// and <c>result</c> (see <see cref="WorkflowBlueprint.Update"/>).
         /// </summary>
         public static DataRef UpdateInput(string? key = null) => new(string.IsNullOrEmpty(key) ? "${update.input}" : $"${{update.input.{key}}}");
 
@@ -107,10 +107,10 @@ namespace JoobQ
         public static RetryPolicy RetryPolicy(int attempts = 3, long initialMs = 1000, double backoff = 2.0, long maximumMs = 30000, IEnumerable<string>? nonRetryable = null)
             => new(attempts, initialMs, backoff, maximumMs, nonRetryable?.ToList() ?? new List<string>());
 
-        public static Compensation<TApp> Compensation<TApp>(TaskHandler<TApp> handler, object? input = null) => new(handler, input);
+        public static Compensation Compensation(TaskHandler handler, object? input = null) => new(handler, input);
 
         /// <summary>A workflow blueprint. <c>timeoutMs</c> is the whole run's deadline (none by default), enforced by the engine.</summary>
-        public static WorkflowBlueprint<TApp> Workflow<TApp>(string name, int version = 1, long? timeoutMs = null, string taskQueue = "workflows")
+        public static WorkflowBlueprint Workflow(string name, int version = 1, long? timeoutMs = null, string taskQueue = "workflows")
             => new(name, version, timeoutMs, taskQueue);
 
         internal static JsonNode? ToNode(object? value) => value switch
@@ -226,16 +226,16 @@ namespace JoobQ
     }
 
     /// <summary>A job type: name, queue, retries and sealed fields, with its handler.</summary>
-    public sealed class JobDefinition<TApp>
+    public sealed class JobDefinition
     {
         public string Name { get; }
         public string Queue { get; }
         public int Retries { get; }
         public IReadOnlyList<string> EncryptedFields { get; }
         public long? UniqueTtlMs { get; }
-        public TaskHandler<TApp> Perform { get; }
+        public TaskHandler Perform { get; }
 
-        public JobDefinition(string name, string queue, int retries, IReadOnlyList<string> encryptedFields, TaskHandler<TApp> perform, long? uniqueTtlMs = null)
+        public JobDefinition(string name, string queue, int retries, IReadOnlyList<string> encryptedFields, TaskHandler perform, long? uniqueTtlMs = null)
         {
             Name = name;
             Queue = queue;
@@ -245,7 +245,7 @@ namespace JoobQ
             UniqueTtlMs = uniqueTtlMs;
         }
 
-        public static JobDefinition<TApp> Define(string name, string queue, int retries, TaskHandler<TApp> perform, string[]? encryptedFields = null, long? uniqueTtlMs = null)
+        public static JobDefinition Define(string name, string queue, int retries, TaskHandler perform, string[]? encryptedFields = null, long? uniqueTtlMs = null)
             => new(name, queue, retries, encryptedFields ?? Array.Empty<string>(), perform, uniqueTtlMs);
     }
 
@@ -253,11 +253,11 @@ namespace JoobQ
     public sealed record EnqueueOptions(long DelayMs = 0, string? Jid = null, string? UniqueKey = null, Dictionary<string, object?>? Context = null, long? RunAtMs = null, long? ExpiresMs = null, long? TimeoutMs = null, string? UniqueMode = null);
 
     /// <summary>One job of a Pro batch (<see cref="JoobQClient.CreateBatchAsync"/>): a definition's job
-    /// (<see cref="Of{TApp}"/>) or a queue and a job type.</summary>
+    /// (<see cref="Of"/>) or a queue and a job type.</summary>
     public sealed record BatchJob(string Queue, string JobType, object? Payload = null, int MaxRetries = 3, EnqueueOptions? Options = null,
                                   IReadOnlyList<string>? EncryptFields = null, long? UniqueTtlMs = null)
     {
-        public static BatchJob Of<TApp>(JobDefinition<TApp> job, object? payload, EnqueueOptions? options = null)
+        public static BatchJob Of(JobDefinition job, object? payload, EnqueueOptions? options = null)
             => new(job.Queue, job.Name, payload, job.Retries, options, job.EncryptedFields, job.UniqueTtlMs);
     }
 
@@ -272,14 +272,14 @@ namespace JoobQ
     public sealed record RateLimitResult(bool Allowed, long RetryAfterMs);
 
     /// <summary>A code-first workflow, the same DSL as <c>JoobQPro::Workflows::DSL</c>.</summary>
-    public sealed class WorkflowBlueprint<TApp>
+    public sealed class WorkflowBlueprint
     {
-        private sealed record Node(string Kind, string Name, TaskHandler<TApp>? Handler = null, object? Input = null, RetryPolicy? Retry = null,
-                                   Compensation<TApp>? Compensate = null, string? Signal = null, long Ms = 0, List<Node>? Children = null,
+        private sealed record Node(string Kind, string Name, TaskHandler? Handler = null, object? Input = null, RetryPolicy? Retry = null,
+                                   Compensation? Compensate = null, string? Signal = null, long Ms = 0, List<Node>? Children = null,
                                    IReadOnlyList<string>? After = null, long? TimeoutMs = null, long? HeartbeatMs = null, long? ScheduleToStartMs = null,
                                    DataRef? OnlyIf = null, string? Workflow = null, Gate? Gate = null, bool NonCancellable = false);
 
-        private sealed record UpdateDef(string Name, TaskHandler<TApp>? Handler, DataRef? Validate, string? Message, object? Input, object? Result, long? TimeoutMs);
+        private sealed record UpdateDef(string Name, TaskHandler? Handler, DataRef? Validate, string? Message, object? Input, object? Result, long? TimeoutMs);
 
         private readonly List<Node> _nodes = new();
         private readonly HashSet<string> _declared;
@@ -328,7 +328,7 @@ namespace JoobQ
                 if (d == step || !_declared.Contains(d)) throw new ArgumentException($"Step '{step}' in workflow '{Name}': onlyIf refers to unknown or later step '{d}'");
         }
 
-        public WorkflowBlueprint<TApp> Query(string name, DataRef expr)
+        public WorkflowBlueprint Query(string name, DataRef expr)
         {
             Queries[name] = expr;
             return this;
@@ -436,9 +436,9 @@ namespace JoobQ
         /// ""), else the step is skipped; <c>gate</c> (see <see cref="Dsl.Gate"/>) runs it only on one side of a change. The
         /// engine enforces them; each is sent only when set.
         /// </summary>
-        public WorkflowBlueprint<TApp> Step(string name, TaskHandler<TApp> handler, object? input = null, RetryPolicy? retry = null, Compensation<TApp>? compensate = null,
-                                            IEnumerable<string>? after = null, long? timeoutMs = null, long? heartbeatMs = null, long? scheduleToStartMs = null,
-                                            DataRef? onlyIf = null, Gate? gate = null)
+        public WorkflowBlueprint Step(string name, TaskHandler handler, object? input = null, RetryPolicy? retry = null, Compensation? compensate = null,
+                                      IEnumerable<string>? after = null, long? timeoutMs = null, long? heartbeatMs = null, long? scheduleToStartMs = null,
+                                      DataRef? onlyIf = null, Gate? gate = null)
         {
             var deps = after?.ToList();
             CheckCondition(name, onlyIf);
@@ -454,8 +454,8 @@ namespace JoobQ
         /// the wait (its input defaults to the signal's payload) when the run fails; <c>gate</c> waits only on one side of a
         /// change. The engine enforces them.
         /// </summary>
-        public WorkflowBlueprint<TApp> WaitFor(string name, string signal, long timeoutMs = 600000, IEnumerable<string>? after = null,
-                                               DataRef? onlyIf = null, Compensation<TApp>? compensate = null, Gate? gate = null)
+        public WorkflowBlueprint WaitFor(string name, string signal, long timeoutMs = 600000, IEnumerable<string>? after = null,
+                                         DataRef? onlyIf = null, Compensation? compensate = null, Gate? gate = null)
         {
             var deps = after?.ToList();
             CheckCondition(name, onlyIf);
@@ -469,8 +469,8 @@ namespace JoobQ
         /// only when it is truthy, else the node is skipped; <c>compensate</c> undoes the timer (its input defaults to the
         /// timer's output) when the run fails; <c>gate</c> waits only on one side of a change. The engine enforces them.
         /// </summary>
-        public WorkflowBlueprint<TApp> Timer(string name, long forMs, IEnumerable<string>? after = null, DataRef? onlyIf = null, Compensation<TApp>? compensate = null,
-                                             Gate? gate = null)
+        public WorkflowBlueprint Timer(string name, long forMs, IEnumerable<string>? after = null, DataRef? onlyIf = null, Compensation? compensate = null,
+                                       Gate? gate = null)
         {
             var deps = after?.ToList();
             CheckCondition(name, onlyIf);
@@ -481,11 +481,11 @@ namespace JoobQ
 
         /// <summary>
         /// Runs another workflow (a blueprint) as a step; its output is the child run's output, its failure the node's.
-        /// See <see cref="Child(string, string, object?, Compensation{TApp}?, IEnumerable{string}?, DataRef?, Gate?)"/>.
+        /// See <see cref="Child(string, string, object?, Compensation?, IEnumerable{string}?, DataRef?, Gate?)"/>.
         /// </summary>
-        public WorkflowBlueprint<TApp> Child<TChild>(string name, WorkflowBlueprint<TChild> workflow, object? input = null,
-                                                     Compensation<TApp>? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null,
-                                                     Gate? gate = null)
+        public WorkflowBlueprint Child(string name, WorkflowBlueprint workflow, object? input = null,
+                                       Compensation? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null,
+                                       Gate? gate = null)
             => Child(name, workflow.Name, input, compensate, after, onlyIf, gate);
 
         /// <summary>
@@ -496,9 +496,9 @@ namespace JoobQ
         /// <c>onlyIf</c> runs it only when truthy, <c>gate</c> only on one side of a change. A child is not retried: give the child workflow's own steps retries, and
         /// the child workflow a <c>timeout_ms</c>. The child workflow must be registered before a run reaches this step.
         /// </summary>
-        public WorkflowBlueprint<TApp> Child(string name, string workflow, object? input = null,
-                                             Compensation<TApp>? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null,
-                                             Gate? gate = null)
+        public WorkflowBlueprint Child(string name, string workflow, object? input = null,
+                                       Compensation? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null,
+                                       Gate? gate = null)
         {
             if (input != null) Dsl.Template(input, $"{name}.input");
             var deps = after?.ToList();
@@ -514,7 +514,7 @@ namespace JoobQ
         /// most <c>maxRuns</c> runs; <c>maxEvents</c> also continues it once its history has grown past that many events (at a
         /// point the engine picks). Each is sent only when set.
         /// </summary>
-        public WorkflowBlueprint<TApp> ContinueAsNew(object? input = null, DataRef? onlyIf = null, int? maxRuns = null, int? maxEvents = null)
+        public WorkflowBlueprint ContinueAsNew(object? input = null, DataRef? onlyIf = null, int? maxRuns = null, int? maxEvents = null)
         {
             var policy = new Dictionary<string, object?>();
             if (input != null) policy["input"] = Dsl.Template(input, "continue_as_new.input");
@@ -531,7 +531,7 @@ namespace JoobQ
         /// <c>gate: Dsl.Gate(id, min, max)</c>. Raise <paramref name="min"/> only once no open run is on an older path.
         /// <paramref name="min"/> above <paramref name="max"/> is an <see cref="ArgumentException"/>.
         /// </summary>
-        public WorkflowBlueprint<TApp> Change(string id, int min = 0, int max = 1)
+        public WorkflowBlueprint Change(string id, int min = 0, int max = 1)
         {
             if (min > max) throw new ArgumentException($"change '{id}' in workflow '{Name}': min is above max");
             _changes[id] = (min, max);
@@ -548,8 +548,8 @@ namespace JoobQ
         /// references (<c>Input()</c>, <c>Output()</c>, <c>UpdateInput()</c>, <c>Ref()</c>; a literal is an
         /// <see cref="ArgumentException"/>), as is a second update of the same name. Each is sent only when set.
         /// </summary>
-        public WorkflowBlueprint<TApp> Update(string name, TaskHandler<TApp>? handler = null, DataRef? validate = null, string? message = null,
-                                              object? input = null, object? result = null, long? timeoutMs = null)
+        public WorkflowBlueprint Update(string name, TaskHandler? handler = null, DataRef? validate = null, string? message = null,
+                                        object? input = null, object? result = null, long? timeoutMs = null)
         {
             if (_updates.Any(u => u.Name == name)) throw new ArgumentException($"Duplicate update '{name}' in workflow '{Name}'");
             if (input != null) Dsl.Template(input, $"update {name}.input");
@@ -566,11 +566,11 @@ namespace JoobQ
         /// runs when the workflow is cancelled, times out or fails (it cannot have a timeout). Scopes do not nest; an empty
         /// scope, a nested one or a non-cancellable one with a timeout is an <see cref="ArgumentException"/>.
         /// </summary>
-        public WorkflowBlueprint<TApp> Scope(string name, Action<WorkflowBlueprint<TApp>> build, long? timeoutMs = null, bool nonCancellable = false)
+        public WorkflowBlueprint Scope(string name, Action<WorkflowBlueprint> build, long? timeoutMs = null, bool nonCancellable = false)
         {
             if (_inScope) throw new ArgumentException($"scope '{name}' in workflow '{Name}' is inside another scope: scopes do not nest");
             if (nonCancellable && timeoutMs != null) throw new ArgumentException($"scope '{name}' is non_cancellable and cannot time out");
-            var sub = new WorkflowBlueprint<TApp>(Name, Version, TimeoutMs, TaskQueue, _declared, true);
+            var sub = new WorkflowBlueprint(Name, Version, TimeoutMs, TaskQueue, _declared, true);
             build(sub);
             if (sub._nodes.Count == 0) throw new ArgumentException($"scope '{name}' in workflow '{Name}' has no steps");
             _nodes.Add(new Node("scope", name, Children: sub._nodes, TimeoutMs: timeoutMs, NonCancellable: nonCancellable));
@@ -578,14 +578,14 @@ namespace JoobQ
         }
 
         /// <summary>Starts the branches built on the given blueprint together; what follows waits for every branch.</summary>
-        public WorkflowBlueprint<TApp> Parallel(Action<WorkflowBlueprint<TApp>> build) => Group("parallel", build);
+        public WorkflowBlueprint Parallel(Action<WorkflowBlueprint> build) => Group("parallel", build);
 
         /// <summary>Runs the nodes built on the given blueprint in order.</summary>
-        public WorkflowBlueprint<TApp> Sequence(Action<WorkflowBlueprint<TApp>> build) => Group("sequence", build);
+        public WorkflowBlueprint Sequence(Action<WorkflowBlueprint> build) => Group("sequence", build);
 
-        private WorkflowBlueprint<TApp> Group(string kind, Action<WorkflowBlueprint<TApp>> build)
+        private WorkflowBlueprint Group(string kind, Action<WorkflowBlueprint> build)
         {
-            var sub = new WorkflowBlueprint<TApp>(Name, Version, TimeoutMs, TaskQueue, _declared, _inScope);
+            var sub = new WorkflowBlueprint(Name, Version, TimeoutMs, TaskQueue, _declared, _inScope);
             build(sub);
             _nodes.Add(new Node(kind, $"{kind}_{_nodes.Count + 1}", Children: sub._nodes));
             return this;
@@ -598,9 +598,9 @@ namespace JoobQ
         /// the engine conducts the run (it retries, compensates and waits). A step's input is resolved against the run's
         /// input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
         /// </summary>
-        public Dictionary<string, TaskHandler<TApp>> Activities()
+        public Dictionary<string, TaskHandler> Activities()
         {
-            var found = new Dictionary<string, TaskHandler<TApp>>();
+            var found = new Dictionary<string, TaskHandler>();
             void Visit(List<Node> nodes)
             {
                 foreach (var node in nodes)
@@ -642,7 +642,7 @@ namespace JoobQ
         private static readonly IReadOnlyDictionary<string, JsonNode?> NoSteps = new Dictionary<string, JsonNode?>();
 
         /// <summary>The outputs of the run's completed steps, as the step's task carries them.</summary>
-        private static IReadOnlyDictionary<string, JsonNode?> Done(ExecutionContext<TApp> ctx) => ctx.Task.Checkpoints ?? NoSteps;
+        private static IReadOnlyDictionary<string, JsonNode?> Done(ExecutionContext ctx) => ctx.Task.Checkpoints ?? NoSteps;
     }
 
     /// <summary>A task as the gateway leases it.</summary>
@@ -672,8 +672,8 @@ namespace JoobQ
         bool CancelRequested(string leaseToken);
     }
 
-    /// <summary>What a handler gets besides its input: the app's container, the request context, the task, heartbeats.</summary>
-    public sealed class ExecutionContext<TApp>
+    /// <summary>What a handler gets besides its input: the request context, the task, heartbeats.</summary>
+    public sealed class ExecutionContext
     {
         private readonly JoobQClient? _client;
         private readonly long _leaseTtlMs;
@@ -682,17 +682,15 @@ namespace JoobQ
         private long _lastBeatTicks = long.MinValue;
         private bool _beatCancel;
 
-        public TApp App { get; }
         public LeasedTask Task { get; }
         public string WorkerId { get; }
         /// <summary>The request context the producer attached (tenant_id, request_id, traceparent, ...).</summary>
         public Dictionary<string, JsonNode?> Context { get; }
         public int Attempt => Task.Attempt;
 
-        public ExecutionContext(TApp app, LeasedTask task, string workerId, JoobQClient? client, long leaseTtlMs = 30000, ITaskTransport? transport = null)
+        public ExecutionContext(LeasedTask task, string workerId, JoobQClient? client, long leaseTtlMs = 30000, ITaskTransport? transport = null)
         {
             _transport = transport;
-            App = app;
             Task = task;
             WorkerId = workerId;
             Context = new Dictionary<string, JsonNode?>(task.Context ?? new());
@@ -753,7 +751,7 @@ namespace JoobQ
         private JoobQClient Client => _client ?? throw new InvalidOperationException("no gateway client");
 
         /// <summary>Enqueues a defined job (its queue, retries and sealed fields), carrying this handler's context on.</summary>
-        public Task<string> EnqueueAsync<TJob>(JobDefinition<TJob> job, object? payload, EnqueueOptions? options = null, CancellationToken ct = default)
+        public Task<string> EnqueueAsync(JobDefinition job, object? payload, EnqueueOptions? options = null, CancellationToken ct = default)
             => Client.EnqueueAsync(job, payload, (options ?? new EnqueueOptions()) with { Context = Merged(options?.Context) }, ct);
 
         public Task<string> EnqueueJobAsync(string queue, string jobType, object? payload, int maxRetries = 3, CancellationToken ct = default)
@@ -843,13 +841,13 @@ namespace JoobQ
         }
 
         /// <summary>Enqueues a defined job now (or after its delay) with its queue, retries and sealed fields.</summary>
-        public async Task<string> EnqueueAsync<TApp>(JobDefinition<TApp> job, object? payload, EnqueueOptions? options = null, CancellationToken ct = default)
+        public async Task<string> EnqueueAsync(JobDefinition job, object? payload, EnqueueOptions? options = null, CancellationToken ct = default)
         {
             var res = await PostAsync("/api/v1/sdk/jobs", JobBody(job, payload, options), ct);
             return res?["jid"]?.GetValue<string>() ?? "";
         }
 
-        private Dictionary<string, object?> JobBody<TApp>(JobDefinition<TApp> job, object? payload, EnqueueOptions? options)
+        private Dictionary<string, object?> JobBody(JobDefinition job, object? payload, EnqueueOptions? options)
         {
             var o = options ?? new EnqueueOptions();
             return new Dictionary<string, object?>
@@ -864,7 +862,7 @@ namespace JoobQ
         /// Enqueues many jobs of one definition with <c>POST /sdk/jobs/batch</c> (500 per call); answers one
         /// <c>{jid, queue, status}</c> per job, in order.
         /// </summary>
-        public async Task<List<JsonNode?>> EnqueueManyAsync<TApp>(JobDefinition<TApp> job, IEnumerable<(object? Payload, EnqueueOptions? Options)> jobs, CancellationToken ct = default)
+        public async Task<List<JsonNode?>> EnqueueManyAsync(JobDefinition job, IEnumerable<(object? Payload, EnqueueOptions? Options)> jobs, CancellationToken ct = default)
         {
             var bodies = jobs.Select(j => (object?)JobBody(job, j.Payload, j.Options)).ToList();
             var output = new List<JsonNode?>();
@@ -1023,7 +1021,7 @@ namespace JoobQ
                 new Dictionary<string, object?> { ["set"] = set, ["remove"] = remove?.ToArray() }, ct);
 
         /// <summary>Sends a workflow's blueprint; the gateway keeps each new content hash (<c>created</c>) and ignores a known one.</summary>
-        public Task<JsonNode?> RegisterBlueprintAsync<TApp>(WorkflowBlueprint<TApp> workflow, string? workerId = null, CancellationToken ct = default)
+        public Task<JsonNode?> RegisterBlueprintAsync(WorkflowBlueprint workflow, string? workerId = null, CancellationToken ct = default)
             => PostAsync("/api/v1/sdk/blueprints", new Dictionary<string, object?>
             {
                 ["name"] = workflow.Name, ["sdk_language"] = "dotnet", ["worker_id"] = workerId, ["blueprint"] = workflow.ToBlueprint(),
@@ -1131,23 +1129,22 @@ namespace JoobQ
     }
 
     /// <summary>
-    /// In-app worker: runs up to <c>Concurrency</c> jobs and workflow steps at once with the app's container, and on
-    /// SIGTERM/SIGINT (or cancellation, or <c>Stop</c>) drains, sends the outcomes and deregisters.
+    /// In-app worker: runs up to <c>Concurrency</c> jobs and workflow steps at once inside the booted application,
+    /// and on SIGTERM/SIGINT (or cancellation, or <c>Stop</c>) drains, sends the outcomes and deregisters.
     /// Its gateway calls run as tasks of their own, never in a handler's way: a poll loop keeps a small buffer of leased
     /// tasks (free slots plus <c>Prefetch</c>), an ack loop sends the outcomes handlers queue (<c>POST /sdk/tasks/ack</c>,
     /// up to 100 per call after at most <c>AckLinger</c>, retried while the gateway is unavailable; a task stays leased
     /// until its outcome is acknowledged; when <c>AckBuffer</c> outcomes wait, handlers wait), and a heartbeat loop
     /// renews every lease the worker holds in one call (<c>POST /sdk/tasks/heartbeat</c>).
     /// </summary>
-    public sealed class JoobQWorker<TApp>
+    public sealed class JoobQWorker
     {
         private readonly JoobQClient _client;
         private readonly string _workerId;
         private readonly List<string> _queues;
-        private readonly TApp _app;
-        private readonly Dictionary<string, TaskHandler<TApp>> _handlers = new();
-        private readonly Dictionary<string, WorkflowBlueprint<TApp>> _workflows = new();
-        private readonly List<Middleware<TApp>> _middlewares = new();
+        private readonly Dictionary<string, TaskHandler> _handlers = new();
+        private readonly Dictionary<string, WorkflowBlueprint> _workflows = new();
+        private readonly List<Middleware> _middlewares = new();
         private readonly HashSet<string> _blueprintsSent = new();
         private readonly CancellationTokenSource _stop = new();
         private Transport? _transport;
@@ -1162,12 +1159,11 @@ namespace JoobQ
         /// <summary>How long the ack loop waits for more outcomes before it sends a batch (default 5 ms).</summary>
         public TimeSpan AckLinger { get; set; } = TimeSpan.FromMilliseconds(5);
 
-        public JoobQWorker(JoobQClient client, string workerId, IEnumerable<string> taskQueues, TApp app)
+        public JoobQWorker(JoobQClient client, string workerId, IEnumerable<string> taskQueues)
         {
             _client = client;
             _workerId = workerId;
             _queues = taskQueues.ToList();
-            _app = app;
         }
 
         private void AddQueue(string q)
@@ -1175,14 +1171,14 @@ namespace JoobQ
             if (!string.IsNullOrEmpty(q) && !_queues.Contains(q)) _queues.Add(q);
         }
 
-        public JoobQWorker<TApp> Register(JobDefinition<TApp> job)
+        public JoobQWorker Register(JobDefinition job)
         {
             AddQueue(job.Queue);
             _handlers[job.Name] = job.Perform;
             return this;
         }
 
-        public JoobQWorker<TApp> Register(WorkflowBlueprint<TApp> wf)
+        public JoobQWorker Register(WorkflowBlueprint wf)
         {
             AddQueue(wf.TaskQueue);
             _workflows[wf.Name] = wf;
@@ -1213,7 +1209,7 @@ namespace JoobQ
             await _client.RegisterWorkerAsync(_workerId, _queues, concurrency);
         }
 
-        public JoobQWorker<TApp> Handle(string name, TaskHandler<TApp> handler)
+        public JoobQWorker Handle(string name, TaskHandler handler)
         {
             _handlers[name] = handler;
             return this;
@@ -1223,7 +1219,7 @@ namespace JoobQ
         /// Adds a middleware around every task's handler and returns the worker, so calls chain. The first one added is
         /// the outermost; the handler is the innermost call. Add them before <c>RunAsync</c>.
         /// </summary>
-        public JoobQWorker<TApp> Use(Middleware<TApp> middleware)
+        public JoobQWorker Use(Middleware middleware)
         {
             ArgumentNullException.ThrowIfNull(middleware);
             _middlewares.Add(middleware);
@@ -1231,7 +1227,7 @@ namespace JoobQ
         }
 
         /// <summary>Runs the middlewares from the first added (outermost) to the handler (innermost).</summary>
-        private Task<object?> InvokeAsync(TaskHandler<TApp> handler, LeasedTask task, ExecutionContext<TApp> ctx)
+        private Task<object?> InvokeAsync(TaskHandler handler, LeasedTask task, ExecutionContext ctx)
         {
             Func<Task<object?>> next = () => handler(task.Payload, ctx);
             for (var i = _middlewares.Count - 1; i >= 0; i--)
@@ -1257,7 +1253,7 @@ namespace JoobQ
                 await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name}"), false));
                 return;
             }
-            var ctx = new ExecutionContext<TApp>(_app, task, _workerId, _client, LeaseTtlMs, _transport);
+            var ctx = new ExecutionContext(task, _workerId, _client, LeaseTtlMs, _transport);
             object? output;
             try
             {

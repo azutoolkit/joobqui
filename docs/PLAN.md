@@ -35,7 +35,7 @@ Render static sites serve no extensionless `page.html`, so `/docs/page` is a stu
 | Licensing (`licensing/`) | The link between a server and the JoobQ portal, for customers: how licensing works, access the portal, register a server, manage licences and servers, JoobQ Pro keys; troubleshooting in `troubleshooting/licence.md`. Platform-admin features stay in `docs/control-plane/` (maintainers) |
 | Workers (`workers/`) | The same four chapters for SDK workers: Deploy, Scale, Manage, Troubleshoot (`troubleshooting/workers.md`). These two sections do not describe Crystal workers or the image's `--worker` |
 | Control plane | The portal, Account and organization, Licences and deployments, Trial and paid Pro keys, Admins/settings/audit, Portal security |
-| Develop | SDKs (install, connect, worker loop), Jobs, Unique jobs, Queue throttling and controls, Rate limiting, Batch enqueue and batches, Dead letters, Payload encryption, Middleware and app context, Schedules, Alerts, Comparisons |
+| Develop | SDKs (install, connect, worker loop), Jobs, Unique jobs, Queue throttling and controls, Rate limiting, Batch enqueue and batches, Dead letters, Payload encryption, Middleware and request context, Schedules, Alerts, Comparisons |
 | Workflows (Pro) | Durable workflows, Parallel/sequence/after, Retries/timeouts/heartbeats, Sagas, Signals and timers, Queries and client reads, Operating runs, Coming next |
 | Guides | How-to guides, Best practices, Troubleshooting (`troubleshooting/index.md`: a table from symptom to page) |
 | Reference (generated) | Configuration, REST API, Command line, Error codes, Roles and permissions, Feature matrix, Pro features index |

@@ -60,7 +60,7 @@ A JoobQ background job represents a unit of asynchronous work executed by worker
 - **`queue`**: The destination queue name (e.g. `billing-crystal`, `billing-python`).
 - **`retries`**: The maximum number of retry attempts before moving failing jobs to the Dead-Letter Queue (DLQ).
 - **Sealed fields**: Sensitive payload keys (such as `card_last4`) encrypted with AES-256-GCM before they reach Redis. A Crystal worker seals them itself (`encrypted_property`); for the SDKs the gateway seals the fields the client lists in `encrypt_fields`, with the server's `JOOBQUI_PAYLOAD_KEYS` (see [Encrypt sensitive job fields](../how-to/seal-sensitive-job-payloads.md)).
-- **`perform(payload, ctx)`**: The handler, which receives the (opened) payload and the execution context: `ctx.app` is the dependency container you gave the worker, `ctx.context` the request context (tenant, region, trace) propagated with the job.
+- **`perform(payload, ctx)`**: The handler, which receives the (opened) payload and the execution context: `ctx.context` is the request context (tenant, region, trace) propagated with the job. The worker runs inside your booted application, so the handler uses the application's own services directly.
 
 {% tabs %}
 {% tab title="💎 Crystal" %}
@@ -88,6 +88,8 @@ end
 ```python
 from joobq import ExecutionContext, Job
 
+from billing.services import fraud_engine  # your application's own service, built at boot
+
 
 class FraudRiskAssessmentJob(Job):
     queue = "billing-python"
@@ -96,7 +98,7 @@ class FraudRiskAssessmentJob(Job):
 
     @staticmethod
     def perform(payload, ctx: ExecutionContext):
-        return ctx.app.score_transaction(payload, ctx.context.get("tenant_id"))
+        return fraud_engine.score_transaction(payload, ctx.context.get("tenant_id"))
 ```
 {% endcode %}
 {% endtab %}
@@ -105,18 +107,15 @@ class FraudRiskAssessmentJob(Job):
 {% code title="src/jobs/fraudRiskJob.ts" lineNumbers="true" %}
 ```typescript
 import { defineJob } from '../../vendor/joobq-sdk/typescript/index.ts'
+import { fraudEngine } from '../services/fraud.ts' // your application's own service, built at boot
 
-export interface BillingApp {
-  scoreTransaction(payload: Record<string, unknown>, tenantId: unknown): Promise<{ risk_score: number }>
-}
-
-export const FraudRiskAssessmentJob = defineJob<BillingApp, Record<string, unknown>>({
+export const FraudRiskAssessmentJob = defineJob<Record<string, unknown>>({
   name: 'FraudRiskAssessmentJob',
   queue: 'billing-typescript',
   retries: 3,
   encryptedFields: ['card_last4'],
   async perform(payload, ctx) {
-    return await ctx.app.scoreTransaction(payload, ctx.context.tenant_id)
+    return await fraudEngine.scoreTransaction(payload, ctx.context.tenant_id)
   },
 })
 ```
@@ -134,8 +133,9 @@ class FraudRiskAssessmentJob
   retries 3
   encrypted_fields "card_last4"
 
+  # Billing.fraud_engine is your application's own service, built at boot.
   def self.perform(payload, ctx)
-    ctx.app.score_transaction(payload, ctx.context["tenant_id"])
+    Billing.fraud_engine.score_transaction(payload, ctx.context["tenant_id"])
   end
 end
 ```
@@ -149,15 +149,21 @@ package main
 
 import joobq "github.com/azutoolkit/joobq-sdk-go"
 
-// App is your dependency container.
-type App struct{ Fraud interface{ Score(map[string]any, any) (any, error) } }
+// FraudEngine is your application's own service; fraud is built once when the process boots.
+type FraudEngine struct{}
 
-var FraudRiskAssessmentJob = joobq.DefineJob[*App]("FraudRiskAssessmentJob", joobq.JobOptions{
+func (FraudEngine) Score(payload map[string]any, tenantID any) (any, error) {
+	return map[string]any{"tenant_id": tenantID, "risk_score": 0.1}, nil
+}
+
+var fraud = FraudEngine{}
+
+var FraudRiskAssessmentJob = joobq.DefineJob("FraudRiskAssessmentJob", joobq.JobOptions{
 	Queue:           "billing-go",
 	Retries:         3,
 	EncryptedFields: []string{"card_last4"},
-}, func(payload map[string]any, ec *joobq.ExecutionContext[*App]) (any, error) {
-	return ec.App.Fraud.Score(payload, ec.Meta["tenant_id"])
+}, func(payload map[string]any, ec *joobq.ExecutionContext) (any, error) {
+	return fraud.Score(payload, ec.Meta["tenant_id"])
 })
 
 // Enqueue sends the definition's queue, retries and sealed fields; DelayMs parks it in the delayed set.
@@ -171,17 +177,20 @@ var FraudRiskAssessmentJob = joobq.DefineJob[*App]("FraudRiskAssessmentJob", joo
 ```rust
 use joobq::{json, EnqueueOptions, ExecutionContext, JobDef, Value};
 
-pub struct App;
+/// Your application's own service, built once when the process boots.
+pub struct FraudEngine;
 
-impl App {
+static FRAUD: FraudEngine = FraudEngine;
+
+impl FraudEngine {
     pub fn score_transaction(&self, payload: &Value, tenant_id: Option<&Value>) -> joobq::Result<Value> {
         Ok(json!({"tenant": tenant_id, "risk_score": 0.1, "card": payload["card_last4"]}))
     }
 }
 
-pub fn fraud_risk_job() -> JobDef<App> {
-    JobDef::new("FraudRiskAssessmentJob", "billing-rust", |payload: Value, ctx: &ExecutionContext<App>| {
-        ctx.app.score_transaction(&payload, ctx.context.get("tenant_id"))
+pub fn fraud_risk_job() -> JobDef {
+    JobDef::new("FraudRiskAssessmentJob", "billing-rust", |payload: Value, ctx: &ExecutionContext| {
+        FRAUD.score_transaction(&payload, ctx.context.get("tenant_id"))
     })
     .retries(3)
     .encrypted_fields(vec!["card_last4".to_string()])
@@ -201,13 +210,18 @@ import io.joobq.JoobQClient.JobDefinition;
 import java.util.Map;
 
 public final class FraudRiskJob {
-    public interface App {
-        Map<String, Object> scoreTransaction(Object payload, Object tenantId);
+    /** Your application's own service, built once when the process boots. */
+    static final FraudEngine FRAUD = new FraudEngine();
+
+    public static final class FraudEngine {
+        Map<String, Object> scoreTransaction(Object payload, Object tenantId) {
+            return Map.of("tenant_id", String.valueOf(tenantId), "risk_score", 0.1);
+        }
     }
 
     // Payloads are plain Java values: Map, List, String, Long, Double, Boolean.
-    public static final JobDefinition<App> FRAUD_JOB = JobDefinition.<App>of("FraudRiskAssessmentJob", "billing-java", 3,
-        (payload, ctx) -> ctx.app().scoreTransaction(payload, ctx.context().get("tenant_id"))
+    public static final JobDefinition FRAUD_JOB = JobDefinition.of("FraudRiskAssessmentJob", "billing-java", 3,
+        (payload, ctx) -> FRAUD.scoreTransaction(payload, ctx.context().get("tenant_id"))
     ).encryptedFields("card_last4");
 
     // client.enqueue(FRAUD_JOB, Map.of("card_last4", "4242"), EnqueueOptions.delay(60_000));
@@ -227,6 +241,7 @@ declare(strict_types=1);
 
 namespace Acme\Jobs;
 
+use Acme\Services\FraudEngine; // your application's own service, built at boot
 use JoobQ\ExecutionContext;
 use JoobQ\Job;
 
@@ -238,7 +253,7 @@ final class FraudRiskAssessmentJob extends Job
 
     public static function perform(array $payload, ExecutionContext $ctx): mixed
     {
-        return $ctx->app->scoreTransaction($payload, $ctx->context['tenant_id'] ?? null);
+        return FraudEngine::instance()->scoreTransaction($payload, $ctx->context['tenant_id'] ?? null);
     }
 }
 ```
@@ -256,8 +271,11 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using JoobQ;
 
-public sealed class AppContext
+public sealed class FraudEngine
 {
+    /// <summary>Your application's own service, built once when the process boots.</summary>
+    public static readonly FraudEngine Instance = new();
+
     public Task<object?> ScoreTransactionAsync(JsonNode? payload, JsonNode? tenantId) =>
         Task.FromResult<object?>(new { tenant_id = tenantId?.GetValue<string>(), risk_score = 0.1 });
 }
@@ -265,12 +283,12 @@ public sealed class AppContext
 public static class FraudJobs
 {
     // The payload is a System.Text.Json node; return any serializable object.
-    public static readonly JobDefinition<AppContext> FraudRiskAssessmentJob = JobDefinition<AppContext>.Define(
+    public static readonly JobDefinition FraudRiskAssessmentJob = JobDefinition.Define(
         name: "FraudRiskAssessmentJob",
         queue: "billing-dotnet",
         retries: 3,
         encryptedFields: new[] { "card_last4" },
-        perform: (payload, ctx) => ctx.App.ScoreTransactionAsync(payload, ctx.Context.GetValueOrDefault("tenant_id")));
+        perform: (payload, ctx) => FraudEngine.Instance.ScoreTransactionAsync(payload, ctx.Context.GetValueOrDefault("tenant_id")));
 
     // await client.EnqueueAsync(FraudRiskAssessmentJob, new { card_last4 = "4242" }, new EnqueueOptions(DelayMs: 60_000));
 }
@@ -299,18 +317,23 @@ The same nodes exist in every SDK, with each language's naming (`templates/sdks/
 
 A step that raises the language's `NonRetryableError` / `NonRetryableException` fails without its remaining retries.
 
-## 3. Application context
+## 3. Running workers
 
-| Language   | Worker option                          | In a handler            |
-|------------|----------------------------------------|-------------------------|
-| Python     | `JoobQWorker(..., app_context=app)`    | `ctx.app`, `ctx.context` |
-| TypeScript | `new JoobQWorker({ ..., app })`        | `ctx.app`, `ctx.context` |
-| Ruby       | `JoobQ::Worker.new(..., app: app)`     | `ctx.app`, `ctx.context` |
-| Go         | `joobq.NewWorker(client, id, queues, app)` | `ec.App`, `ec.Meta` |
-| Rust       | `Worker::new(client, id, queues, app)` | `ctx.app`, `ctx.context` |
-| Java       | `new JoobQWorker<>(client, id, queues, app)` | `ctx.app()`, `ctx.context()` |
-| PHP        | `new JoobQWorker($client, $id, $queues, $app)` | `$ctx->app`, `$ctx->context` |
-| .NET       | `new JoobQWorker<TApp>(client, id, queues, app)` | `ctx.App`, `ctx.Context` |
+A worker runs inside your application: boot the application, then start the worker in a process of its own, headless,
+the way Sidekiq runs a Rails app in worker mode. Handlers use the application's own singletons and dependency injection;
+no SDK carries an application object. The request context the producer attached is the per-job state, the counterpart
+of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7).
+
+| Language   | Start a worker                                               | Request context in a handler |
+|------------|--------------------------------------------------------------|------------------------------|
+| Python     | `JoobQWorker(client, id, queues).start()`                    | `ctx.context`                |
+| TypeScript | `new JoobQWorker(client, { workerId, taskQueues }).start()`  | `ctx.context`                |
+| Ruby       | `JoobQ::Worker.new(client:, worker_id:, task_queues:).start` | `ctx.context`                |
+| Go         | `joobq.NewWorker(client, id, queues).Run(ctx)`               | `ec.Meta`                    |
+| Rust       | `Worker::new(client, id, queues).run()`                      | `ctx.context`                |
+| Java       | `new JoobQWorker(client, id, queues).run()`                  | `ctx.context()`              |
+| PHP        | `(new JoobQWorker($client, $id, $queues))->run()`            | `$ctx->context`              |
+| .NET       | `await new JoobQWorker(client, id, queues).RunAsync()`       | `ctx.Context`                |
 
 ---
 
@@ -340,7 +363,6 @@ client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQUI_SDK_TO
 worker = JoobQWorker(
     client,
     "py-worker-1",
-    app_context=BillingApp(),
     team="payments-fintech",
     service_name="billing-service",
 )
@@ -354,9 +376,8 @@ worker.start()
 {% code title="TypeScript Worker Registration" lineNumbers="true" %}
 ```typescript
 const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQUI_SDK_TOKEN!)
-const worker = new JoobQWorker<CheckoutApp>(client, {
+const worker = new JoobQWorker(client, {
   workerId: 'ts-worker-1',
-  appContext: checkoutApp,
   team: 'commerce-checkout',
   serviceName: 'billing-service',
 })
@@ -373,7 +394,6 @@ client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: E
 worker = JoobQ::Worker.new(
   client: client,
   worker_id: "rb-worker-1",
-  app: BillingApp.new,          # every handler gets it as ctx.app
   concurrency: 8,
   team: "commerce-checkout",
   service_name: "billing-service"
@@ -392,7 +412,7 @@ SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default)
 ```go
 client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK_TOKEN"))
 client.ServiceName = "billing-service" // JOOBQ_SERVICE_NAME and JOOBQ_TEAM are read by default
-worker := joobq.NewWorker[*App](client, "go-worker-1", []string{"billing-go"}, &App{})
+worker := joobq.NewWorker(client, "go-worker-1", []string{"billing-go"})
 worker.Concurrency = 8
 worker.RegisterJob(FraudRiskAssessmentJob).RegisterWorkflow(OrderCheckoutWorkflow)
 if err := worker.Run(context.Background()); err != nil { // returns after SIGTERM/SIGINT, ctx or worker.Stop()
@@ -409,7 +429,7 @@ SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default)
 ```rust
 let mut client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQUI_SDK_TOKEN")?);
 client.service_name = Some("billing-service".into());
-let mut worker = Worker::new(client, "rs-worker-1", vec!["billing-rust".into()], App);
+let mut worker = Worker::new(client, "rs-worker-1", vec!["billing-rust".into()]);
 worker.concurrency = 8;
 worker
     .register_job(fraud_risk_job())
@@ -426,7 +446,7 @@ SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default)
 ```java
 var client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQUI_SDK_TOKEN"));
 client.serviceName = "billing-service";
-new JoobQWorker<>(client, "java-worker-1", List.of("billing-java"), new BillingApp())
+new JoobQWorker(client, "java-worker-1", List.of("billing-java"))
     .concurrency(8)
     .register(FraudRiskJob.FRAUD_JOB)
     .register(CHECKOUT_WF)
@@ -442,14 +462,14 @@ SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default)
 ```php
 <?php
 $client = new JoobQClient((string) getenv('JOOBQ_GATEWAY_URL'), (string) getenv('JOOBQUI_SDK_TOKEN'));
-$worker = new JoobQWorker($client, 'php-worker-1', ['billing-php'], new BillingApp(), serviceName: 'billing-service',
-    concurrency: 4, appFactory: fn () => new BillingApp());
+$worker = new JoobQWorker($client, 'php-worker-1', ['billing-php'], serviceName: 'billing-service', concurrency: 4,
+    onProcessStart: fn () => Database::reconnect()); // once in each pool process, before it takes tasks
 $worker->registerJob(FraudRiskAssessmentJob::class)->registerWorkflow($checkoutWf);
 $worker->run(); // returns after SIGTERM/SIGINT (pcntl) or stop()
 ```
 {% endcode %}
 
-SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters. With ext-pcntl and `concurrency` > 1 the worker forks a pool of `concurrency` processes, each running one task at a time; the parent makes every gateway call (polls, lease renewals, acks), hands each task to a free process over a pipe, keeps the worker registered, replaces a process that dies, and on SIGTERM/SIGINT forwards the signal, waits for the running tasks (`drainTimeoutMs`) and deregisters. The processes share no state: each has its own app, built by `appFactory` (called once in each process) or copied from `$app` at the fork. A connection opened before the fork would be shared by every process, so open connections lazily or in `appFactory`. Without ext-pcntl the worker runs one task at a time and logs that once.
+SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters. Whenever ext-pcntl and ext-posix are loaded (whatever `concurrency` is, 1 included) the worker forks a pool of `concurrency` processes, each running one task at a time; the parent makes every gateway call (polls, lease renewals, acks), hands each task to a free process over a pipe, keeps the worker registered, replaces a process that dies, and on SIGTERM/SIGINT stops polling (the processes ignore the signal), waits for the running tasks (`drainTimeoutMs`), ends the processes and deregisters. The processes share no state: each is a copy of your booted application made at the fork. A connection opened before the fork would be shared by every process, so open connections lazily or in `onProcessStart`, which each process calls once before it takes tasks (like Resque's `after_fork`; its return value is ignored). When the hook throws, that process logs `joobq: onProcessStart failed: <message>` and ends with SIGKILL before it takes a task (your destructors and shutdown functions do not run in it); the parent starts its replacement after a pause that doubles from 0.25 s to 5 s, and after 5 such processes in a row `run()` deregisters and throws a `RuntimeException`. Without ext-pcntl or ext-posix the worker runs one task at a time in its own process, never calls `onProcessStart`, and logs that once when `concurrency` > 1.
 {% endtab %}
 
 {% tab title="🟣 .NET" %}
@@ -458,7 +478,7 @@ SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default)
 var client = new JoobQClient(
     Environment.GetEnvironmentVariable("JOOBQ_GATEWAY_URL")!,
     Environment.GetEnvironmentVariable("JOOBQUI_SDK_TOKEN")!) { ServiceName = "billing-service" };
-await new JoobQWorker<AppContext>(client, "dotnet-worker-1", new[] { "billing-dotnet" }, new AppContext()) { Concurrency = 8 }
+await new JoobQWorker(client, "dotnet-worker-1", new[] { "billing-dotnet" }) { Concurrency = 8 }
     .Register(FraudJobs.FraudRiskAssessmentJob)
     .Register(Checkouts.OrderCheckoutWorkflow)
     .RunAsync(); // returns after SIGTERM/SIGINT, the token, or Stop()

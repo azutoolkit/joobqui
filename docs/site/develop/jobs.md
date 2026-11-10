@@ -5,8 +5,9 @@ all of them. A returned value completes the job; an exception fails it.
 
 ## Define a job
 
-The handler receives the payload and a context: `ctx.app` is your application's container, `ctx.context` the request
-context the producer attached (see [Middleware and app context](./middleware.md)).
+The handler receives the payload and a context: `ctx.context` is the request context the producer attached. The worker
+runs inside your booted application, so the handler uses the application's own dependencies (see
+[Middleware and request context](./middleware.md)).
 
 <!--@include: ../snippets/job-define.md-->
 

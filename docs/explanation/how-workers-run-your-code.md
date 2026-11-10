@@ -48,6 +48,10 @@ sequenceDiagram
 
 A task is leased to one worker at a time. If the worker stops renewing the lease, the gateway puts the job back on its queue using one retry; with none left, it is dead-lettered with the error type `LeaseExpired`. A handler can therefore run more than once for one job: make it idempotent.
 
+### Your application, headless
+
+A worker is your application started in worker mode, the way Sidekiq runs a Rails app: boot the application as it boots for a web request (configuration, database pools, clients), then start the worker in a process of its own, without the web server. Handlers use the application's own singletons and dependency injection; the SDK hands them no application object. What it hands them is the job's request context (`ctx.context`: `tenant_id`, `request_id`, `traceparent`, ...), the counterpart of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7), so a handler looks up what differs per tenant there. Work it starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context on.
+
 ## Example
 
 A Python worker that enqueues one job and runs it, from `sdks/python` in the joobqui repository (registry packages are **Roadmap**):

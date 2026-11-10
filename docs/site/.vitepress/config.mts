@@ -11,7 +11,7 @@ const develop = [
   { text: 'Batch enqueue and batches', link: '/develop/batches' },
   { text: 'Dead letters', link: '/develop/dead-letters' },
   { text: 'Payload encryption', link: '/develop/encryption' },
-  { text: 'Middleware and app context', link: '/develop/middleware' },
+  { text: 'Middleware and request context', link: '/develop/middleware' },
   { text: 'Schedules', link: '/develop/schedules' },
   { text: 'Alerts', link: '/develop/alerts' },
   { text: 'Comparisons', link: '/develop/comparisons' },

@@ -4,6 +4,7 @@
 
 use joobq::{json, output, retry_policy, Compensation, Error, ExecutionContext, JobDef, JoobQClient, StepOptions, Value, Worker, Workflow};
 use std::env;
+use std::sync::LazyLock;
 
 pub struct LedgerApp {
     pub service_name: String,
@@ -25,37 +26,44 @@ impl LedgerApp {
     }
 }
 
-type Ctx = ExecutionContext<LedgerApp>;
+/// The application, built once when the process boots. The worker runs inside it, so handlers use it directly.
+static APP: LazyLock<LedgerApp> = LazyLock::new(|| LedgerApp {
+    service_name: "ledger-settlement-service".to_string(),
+    ledger_book: "acme-general-ledger-v2".to_string(),
+    settlement_currency: "USD".to_string(),
+});
+
+type Ctx = ExecutionContext;
 
 fn tenant(ctx: &Ctx) -> String {
     ctx.context.get("tenant_id").and_then(|v| v.as_str()).unwrap_or("acme-treasury").to_string()
 }
 
-pub fn build_ledger_job() -> JobDef<LedgerApp> {
+pub fn build_ledger_job() -> JobDef {
     JobDef::new("SettleJournalEntryJob", "ledger-rust", |payload: Value, ctx: &Ctx| {
         if payload["simulate_error"] == true {
             return Err(Error::non_retryable(format!("ledger out of balance for order {}", payload["order_id"])));
         }
         let amount = payload["amount_cents"].as_i64().unwrap_or(125_000);
-        ctx.app.post_journal_entry(&format!("settlement:{}", tenant(ctx)), amount)
+        APP.post_journal_entry(&format!("settlement:{}", tenant(ctx)), amount)
     })
     .retries(3)
     .encrypted_fields(vec!["iban".to_string()])
 }
 
-pub fn build_treasury_workflow() -> Workflow<LedgerApp> {
+pub fn build_treasury_workflow() -> Workflow {
     Workflow::new("TreasuryReconciliationWorkflow")
         .task_queue("ledger-rust")
         .step_with(
             "lock-escrow-account",
-            |_inp: Value, ctx: &Ctx| ctx.app.post_journal_entry(&format!("escrow:{}", tenant(ctx)), 125_000),
+            |_inp: Value, ctx: &Ctx| APP.post_journal_entry(&format!("escrow:{}", tenant(ctx)), 125_000),
             StepOptions {
                 retry: Some(retry_policy(3, 500, 2.0, 10_000)),
-                compensate: Some(Compensation::new(|_inp: Value, ctx: &Ctx| ctx.app.reverse_journal_entry("escrow"), Some(output("lock-escrow-account", None)))),
+                compensate: Some(Compensation::new(|_inp: Value, _ctx: &Ctx| APP.reverse_journal_entry("escrow"), Some(output("lock-escrow-account", None)))),
                 ..Default::default()
             },
         )
-        .step("credit-merchant-payout", |_inp: Value, ctx: &Ctx| ctx.app.post_journal_entry(&format!("payout:{}", tenant(ctx)), 125_000))
+        .step("credit-merchant-payout", |_inp: Value, ctx: &Ctx| APP.post_journal_entry(&format!("payout:{}", tenant(ctx)), 125_000))
 }
 
 fn main() {
@@ -66,13 +74,8 @@ fn main() {
     let mut client = JoobQClient::new(gateway_url, token);
     client.service_name = Some("ledger-settlement-service".to_string());
     client.team = Some(env::var("JOOBQ_TEAM").unwrap_or_else(|_| "payments-fintech".to_string()));
-    let app = LedgerApp {
-        service_name: "ledger-settlement-service".to_string(),
-        ledger_book: "acme-general-ledger-v2".to_string(),
-        settlement_currency: "USD".to_string(),
-    };
-    println!("[rust] {} ({}) polling ledger-rust", app.service_name, worker_id);
-    let worker = Worker::new(client, worker_id, vec!["ledger-rust".to_string()], app)
+    println!("[rust] {} ({}) polling ledger-rust", APP.service_name, worker_id);
+    let worker = Worker::new(client, worker_id, vec!["ledger-rust".to_string()])
         .register_job(build_ledger_job())
         .register_workflow(build_treasury_workflow());
     if let Err(e) = worker.run() {

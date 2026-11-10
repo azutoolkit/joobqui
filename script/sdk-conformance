@@ -52,7 +52,6 @@ CONCURRENT = SCENARIOS[:-7]
 def PREFETCH(c: int) -> int: return max(1, c // 2)
 def ACK_BUFFER(c: int) -> int: return 4 * c
 ACK_BATCH = 100
-APP_MARKER = "conformance-app"
 # Cells that fail for a reason outside this repository, named with that reason (examples/conformance/known-gaps.json).
 # They are reported as KNOWN, never as passes, and one that starts passing fails the run until it is removed from the file.
 with open(os.path.join(ROOT, "examples", "conformance", "known-gaps.json")) as _f:
@@ -365,7 +364,6 @@ class Suite:
         self.enqueue("conf.context", {"probe": probe, "x": 21}, context={"tenant_id": "tenant-" + self.nonce, "request_id": probe})
         job = self.result("context", probe)
         p = job["payload"]
-        check(p.get("app_marker") == APP_MARKER, f"ctx.app did not reach the handler: {p.get('app_marker')!r}")
         check(p.get("x") == 21, f"payload did not reach the handler: {p.get('x')!r}")
         if not self.native:
             check(p.get("tenant") == "tenant-" + self.nonce, f"ctx.context did not reach the handler: {p.get('tenant')!r}")
@@ -541,6 +539,13 @@ class Suite:
         r = self.result("mw", probe)["payload"]
         check(r.get("trace") == ["m1", "m2", "handler"], f"middleware order: trace {r.get('trace')!r}, expected m1, m2, handler")
         check(r.get("output") == {"wrapped": {"x": 1}}, f"the outer middleware saw {r.get('output')!r}, expected the inner one's wrap")
+        if self.lang == "php":
+            # PHP forks a pool when ext-pcntl and ext-posix are loaded (CI loads both); each pool process must have run
+            # onProcessStart before it took the task. Without them there is no pool and the hook is never called.
+            started = self.result("process_start", probe)["payload"]
+            if started.get("pooled"):
+                check(started.get("process_started") is True,
+                      "onProcessStart did not run in the pool process that ran the task")
         skip = probe + "-skip"
         self.enqueue("conf.mw_skip", {"probe": skip})
         r = self.result("mw", skip)["payload"]
@@ -604,7 +609,6 @@ class Suite:
         check(a is not None and b is not None, "steps a and b are not recorded")
         check(a["status"] == "completed" and b["status"] == "completed", "steps not completed")
         check((a.get("output") or {}).get("doubled") == 42, f"step a output: {a.get('output')!r}")
-        check((a.get("output") or {}).get("marker") == APP_MARKER, "ctx.app did not reach the activity")
         if not self.native:
             check((a.get("output") or {}).get("tenant") == "tenant-" + self.nonce, "ctx.context did not reach the activity")
         check((b.get("output") or {}).get("plus_one") == 43, f"step b did not get a's output by reference: {b.get('output')!r}")
@@ -1200,7 +1204,7 @@ def main() -> int:
             print(f"{name} is required with --no-boot", file=sys.stderr)
             return 2
     env.update({"JOOBQ_GATEWAY_URL": env["GATEWAY_URL"], "JOOBQ_SDK_TOKEN": env["JOOBQUI_SDK_TOKEN"],
-                "CONF_APP_MARKER": APP_MARKER, "CONF_LEASE_TTL_MS": str(LEASE_TTL_MS)})
+                "CONF_LEASE_TTL_MS": str(LEASE_TTL_MS)})
 
     api = Api(env["GATEWAY_URL"], env["CONFORMANCE_ADMIN_TOKEN"], env["JOOBQUI_SDK_TOKEN"])
     results: Dict[str, Dict[str, Any]] = {}

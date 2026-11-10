@@ -685,12 +685,11 @@ class LeasedTask:
 
 
 class ExecutionContext:
-    """Carries the client application's runtime dependencies (`app`), propagated request `context`, heartbeating, and
-    downstream context-forwarding helpers."""
+    """Carries the propagated request `context`, heartbeating, and downstream context-forwarding helpers. Handlers
+    reach the application's own dependencies directly: the worker runs inside the booted application."""
 
-    def __init__(self, app: Any, task: LeasedTask, worker_id: str, client: "JoobQClient", lease_ttl_ms: int = 30000,
+    def __init__(self, task: LeasedTask, worker_id: str, client: "JoobQClient", lease_ttl_ms: int = 30000,
                  transport: Optional["_Transport"] = None) -> None:
-        self.app = app
         self.task = task
         self.worker_id = worker_id
         self.client = client
@@ -1443,8 +1442,8 @@ class _Transport:
 
 
 class JoobQWorker:
-    """In-app worker: runs up to `concurrency` jobs and workflow steps at once with the app's context (`app_context`, or
-    `scope_factory(task)` per task), and drains on SIGTERM/SIGINT. Its gateway calls (poll, outcomes, heartbeats) run
+    """In-app worker: runs up to `concurrency` jobs and workflow steps at once inside the booted application, and
+    drains on SIGTERM/SIGINT. Its gateway calls (poll, outcomes, heartbeats) run
     on threads of their own (`_Transport`), so a handler never waits for HTTP."""
 
     def __init__(
@@ -1453,8 +1452,6 @@ class JoobQWorker:
         worker_id: str,
         task_queues: Optional[List[str]] = None,
         *,
-        app_context: Any = None,
-        scope_factory: Optional[Callable[[LeasedTask], Any]] = None,
         concurrency: int = 4,
         service_name: Optional[str] = None,
         team: Optional[str] = None,
@@ -1468,8 +1465,6 @@ class JoobQWorker:
         self.client = client
         self.worker_id = worker_id
         self.task_queues = list(task_queues or [])
-        self.app_context = app_context
-        self.scope_factory = scope_factory
         self.concurrency = max(1, concurrency)
         self.service_name = service_name
         self.team = team
@@ -1520,13 +1515,12 @@ class JoobQWorker:
         if not handler:
             self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r}"), False)})
             return {"status": "failed"}
-        # Everything that can raise for this task is inside the try, the scope factory included: a task with no
-        # outcome keeps its lease renewed for ever. BaseException, so that a handler calling sys.exit() (or raising
-        # anything else that is not an Exception) fails its task instead of ending the handler thread without a word.
+        # Everything that can raise for this task is inside the try: a task with no outcome keeps its lease renewed for
+        # ever. BaseException, so that a handler calling sys.exit() (or raising anything else that is not an Exception)
+        # fails its task instead of ending the handler thread without a word.
         try:
-            app = self.scope_factory(task) if self.scope_factory else self.app_context
             transport = self._transport if self._transport.running else None
-            ctx = ExecutionContext(app, task, self.worker_id, self.client, self.lease_ttl_ms, transport)
+            ctx = ExecutionContext(task, self.worker_id, self.client, self.lease_ttl_ms, transport)
 
             def invoke(idx: int) -> Any:
                 if idx < len(self._middlewares):

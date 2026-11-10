@@ -81,9 +81,12 @@ sequenceDiagram
 - **Shutdown**: SIGTERM or SIGINT (or `stop()`) stops polling, runs what it holds, sends the outcomes and deregisters,
   within 30 s by default.
 
-Python, Ruby and Rust use threads, Go goroutines, Java threads, .NET tasks, TypeScript async loops. **PHP** forks: with
-ext-pcntl the worker is a parent that makes the gateway calls and a pool of `concurrency` processes that run one task at a
-time (open connections lazily or in `appFactory`, since each process has its own copy of the app); without ext-pcntl it
-runs one task at a time.
+Python, Ruby and Rust use threads, Go goroutines, Java threads, .NET tasks, TypeScript async loops. **PHP** forks:
+whenever ext-pcntl and ext-posix are loaded (whatever `concurrency` is) the worker is a parent that makes the gateway
+calls and a pool of `concurrency` processes that run one task at a time. Each process is a copy of your booted
+application made at the fork, so open connections lazily or in `onProcessStart: fn () => ...`, which each process calls
+once before it takes tasks (like Resque's `after_fork`). A process whose hook throws logs the error and ends without a
+task; the next one starts after a growing pause, and after 5 in a row the worker stops with an exception. Without
+ext-pcntl or ext-posix it runs one task at a time in one process and does not call `onProcessStart`.
 
 Every SDK follows the same rules, and every language is tested against a real server.

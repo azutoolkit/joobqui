@@ -778,7 +778,6 @@ final class ExecutionContext
      *   more often than this)
      */
     public function __construct(
-        public readonly mixed $app,
         public readonly array $task,
         public readonly string $workerId,
         public readonly JoobQClient $client,
@@ -1414,17 +1413,23 @@ final class GatewayCalls
 /**
  * In-app worker. `run()` registers the worker and its workflows' blueprints, then runs tasks.
  *
- * With ext-pcntl it is a parent and a pool of `concurrency` worker processes that run the tasks, one at a time each. The
+ * With ext-pcntl and ext-posix it is a parent and a pool of `concurrency` worker processes (even when `concurrency` is
+ * 1) that run the tasks, one at a time each. The
  * parent makes every gateway call, so a pool process never waits for HTTP: it long-polls into a small buffer (free
  * processes plus `prefetch`), hands each task to a free process over a pipe, sends the outcomes they hand back in
  * batches (`POST /sdk/tasks/ack`, after at most `ackLingerMs`, retried while the gateway is unavailable; a task stays
  * leased until its outcome is acknowledged; when `ackBuffer` outcomes wait, no new task is handed out), renews every
  * lease in one call (`POST /sdk/tasks/heartbeat`) and re-registers every 10 s, all at once with curl_multi. It replaces a
  * process that died and, on SIGTERM/SIGINT (or `stop()`), stops polling, lets the processes finish what they hold
- * (`drainTimeoutMs`), sends the outcomes and deregisters. Processes share nothing: each has its own copy of the app (from
- * `appFactory` when given, called in every process, else a copy of `$app` made at the fork). State one task changes is
- * not seen by another, and a connection opened before the fork is shared by every process: open connections lazily, or
- * in `appFactory`. Without ext-pcntl it runs one task at a time and makes its calls itself (said once in the log).
+ * (`drainTimeoutMs`), sends the outcomes and deregisters. Processes share nothing: each is a copy of the booted
+ * application made at the fork, so state one task changes is not seen by another, and a connection opened before the
+ * fork is shared by every process. Open connections lazily, or in `onProcessStart`, which each pool process calls once
+ * before it takes tasks (its return value is ignored), like Resque's `after_fork`. When the hook throws, that process
+ * logs `joobq: onProcessStart failed: <message>` and ends (SIGKILL, none of the parent's destructors or shutdown
+ * functions run in it) without taking a task; the parent starts the next one after a pause that doubles from 0.25 s to
+ * 5 s, and after 5 such processes in a row `run()` deregisters and throws a \RuntimeException. Without ext-pcntl or
+ * ext-posix it runs one task at a time in this process, makes its calls itself (said once in the log when
+ * `concurrency` > 1) and never calls `onProcessStart`.
  */
 final class JoobQWorker
 {
@@ -1434,8 +1439,9 @@ final class JoobQWorker
     /** @var array<string, WorkflowBlueprint> */
     private array $workflows = [];
     private array $blueprintsSent = [];
+    /** Pool processes in a row that may end before they are ready (see `runPool`) before the worker stops. */
+    private const MAX_FAILED_STARTS = 5;
     private bool $stopping = false;
-    private mixed $app;
     private readonly int $prefetch;
     private readonly int $ackBuffer;
 
@@ -1443,19 +1449,17 @@ final class JoobQWorker
         private readonly JoobQClient $client,
         private readonly string $workerId,
         array $taskQueues = [],
-        mixed $appContext = null,
         private readonly int $leaseTtlMs = 30000,
         private readonly ?string $serviceName = null,
         private readonly int $pollTimeoutMs = 5000,
         private readonly int $concurrency = 1,
-        private readonly ?\Closure $appFactory = null,
+        private readonly ?\Closure $onProcessStart = null,
         private readonly int $drainTimeoutMs = 30000,
         ?int $prefetch = null,
         ?int $ackBuffer = null,
         private readonly int $ackLingerMs = 5
     ) {
         $this->taskQueues = array_values($taskQueues);
-        $this->app = $appContext;
         $this->prefetch = max(0, $prefetch ?? max(1, intdiv(max(1, $concurrency), 2)));
         $this->ackBuffer = max(1, $ackBuffer ?? 4 * max(1, $concurrency));
         // One hung call must not outlast the leases: a poll waits `pollTimeoutMs` at the gateway, and a sixth of a
@@ -1517,7 +1521,7 @@ final class JoobQWorker
             $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name}"), false);
             return [['status' => 'failed'], $item];
         }
-        $ctx = new ExecutionContext($this->app, $task, $this->workerId, $this->client, $this->leaseTtlMs);
+        $ctx = new ExecutionContext($task, $this->workerId, $this->client, $this->leaseTtlMs);
         $handler = $this->handlers[$name];
         $runner = fn () => $handler($task['payload'] ?? null, $ctx);
         foreach (array_reverse($this->middlewares) as $mw) {
@@ -1589,7 +1593,10 @@ final class JoobQWorker
         }
     }
 
-    /** Runs until SIGTERM/SIGINT or `stop()`, then deregisters. */
+    /**
+     * Runs until SIGTERM/SIGINT or `stop()`, then deregisters. Throws a \RuntimeException (after deregistering) when
+     * the pool cannot keep its processes up: 5 in a row ended before they could take a task (onProcessStart threw).
+     */
     public function run(): void
     {
         if (function_exists('pcntl_async_signals')) {
@@ -1607,17 +1614,20 @@ final class JoobQWorker
                 $backoff = min($backoff * 2, 5000);
             }
         }
-        if ($this->pooled()) {
-            $this->runPool();
-        } else {
-            if ($this->concurrency > 1) {
-                error_log('joobq: ext-pcntl or ext-posix is not loaded; the worker runs one task at a time');
-            }
-            $this->pollLoop();
-        }
         try {
-            $this->client->deregisterWorker($this->workerId);
-        } catch (\Throwable) {
+            if ($this->pooled()) {
+                $this->runPool();
+            } else {
+                if ($this->concurrency > 1) {
+                    error_log('joobq: ext-pcntl or ext-posix is not loaded; the worker runs one task at a time');
+                }
+                $this->pollLoop();
+            }
+        } finally {
+            try {
+                $this->client->deregisterWorker($this->workerId);
+            } catch (\Throwable) {
+            }
         }
     }
 
@@ -1662,18 +1672,30 @@ final class JoobQWorker
             return null;
         }
         stream_set_blocking($pair[0], false);
-        return ['pid' => $pid, 'pipe' => $pair[0], 'buffer' => '', 'task' => null];
+        return ['pid' => $pid, 'pipe' => $pair[0], 'buffer' => '', 'task' => null, 'ready' => false];
     }
 
-    /** A pool process: reads a task, runs it, hands the outcome back; until its pipe closes. */
+    /**
+     * A pool process: calls `onProcessStart`, says it is ready, then reads a task, runs it and hands the outcome back,
+     * until its pipe closes. It never returns into the parent's code: it ends itself with SIGKILL, also when the hook
+     * throws (logged), so the parent's destructors and shutdown functions never run in it.
+     */
     private function runChild(mixed $pipe): never
     {
         pcntl_signal(SIGTERM, SIG_IGN); // the parent drains: it closes the pipe once the work is done
         pcntl_signal(SIGINT, SIG_IGN);
-        if ($this->appFactory !== null) {
-            $this->app = ($this->appFactory)();
-        }
         try {
+            if ($this->onProcessStart !== null) {
+                try {
+                    ($this->onProcessStart)();
+                } catch (\Throwable $e) {
+                    error_log("joobq: onProcessStart failed: {$e->getMessage()}");
+                    posix_kill(getmypid(), SIGKILL);
+                }
+            }
+            if (!self::send($pipe, ['ready' => true])) {
+                posix_kill(getmypid(), SIGKILL);
+            }
             while (($line = fgets($pipe)) !== false) {
                 $message = json_decode($line, true);
                 if (!is_array($message) || !isset($message['task'])) {
@@ -1710,9 +1732,39 @@ final class JoobQWorker
         $lastRegister = microtime(true);
         $capacity = $this->concurrency + $this->prefetch;
         $deadline = null;
+        // Respawn guard: a process that ends before it says it is ready (onProcessStart threw, or it crashed) is
+        // replaced after a pause that doubles from 0.25 s to 5 s, one at a time; MAX_FAILED_STARTS in a row stop the worker.
+        $failedStarts = 0;
+        $everReady = false;
+        $spawnDelay = 0.25;
+        $spawnAt = 0.0;
+        $fatal = null;
 
         $release = function (string $token) use (&$leased): void {
             unset($leased[$token]);
+        };
+        $reap = function (int $pid) use (&$children, &$failedStarts, &$everReady, &$spawnDelay, &$spawnAt, $release): void {
+            $child = $children[$pid];
+            unset($children[$pid]); // replaced on a later turn
+            if ($child['task'] !== null) {
+                $release((string)$child['task']['lease_token']); // what it held is left to its lease
+            }
+            if (!$child['ready']) { // it may have said so just before it died
+                $child['ready'] = str_contains($child['buffer'] . @stream_get_contents($child['pipe']), '"ready":true');
+            }
+            fclose($child['pipe']);
+            if ($child['ready']) {
+                $everReady = true;
+                $failedStarts = 0;
+                $spawnDelay = 0.25;
+                return;
+            }
+            if ($this->stopping) {
+                return;
+            }
+            $failedStarts++;
+            $spawnAt = microtime(true) + $spawnDelay;
+            $spawnDelay = min($spawnDelay * 2, 5.0);
         };
 
         while (true) {
@@ -1720,8 +1772,26 @@ final class JoobQWorker
             if ($this->stopping && $deadline === null) {
                 $deadline = $now + $this->drainTimeoutMs / 1000;
             }
-            if (!$this->stopping) {
+            if (!$this->stopping && $failedStarts >= self::MAX_FAILED_STARTS) {
+                $fatal = "{$failedStarts} pool processes in a row ended before they could take a task"
+                    . ' (did onProcessStart fail? see the log); the worker stops';
+                error_log("joobq: {$fatal}");
+                $this->stopping = true;
+                $deadline = $now + $this->drainTimeoutMs / 1000;
+            }
+            if ($fatal !== null && $ready !== []) { // also what a poll still running brings in
+                foreach ($ready as $task) {
+                    $release((string)$task['lease_token']); // not run here: left to its lease
+                }
+                $ready = [];
+            }
+            if (!$this->stopping && $now >= $spawnAt) {
                 while (count($children) < $this->concurrency) {
+                    // Until a process has started cleanly (and after one did not), start them one at a time.
+                    $starting = count(array_filter($children, fn ($c) => !$c['ready']));
+                    if (($failedStarts > 0 || !$everReady) && $starting > 0) {
+                        break;
+                    }
                     $child = $this->spawnChild();
                     if ($child === null) {
                         break;
@@ -1736,7 +1806,7 @@ final class JoobQWorker
                 if ($ready === [] || count($acks) >= $this->ackBuffer) {
                     break;
                 }
-                if ($child['task'] !== null) {
+                if ($child['task'] !== null || !$child['ready']) {
                     continue;
                 }
                 $task = array_shift($ready);
@@ -1860,13 +1930,9 @@ final class JoobQWorker
                             }
                             $chunk = fread($pipe, 65536);
                             if ($chunk === '' || $chunk === false) {
-                                if (feof($pipe)) { // died: what it held is left to its lease
-                                    if ($child['task'] !== null) {
-                                        $release((string)$child['task']['lease_token']);
-                                    }
-                                    fclose($pipe);
+                                if (feof($pipe)) { // died
+                                    $reap($pid);
                                     pcntl_waitpid($pid, $status, WNOHANG);
-                                    unset($children[$pid]);
                                 }
                                 break;
                             }
@@ -1875,6 +1941,11 @@ final class JoobQWorker
                                 $line = substr($children[$pid]['buffer'], 0, $nl);
                                 $children[$pid]['buffer'] = substr($children[$pid]['buffer'], $nl + 1);
                                 $message = json_decode($line, true);
+                                if (!empty($message['ready'])) {
+                                    $children[$pid]['ready'] = $everReady = true;
+                                    $failedStarts = 0;
+                                    $spawnDelay = 0.25;
+                                }
                                 if (isset($message['outcome'])) {
                                     $acks[] = $message['outcome'];
                                     $ackSince ??= microtime(true);
@@ -1891,11 +1962,7 @@ final class JoobQWorker
             }
             while (($pid = pcntl_waitpid(-1, $status, WNOHANG)) > 0) {
                 if (isset($children[$pid])) {
-                    if ($children[$pid]['task'] !== null) {
-                        $release((string)$children[$pid]['task']['lease_token']);
-                    }
-                    fclose($children[$pid]['pipe']);
-                    unset($children[$pid]); // replaced on the next turn
+                    $reap($pid);
                 }
             }
         }
@@ -1903,6 +1970,9 @@ final class JoobQWorker
             fclose($child['pipe']); // it reads end of file and exits
             posix_kill($pid, SIGKILL); // one still running a task gives it up: left to its lease
             pcntl_waitpid($pid, $status);
+        }
+        if ($fatal !== null) {
+            throw new \RuntimeException("joobq: {$fatal}");
         }
     }
 

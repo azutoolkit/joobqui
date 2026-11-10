@@ -25,6 +25,9 @@ public final class App {
         }
     }
 
+    /** The application, built once when the process boots. The worker runs inside it, so handlers use it directly. */
+    static final KycComplianceApp APP = new KycComplianceApp();
+
     @SuppressWarnings("unchecked")
     static String field(Object payload, String key, String fallback) {
         Object v = payload instanceof Map<?, ?> m ? ((Map<String, Object>) m).get(key) : null;
@@ -32,19 +35,19 @@ public final class App {
     }
 
     // 1. Declarative Job Definition (mirrors JoobQ::Job)
-    public static final JobDefinition<KycComplianceApp> SANCTIONS_SCREENING_JOB = JobDefinition.<KycComplianceApp>of(
+    public static final JobDefinition SANCTIONS_SCREENING_JOB = JobDefinition.of(
         "SanctionsScreeningJob", "compliance-java", 3,
-        (payload, ctx) -> ctx.app().screenEntity(
+        (payload, ctx) -> APP.screenEntity(
             "true".equals(field(payload, "simulate_error", "false")) ? "SANCTIONED-ENTITY" : field(payload, "merchant_id", "merch_8841"),
             field(payload, "jurisdiction", "GB"))
     ).encryptedFields("tax_id");
 
     // 2. Declarative Workflow Definition (mirrors JoobQPro::Workflows::DSL)
-    public static final WorkflowBlueprint<KycComplianceApp> MERCHANT_KYC_WORKFLOW = DSL.<KycComplianceApp>workflow("MerchantKycVerificationWorkflow")
+    public static final WorkflowBlueprint MERCHANT_KYC_WORKFLOW = DSL.workflow("MerchantKycVerificationWorkflow")
         .taskQueue("compliance-java")
         .step("ofac-sanctions-check",
-            (inp, ctx) -> ctx.app().screenEntity(field(inp, "merchant_id", "merch_8841"), "GB"),
-            StepOptions.<KycComplianceApp>input(DSL.input())
+            (inp, ctx) -> APP.screenEntity(field(inp, "merchant_id", "merch_8841"), "GB"),
+            StepOptions.input(DSL.input())
                 .retry(DSL.retryPolicy(3, 500, 2.0, 10_000))
                 .compensate(DSL.compensation((prev, ctx) -> Map.of("revoked", true), DSL.output("ofac-sanctions-check"))))
         .step("issue-kyc-certificate", (inp, ctx) -> Map.of("certificate", "KYC-VERIFIED-2026"));
@@ -54,11 +57,10 @@ public final class App {
         String token = System.getenv().getOrDefault("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token");
         String workerId = System.getenv().getOrDefault("JOOBQ_WORKER_ID", "java-kyc-compliance-01");
 
-        KycComplianceApp app = new KycComplianceApp();
-        JoobQClient client = new JoobQClient(gatewayUrl, token, () -> Map.of("origin_service", app.serviceName, "watchlist", app.watchlistVersion));
-        client.serviceName = app.serviceName;
-        System.out.printf("[java] Started %s worker=%s%n", app.serviceName, workerId);
-        new JoobQWorker<>(client, workerId, List.of("compliance-java"), app)
+        JoobQClient client = new JoobQClient(gatewayUrl, token, () -> Map.of("origin_service", APP.serviceName, "watchlist", APP.watchlistVersion));
+        client.serviceName = APP.serviceName;
+        System.out.printf("[java] Started %s worker=%s%n", APP.serviceName, workerId);
+        new JoobQWorker(client, workerId, List.of("compliance-java"))
             .register(SANCTIONS_SCREENING_JOB)
             .register(MERCHANT_KYC_WORKFLOW)
             .run();

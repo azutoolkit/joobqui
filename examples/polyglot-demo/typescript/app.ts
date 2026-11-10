@@ -19,7 +19,7 @@ import {
   workflow,
 } from '../../../sdks/typescript/src/index.ts'
 
-interface CheckoutAppContainer {
+interface CheckoutServices {
   serviceName: string
   region: string
   stripeMerchantAccount: string
@@ -36,7 +36,9 @@ class InventoryOutOfStockError extends NonRetryableError {
   }
 }
 
-const appContainer: CheckoutAppContainer = {
+// The application's own services, built once at boot. The worker runs inside this booted process, so handlers use
+// them directly; what differs per tenant comes from `ctx.context.tenant_id`.
+const checkout: CheckoutServices = {
   serviceName: 'checkout-orchestrator-service',
   region: process.env.APP_REGION ?? 'us-east-1',
   stripeMerchantAccount: 'acct_acme_global_01',
@@ -68,21 +70,21 @@ const appContainer: CheckoutAppContainer = {
 }
 
 // 1. Declarative Job Definition (mirrors `JoobQ::Job`)
-export const CapturePaymentJob = defineJob<CheckoutAppContainer>({
+export const CapturePaymentJob = defineJob({
   name: 'CapturePaymentJob',
   queue: 'orders-typescript',
   retries: 3,
   encryptedFields: ['card_token'],
-  async perform(payload: Record<string, any>, ctx: ExecutionContext<CheckoutAppContainer>) {
+  async perform(payload: Record<string, any>, ctx: ExecutionContext) {
     const orderId = String(payload?.order_id ?? `ord_${Date.now()}`)
     const amountCents = Number(payload?.amount_cents ?? 12900)
     const tenantId = String(ctx.context.tenant_id ?? 'acme-retail')
 
     if (payload?.simulate_stock_error) {
-      await ctx.app.reserveStock('SKU-BACKORDER-FAIL', 1, tenantId)
+      await checkout.reserveStock('SKU-BACKORDER-FAIL', 1, tenantId)
     }
 
-    const payment = await ctx.app.capturePayment(orderId, amountCents)
+    const payment = await checkout.capturePayment(orderId, amountCents)
 
     await ctx.enqueueJob({
       queue: 'fulfillment-go',
@@ -105,7 +107,7 @@ export const CapturePaymentJob = defineJob<CheckoutAppContainer>({
 })
 
 // 2. Declarative Workflow Definition (mirrors `JoobQPro::Workflows::DSL`)
-export const OrderCheckoutWorkflow = workflow<CheckoutAppContainer>('OrderCheckoutWorkflow', {
+export const OrderCheckoutWorkflow = workflow('OrderCheckoutWorkflow', {
   version: 1,
   timeoutMs: 900_000,
   taskQueue: 'orders-typescript',
@@ -115,13 +117,13 @@ export const OrderCheckoutWorkflow = workflow<CheckoutAppContainer>('OrderChecko
     async (inp, ctx) => {
       const sku = String(inp?.sku ?? 'SKU-PRO-CONSOLE')
       const tenantId = String(ctx.context.tenant_id ?? 'acme-retail')
-      return await ctx.app.reserveStock(sku, 1, tenantId)
+      return await checkout.reserveStock(sku, 1, tenantId)
     },
     {
       input: { order_id: input('order_id'), sku: input('sku') },
       retry: retryPolicy({ attempts: 3, initialMs: 500, backoff: 2.0 }),
       compensate: compensation(
-        async (inp, ctx) => await ctx.app.releaseStock(String(inp?.reservationId ?? 'rsv_rollback')),
+        async (inp, ctx) => await checkout.releaseStock(String(inp?.reservationId ?? 'rsv_rollback')),
         { input: output('reserve-inventory') },
       ),
     },
@@ -131,7 +133,7 @@ export const OrderCheckoutWorkflow = workflow<CheckoutAppContainer>('OrderChecko
     async (inp, ctx) => {
       const orderId = String(inp?.order_id ?? `ord_${Date.now()}`)
       const amountCents = Number(inp?.amount_cents ?? 24900)
-      return await ctx.app.capturePayment(orderId, amountCents)
+      return await checkout.capturePayment(orderId, amountCents)
     },
     {
       input: { order_id: input('order_id'), amount_cents: input('amount_cents') },
@@ -167,16 +169,15 @@ const workerId = process.env.JOOBQ_WORKER_ID ?? `ts-checkout-api-${process.pid}`
 
 const client = new JoobQClient(gatewayUrl, sdkToken, {
   contextProvider: () => ({
-    origin_service: appContainer.serviceName,
-    region: appContainer.region,
+    origin_service: checkout.serviceName,
+    region: checkout.region,
   }),
 })
 
-const worker = new JoobQWorker<CheckoutAppContainer>(client, {
+const worker = new JoobQWorker(client, {
   workerId,
-  appContext: appContainer,
   concurrency: 6,
-  serviceName: appContainer.serviceName,
+  serviceName: checkout.serviceName,
   team: process.env.JOOBQ_TEAM ?? 'commerce-checkout',
 })
 
@@ -187,14 +188,6 @@ worker.use(async (ctx, next) => {
 
 worker.registerJob(CapturePaymentJob).registerWorkflow(OrderCheckoutWorkflow)
 
-process.on('SIGINT', async () => {
-  await worker.stop().catch(() => {})
-  process.exit(0)
-})
-process.on('SIGTERM', async () => {
-  await worker.stop().catch(() => {})
-  process.exit(0)
-})
-
-console.log(`[typescript] Starting ${appContainer.serviceName} worker=${workerId} queues=orders-typescript`)
+// start() drains on SIGTERM/SIGINT itself (handleSignals defaults to true).
+console.log(`[typescript] Starting ${checkout.serviceName} worker=${workerId} queues=orders-typescript`)
 await worker.start(350)

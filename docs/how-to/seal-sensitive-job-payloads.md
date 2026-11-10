@@ -74,6 +74,8 @@ end
 ```python
 from joobq import ExecutionContext, Job
 
+from app.mail import mailer  # your application's own mailer, built at boot
+
 
 class SealedEmailJob(Job):
     queue = "sealed_email"
@@ -85,7 +87,7 @@ class SealedEmailJob(Job):
     def perform(payload, ctx: ExecutionContext):
         # The gateway opened `email` and `note` again before handing the task to this worker
         if payload.get("template", "welcome") == "welcome":
-            ctx.app.mailer.send_welcome_email(payload["email"])
+            mailer.send_welcome_email(payload["email"])
 
 
 # Enqueue: SealedEmailJob.enqueue(client, {"email": "alex@acme.io", "note": "VIP", "template": "welcome"})
@@ -97,10 +99,7 @@ class SealedEmailJob(Job):
 {% code title="src/jobs/sealedEmailJob.ts" lineNumbers="true" %}
 ```typescript
 import { defineJob } from '../../vendor/joobq-sdk/typescript/index.ts'
-
-interface App {
-  mailer: { sendWelcomeEmail(email: string): Promise<void> }
-}
+import { mailer } from '../mail.ts' // your application's own mailer, built at boot
 
 interface SealedEmail {
   email: string
@@ -108,7 +107,7 @@ interface SealedEmail {
   template?: string
 }
 
-export const SealedEmailJob = defineJob<App, SealedEmail>({
+export const SealedEmailJob = defineJob<SealedEmail>({
   name: 'SealedEmailJob',
   queue: 'sealed_email',
   retries: 3,
@@ -116,7 +115,7 @@ export const SealedEmailJob = defineJob<App, SealedEmail>({
   encryptedFields: ['email', 'note'],
   async perform(payload, ctx) {
     // The gateway opened `email` and `note` again before handing the task to this worker
-    if ((payload.template ?? 'welcome') === 'welcome') await ctx.app.mailer.sendWelcomeEmail(payload.email)
+    if ((payload.template ?? 'welcome') === 'welcome') await mailer.sendWelcomeEmail(payload.email)
   },
 })
 
@@ -139,8 +138,9 @@ class SealedEmailJob
   encrypted_fields "email", "note"
 
   def self.perform(payload, ctx)
-    # The gateway opened "email" and "note" again before handing the task to this worker
-    ctx.app.mailer.send_welcome_email(payload["email"]) if payload.fetch("template", "welcome") == "welcome"
+    # The gateway opened "email" and "note" again before handing the task to this worker; AppMailer is your
+    # application's own mailer
+    AppMailer.send_welcome_email(payload["email"]) if payload.fetch("template", "welcome") == "welcome"
   end
 end
 
@@ -160,18 +160,19 @@ import (
 	joobq "github.com/azutoolkit/joobq-sdk-go"
 )
 
-// Mailer sends the mail; App holds what your handlers need.
+// Mailer sends the mail; mailer is your application's own, built once when the process boots.
 type Mailer interface{ SendWelcomeEmail(email string) error }
-type App struct{ Mailer Mailer }
 
-var SealedEmailJob = joobq.DefineJob[*App]("SealedEmailJob", joobq.JobOptions{
+var mailer Mailer = newSMTPMailer()
+
+var SealedEmailJob = joobq.DefineJob("SealedEmailJob", joobq.JobOptions{
 	Queue:           "sealed_email",
 	Retries:         3,
 	EncryptedFields: []string{"email", "note"},
-}, func(payload map[string]any, ec *joobq.ExecutionContext[*App]) (any, error) {
+}, func(payload map[string]any, ec *joobq.ExecutionContext) (any, error) {
 	// The gateway opened "email" and "note" again before handing the task to this worker
 	email, _ := payload["email"].(string)
-	return nil, ec.App.Mailer.SendWelcomeEmail(email)
+	return nil, mailer.SendWelcomeEmail(email)
 })
 
 // EnqueueJobInput does not read the job definition: pass EncryptFields with every enqueue.
@@ -229,6 +230,7 @@ declare(strict_types=1);
 
 namespace Acme\Jobs;
 
+use Acme\Mail\Mailer; // your application's own mailer
 use JoobQ\ExecutionContext;
 use JoobQ\Job;
 
@@ -243,7 +245,7 @@ final class SealedEmailJob extends Job
     {
         // The gateway opened 'email' and 'note' again before handing the task to this worker
         if (($payload['template'] ?? 'welcome') === 'welcome') {
-            $ctx->app->mailer->sendWelcomeEmail($payload['email']);
+            Mailer::instance()->sendWelcomeEmail($payload['email']);
         }
         return null;
     }

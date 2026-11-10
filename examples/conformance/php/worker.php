@@ -18,30 +18,27 @@ define('QUEUE', getenv('CONF_QUEUE'));
 define('WF_QUEUE', getenv('CONF_WF_QUEUE'));
 define('RESULTS', getenv('CONF_RESULTS_QUEUE'));
 
-/** The application's container: what every handler must receive. */
-final class App
+/** worker_middleware: task id -> what ran, in order. Static state, as an application keeps its own. */
+final class Traces
 {
-    public string $marker;
-    private array $calls = [];
-    /** @var array<string, list<string>> worker_middleware: task id -> what ran, in order */
-    public array $traces = [];
+    /** @var array<string, list<string>> */
+    public static array $all = [];
 
-    public function __construct()
-    {
-        $this->marker = (string)getenv('CONF_APP_MARKER');
-    }
-
-    public function count(string $key): int
-    {
-        $this->calls[$key] = ($this->calls[$key] ?? 0) + 1;
-        return $this->calls[$key];
-    }
+    /** The pid of the pool process that ran onProcessStart (null in the parent, which never calls it). */
+    public static ?int $startedIn = null;
 
     /** Appends a mark to a task's trace (one PHP process runs a task's whole chain, so no lock is needed). */
-    public function trace(string $taskId, string $mark): array
+    public static function add(string $taskId, string $mark): array
     {
-        $this->traces[$taskId][] = $mark;
-        return $this->traces[$taskId];
+        self::$all[$taskId][] = $mark;
+        return self::$all[$taskId];
+    }
+
+    /** onProcessStart: a pool process starts with no traces of its own and records that it ran the hook. */
+    public static function started(): void
+    {
+        self::$all = [];
+        self::$startedIn = getmypid();
     }
 }
 
@@ -75,7 +72,7 @@ final class ContextJob extends ConfJob
     public static function jobName(): string { return 'conf.context'; }
     public static function perform(array $p, ExecutionContext $ctx): mixed
     {
-        return report($ctx, 'context', $p, ['app_marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null, 'x' => $p['x'] ?? null]);
+        return report($ctx, 'context', $p, ['tenant' => $ctx->context['tenant_id'] ?? null, 'x' => $p['x'] ?? null]);
     }
 }
 // #endregion job-define
@@ -358,7 +355,10 @@ final class MwJob extends ConfJob
     public static function jobName(): string { return 'conf.mw'; }
     public static function perform(array $p, ExecutionContext $ctx): mixed
     {
-        $ctx->app->trace((string)$ctx->task['id'], 'handler');
+        Traces::add((string)$ctx->task['id'], 'handler');
+        // onProcessStart ran in the process that runs this task (a pool forks with ext-pcntl and ext-posix).
+        $pooled = function_exists('pcntl_fork') && function_exists('posix_kill');
+        report($ctx, 'process_start', $p, ['pooled' => $pooled, 'process_started' => Traces::$startedIn === getmypid()]);
         return ['x' => 1];
     }
 }
@@ -383,9 +383,9 @@ function m1(ExecutionContext $ctx, callable $next): mixed
         return $next();
     }
     $id = (string)$ctx->task['id'];
-    $ctx->app->trace($id, 'm1');
+    Traces::add($id, 'm1');
     $out = $next();
-    report($ctx, 'mw', (array)($ctx->task['payload'] ?? []), ['trace' => $ctx->app->traces[$id], 'output' => (object)$out]);
+    report($ctx, 'mw', (array)($ctx->task['payload'] ?? []), ['trace' => Traces::$all[$id], 'output' => (object)$out]);
     return $out;
 }
 
@@ -395,7 +395,7 @@ function m2(ExecutionContext $ctx, callable $next): mixed
     if (!in_array($ctx->task['name'] ?? '', MW_TASKS, true)) {
         return $next();
     }
-    $ctx->app->trace((string)$ctx->task['id'], 'm2');
+    Traces::add((string)$ctx->task['id'], 'm2');
     if ($ctx->task['name'] === 'conf.mw_skip') {
         return ['skipped' => true];
     }
@@ -502,7 +502,7 @@ function wf(string $kind): \JoobQ\WorkflowBlueprint
 $workflows = [
     // #region wf-steps
     wf('steps')
-        ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2, 'marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null], input: ['x' => DSL::input('x')])
+        ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2, 'tenant' => $ctx->context['tenant_id'] ?? null], input: ['x' => DSL::input('x')])
         ->step('b', fn ($i, $ctx) => ['plus_one' => $i['v'] + 1], input: ['v' => DSL::output('a', 'doubled')]),
     // #endregion wf-steps
     // #region wf-retry
@@ -608,9 +608,9 @@ $workflows = [
 
 // #region worker
 $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));
-$worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
+$worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE],
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
-    appFactory: fn () => new App());
+    onProcessStart: fn () => Traces::started());
 foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, BatchMemberJob::class, ProduceBatchJob::class, BatchDoneJob::class, SlowJob::class, WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class] as $job) {
     $worker->registerJob($job);
 }
