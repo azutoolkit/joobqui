@@ -20,12 +20,19 @@ module JoobQUI::Schedules
       new(-> { static + (dynamic.try(&.definitions) || [] of Definition) })
     end
 
+    # How long a read is kept: code-declared schedules (registered through the SDK gateway while the process runs)
+    # show up in the console, and can be paused there, within this long.
+    KEEP = 15.seconds
+
     def all : Array(Definition)
-      @all ||= @source.call
+      kept = @all
+      return kept if kept && (read = @read_at) && Time.instant - read < KEEP
+      refresh
     end
 
     # Re-reads the source, discarding the memoized list (used by the runner to pick up code-declared schedules).
     def refresh : Array(Definition)
+      @read_at = Time.instant
       @all = @source.call
     end
 

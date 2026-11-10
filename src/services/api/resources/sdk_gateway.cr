@@ -693,6 +693,9 @@ module JoobQUI::Api::Resources
       @redis.pipelined do |pipe|
         pipe.set(LEASE_PREFIX + token, updated.to_json, px: lease_ttl_ms + LEASE_GRACE_MS)
         pipe.zadd(LEASES, until_ms, token, xx: true)
+        # The queue's running count expires 300 s after the last claim. A queue at its limit claims nothing, so without
+        # this a job longer than that let the count vanish and the limit stop holding.
+        pipe.expire(ACTIVE_PREFIX + lease.queue, 300)
       end
       if engine_step?(lease) # says whether the run or its scope stopped; a beat also pushes `heartbeat_ms` back
         return Views::SdkHeartbeatResponse.new(engine_heartbeat(engine_job(lease), beat), until_ms)

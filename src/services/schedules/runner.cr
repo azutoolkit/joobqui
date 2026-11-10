@@ -41,10 +41,14 @@ module JoobQUI::Schedules
       new(Catalog.from_config(dynamic: SdkStore.new(store.redis)), State.new(store.redis), store)
     end
 
+    # The runner this process started last, so a drain stops the one that is running (`default` builds a new one).
+    class_property running : Runner?
+
     # One fiber per schedule that can run; the ones that cannot are logged and left to the console to show. Starting a
     # runner that is already running does nothing.
     def start : self
       return self if @quit
+      Runner.running = self
 
       begin
         @state.trim_last_runs(@catalog.all.map(&.id))
@@ -81,7 +85,7 @@ module JoobQUI::Schedules
     end
 
     # Looks for schedules registered since the runner started (code-declared SDK schedules), and starts their loops.
-    # A removed schedule's fiber is left to the console's pause to stop; this only adds.
+    # A schedule that is no longer in the catalog ends its own loop before its next tick (`run_forever`).
     private def reconcile_forever(quit : ::Channel(Nil)) : Nil
       loop do
         break if nap(@reconcile_every, quit)
@@ -163,6 +167,13 @@ module JoobQUI::Schedules
         break if wait > Time::Span.zero && nap(wait, quit)
         # Woken early (a clock step or a coarse timer): wait again for the same tick rather than firing it early.
         next if @clock.call < tick
+
+        # Registered again with another cron, payload or queue, a code-declared schedule has a new id and a loop of its
+        # own: the old one ends here, or both would fire and nobody could pause the old one (it is in no catalog).
+        unless @catalog.find?(definition.id)
+          Log.info { "Schedule #{definition.id} is no longer declared; its loop ends" }
+          break
+        end
 
         fire(definition, tick)
       rescue ex

@@ -1,4 +1,5 @@
 require "json"
+require "./services/licensing/trusted_keys"
 
 # A lightweight diagnostic path before legacy configuration/engine initialization.
 if ARGV == ["version"]
@@ -8,9 +9,10 @@ if ARGV == ["version"]
     mode:           "self-hosted",
     authentication: "local",
     licensing:      "smart_token",
-    # "compiled": licences verify only against keys compiled in (the rule of `Licensing::TrustedKeys::OVERRIDE_ALLOWED`,
-    # repeated here because this path runs before anything is loaded). The release image build asserts it.
-    license_keys: {{ (!flag?(:release) || flag?(:dev_bypass)) ? "overridable" : "compiled" }},
+    # "compiled": licences verify only against keys compiled in (`Licensing::TrustedKeys::OVERRIDE_ALLOWED` is false)
+    # and there is at least one. "none": a release build with no key compiled in, which can verify no licence at all;
+    # the release image build asserts "compiled", so such an image cannot be built.
+    license_keys: JoobQUI::Licensing::TrustedKeys::OVERRIDE_ALLOWED ? "overridable" : (JoobQUI::Licensing::TrustedKeys::BAKED.empty? ? "none" : "compiled"),
   }.to_json)
   exit 0
 end

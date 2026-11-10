@@ -27,7 +27,7 @@ module JoobQUI
     # What stops a `--worker` process's work, in the documented order: the schedules, then `JoobQPro.shutdown`, then
     # `JoobQ.shutdown`, then the leases, as a termination signal would.
     def self.worker_steps(budget : Time::Span = BUDGET) : Array(Step)
-      steps(-> { JoobQUI::Schedules::Runner.default.stop }, budget, first: "schedules")
+      steps(-> { JoobQUI::Schedules::Runner.running.try(&.stop) }, budget, first: "schedules")
     end
 
     # Runs *steps* (the worker's, by default). True when every step finished.

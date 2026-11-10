@@ -240,6 +240,28 @@ describe JoobQUI::Schedules::Runner do
     ApiSpec.store.queue_size("default").should eq(2)
   end
 
+  it "ends the loop of a schedule that is no longer declared, and is the runner a drain stops" do
+    fast = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every second", "ApiSpecJob", {} of String => JSON::Any, 1_i64)
+    declared = [fast]
+    catalog = JoobQUI::Schedules::Catalog.new(-> { declared.dup })
+    running = JoobQUI::Schedules::Runner.new(catalog, JoobQUI::Schedules::State.new(ApiSpec.store.redis), ApiSpec.store)
+    begin
+      running.start
+      JoobQUI::Schedules::Runner.running.should be(running)
+      eventually { ApiSpec.store.queue_size("default") >= 1 }.should be_true
+
+      # Registered again with another cron or payload, an SDK schedule gets a new id: the old one leaves the catalog.
+      declared.clear
+      catalog.refresh
+      sleep 1.5.seconds # a tick already past its check may still land
+      size = ApiSpec.store.queue_size("default")
+      sleep 2.5.seconds
+      ApiSpec.store.queue_size("default").should eq(size)
+    ensure
+      running.stop
+    end
+  end
+
   it "fires on its own once started, stops while paused, carries on after a resume, and stops cleanly" do
     fast = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every second", "ApiSpecJob", {} of String => JSON::Any, 1_i64)
     state = JoobQUI::Schedules::State.new(ApiSpec.store.redis)
