@@ -354,9 +354,11 @@ on and never change it. Do these steps in order, **before** the Blueprint change
    `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` from a mail provider (Postmark, SES, Resend...; STARTTLS on
    587). **Back up** `JOOBQUI_SECRETS_KEY`, `JOOBQUI_ENCRYPTION_KEYS` and the signing PEM outside Render: losing the PEM
    invalidates every licence key sold, losing the other two makes sealed values unreadable.
-4. **Client address header.** Look at a request's headers (a temporary log or `curl -v` through Render) and set
-   `JOOBQUI_CLIENT_IP_HEADER` to the header Render's proxy sets to the visitor's address (and that a client cannot set
-   itself). Until then every visitor shares the sign-up and login rate limits.
+4. **Client address header.** Set `JOOBQUI_CLIENT_IP_HEADER=CF-Connecting-IP` and prove it with
+   `script/probe-client-address` (proven on 2026-11-10: Render's edge answers 403 to a request that carries its own
+   `CF-Connecting-IP`, and sends the header on every other request). Never name `X-Forwarded-For`: Render appends to
+   the value a visitor sends, and the portal reads the first one. Render does not document the header, so run the probe
+   again after a change on Render's side; unset, every visitor shares the sign-up and login rate limits.
 5. **Check:** `joobqui-control-plane doctor` in the Shell prints `"identity":"configured"`, the issuer, and `billing`;
    `https://app.joobq.io/auth/capabilities` answers `"recovery":true`; the bootstrap admin can sign in.
 

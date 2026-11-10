@@ -96,9 +96,9 @@ services:
       # Seals second-factor and channel secrets (`openssl rand -hex 32`). Back it up; changing it makes them unreadable.
       - key: JOOBQUI_SECRETS_KEY
         sync: false
-      # The header Render's proxy sets to the visitor's address, for sign-up/login/recovery rate limits. Confirm the
-      # header name in a request log before setting it; leave it unset rather than guess (a header a client can set
-      # itself would let it pick its own rate-limit bucket).
+      # The header Render's edge sets to the visitor's address, for sign-up/login/recovery rate limits: set to
+      # CF-Connecting-IP in the dashboard and proven with script/probe-client-address (the edge refuses a request that
+      # carries its own). Never X-Forwarded-For: a client can put a value of its own first.
       - key: JOOBQUI_CLIENT_IP_HEADER
         sync: false
 

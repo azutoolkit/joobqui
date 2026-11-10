@@ -95,13 +95,12 @@ secrets unreadable.
 Set `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM` from your mail provider (STARTTLS on port 587).
 Sign-up cannot be opened without it: new accounts confirm their address by mail.
 
-### 4.3 The client address header
+### 4.3 The client address header: done
 
-Until this is set, every visitor shares one rate limit, and anyone can block a server from connecting.
-
-1. Find the header Render's proxy sets to the visitor's address and that a visitor cannot set themselves (look at a
-   request's headers in a temporary log).
-2. Set `JOOBQUI_CLIENT_IP_HEADER` to its name.
+`JOOBQUI_CLIENT_IP_HEADER` is `CF-Connecting-IP` on Render, proven with `script/probe-client-address` on
+10 November: Render's edge refuses (403) a request that carries its own `CF-Connecting-IP`, and the eleventh ordinary
+request in a minute got `429`, so the portal sees each visitor's real address. `X-Forwarded-For` must not be used: a
+visitor can put a value of their own first. Run the probe again if Render changes its proxy.
 
 ### 4.4 Stripe
 
