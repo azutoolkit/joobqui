@@ -343,6 +343,32 @@ describe "Stripe paid evidence and webhook authenticity" do
     live.subscription("sub_paid").eligible.should be_false
   end
 
+  it "reports an uncharged renewal invoice of an active subscription as renewing from the period start" do
+    http = PL::HTTP.new(PL.subscription)
+    gateway = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
+    gateway.subscription("sub_paid").renewal_since.should be_nil
+    %w[draft open].each do |status|
+      http.value = PL.subscription
+      http.value.as_h["current_period_start"] = JSON::Any.new((Time.utc - 1.hour).to_unix)
+      invoice = http.value["latest_invoice"].as_h
+      invoice.delete("charge")
+      invoice["status"] = JSON::Any.new(status)
+      invoice["paid"] = JSON::Any.new(false)
+      evidence = gateway.subscription("sub_paid")
+      evidence.eligible.should be_false
+      evidence.arrears_since.should be_nil
+      evidence.renewal_since.not_nil!.to_unix.should eq(http.value["current_period_start"].as_i64)
+    end
+    # Not for a void or uncollectible invoice, and not in the other Stripe mode.
+    http.value = PL.subscription
+    http.value["latest_invoice"].as_h.delete("charge")
+    http.value["latest_invoice"].as_h["status"] = JSON::Any.new("void")
+    http.value["latest_invoice"].as_h["paid"] = JSON::Any.new(false)
+    gateway.subscription("sub_paid").renewal_since.should be_nil
+    http.value["latest_invoice"].as_h["status"] = JSON::Any.new("open")
+    PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", true).subscription("sub_paid").renewal_since.should be_nil
+  end
+
   it "reports a failed renewal as arrears from the period start, but not a refunded or disputed one" do
     http = PL::HTTP.new(PL.past_due_subscription)
     gateway = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
@@ -762,6 +788,38 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       buyer = actor.copy_with(organization_id: tiered.id)
       expect_raises(PL::L::Failure, "tier_not_self_serve") { sales.checkout(buyer, "key-enterprise", "enterprise") }
       sales.checkout(buyer, "key-team", "team").should start_with("https://checkout.stripe.com/")
+    end
+
+    it "keeps a renewing subscription licensed between the period's end and Stripe's charge" do
+      renewing = state.organizations.create("renew-#{UUID.random}", "Renew")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      sub = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(renewing.id, customer)
+      period_end = Time.utc + 10.minutes
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", period_end, true, "team"))
+      # A paid period runs the margin longer, so the period's last second locks nobody out.
+      stored = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", renewing.id, as: Time)
+      (stored - (period_end + PL::L::Ledger::RENEWAL_MARGIN)).abs.should be < 1.second
+
+      # The period rolled over an hour ago: the invoice is a draft, nothing is paid, nothing failed.
+      rolled = Time.utc - 1.hour
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "team", nil, rolled))
+      db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("active")
+      margin_end = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", renewing.id, as: Time)
+      (margin_end - (rolled + PL::L::Ledger::RENEWAL_MARGIN)).abs.should be < 1.second
+      # A second event in the same wait does not extend it, and a failed charge afterwards still gets the grace.
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "team", nil, rolled))
+      (db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", renewing.id, as: Time) - margin_end).abs.should be < 1.second
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", rolled + 30.days, false, "team", rolled))
+      db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("active")
+
+      # Still unpaid once the margin is over: the licence ends.
+      old = Time.utc - 2.days
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", old + 30.days, false, "team", nil, old))
+      db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("unverified")
+      # A subscription that was not active gets no margin from a draft invoice.
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "team", nil, rolled))
+      db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("unverified")
     end
 
     it "keeps a past-due renewal active for the grace period counted from the unpaid period, then ends it" do

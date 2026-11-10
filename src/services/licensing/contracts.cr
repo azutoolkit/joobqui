@@ -123,7 +123,9 @@ module JoobQUI::Licensing
   record Actor, organization_id : UUID, account_id : Int64, role : String, restricted : Bool = false, person : Bool = true
   # `arrears_since` is set only for a subscription whose renewal failed (past_due) without a refund or dispute: the start
   # of the unpaid period, from which the grace period is counted.
-  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter", arrears_since : Time? = nil
+  # `renewal_since` is the start of a period whose invoice Stripe has made but not charged yet (it charges about an hour
+  # after the period starts): the subscription is still `active`, nothing failed, nothing is paid for the new period.
+  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter", arrears_since : Time? = nil, renewal_since : Time? = nil
 
   record Deployment,
     id : UUID,

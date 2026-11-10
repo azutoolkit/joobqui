@@ -28,6 +28,7 @@ cancelled licence runs to the end of the period already paid.
 
 | Event | Effect |
 |---|---|
+| A period ends and the renewal is not charged yet | Nothing: a paid period runs 24 hours past its end, because Stripe charges a renewal about an hour after the period starts |
 | A renewal fails | The licence stays active for 7 days from the start of the unpaid period, then lapses |
 | A refund or a dispute | The licence ends at once |
 | The licence lapses | Each server's console answers `402 paid_license_required` after its next check-in. Workers keep running |

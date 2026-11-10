@@ -121,6 +121,9 @@ module JoobQUI::ControlPlane
     COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
+      # A platform may run "joobqui-control-plane migrate" as arguments of the image's ENTRYPOINT, which is already this
+      # program: the first word is then the program's own name, not a command.
+      args = args[1..] if %w[joobqui-control-plane joobqui].includes?(args.first?)
       command = args.first? || "serve"
       return healthcheck if command == "healthcheck"
       if command == "version"
@@ -335,13 +338,15 @@ module JoobQUI::ControlPlane
       raise ArgumentError.new("member-add requires ORGANIZATION_UUID EMAIL USERNAME [ROLE]") unless (4..5).includes?(args.size)
       org = UUID.new(args[1])
       email = args[2].strip.downcase
+      role = args[4]? || "admin"
+      raise ArgumentError.new("ROLE must be viewer, operator or admin") unless %w[viewer operator admin].includes?(role)
       raise ArgumentError.new("Invalid email or username") unless email.includes?('@') && email.bytesize <= 254 && (1..100).includes?(args[3].bytesize)
       db.transaction do |tx|
         c = tx.connection
         c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
         raise ArgumentError.new("Organization not found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
         account = find_or_create_active_account(c, email, args[3], "Password must be 12..72 bytes")
-        c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,'admin') ON CONFLICT(organization_id,account_id) DO UPDATE SET role='admin',role_locked=true", org, account)
+        c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role,role_locked=true", org, account, role)
         c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'deployment-operator','membership.grant','success')", org)
       end
       stdout.puts "Membership saved."

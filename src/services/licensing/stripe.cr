@@ -139,6 +139,7 @@ module JoobQUI::Licensing
       period_start = value["current_period_start"]?.try(&.as_i64?).try { |t| Time.unix(t) }
       eligible = false
       in_arrears = false
+      renewing = false
       tier = "starter"
 
       if invoice = value["latest_invoice"]?.try(&.as_h?)
@@ -175,7 +176,17 @@ module JoobQUI::Licensing
           in_arrears = true
         end
       end
-      Subscription.new(customer, id, state, until_time, eligible, tier, in_arrears ? period_start : nil)
+      # A renewal Stripe has not charged yet: the subscription is still active and its newest invoice is a draft or
+      # open, so nothing is paid for the new period and nothing has failed. The ledger keeps access for a short margin
+      # from the period start (`Ledger::RENEWAL_MARGIN`); a failed charge turns the subscription past_due (arrears).
+      if !eligible && !in_arrears && state == "active" && value["livemode"].as_bool == @live &&
+         (pending = value["latest_invoice"]?.try(&.as_h?)) && {"draft", "open"}.includes?(pending["status"]?.try(&.as_s?)) &&
+         pending["paid"]?.try(&.as_bool?) != true &&
+         (lines = value["items"]["data"].as_a).size == 1 && valid_price?(lines[0]["price"]["id"].as_s) && lines[0]["quantity"].as_i == 1
+        tier = tier_for_price(lines[0]["price"]["id"].as_s) || "starter"
+        renewing = true
+      end
+      Subscription.new(customer, id, state, until_time, eligible, tier, in_arrears ? period_start : nil, renewing ? period_start : nil)
     rescue ex : Failure
       raise ex
     rescue

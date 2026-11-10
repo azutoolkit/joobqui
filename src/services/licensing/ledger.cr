@@ -10,6 +10,10 @@ module JoobQUI::Licensing
 
     Log = ::Log.for("joobqui.licensing.ledger")
 
+    # How long a paid period runs past its end, and how long an active subscription whose renewal invoice is not
+    # charged yet stays active (see `update`). Stripe charges about an hour after the period starts.
+    RENEWAL_MARGIN = 24.hours
+
     getter db : DB::Database
     getter identity_runtime : JoobQUI::Identity::Runtime
 
@@ -98,7 +102,18 @@ module JoobQUI::Licensing
 
       return unless row[1].nil? || row[1] == evidence.subscription_id || evidence.eligible
       state = evidence.eligible ? "active" : "unverified"
-      paid_until = evidence.paid_until
+      # Stripe charges a renewal about an hour after the period ends, so a licence that stopped at the period's last
+      # second would lock every customer out at every renewal. A paid period therefore runs RENEWAL_MARGIN longer.
+      paid_until = evidence.eligible ? evidence.paid_until + RENEWAL_MARGIN : evidence.paid_until
+      # The renewal invoice exists but is not charged yet: keep an active subscription active for the same margin,
+      # counted from the new period's start (the old period's end), so repeated events never extend it.
+      if !evidence.eligible && row[2] == "active" && row[1] == evidence.subscription_id && (renewal = evidence.renewal_since)
+        margin_end = renewal + RENEWAL_MARGIN
+        if margin_end > Time.utc
+          state = "active"
+          paid_until = margin_end
+        end
+      end
       # Grace: a renewal that failed keeps an active subscription active until the unpaid period started plus
       # grace_days. Counting from the period start (not from the stored paid_until) means repeated events never
       # extend it. A refund or dispute has no grace (`arrears_since` is nil then).
@@ -124,7 +139,7 @@ module JoobQUI::Licensing
         tier_limits[:sso_allowed]
       )
       if row[1] != evidence.subscription_id || row[2] != state || row[3] != paid_until
-        outcome = state == "active" && !evidence.eligible ? "grace" : state
+        outcome = state == "active" && !evidence.eligible ? (evidence.arrears_since ? "grace" : "renewing") : state
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
       end
     end
@@ -176,7 +191,14 @@ module JoobQUI::Licensing
                 rescue ex : Failure
                   failure = ex
                   if subscription.nil? || row[1].nil? || row[1] == subscription
-                    c.exec("UPDATE billing_accounts SET state='unverified',verified_at=NULL WHERE customer_id=$1 AND manual_override=false", customer)
+                    # Evidence that names another customer is a reason to stop trusting the row. Stripe not answering
+                    # is not: the row keeps its state (a paying customer stays licensed), loses only its "verified"
+                    # mark so the next refresh asks again, and the event is not recorded, so Stripe sends it again.
+                    if ex.code == "billing_customer_mismatch"
+                      c.exec("UPDATE billing_accounts SET state='unverified',verified_at=NULL WHERE customer_id=$1 AND manual_override=false", customer)
+                    else
+                      c.exec("UPDATE billing_accounts SET verified_at=NULL WHERE customer_id=$1 AND manual_override=false", customer)
+                    end
                     c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe','billing.verification','unavailable')", row[0])
                   end
                 end

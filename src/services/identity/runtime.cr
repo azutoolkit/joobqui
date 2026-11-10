@@ -263,7 +263,14 @@ module JoobQUI::Identity
 
     private def eligible_org?(org : UUID) : Bool
       if refresh = @billing_refresh
-        return refresh.call(org)
+        begin
+          return refresh.call(org)
+        rescue ex : JoobQUI::Licensing::Failure
+          # Stripe did not answer (or the billing client is busy): judge by what the ledger last recorded, as a
+          # server's check-in does, instead of signing every member of a paying organization out.
+          raise ex unless ex.http_status >= 500
+          return @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false", org, as: Bool) == true
+        end
       end
       @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR verified_at>now()-interval '90 seconds')", org, as: Bool) == true
     end
