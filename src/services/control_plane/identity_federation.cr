@@ -63,7 +63,8 @@ module JoobQUI::ControlPlane
           destination.query = query.to_s
           redirect(destination.to_s)
         else
-          cookie, _ = @login.finish(account, org.to_s)
+          # What the organization's identity provider vouched for is this organization, no other one of the account.
+          cookie, _ = @login.finish(account, org.to_s, locked: true)
           context.response.cookies << JoobQUI::SessionCookies.control_session(cookie)
           redirect(stored["return_to"].as_s)
         end

@@ -51,6 +51,14 @@ describe CP::Configuration do
     expect_raises(ArgumentError) { CP::Configuration.new(env.merge({"DATABASE_URL_FILE" => "/not/read"})) }
     expect_raises(ArgumentError) { CP::Configuration.new(env.reject("JOOBQUI_ENCRYPTION_KEYS")) }
   end
+
+  it "keeps the static metrics token with Authly when one is set, and needs none there" do
+    env = {"DATABASE_URL" => "postgres://localhost/test", "JOOBQUI_ENCRYPTION_KEYS" => "test:#{KEY}", "JOOBQUI_AUTH_MODE" => "authly"}
+    CP::Configuration.new(env).metrics_token.should eq("")
+    CP::Configuration.new(env.merge({"JOOBQUI_METRICS_TOKEN" => "m" * 32})).metrics_token.should eq("m" * 32)
+    expect_raises(ArgumentError) { CP::Configuration.new(env.merge({"JOOBQUI_METRICS_TOKEN" => "short"})) }
+    expect_raises(ArgumentError) { CP::Configuration.new(env.reject("JOOBQUI_AUTH_MODE")) }
+  end
 end
 
 # This suite is intentionally explicit: never point it at a production database.

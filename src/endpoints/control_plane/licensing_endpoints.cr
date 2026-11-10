@@ -926,6 +926,8 @@ module JoobQUI::ControlPlane
       header "Pragma", "no-cache"
       user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
       raise ApiFailure.new(403, "organization_credential_required") unless user.environment_id.nil?
+      # The trial exists once per organization: a person spends it, not an automation client.
+      raise ApiFailure.new(403, "person_required") unless user.kind == "human"
       req = LicensingProTokenRequest.from_context(context, pre_read: @params.try(&.json))
       begin
         result = @ledger.not_nil!.issue_account_pro_token(user.organization_id, req.type, "account:#{user.account_id}")

@@ -124,11 +124,12 @@ module JoobQUI::Licensing
           paid_until = grace_end
         end
       end
+      in_arrears = state == "active" && !evidence.eligible && !evidence.arrears_since.nil?
       tier = evidence.tier
       tier_limits = Tier.limits_for(tier)
 
       sql.exec(
-        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7,sso_allowed=$8,verified_at=now() WHERE customer_id=$1",
+        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7,sso_allowed=$8,in_arrears=$9,verified_at=now() WHERE customer_id=$1",
         evidence.customer_id,
         evidence.subscription_id,
         state,
@@ -136,7 +137,8 @@ module JoobQUI::Licensing
         tier,
         tier_limits[:max_users],
         tier_limits[:max_deployments],
-        tier_limits[:sso_allowed]
+        tier_limits[:sso_allowed],
+        in_arrears
       )
       if row[1] != evidence.subscription_id || row[2] != state || row[3] != paid_until
         outcome = state == "active" && !evidence.eligible ? (evidence.arrears_since ? "grace" : "renewing") : state
@@ -212,7 +214,7 @@ module JoobQUI::Licensing
     end
 
     def register(actor : Actor, origin : String, name : String = "") : {Deployment, String, String}
-      admin(actor)
+      person_admin!(actor) # an automation client connects no server: a person approves each one
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
       normalized = Licensing.origin(origin)
       secret, id = Random::Secure.hex(32), UUID.random
@@ -296,6 +298,7 @@ module JoobQUI::Licensing
     end
 
     def rotate_secret(actor : Actor, id : UUID) : {Deployment, String, String}
+      person_admin!(actor) # the answer carries the server's new secret
       rotation(actor, id, apply: true)
     end
 
@@ -435,9 +438,9 @@ module JoobQUI::Licensing
 
       # Check billing account state & subscription
       billing_row = @db.query_one?(
-        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days, max_instances FROM billing_accounts WHERE organization_id=$1",
+        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days, max_instances, in_arrears FROM billing_accounts WHERE organization_id=$1",
         org_id,
-        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?, Int32?}
+        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?, Int32?, Bool}
       )
       raise Failure.new(402, "subscription_unpaid") if billing_row.nil?
 
@@ -456,6 +459,13 @@ module JoobQUI::Licensing
       end
 
       effective_paid_until = paid_until.not_nil!
+
+      # A licence covers its oldest `max_deployments` servers. The slots are checked when a server connects, but a plan
+      # can shrink afterwards (a downgrade): the servers beyond the new number stop being renewed here, newest first.
+      older = @db.query_one(
+        "SELECT count(*) FROM licensed_deployments o JOIN licensed_deployments d ON d.id=$2 WHERE o.organization_id=$1 AND o.disabled_at IS NULL AND (o.created_at,o.id) < (d.created_at,d.id)",
+        org_id, deployment_id, as: Int64)
+      raise Failure.new(402, "deployment_limit_exceeded") if older >= max_deployments
 
       claims = EntitlementClaims.new(
         iss: @identity_runtime.settings.issuer,
@@ -487,7 +497,8 @@ module JoobQUI::Licensing
           servers: max_deployments,
           paid_until: effective_paid_until,
           ttl_days: pro_ttl_days,
-          grace_days: @grace_days,
+          # In arrears `paid_until` already is the end of the grace: the key does not get the grace a second time.
+          grace_days: billing_row[9] ? 0 : @grace_days,
           now: now,
         )
       end

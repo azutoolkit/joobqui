@@ -159,6 +159,8 @@ module JoobQUI::ControlPlane::Records
       integer :max_deployments, default: 1
       boolean :sso_allowed, default: false
       boolean :manual_override, default: false
+      # `paid_until` is the end of a grace period (a failed renewal), not of a paid period: see the migration.
+      boolean :in_arrears, default: false
       # Per-customer Pro key lifetime (days); NULL falls back to JOOBQUI_PRO_KEY_TTL_DAYS. Editable only by the
       # platform admin.
       integer :pro_key_ttl_days, null: true

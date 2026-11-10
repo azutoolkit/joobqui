@@ -9,6 +9,11 @@ module JoobQUI::ControlPlane
     getter metrics_token : String
     getter box : SecretBox
 
+    # Whether *name* is set, directly or as a file.
+    def self.given?(env, name : String) : Bool
+      !env[name]?.to_s.strip.empty? || !env["#{name}_FILE"]?.to_s.strip.empty?
+    end
+
     def self.secret(env, name : String) : String
       direct, file = env[name]?, env["#{name}_FILE"]?
       raise ArgumentError.new("Set either #{name} or #{name}_FILE") if direct && file
@@ -27,8 +32,11 @@ module JoobQUI::ControlPlane
 
     def initialize(env = ENV)
       @box = SecretBox.new(Configuration.secret(env, "JOOBQUI_ENCRYPTION_KEYS"))
-      @metrics_token = env["JOOBQUI_AUTH_MODE"]? == "authly" ? "" : Configuration.secret(env, "JOOBQUI_METRICS_TOKEN")
-      raise ArgumentError.new("Metrics token must contain at least 32 characters") if env["JOOBQUI_AUTH_MODE"]? != "authly" && @metrics_token.size < 32
+      # With Authly a machine client with `metrics:read` scrapes /metrics; the static token stays an option (it is what
+      # the Render blueprint generates and the runbook tells Prometheus to send), and is required without Authly.
+      metrics_given = Configuration.given?(env, "JOOBQUI_METRICS_TOKEN")
+      @metrics_token = env["JOOBQUI_AUTH_MODE"]? == "authly" && !metrics_given ? "" : Configuration.secret(env, "JOOBQUI_METRICS_TOKEN")
+      raise ArgumentError.new("Metrics token must contain at least 32 characters") if (env["JOOBQUI_AUTH_MODE"]? != "authly" || metrics_given) && @metrics_token.size < 32
       uri = Configuration.database_uri(Configuration.secret(env, "DATABASE_URL"))
       raise ArgumentError.new("DATABASE_URL must be PostgreSQL") unless {"postgres", "postgresql"}.includes?(uri.scheme)
       params = uri.query_params

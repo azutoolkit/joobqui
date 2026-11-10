@@ -97,7 +97,7 @@ module JoobQUI::ControlPlane
       recovery.request_link(email, "verify")
     end
 
-    def finish(account : Int64, organization : String?, mfa_verified : Bool = false) : {String, String}
+    def finish(account : Int64, organization : String?, mfa_verified : Bool = false, locked : Bool = false) : {String, String}
       raise ApiFailure.new(401, "invalid_credentials") unless @db.query_one?("SELECT true FROM accounts WHERE id=$1 AND active=true AND email_verified=true", account, as: Bool)
       org = organization.presence.try { |id| UUID.new(id) }
       membership = if org
@@ -108,7 +108,7 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(401, "invalid_credentials") unless membership
       principal = Principal.new(membership[0], account, JoobQPro::Tenancy::Role.parse(membership[1]), organization_locked: false, mfa_enrolling: !@mfa.nil? && IdentityMfa.required?(@db, account) && @db.query_one("SELECT NOT mfa_enabled FROM accounts WHERE id=$1", account, as: Bool), mfa_verified: mfa_verified)
       source = PostgresSessions.new(@db).issue(account)
-      browser = @sessions.issue(principal, source)
+      browser = @sessions.issue(principal, source, locked ? membership[0] : nil)
       {browser, @directory.organizations(principal)}
     rescue ArgumentError
       raise ApiFailure.new(401, "invalid_credentials")

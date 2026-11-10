@@ -420,6 +420,47 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
     end
 
+    describe "what a plan change and arrears do to connected servers" do
+      it "stops renewing the newest servers once the licence has fewer slots, and gives a Pro key in arrears no second grace" do
+        org, actor, _ = organization.call("shrink", 2, "team")
+        seed = Random::Secure.random_bytes(32)
+        issuer = CF::L::ProIssuer.new(CF::L::ProSigningKey::Key.new(seed, "spec"))
+        ledger = CF::L::Ledger.new(db, pro_issuer: issuer)
+        first, first_secret, _ = ledger.register(actor, CF.origin("shrink-a"), "a")
+        second, second_secret, _ = ledger.register(actor, CF.origin("shrink-b"), "b")
+        ledger.heartbeat(second.id, second_secret, second.origin, 1, "1").status.should eq("active")
+
+        # A downgrade leaves one slot: the oldest server keeps it, the newer one is no longer renewed.
+        db.exec("UPDATE billing_accounts SET max_deployments=1 WHERE organization_id=$1", org)
+        ledger.heartbeat(first.id, first_secret, first.origin, 1, "1").status.should eq("active")
+        expect_raises(CF::L::Failure, "deployment_limit_exceeded") { ledger.heartbeat(second.id, second_secret, second.origin, 1, "1") }
+        # Disabling the older one frees its slot.
+        db.exec("UPDATE licensed_deployments SET disabled_at=now() WHERE id=$1", first.id)
+        ledger.heartbeat(second.id, second_secret, second.origin, 1, "1").status.should eq("active")
+
+        # A paid period: the Pro key may outlive it by the grace days. In arrears paid_until already is the end of the
+        # grace, and the key ends with it.
+        keys = {"spec" => CF::L::Ed25519.public_key_for(seed)}
+        ends = Time.utc + 2.days
+        db.exec("UPDATE billing_accounts SET paid_until=$2, in_arrears=false WHERE organization_id=$1", org, ends)
+        paid_key = CF::L::ProToken.verify?(ledger.heartbeat(second.id, second_secret, second.origin, 1, "1").pro_license_key, keys).not_nil!
+        paid_key.expires_at.should be > ends + 1.day
+        db.exec("UPDATE billing_accounts SET in_arrears=true WHERE organization_id=$1", org)
+        grace_key = CF::L::ProToken.verify?(ledger.heartbeat(second.id, second_secret, second.origin, 1, "1").pro_license_key, keys).not_nil!
+        grace_key.expires_at.should be <= ends + 1.second
+      end
+
+      it "leaves connecting and re-keying servers, and the trial, to people" do
+        _, actor, _ = paid.call("machines")
+        ledger = CF::L::Ledger.new(db)
+        machine = actor.copy_with(person: false)
+        expect_raises(CF::L::Failure, "person_required") { ledger.register(machine, CF.origin("machines"), "prod") }
+        deployment, _, _ = ledger.register(actor, CF.origin("machines"), "prod")
+        expect_raises(CF::L::Failure, "person_required") { ledger.rotate_secret(machine, deployment.id) }
+        ledger.rotate_secret(actor, deployment.id)[0].id.should eq(deployment.id)
+      end
+    end
+
     describe "redemption long after the admin acted" do
       it "redeems an enrollment token and collects an approved code with billing evidence older than 90 seconds" do
         org, actor, _ = paid.call("late")

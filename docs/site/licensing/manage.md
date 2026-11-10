@@ -31,6 +31,7 @@ cancelled licence runs to the end of the period already paid.
 | A period ends and the renewal is not charged yet | Nothing: a paid period runs 24 hours past its end, because Stripe charges a renewal about an hour after the period starts |
 | A renewal fails | The licence stays active for 7 days from the start of the unpaid period, then lapses |
 | A refund or a dispute | The licence ends at once |
+| A change to a plan with fewer server slots | The oldest servers keep the slots. The newer ones stop being renewed: their consoles answer `402` after the next check-in, until you disable a server or move to a larger plan |
 | The licence lapses | Each server's console answers `402 paid_license_required` after its next check-in. Workers keep running |
 | It is paid again | Servers recover at their next check-in, within 15 minutes, or at once with `./joobqui license:refresh` |
 

@@ -44,6 +44,25 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
     end
 
+    it "keeps a session opened through an organization's identity provider inside that organization" do
+      DB.open(url) do |db|
+        runtime, state, account, org, _mfa, login = IdentitySpec.fixture(db)
+        other = state.organizations.create("identity-other-#{UUID.random}", "Other")
+        state.organizations.grant(other.id, account, Tenancy::Role::Admin)
+        auth = CP::PostgresAuthenticator.new(db, runtime)
+
+        # A password sign-in may work in any organization of the account.
+        open_session, _ = login.finish(account, org.id.to_s)
+        auth.authenticate(open_session, other.id.to_s).not_nil!.organization_id.should eq(other.id)
+
+        # A provider vouches for its own organization only.
+        locked, _ = login.finish(account, org.id.to_s, locked: true)
+        auth.authenticate(locked, org.id.to_s).not_nil!.organization_id.should eq(org.id)
+        auth.authenticate(locked, other.id.to_s).should be_nil
+        auth.authenticate(locked, nil).not_nil!.organization_id.should eq(org.id)
+      end
+    end
+
     it "atomically resets the password and revokes both generations and owned clients without disabling MFA" do
       DB.open(url) do |db|
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
