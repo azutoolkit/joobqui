@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Proves that the header named by JOOBQUI_CLIENT_IP_HEADER on the portal is the caller's real address and cannot be
+# forged by the caller. Run it from any machine after setting the variable; it needs curl only.
+#
+#   script/probe-client-address [https://app.joobq.io] [Header-Name]
+#
+# It asks the portal 12 times in a row to connect a server (POST /v1/licensing/device/authorize, limited to 10 a
+# minute per caller address when that address is trusted), each time with a different forged address in the header
+# and in X-Forwarded-For.
+#
+#   PASS: a 429 arrives. The proxy overwrote the forged values, so every request counted as one caller.
+#   FAIL: twelve 200s. Either a caller can forge the header (each request counted as a new caller) or the proxy does
+#         not send it at all (the portal then applies no per-caller limit). Unset the variable or name another header.
+#
+# The requests it makes leave up to 10 pending connection requests, which expire by themselves in a few minutes.
+set -euo pipefail
+
+portal="${1:-https://app.joobq.io}"
+header="${2:-CF-Connecting-IP}"
+limited=0
+
+for i in $(seq 1 12); do
+  forged="198.51.100.$i"
+  status="$(curl -sS -o /dev/null -w '%{http_code}' -m 20 -X POST "$portal/v1/licensing/device/authorize" \
+    -H 'Content-Type: application/json' -H "$header: $forged" -H "X-Forwarded-For: $forged" \
+    -d '{"origin":"https://probe.example.com","name":"client-address-probe","software_version":"probe"}')"
+  echo "request $i as $forged: $status"
+  case "$status" in
+    429) limited=1 ;;
+    200) ;;
+    *) echo "unexpected status $status: the probe proves nothing, fix that first" >&2; exit 2 ;;
+  esac
+done
+
+if [ "$limited" = 1 ]; then
+  echo "PASS: $header is set by the proxy and a caller cannot forge it"
+else
+  echo "FAIL: no request was limited; $header is forgeable or absent" >&2
+  exit 1
+fi
