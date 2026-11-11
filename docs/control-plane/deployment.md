@@ -62,9 +62,11 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | :--- | :--- |
 | `JOOBQUI_STRIPE_SECRET_KEY` (or `_FILE`) | Stripe secret or restricted API key (`sk_`/`rk_live_...` or `sk_`/`rk_test_...`); its mode must match `JOOBQUI_STRIPE_LIVE_MODE` |
 | `JOOBQUI_STRIPE_WEBHOOK_SECRET` (or `_FILE`) | Stripe webhook signing secret (`whsec_...`) for `POST /billing/stripe/webhook` |
-| `JOOBQUI_STRIPE_STARTER_PRICE` | Stripe Price ID for the **Starter** tier (5 active users, 1 deployment, no SSO) |
-| `JOOBQUI_STRIPE_TEAM_PRICE` | Stripe Price ID for the **Team** tier (25 active users, 3 deployments, OIDC SSO); must differ from Starter. Unset: Team is not sold online |
+| `JOOBQUI_STRIPE_PRO_PRICE` | Stripe Price ID for the **Pro** plan (unlimited accounts, 1 production deployment, the Pro engine), sold through Checkout. One of this or the older Starter price is required |
+| `JOOBQUI_STRIPE_PRO_ANNUAL_PRICE` | Optional. A further Pro price (annual): honoured when it arrives as a subscription, not offered at Checkout |
 | `JOOBQUI_STRIPE_ENTERPRISE_PRICE` | Optional. Unset (the default): Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
+| `JOOBQUI_STRIPE_ENTERPRISE_ANNUAL_PRICE` | Optional. A further Enterprise price (annual, as sales creates it): honoured when it arrives as a subscription |
+| `JOOBQUI_STRIPE_STARTER_PRICE`, `JOOBQUI_STRIPE_TEAM_PRICE` | The retired plans' prices (Starter: 5 users, 1 deployment; Team: 25 users, 3 deployments, OIDC SSO). Keep them set while subscribers remain: they keep their plan; nothing new is sold with them |
 | `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default) or `false` (with `sk_test_`/`rk_test_` keys) |
 | `JOOBQUI_BILLING_GRACE_DAYS` | `7` (0 to 30): a renewal that failed keeps the licence active this many days from the unpaid period's start |
 

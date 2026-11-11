@@ -322,20 +322,24 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
 In the Stripe dashboard:
 
-- **Products and prices:** Starter ($49/month) and Team ($199/month), monthly recurring, no trial (a $0 invoice is not
-  paid evidence). Enterprise has no price: the portal shows "Contact sales" for it.
+- **Products and prices:** Pro ($79/month, monthly recurring, sold online; $790/year as `JOOBQUI_STRIPE_PRO_ANNUAL_PRICE`,
+  honoured but not offered at Checkout yet) and Enterprise ($399/month billed annually, created by sales in Stripe as
+  `JOOBQUI_STRIPE_ENTERPRISE_PRICE` / `_ENTERPRISE_ANNUAL_PRICE`; the portal shows "Contact sales"). No trial (a $0
+  invoice is not paid evidence). Community is free and has no price: every organization has it until it subscribes, and a
+  subscription that ends (or fails past the grace) leaves it there, not locked out. Starter ($49) and Team ($199) are
+  retired: keep their prices set so existing subscribers keep their plan.
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
-- **Customer portal:** cancellation at period end only; plan switching only between the Starter and Team prices, no
-  quantity change; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
+- **Customer portal:** cancellation at period end only; plan switching only between the Pro and Enterprise prices (and the retired
+  plans' for their subscribers), no quantity change; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
   pending legal review).
 - **Restricted key** (`rk_test_`): write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,
   Invoices, Charges and Disputes.
 - **Stripe Tax** on (Checkout sends `automatic_tax`, collects the billing address and tax ids).
 
-Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_STARTER_PRICE`,
-`JOOBQUI_STRIPE_TEAM_PRICE`. Billing stays off while they are empty. Test with card 4242 4242 4242 4242 (licence
+Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_PRO_PRICE`
+(and `JOOBQUI_STRIPE_STARTER_PRICE`, `JOOBQUI_STRIPE_TEAM_PRICE` while subscribers remain). Billing stays off while they are empty. Test with card 4242 4242 4242 4242 (licence
 issued), a failed renewal with card ...0341 on a test clock (active for 7 days, then not), a cancellation (access to the
 period end) and a refund and a dispute (card ...0259: access ends at once). When it works, set
 `JOOBQUI_SIGNUP_POLICY=open` (in `render.yaml`).

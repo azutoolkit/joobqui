@@ -122,6 +122,15 @@ services:
         sync: false
       - key: JOOBQUI_STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: JOOBQUI_STRIPE_PRO_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_PRO_ANNUAL_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_ENTERPRISE_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_ENTERPRISE_ANNUAL_PRICE
+        sync: false
+      # The retired plans: their prices stay so subscribers keep their plan.
       - key: JOOBQUI_STRIPE_STARTER_PRICE
         sync: false
       - key: JOOBQUI_STRIPE_TEAM_PRICE

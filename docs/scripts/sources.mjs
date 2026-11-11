@@ -272,6 +272,45 @@ export function errorCodes() {
 }
 
 export const features = () => yaml('docs/features.yml');
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Plans: what docs/tiers.yml declares, and what the code enforces (`Tier` in the licence contracts).
+export const tiers = () => yaml('docs/tiers.yml').tiers;
+
+/** The `Tier` enum of src/services/licensing/contracts.cr, read as written: each plan's limits, features and whether it is sold. */
+export function crystalTiers() {
+  const src = read('src/services/licensing/contracts.cr');
+  const feature = {};
+  for (const m of (/module Feature\n([\s\S]*?)\n  end/.exec(src)?.[1] || '').matchAll(/^\s+([A-Z_]+)\s*=\s*"([a-z_]+)"$/gm)) feature[m[1]] = m[2];
+  const members = (/enum Tier\n([\s\S]*?)\n\s+def wire/.exec(src)?.[1] || '').split('\n').map((l) => l.trim()).filter((l) => /^[A-Z]\w*$/.test(l)).map((l) => l.toLowerCase());
+  if (!members.length) throw new Error('enum Tier not found in contracts.cr');
+  const value = (text) => {
+    const v = text.trim();
+    if (/^\d+$/.test(v)) return Number(v);
+    if (v === 'true' || v === 'false') return v === 'true';
+    if (/^\[\] of String/.test(v)) return [];
+    const list = /^\[(.*)\]$/.exec(v);
+    if (list) return list[1].split(',').map((x) => feature[x.trim().replace(/^Feature::/, '')] ?? x.trim()).sort();
+    throw new Error(`cannot read the Tier value ${v}`);
+  };
+  const method = (name) => {
+    const body = new RegExp(`def ${name.replace('?', '\\?')}[^\\n]*\\n\\s+case self\\n([\\s\\S]*?)\\n\\s+end\\n\\s+end`).exec(src)?.[1];
+    if (body === undefined) throw new Error(`Tier#${name} not found in contracts.cr`);
+    const out = {};
+    for (const line of body.split('\n')) {
+      const m = /^\s*in ([\w, ]+?)\s+then (.+)$/.exec(line);
+      if (!m) continue;
+      for (const id of m[1].split(',')) out[id.trim().toLowerCase()] = value(m[2].replace(/\s+#.*$/, ''));
+    }
+    return out;
+  };
+  const users = method('default_max_users');
+  const deployments = method('default_max_deployments');
+  const sso = method('default_sso_allowed');
+  const features = method('default_features');
+  const sold = method('sold?');
+  return Object.fromEntries(members.map((id) => [id, { max_users: users[id], max_deployments: deployments[id], sso: sso[id], features: features[id], sold: sold[id] }]));
+}
 export const referenceData = () => yaml('docs/reference-data.yml');
 
 // ---------------------------------------------------------------------------------------------------------------------

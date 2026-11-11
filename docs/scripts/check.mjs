@@ -8,6 +8,8 @@
 //              error code is in src/; every SDK gateway route and every public method of the reference SDK is mentioned
 //   images     every <Screenshot name> has its -light.webp and -dark.webp in site/public/screenshots/ and an alt text; every
 //              Markdown image has an alt text and a file that exists; every screenshot file is shown by some page
+//   tiers      docs/tiers.yml declares the same plans, limits and features as `Tier` in the licence contracts, the console
+//              mock's plan table and the portal's plan cards
 //   links      every relative link and anchor of a hand-written page resolves; every GitHub link to this repository names
 //              a file that exists
 // Exit status 0 when every gate passes, 1 otherwise (each failure is printed).
@@ -203,9 +205,47 @@ if (existsSync(shots)) {
   for (const file of readdirSync(shots)) if (!shown.has(file)) fail('images', `public/screenshots/${file} is shown by no page: remove it or use it`);
 }
 
+// --- tiers ----------------------------------------------------------------------------------------------------------------
+const declared = Object.fromEntries(S.tiers().map((t) => [t.id, t]));
+const enforced = S.crystalTiers();
+for (const id of Object.keys(declared)) if (!enforced[id]) fail('tiers', `docs/tiers.yml declares ${id}, which Tier in contracts.cr does not have`);
+for (const id of Object.keys(enforced)) if (!declared[id]) fail('tiers', `Tier ${id} in contracts.cr is not declared in docs/tiers.yml`);
+for (const [id, want] of Object.entries(declared)) {
+  const code = enforced[id];
+  if (!code) continue;
+  const same = (field, a, b) => JSON.stringify(a) === JSON.stringify(b) || fail('tiers', `${id}: ${field} is ${JSON.stringify(a)} in docs/tiers.yml and ${JSON.stringify(b)} in contracts.cr`);
+  same('max_users', want.max_users, code.max_users);
+  same('max_deployments', want.max_deployments, code.max_deployments);
+  same('sso', want.sso, code.sso);
+  same('features', [...want.features].sort(), [...code.features].sort());
+  same('sold', want.sold, code.sold);
+}
+// The console mock simulates the plans on sale with the numbers the code enforces.
+const mock = S.read('frontend/mock/plans.ts');
+for (const t of S.tiers().filter((x) => x.sold)) {
+  const line = new RegExp(`^\\s+${t.id}: \\{ (.*) \\},?$`, 'm').exec(mock)?.[1];
+  if (!line) {
+    fail('tiers', `frontend/mock/plans.ts has no plan ${t.id}`);
+    continue;
+  }
+  const users = Number(/max_users: (\d+)/.exec(line)?.[1]);
+  const sso = /sso: (true|false)/.exec(line)?.[1] === 'true';
+  const features = (/features: \[([^\]]*)\]/.exec(line)?.[1] || '').split(',').map((x) => x.trim().replace(/'/g, '')).filter(Boolean).sort();
+  if (users !== t.max_users) fail('tiers', `frontend/mock/plans.ts: ${t.id} max_users is ${users}, docs/tiers.yml says ${t.max_users}`);
+  if (sso !== t.sso) fail('tiers', `frontend/mock/plans.ts: ${t.id} sso is ${sso}, docs/tiers.yml says ${t.sso}`);
+  if (JSON.stringify(features) !== JSON.stringify([...t.features].sort())) fail('tiers', `frontend/mock/plans.ts: ${t.id} features are [${features}], docs/tiers.yml says [${t.features}]`);
+}
+// The portal offers the plans on sale, in that order, and no retired one.
+const cards = [...S.read('frontend/console/components/LicensingPanel.vue').matchAll(/\{ id: '(\w+)', name:/g)].map((m) => m[1]);
+const onSale = S.tiers().filter((t) => t.sold).map((t) => t.id);
+if (JSON.stringify(cards) !== JSON.stringify(onSale)) fail('tiers', `the portal's plan cards are [${cards}] and docs/tiers.yml sells [${onSale}]`);
+const selfServe = /SELF_SERVE_PLANS = \[([^\]]*)\]/.exec(S.read('frontend/console/utils/plan.ts'))?.[1].split(',').map((x) => x.trim().replace(/'/g, '')).filter(Boolean);
+const wanted = S.tiers().filter((t) => t.sold && t.self_serve && t.price !== '$0').map((t) => t.id);
+if (JSON.stringify(selfServe) !== JSON.stringify(wanted)) fail('tiers', `the portal's SELF_SERVE_PLANS are [${selfServe}] and docs/tiers.yml says [${wanted}] are bought online`);
+
 if (failures.length) {
   console.error(failures.join('\n'));
   console.error(`\ndocs check: ${failures.length} failure(s)`);
   process.exit(1);
 }
-console.log(`docs check: ${S.features().length} features, ${cfg.groups.length} snippet groups, ${gated.size} gated gateway routes, ${handWritten.length} pages: all gates pass`);
+console.log(`docs check: ${S.features().length} features, ${cfg.groups.length} snippet groups, ${gated.size} gated gateway routes, ${Object.keys(declared).length} plans, ${handWritten.length} pages: all gates pass`);
