@@ -95,9 +95,10 @@ jobs:
 
   # One pass with one runtime thread. Crystal's default execution context is parallel, so races only show with more
   # than one: CI_SPECS_WORKERS=4 script/ci-specs runs that on request.
-  # One runner per spec group (the groups of script/ci-specs): each compile starts on a fresh machine with nothing
-  # else holding its memory. Some programs need 9 to 11 GiB to compile and the runner has 7.7 GiB plus its own swap;
-  # script/ci-specs prints each compile's peak memory, so a kill shows what it needed.
+  # One runner per spec group (the groups of script/ci-specs), on the organization's larger GitHub-hosted runner
+  # (ubuntu-latest-m: 4 cores, 16 GiB, in the runner group "JoobQUI Larger Runners", which must allow this
+  # repository): some programs need 9 to 11 GiB to compile and the standard runner has 7.7 GiB. script/ci-specs
+  # prints each compile's peak memory.
   specs:
     name: specs (${{ matrix.group }})
     strategy:
@@ -106,7 +107,9 @@ jobs:
         group: [api-a-l, api-m-z, golden, control, rest, boot-smoke]
     needs: plan
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on:
+      group: JoobQUI Larger Runners
+      labels: ubuntu-latest-m
     timeout-minutes: 60
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1

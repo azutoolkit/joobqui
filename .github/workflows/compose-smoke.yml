@@ -4,8 +4,7 @@ name: Compose smoke
 # target integration; scripts/compose-smoke.py). It was the last part of CI's image job. Compiling the integration
 # image's runner (spec/compose_runner.cr) needs about 11 GiB and a standard runner has 7.7 GiB ("cannot allocate
 # memory"), so it failed every master build with no test failing. It now runs on request: Actions > Compose smoke >
-# Run workflow. On a standard runner expect the same out-of-memory error; give the job a machine with 16 GiB
-# (runs-on) to get a result.
+# Run workflow, on the organization's larger runner (16 GiB).
 on:
   workflow_dispatch:
 
@@ -19,7 +18,9 @@ concurrency:
 jobs:
   compose-smoke:
     name: Compose deployment and two replicas
-    runs-on: ubuntu-latest
+    runs-on:
+      group: JoobQUI Larger Runners
+      labels: ubuntu-latest-m
     timeout-minutes: 60
     env:
       JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
