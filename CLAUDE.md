@@ -58,9 +58,10 @@ crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
 crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
 crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
 crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
-# CI runs those groups through script/ci-specs, cut into programs of at most 15 spec files (the compiler's memory grows
-# with the files in one program, and a 39-file group needed 10.6 GiB on a 7.7 GiB runner), each compiled and run once
-# with CRYSTAL_WORKERS=4. A new spec directory goes in its files_of, or CI never runs it: script/ci-specs [GROUP...]
+# CI runs those groups through script/ci-specs, cut into programs, each compiled and run once with CRYSTAL_WORKERS=1
+# (CI_SPECS_WORKERS=4 for the run that finds races). Some programs need 9 to 11 GiB to compile: the specs job runs on
+# the larger runner named by repository variable SPECS_RUNNER. A new spec directory goes in the script's files_of, or
+# CI never runs it: script/ci-specs [GROUP...]
 # The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):
 SETTINGS_BOOT_SMOKE=1 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 DATABASE_URL=... SESSION_SECRET=... \
   crystal spec spec/settings/boot_smoke_spec.cr
@@ -401,7 +402,7 @@ None for the self-hosted server: the setup page saves `DATABASE_URL` and the Red
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", the SMTP user when it is an address, else `noreply@<SMTP host>`, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: another YAML file |
-| `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 4 |
+| `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 (`CI_SPECS_WORKERS=4 script/ci-specs` for 4) |
 | `JOOBQUI_WORKFLOW_ARCHIVE_DIR` | none | Directory for the workflow archive: retention writes each finished run there before deleting it (a run that cannot be archived stays in Redis); the start stops if it is not writable |
 | `JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS`, `JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES` | 50000, 16777216 | Archived runs kept; the largest run archived (JSON bytes) |
 | `JOOBQUI_WORKFLOW_ARCHIVE_REDACT` | true | Mask secrets in archived events and keep no payloads in the stored state (then the archive cannot be replayed); `false` keeps payloads |
@@ -425,7 +426,7 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 4. **Keep the contract in sync**: `frontend/docs/api-contract.md`, `contract.ts` and both drivers change together with the API
 5. **Middleware order matters** in `src/handlers/stack.cr` - Rescuer first; the static console before the session handlers; the session loaded before `Authentication` looks at it
 6. **Route params are already decoded** by Azu's router; do not decode them again
-7. **Shared mutable state needs a lock**: use `Sync::Mutex` (not `Mutex`) as `Api::LoginThrottle` does, and `Time.instant` for durations (CI runs the specs with `CRYSTAL_WORKERS=4` to catch races)
+7. **Shared mutable state needs a lock**: use `Sync::Mutex` (not `Mutex`) as `Api::LoginThrottle` does, and `Time.instant` for durations (`CI_SPECS_WORKERS=4 script/ci-specs` runs the specs with four threads to catch races; CI runs them with one)
 8. **Generic `HTTP::Handler` subclasses must be wrapped in a concrete class** (see `src/handlers/session_handlers.cr`): the generic `Session::AuthenticationHandler(T)` in the chain crashes with SIGTRAP on the first request
 9. **Do not name an exception property `status`**: Azu's error logger treats it as an HTTP error (`Api::Error` uses `http_status`)
 10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database, one run per Redis: `ApiSpec.reset` holds the key `joobqui:spec:run` for its run, and a second run on the same Redis stops (exit 2) instead of flushing under the first

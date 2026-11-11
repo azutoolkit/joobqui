@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Runs the Crystal specs as CI does: in programs small enough to compile on a CI runner, each compiled, run once with
-# CRYSTAL_WORKERS=4 and removed.
+# one runtime thread (CRYSTAL_WORKERS=1) and removed.
 #
 #   script/ci-specs                          # all groups
 #   script/ci-specs GROUP...                 # only the named groups (api-a-l, api-m-z, golden, control, rest, boot-smoke)
+#   CI_SPECS_WORKERS=4 script/ci-specs       # with four runtime threads: the setting that finds races
 #   CI_SPECS_WORKERS="1 4" script/ci-specs   # one run per worker count, on the same binary
 #   CI_SPECS_COMPILE_ONLY=1 script/ci-specs  # compile and report each program's peak memory, run nothing
 #
-# Why programs, and why this size: the compiler's memory grows with the spec files in one program, about 0.27 GiB a
-# file for the API specs (20 files: 5.4 GiB; 39 files: 10.6 GiB, measured). A CI runner has 7.7 GiB, shared with Redis
-# and PostgreSQL, and the compiler was killed there again and again with no test failing. A group is therefore cut
-# into programs of at most CI_SPECS_MAX_FILES spec files (default 15), in sorted order so the cut is stable. Each
-# compile prints its peak memory: a program that grows towards the runner's limit shows in the log before it is killed.
-#
-# One run, with four runtime threads: that is the setting that finds races, and what one thread runs is a subset.
+# Why programs: one binary for the whole suite needs more memory than any runner has. A group is cut into programs of
+# at most CI_SPECS_MAX_FILES spec files (default 15), in sorted order so the cut is stable. Measured: a program that
+# loads the API alone compiles in about 5 GiB whatever its size; one that also loads the whole application or the
+# control plane needs 9 to 11 GiB, and cutting it smaller does not help. The standard CI runner has 7.7 GiB and
+# killed the compiler on those, with no test failing, so CI runs this on a larger runner. Each compile prints its peak
+# memory: a program that grows towards the runner's limit shows in the log before it is killed.
 #
 # Needs what the specs need (JOOBQ_ENV=test, a throwaway Redis and PostgreSQL: they are flushed), see CLAUDE.md.
 set -uo pipefail
@@ -77,7 +77,7 @@ for group in "${groups[@]}"; do
       { echo "::endgroup::"; echo "::error::the $name specs did not compile"; exit 1; }
     echo "::endgroup::"
     if [ -z "${CI_SPECS_COMPILE_ONLY:-}" ]; then
-      for workers in ${CI_SPECS_WORKERS:-4}; do
+      for workers in ${CI_SPECS_WORKERS:-1}; do
         echo "::group::$name: run, CRYSTAL_WORKERS=$workers"
         # A run holds the key joobqui:spec:run for its run; one that crashed may have left it behind.
         redis-cli -h "${REDIS_HOST:-localhost}" -p "${REDIS_PORT:-6379}" del joobqui:spec:run >/dev/null 2>&1 || true

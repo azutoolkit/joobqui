@@ -93,13 +93,16 @@ jobs:
           echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
           echo "code=$code frontend=$frontend sdk=$sdk"
 
-  # One pass, with four runtime threads: Crystal's default execution context is parallel, so races only show with more
-  # than one thread, and a second pass with one thread doubled the job for little (script/ci-specs can still do it).
+  # One pass with one runtime thread. Crystal's default execution context is parallel, so races only show with more
+  # than one: CI_SPECS_WORKERS=4 script/ci-specs runs that on request.
   specs:
-    name: specs (CRYSTAL_WORKERS=4)
+    name: specs
     needs: plan
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    # The compiler needs up to 11 GiB for some spec programs and the standard runner has 7.7 GiB (it was killed there,
+    # with no test failing). Repository variable SPECS_RUNNER names a larger GitHub-hosted runner (4 cores, 16 GiB),
+    # created in the organization's Actions settings; without the variable the job runs on the standard runner.
+    runs-on: ${{ vars.SPECS_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1
@@ -147,9 +150,10 @@ jobs:
       - name: Specs and the settings start-order smoke
         env:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
-        # script/ci-specs: the suite as four programs (one binary for all of it needs more memory than the runner has),
-        # each compiled once without debug info and run once, with CRYSTAL_WORKERS=4. The settings start-order smoke
-        # (Settings::Boot before the app is loaded) is a fifth program.
+          # On the larger runner a program may hold a whole group (fewer compiles); on the standard one at most 15 files.
+          CI_SPECS_MAX_FILES: ${{ vars.SPECS_RUNNER && '40' || '15' }}
+        # script/ci-specs: the suite in programs, each compiled without debug info and run once with one worker. The
+        # settings start-order smoke (Settings::Boot before the app is loaded) is a program of its own.
         run: script/ci-specs
 
   # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).
