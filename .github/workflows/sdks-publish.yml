@@ -1,6 +1,7 @@
 name: Publish SDKs
 
-# Publishes the generated SDKs in sdks/ to their package registries: by hand (Actions > Publish SDKs > Run workflow)
+# Publishes the generated SDKs in sdks/ to their package registries: from CI after a green master build (ci.yml's
+# publish-sdks job calls this workflow), by hand (Actions > Publish SDKs > Run workflow)
 # or on a tag `sdk-vX.Y.Z` whose version is the SDKs' version (JoobQUI::VERSION, written into every package by
 # `joobqui-selfhosted sdk:generate`). Each registry has its own job, skipped when its credential is not configured, so
 # the registries can be set up one at a time. Secrets and first-time steps: docs/control-plane/sdk-publishing.md.
@@ -8,7 +9,8 @@ name: Publish SDKs
 # the root of such a repository and tag it vX.Y.Z.
 #
 # Registries never accept the same version twice: bump the version (JoobQUI::VERSION, then sdk:generate) before a new
-# release. The SDK conformance workflow (sdk-conformance.yml, run on request) checks that sdks/ matches its templates: run it
+# release. A registry that already has this version is skipped with a notice, so a master build that did not change
+# the version publishes nothing. The SDK conformance workflow (sdk-conformance.yml, run on request) checks that sdks/ matches its templates: run it
 # before publishing.
 
 on:
@@ -19,6 +21,11 @@ on:
         default: all
   push:
     tags: ["sdk-v*"]
+  workflow_call: # from ci.yml, with `secrets: inherit`
+    inputs:
+      registries:
+        type: string
+        default: all
 
 concurrency:
   group: sdks-publish
@@ -68,7 +75,8 @@ jobs:
       - id: registries
         name: Which registries have a credential
         env:
-          SELECTED: ${{ github.event.inputs.registries || 'all' }}
+          SELECTED: ${{ inputs.registries || 'all' }}
+          VERSION: ${{ steps.version.outputs.version }}
           HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
           HAS_PYPI_TOKEN: ${{ secrets.PYPI_TOKEN != '' }}
           PYPI_TRUSTED_PUBLISHING: ${{ vars.PYPI_TRUSTED_PUBLISHING }}
@@ -83,8 +91,26 @@ jobs:
           HAS_PHP_SDK_DEPLOY_KEY: ${{ secrets.PHP_SDK_DEPLOY_KEY != '' }}
         run: |
           selected() { [ "$SELECTED" = all ] || printf ',%s,' "$SELECTED" | tr -d ' ' | grep -q ",$1,"; }
+          # Does the registry already serve this version? Asked by URL (200 = yes). An answer that cannot be had counts
+          # as "no": the publish is then attempted and the registry itself refuses a duplicate.
+          published() {
+            local url=""
+            case "$1" in
+              npm) url="https://registry.npmjs.org/joobq/$VERSION" ;;
+              pypi) url="https://pypi.org/pypi/joobq/$VERSION/json" ;;
+              crates) url="https://crates.io/api/v1/crates/joobq/$VERSION" ;;
+              rubygems) url="https://rubygems.org/api/v2/rubygems/joobq/versions/$VERSION.json" ;;
+              nuget) url="https://api.nuget.org/v3-flatcontainer/joobq/$VERSION/joobq.nuspec" ;;
+              maven) url="https://repo1.maven.org/maven2/io/joobq/joobq/$VERSION/joobq-$VERSION.pom" ;;
+              *) return 1 ;; # go and php check their repository's tags in their own job
+            esac
+            [ "$(curl -s -o /dev/null -w '%{http_code}' -A joobq-sdk-release --max-time 20 "$url")" = 200 ]
+          }
           decide() { # name, has-credential
             if ! selected "$1"; then echo "$1=false" >> "$GITHUB_OUTPUT"
+            elif published "$1"; then
+              echo "$1=false" >> "$GITHUB_OUTPUT"
+              echo "::notice title=$1 already has $VERSION::nothing to publish"
             elif [ "$2" = yes ]; then echo "$1=true" >> "$GITHUB_OUTPUT"
             else
               echo "$1=false" >> "$GITHUB_OUTPUT"

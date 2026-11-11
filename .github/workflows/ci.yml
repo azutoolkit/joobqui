@@ -445,3 +445,22 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker rm -f "$SMOKE_CONTAINER" >/dev/null 2>&1 || true
+
+  # The SDKs in sdks/ go to their package registries after a green master build: this calls sdks-publish.yml, which
+  # publishes each registry that has a credential and does not already have this version (JoobQUI::VERSION), so a build
+  # that did not change the version publishes nothing. Its jobs use the environment sdk-publish: give that environment
+  # required reviewers to make a publish wait for approval. The SDK conformance suite is not a gate here (it runs on
+  # request, sdk-conformance.yml): run it before raising the version.
+  publish-sdks:
+    name: publish SDKs (master)
+    needs: [plan, specs, foundation, console, stack, image]
+    if: >-
+      always() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      needs.plan.outputs.available == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    permissions:
+      contents: read
+      id-token: write # npm provenance and PyPI trusted publishing, in the called workflow
+    uses: ./.github/workflows/sdks-publish.yml
+    secrets: inherit

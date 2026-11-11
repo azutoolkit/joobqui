@@ -31,8 +31,11 @@ On 2026-11-09 none of the names was taken (each registry's API answered 404 for 
 
 ## The workflow
 
-`.github/workflows/sdks-publish.yml` publishes them: run it by hand (Actions > Publish SDKs > Run workflow, optionally
-naming the registries) or push a tag `sdk-vX.Y.Z` equal to the SDKs' version. Its first job checks that every package
+`.github/workflows/sdks-publish.yml` publishes them. CI calls it after every green master build (`publish-sdks` in
+`ci.yml`): a registry that already has this version is skipped, so only a build that raised `JoobQUI::VERSION`
+publishes. It can also be run by hand (Actions > Publish SDKs > Run workflow, optionally
+naming the registries) or by pushing a tag `sdk-vX.Y.Z` equal to the SDKs' version. The publish jobs use the
+environment `sdk-publish`: give it required reviewers if a publish should wait for approval. Its first job checks that every package
 carries the same version (and that the tag names it), then each registry's job runs only when its credential is set;
 a missing one is a warning, not a failure. A registry refuses a version it already has, so a new release needs a new
 `JoobQUI::VERSION` and `sdk:generate` first.
