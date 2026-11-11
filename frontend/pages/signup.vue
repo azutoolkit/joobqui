@@ -18,6 +18,19 @@ const router = useRouter()
 // What the server allows is public: the form only appears where an account can be made.
 const policy = ref<SignUpPolicy | 'loading' | 'unknown'>('loading')
 onMounted(async () => {
+  // A server that signs people in through the shared JoobQ account has no local sign-up at all: an old link to this
+  // page (GET /accounts/new redirects here) goes to sign-in, which offers that account. Asked as the login page asks.
+  try {
+    if (useRuntimeConfig().public.mockMode !== true) {
+      const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin' })
+      if (response.ok && (await response.json()).shared_login === true) {
+        await router.replace('/login')
+        return
+      }
+    }
+  } catch {
+    // no licence answer: the sign-up policy below decides what the page shows
+  }
   try {
     policy.value = (await useJoobqApi().capabilities()).sign_up ?? 'unknown'
   } catch {
