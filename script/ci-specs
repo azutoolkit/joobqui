@@ -12,7 +12,7 @@
 # at most CI_SPECS_MAX_FILES spec files (default 15), in sorted order so the cut is stable. Measured: a program that
 # loads the API alone compiles in about 5 GiB whatever its size; one that also loads the whole application or the
 # control plane needs 9 to 11 GiB, and cutting it smaller does not help. The standard CI runner has 7.7 GiB and
-# killed the compiler on those, with no test failing, so the CI job adds 12 GiB of swap first. Each compile prints its peak
+# killed the compiler on those, with no test failing, so CI gives each group a runner of its own. Each compile prints its peak
 # memory: a program that grows towards the runner's limit shows in the log before it is killed.
 #
 # Needs what the specs need (JOOBQ_ENV=test, a throwaway Redis and PostgreSQL: they are flushed), see CLAUDE.md.

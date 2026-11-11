@@ -1,0 +1,54 @@
+name: Compose smoke
+
+# The control-plane image under Compose with two replicas, driven by the test-only integration image (Dockerfile,
+# target integration; scripts/compose-smoke.py). It was the last part of CI's image job. Compiling the integration
+# image's runner (spec/compose_runner.cr) needs about 11 GiB and a standard runner has 7.7 GiB ("cannot allocate
+# memory"), so it failed every master build with no test failing. It now runs on request: Actions > Compose smoke >
+# Run workflow. On a standard runner expect the same out-of-memory error; give the job a machine with 16 GiB
+# (runs-on) to get a result.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose-smoke:
+    name: Compose deployment and two replicas
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the control-plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: joobqui:ci
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=joobqui
+      - name: Build the test-only integration artifact
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: integration
+          load: true
+          tags: joobqui:integration
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=joobqui-integration
+          cache-to: type=gha,scope=joobqui-integration,mode=max
+      - name: Verify Compose deployment and two replicas
+        env:
+          JOOBQUI_IMAGE: joobqui:ci
+          JOOBQUI_INTEGRATION_IMAGE: joobqui:integration
+        run: python3 scripts/compose-smoke.py
+      - name: Cleanup
+        if: always()
+        run: docker compose -f compose.yml -f deploy/compose.smoke.yml down

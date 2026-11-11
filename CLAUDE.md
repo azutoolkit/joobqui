@@ -59,8 +59,8 @@ crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
 crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
 crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
 # CI runs those groups through script/ci-specs, cut into programs, each compiled and run once with CRYSTAL_WORKERS=1
-# (CI_SPECS_WORKERS=4 for the run that finds races). Some programs need 9 to 11 GiB to compile: the specs job adds
-# 12 GiB of swap to the standard runner first (7.7 GiB of memory). A new spec directory goes in the script's files_of, or
+# (CI_SPECS_WORKERS=4 for the run that finds races). Some programs need 9 to 11 GiB to compile: CI gives each group
+# a runner of its own (a matrix in ci.yml; 7.7 GiB of memory). A new spec directory goes in the script's files_of, or
 # CI never runs it: script/ci-specs [GROUP...]
 # The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):
 SETTINGS_BOOT_SMOKE=1 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 DATABASE_URL=... SESSION_SECRET=... \

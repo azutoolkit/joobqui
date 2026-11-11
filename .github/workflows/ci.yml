@@ -95,23 +95,24 @@ jobs:
 
   # One pass with one runtime thread. Crystal's default execution context is parallel, so races only show with more
   # than one: CI_SPECS_WORKERS=4 script/ci-specs runs that on request.
+  # One runner per spec group (the groups of script/ci-specs): each compile starts on a fresh machine with nothing
+  # else holding its memory. Some programs need 9 to 11 GiB to compile and the runner has 7.7 GiB plus its own swap;
+  # script/ci-specs prints each compile's peak memory, so a kill shows what it needed.
   specs:
-    name: specs
+    name: specs (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [api-a-l, api-m-z, golden, control, rest, boot-smoke]
     needs: plan
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
-    # The compiler needs up to 11 GiB for some spec programs and the runner has 7.7 GiB of memory and 4 GiB of swap
-    # (it was killed there, with no test failing). The first step adds 12 GiB of swap. Swap belongs to the host and
-    # the steps run in the container, hence --privileged and the host's /mnt disk mounted for the swap file.
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
-      options: --privileged
-      volumes:
-        - /mnt:/host-mnt
     services:
       redis:
         image: redis
@@ -138,13 +139,6 @@ jobs:
       SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@v4
-      - name: Add swap for the compiler
-        run: |
-          fallocate -l 12G /host-mnt/ci-swap
-          chmod 600 /host-mnt/ci-swap
-          mkswap /host-mnt/ci-swap
-          swapon /host-mnt/ci-swap
-          free -h
       - name: Control-plane database
         # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
         # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
@@ -157,14 +151,14 @@ jobs:
         run: shards install --frozen
       - name: Format
         run: crystal tool format --check src spec
-      - name: Specs and the settings start-order smoke
+      - name: Specs (${{ matrix.group }})
         env:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
-          # With the swap a program may hold a whole spec group (fewer compiles); the script's default is 15 files.
+          # One program per group: a group cut into several programs compiles the application several times.
           CI_SPECS_MAX_FILES: "40"
-        # script/ci-specs: the suite in programs, each compiled without debug info and run once with one worker. The
-        # settings start-order smoke (Settings::Boot before the app is loaded) is a program of its own.
-        run: script/ci-specs
+        # script/ci-specs: the group compiled without debug info and run once with one worker. boot-smoke is the
+        # settings start-order smoke (Settings::Boot before the app is loaded), a program of its own.
+        run: script/ci-specs ${{ matrix.group }}
 
   # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).
   foundation:
@@ -333,12 +327,11 @@ jobs:
           # public key it is given), so no secret is involved.
 
   # The images, built once each with BuildKit's GitHub Actions cache (scope per image): the control-plane image
-  # (Dockerfile), the test-only integration artifact (the same Dockerfile, target integration) and the licensed
-  # self-hosted image (Dockerfile.selfhosted). They used to be built in two workflows and again in the publish job; the
+  # (Dockerfile) and the licensed self-hosted image (Dockerfile.selfhosted). They used to be built in two workflows and again in the publish job; the
   # publish job below now finds every layer in the cache. The token reaches the build as a BuildKit secret: it is never
   # written into an image layer.
   image:
-    name: docker image builds and compose smoke
+    name: docker image builds
     needs: plan
     if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true')
     runs-on: ubuntu-latest
@@ -347,16 +340,6 @@ jobs:
       JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      # The Compose smoke runner (Dockerfile, a test-only stage) loads the control plane and needs about 11 GiB to
-      # compile; the runner has 7.7 GiB of memory and 4 GiB of swap ("cannot allocate memory"). Docker builds use
-      # the host's memory and swap.
-      - name: Add swap for the smoke-runner compile
-        run: |
-          sudo fallocate -l 12G /mnt/ci-swap
-          sudo chmod 600 /mnt/ci-swap
-          sudo mkswap /mnt/ci-swap
-          sudo swapon /mnt/ci-swap
-          free -h
       - uses: docker/setup-buildx-action@v3
       - name: Build the control-plane image
         uses: docker/build-push-action@v6
@@ -382,24 +365,8 @@ jobs:
           docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q joobq/health/check
-      - name: Build the test-only integration artifact
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: integration
-          load: true
-          tags: joobqui:integration
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
-          cache-from: type=gha,scope=joobqui-integration
-          cache-to: type=gha,scope=joobqui-integration,mode=max
-      - name: Verify Compose deployment and two replicas
-        env:
-          JOOBQUI_IMAGE: joobqui:ci
-          JOOBQUI_INTEGRATION_IMAGE: joobqui:integration
-        run: python3 scripts/compose-smoke.py
-      - name: Cleanup
-        if: always()
-        run: docker compose -f compose.yml -f deploy/compose.smoke.yml down
+      # The Compose smoke (the test-only integration image and the two-replica check) runs on request:
+      # compose-smoke.yml. Compiling its runner needs about 11 GiB, more than this runner has.
 
   # Every green master build publishes the self-hosted image that deploy/selfhosted.compose.yml defaults to. Only
   # after every other job passed (a job skipped for want of the joobq-pro token skips this one too; a job the diff
