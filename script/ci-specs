@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
-# Runs the Crystal specs as CI does: every group compiled once, then run once with CRYSTAL_WORKERS=4.
+# Runs the Crystal specs as CI does: in programs small enough to compile on a CI runner, each compiled, run once with
+# CRYSTAL_WORKERS=4 and removed.
 #
-#   script/ci-specs                       # all groups
-#   script/ci-specs GROUP...              # only the named groups (api-a-l, api-m-z, control, rest, boot-smoke)
-#   CI_SPECS_WORKERS="1 4" script/ci-specs   # one pass per worker count, on the same binaries
+#   script/ci-specs                          # all groups
+#   script/ci-specs GROUP...                 # only the named groups (api-a-l, api-m-z, golden, control, rest, boot-smoke)
+#   CI_SPECS_WORKERS="1 4" script/ci-specs   # one run per worker count, on the same binary
+#   CI_SPECS_COMPILE_ONLY=1 script/ci-specs  # compile and report each program's peak memory, run nothing
 #
-# One binary for the whole suite needs more memory than a CI runner has, so the suite is four programs, compiled
-# without debug info and with two compiler threads. Each group is built once into a binary; a pass only runs it.
+# Why programs, and why this size: the compiler's memory grows with the spec files in one program, about 0.27 GiB a
+# file for the API specs (20 files: 5.4 GiB; 39 files: 10.6 GiB, measured). A CI runner has 7.7 GiB, shared with Redis
+# and PostgreSQL, and the compiler was killed there again and again with no test failing. A group is therefore cut
+# into programs of at most CI_SPECS_MAX_FILES spec files (default 15), in sorted order so the cut is stable. Each
+# compile prints its peak memory: a program that grows towards the runner's limit shows in the log before it is killed.
 #
-# One pass, with four runtime threads: that is the setting that finds races, and what one thread runs is a subset of
-# it. CI used to run a second pass with one thread, which doubled the job (and, when each pass still compiled,
-# got the compiler killed for memory).
+# One run, with four runtime threads: that is the setting that finds races, and what one thread runs is a subset.
 #
 # Needs what the specs need (JOOBQ_ENV=test, a throwaway Redis and PostgreSQL: they are flushed), see CLAUDE.md.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 out="${CI_SPECS_DIR:-tmp/ci-specs}"
+max="${CI_SPECS_MAX_FILES:-15}"
 mkdir -p "$out"
 
 files_of() { # the spec files of a group, one per line
   case "$1" in
     api-a-l) ls spec/api/[a-l]*_spec.cr ;;
-    api-m-z) ls spec/api/[m-z]*_spec.cr; find spec/golden -name '*_spec.cr' ;;
+    api-m-z) ls spec/api/[m-z]*_spec.cr ;;
+    golden) find spec/golden -name '*_spec.cr' ;;
     control) find spec/control_plane spec/identity spec/db -name '*_spec.cr' ;;
     rest) ls spec/*_spec.cr; find spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows -name '*_spec.cr' ;;
     # Its own program: it compiles a second whole program when it runs, which beside a running suite is too much memory.
@@ -31,32 +36,59 @@ files_of() { # the spec files of a group, one per line
   esac | sort
 }
 
-groups=("$@")
-[ ${#groups[@]} -gt 0 ] || groups=(api-a-l api-m-z control rest boot-smoke)
+# Runs a command and prints its peak memory (the kernel's high-water mark for the process) and time on one line.
+measured() {
+  python3 - "$@" <<'PY'
+import os, sys, time
+started = time.time()
+pid = os.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+_, status, usage = os.wait4(pid, 0)
+code = os.waitstatus_to_exitcode(status)
+print(f"peak memory {usage.ru_maxrss / 1048576:.1f} GiB, {time.time() - started:.0f} s", flush=True)
+if code < 0:
+    print(f"killed by signal {-code}" + (" (out of memory, most likely)" if code == -9 else ""), flush=True)
+    code = 128 - code
+sys.exit(code)
+PY
+}
 
-for group in "${groups[@]}"; do
-  entry="$out/$group.cr"
-  # require takes a path relative to the requiring file, without the extension
-  files_of "$group" | while read -r file; do
-    echo "require \"./$(realpath --relative-to="$out" "${file%.cr}")\""
-  done > "$entry"
-  [ -s "$entry" ] || { echo "::error::no spec files in group $group" >&2; exit 2; }
-  echo "::group::compile $group ($(wc -l < "$entry") files)"
-  crystal build --no-debug --threads 2 "$entry" -o "$out/$group" || { echo "::error::the $group specs did not compile"; exit 1; }
-  echo "::endgroup::"
-done
+groups=("$@")
+[ ${#groups[@]} -gt 0 ] || groups=(api-a-l api-m-z golden control rest boot-smoke)
 
 status=0
-for workers in ${CI_SPECS_WORKERS:-4}; do
-  for group in "${groups[@]}"; do
-    echo "::group::$group, CRYSTAL_WORKERS=$workers"
-    # A run holds the key joobqui:spec:run for its run; one that crashed may have left it behind.
-    redis-cli -h "${REDIS_HOST:-localhost}" -p "${REDIS_PORT:-6379}" del joobqui:spec:run >/dev/null 2>&1 || true
-    smoke=""
-    [ "$group" = boot-smoke ] && smoke=1
-    CRYSTAL_WORKERS=$workers SETTINGS_BOOT_SMOKE=$smoke "$out/$group" ||
-      { echo "::error::the $group specs failed with CRYSTAL_WORKERS=$workers"; status=1; }
+for group in "${groups[@]}"; do
+  list="$out/$group.files"
+  files_of "$group" > "$list" || exit 2
+  [ -s "$list" ] || { echo "::error::no spec files in group $group" >&2; exit 2; }
+  total=$(wc -l < "$list")
+  parts=$(( (total + max - 1) / max ))
+  for part in $(seq 1 "$parts"); do
+    name="$group"
+    [ "$parts" -gt 1 ] && name="$group-$part"
+    entry="$out/$name.cr"
+    # require takes a path relative to the requiring file, without the extension
+    sed -n "$(( (part - 1) * max + 1 )),$(( part * max ))p" "$list" | while read -r file; do
+      echo "require \"./$(realpath --relative-to="$out" "${file%.cr}")\""
+    done > "$entry"
+    echo "::group::$name: compile ($(wc -l < "$entry") of $total files)"
+    measured crystal build --no-debug --threads 2 "$entry" -o "$out/$name" ||
+      { echo "::endgroup::"; echo "::error::the $name specs did not compile"; exit 1; }
     echo "::endgroup::"
+    if [ -z "${CI_SPECS_COMPILE_ONLY:-}" ]; then
+      for workers in ${CI_SPECS_WORKERS:-4}; do
+        echo "::group::$name: run, CRYSTAL_WORKERS=$workers"
+        # A run holds the key joobqui:spec:run for its run; one that crashed may have left it behind.
+        redis-cli -h "${REDIS_HOST:-localhost}" -p "${REDIS_PORT:-6379}" del joobqui:spec:run >/dev/null 2>&1 || true
+        smoke=""
+        [ "$group" = boot-smoke ] && smoke=1
+        CRYSTAL_WORKERS=$workers SETTINGS_BOOT_SMOKE=$smoke "$out/$name" ||
+          { echo "::error::the $name specs failed with CRYSTAL_WORKERS=$workers"; status=1; }
+        echo "::endgroup::"
+      done
+    fi
+    rm -f "$out/$name" # hundreds of megabytes each, and nothing reads it again
   done
 done
 exit $status

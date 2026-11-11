@@ -58,9 +58,9 @@ crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
 crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
 crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
 crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
-# CI runs exactly those groups through script/ci-specs, which compiles each once and runs it once with
-# CRYSTAL_WORKERS=4 (CI_SPECS_WORKERS="1 4" for both; a new spec directory goes in its files_of, or CI never runs
-# it): script/ci-specs [GROUP...]
+# CI runs those groups through script/ci-specs, cut into programs of at most 15 spec files (the compiler's memory grows
+# with the files in one program, and a 39-file group needed 10.6 GiB on a 7.7 GiB runner), each compiled and run once
+# with CRYSTAL_WORKERS=4. A new spec directory goes in its files_of, or CI never runs it: script/ci-specs [GROUP...]
 # The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):
 SETTINGS_BOOT_SMOKE=1 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 DATABASE_URL=... SESSION_SECRET=... \
   crystal spec spec/settings/boot_smoke_spec.cr
