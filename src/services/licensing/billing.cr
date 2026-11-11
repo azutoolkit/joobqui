@@ -7,6 +7,7 @@ module JoobQUI::Licensing
     end
 
     def refresh(org : UUID) : Bool
+      @ledger.ensure_community(org)
       # Bypass Stripe reconciliation when manual_override is active
       if @ledger.manual_override?(org)
         return @ledger.eligible?(org)
@@ -38,13 +39,14 @@ module JoobQUI::Licensing
       count
     end
 
-    def checkout(actor : Actor, key : String, tier : String = "starter") : String
+    def checkout(actor : Actor, key : String, tier : String = "pro") : String
       @ledger.admin(actor)
       raise Failure.new(422, "invalid_idempotency_key") unless /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(key)
-      raise Failure.new(422, "invalid_license_tier") unless %w[starter team enterprise].includes?(tier.downcase)
+      raise Failure.new(422, "invalid_license_tier") unless Tier.from_wire?(tier)
       raise Failure.new(422, "tier_not_self_serve") unless tiers.includes?(tier.downcase)
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
-      raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
+      refresh(actor.organization_id)
+      raise Failure.new(409, "subscription_already_active") if @ledger.subscribed?(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
       @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", tier: tier.downcase)
     end

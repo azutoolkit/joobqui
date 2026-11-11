@@ -2,12 +2,14 @@ module JoobQUI::Licensing
   # Stripe billing settings of the control plane, read once at start. Every refusal is an `ArgumentError` naming
   # configuration keys only (never a value), so `serve` and `doctor` stop before anything is sold wrongly.
   struct BillingConfiguration
-    KEYS = %w[JOOBQUI_STRIPE_SECRET_KEY JOOBQUI_STRIPE_SECRET_KEY_FILE JOOBQUI_STRIPE_WEBHOOK_SECRET JOOBQUI_STRIPE_WEBHOOK_SECRET_FILE JOOBQUI_STRIPE_SELF_HOSTED_PRICE JOOBQUI_STRIPE_STARTER_PRICE JOOBQUI_STRIPE_TEAM_PRICE JOOBQUI_STRIPE_ENTERPRISE_PRICE]
+    KEYS = %w[JOOBQUI_STRIPE_SECRET_KEY JOOBQUI_STRIPE_SECRET_KEY_FILE JOOBQUI_STRIPE_WEBHOOK_SECRET JOOBQUI_STRIPE_WEBHOOK_SECRET_FILE JOOBQUI_STRIPE_SELF_HOSTED_PRICE JOOBQUI_STRIPE_PRO_PRICE JOOBQUI_STRIPE_PRO_ANNUAL_PRICE JOOBQUI_STRIPE_STARTER_PRICE JOOBQUI_STRIPE_TEAM_PRICE JOOBQUI_STRIPE_ENTERPRISE_PRICE JOOBQUI_STRIPE_ENTERPRISE_ANNUAL_PRICE]
 
     getter secret : String
     getter webhook_secret : String
     getter origin : String
     getter prices : Hash(String, String)
+    # Further prices (price id => tier) that buy a plan Checkout also sells, such as the annual ones.
+    getter also_prices : Hash(String, String)
     getter? live : Bool
     getter grace_days : Int32
 
@@ -47,22 +49,36 @@ module JoobQUI::Licensing
       end
       # The issuer is baked into every licence key; the portal's links and Stripe's return URLs use the origin.
       raise ArgumentError.new("JOOBQUI_AUTH_ISSUER must equal JOOBQUI_PUBLIC_ORIGIN") unless normalized_issuer == origin
+      # The prices Checkout sells: Pro, and Enterprise when it has one. Starter and Team are retired: their prices stay
+      # known so a subscriber keeps the plan, and nothing new is sold with them. One of Pro or Starter is required.
       prices = {} of String => String
-      starter = env["JOOBQUI_STRIPE_STARTER_PRICE"]?.presence || env["JOOBQUI_STRIPE_SELF_HOSTED_PRICE"]?.presence || raise ArgumentError.new("Missing JOOBQUI_STRIPE_STARTER_PRICE or JOOBQUI_STRIPE_SELF_HOSTED_PRICE")
-      prices["starter"] = starter
+      pro = env["JOOBQUI_STRIPE_PRO_PRICE"]?.presence
+      starter = env["JOOBQUI_STRIPE_STARTER_PRICE"]?.presence || env["JOOBQUI_STRIPE_SELF_HOSTED_PRICE"]?.presence
+      raise ArgumentError.new("Missing JOOBQUI_STRIPE_PRO_PRICE (or the older JOOBQUI_STRIPE_STARTER_PRICE / JOOBQUI_STRIPE_SELF_HOSTED_PRICE)") unless pro || starter
+      pro.try { |price| prices["pro"] = price }
+      starter.try { |price| prices["starter"] = price }
       env["JOOBQUI_STRIPE_TEAM_PRICE"]?.presence.try { |price| prices["team"] = price }
       env["JOOBQUI_STRIPE_ENTERPRISE_PRICE"]?.presence.try { |price| prices["enterprise"] = price }
+      # Further prices of a plan (an annual one, one sales created): they buy the same tier.
+      also = {} of String => String
+      env["JOOBQUI_STRIPE_PRO_ANNUAL_PRICE"]?.presence.try { |price| also[price] = "pro" }
+      env["JOOBQUI_STRIPE_ENTERPRISE_ANNUAL_PRICE"]?.presence.try { |price| also[price] = "enterprise" }
       prices.each do |tier, price|
         raise ArgumentError.new("JOOBQUI_STRIPE_#{tier.upcase}_PRICE must be a Stripe price id (price_...)") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price)
       end
-      raise ArgumentError.new("JOOBQUI_STRIPE_TEAM_PRICE must differ from the Starter price") if prices["team"]? == starter
-      raise ArgumentError.new("JOOBQUI_STRIPE_ENTERPRISE_PRICE must differ from the Starter and Team prices") if (e = prices["enterprise"]?) && (e == starter || e == prices["team"]?)
+      also.each_key do |price|
+        raise ArgumentError.new("JOOBQUI_STRIPE_*_ANNUAL_PRICE must be a Stripe price id (price_...)") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price)
+      end
+      raise ArgumentError.new("JOOBQUI_STRIPE_TEAM_PRICE must differ from the Starter price") if starter && prices["team"]? == starter
+      raise ArgumentError.new("JOOBQUI_STRIPE_ENTERPRISE_PRICE must differ from the Starter and Team prices") if starter && (e = prices["enterprise"]?) && (e == starter || e == prices["team"]?)
+      every = prices.values + also.keys
+      raise ArgumentError.new("The JOOBQUI_STRIPE_*_PRICE values must all be different Stripe prices") unless every.uniq.size == every.size
       grace = (env["JOOBQUI_BILLING_GRACE_DAYS"]? || "7").to_i? || raise ArgumentError.new("JOOBQUI_BILLING_GRACE_DAYS must be 0 to 30")
       raise ArgumentError.new("JOOBQUI_BILLING_GRACE_DAYS must be 0 to 30") unless (0..30).includes?(grace)
-      new(secret, webhook, origin, prices, live, grace)
+      new(secret, webhook, origin, prices, live, grace, also)
     end
 
-    def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days)
+    def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days, @also_prices = {} of String => String)
     end
 
     def inspect(io : IO) : Nil

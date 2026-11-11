@@ -43,10 +43,12 @@ module JoobQUI::ControlPlane
           actor.organization_id,
           as: {String, Int32, Int32, Bool, Bool, Time?, Int32?}
         ) : nil
-        tier = billing_row ? billing_row[0] : "starter"
-        max_users = billing_row ? billing_row[1] : 5
-        max_deployments = billing_row ? billing_row[2] : 1
-        sso_allowed = billing_row ? billing_row[3] : false
+        community = JoobQUI::Licensing::Tier::Community
+        tier = billing_row ? billing_row[0] : community.wire
+        max_users = billing_row ? billing_row[1] : community.max_users
+        max_deployments = billing_row ? billing_row[2] : community.max_deployments
+        sso_allowed = billing_row ? billing_row[3] : community.sso_allowed?
+        features = (JoobQUI::Licensing::Tier.from_wire?(tier) || community).default_features
         manual_override = billing_row ? billing_row[4] : false
         paid_until = billing_row ? billing_row[5] : nil
         pro_key_ttl_days = billing_row ? billing_row[6] : nil
@@ -55,7 +57,7 @@ module JoobQUI::ControlPlane
         # minted Pro token (it is stateless and distributed to deployments); this previews its type and expiry.
         pro_key_type = "none"
         pro_key_expires_at = nil.as(Time?)
-        if active && ledger.is_a?(JoobQUI::Licensing::Ledger)
+        if active && tier != community.wire && ledger.is_a?(JoobQUI::Licensing::Ledger)
           led = ledger.as(JoobQUI::Licensing::Ledger)
           if led.pro_issuer && (pu = paid_until)
             effective_ttl = pro_key_ttl_days || led.pro_ttl_default
@@ -74,6 +76,7 @@ module JoobQUI::ControlPlane
             max_users: max_users,
             max_deployments: max_deployments,
             sso_allowed: sso_allowed,
+            features: features,
             manual_override: manual_override,
             paid_until: paid_until,
             self_serve_tiers: billing ? billing.tiers : [] of String,
@@ -85,7 +88,7 @@ module JoobQUI::ControlPlane
         )
       when "checkout"
         raise ApiFailure.new(503, "billing_not_configured") unless billing
-        tier = body["tier"]?.try(&.as_s?) || "starter"
+        tier = body["tier"]?.try(&.as_s?) || "pro"
         JsonResponse.new(Views::LicensingUrl.new(url: billing.checkout(actor, header["Idempotency-Key"]?.to_s, tier: tier)))
       when "portal"
         raise ApiFailure.new(503, "billing_not_configured") unless billing
@@ -813,7 +816,7 @@ module JoobQUI::ControlPlane
     if JoobQUI::Licensing::BillingConfiguration.configured?(env)
       settings = JoobQUI::Licensing::BillingConfiguration.from_env(env, identity.try(&.settings.issuer))
       ledger = JoobQUI::Licensing::Ledger.new(db, (env["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity, grace_days: settings.grace_days)
-      gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(settings.secret), settings.prices, settings.origin, settings.live?)
+      gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(settings.secret), settings.prices, settings.origin, settings.live?, settings.also_prices)
       billing = JoobQUI::Licensing::Billing.new(ledger, gateway)
       signature = JoobQUI::Licensing::StripeSignature.new(settings.webhook_secret)
       mount_oauth_endpoints(app)

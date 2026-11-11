@@ -147,6 +147,8 @@ module JoobQUI::ControlPlane
       getter max_users : Int32
       getter max_deployments : Int32
       getter sso_allowed : Bool
+      # What the plan unlocks beyond its limits (`Licensing::Feature`), for the portal to show and gate by.
+      getter features : Array(String)
       getter manual_override : Bool
       getter paid_until : Time?
       # The tiers sold through Stripe Checkout (those with a price); others are contact-sales. Empty without Stripe.
@@ -164,10 +166,11 @@ module JoobQUI::ControlPlane
         @eligible : Bool,
         @status : String,
         @deployments : Array(LicensingDeploymentSummary),
-        @tier : String = "starter",
-        @max_users : Int32 = 5,
+        @tier : String = "community",
+        @max_users : Int32 = 3,
         @max_deployments : Int32 = 1,
         @sso_allowed : Bool = false,
+        @features : Array(String) = [] of String,
         @manual_override : Bool = false,
         @paid_until : Time? = nil,
         @self_serve_tiers : Array(String) = [] of String,

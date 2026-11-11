@@ -43,6 +43,15 @@ module JoobQUI::Licensing
       "#{MANUAL_CUSTOMER_PREFIX}#{org}"
     end
 
+    # The billing row of an organization that has not subscribed: Community, a licence with no payment behind it.
+    COMMUNITY_CUSTOMER_PREFIX = "community:"
+    # How long a Community licence runs from its last check-in (each heartbeat renews it).
+    COMMUNITY_PERIOD = 30.days
+
+    def self.community_customer(org : UUID) : String
+      "#{COMMUNITY_CUSTOMER_PREFIX}#{org}"
+    end
+
     # The organization's Stripe customer; a hand-made row's placeholder is not one.
     def customer(org : UUID) : String?
       Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.customer_id).try { |id| id.starts_with?("cus_") ? id : nil }
@@ -75,11 +84,37 @@ module JoobQUI::Licensing
       @db.query_one?("SELECT platform_admin FROM accounts WHERE id=$1", account_id, as: Bool) == true
     end
 
+    # Whether the organization may connect servers and have them licensed: a subscription Stripe confirmed lately, a
+    # manual grant, or Community (no payment to confirm).
     def eligible?(org : UUID) : Bool
       @db.query_one?(
-        "SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR verified_at>now()-interval '90 seconds')",
+        "SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR tier='community' OR verified_at>now()-interval '90 seconds')",
         org, as: Bool
       ) == true
+    end
+
+    # Whether a paid subscription is in force (Community is not one): what Checkout asks before selling another.
+    def subscribed?(org : UUID) : Bool
+      @db.query_one?(
+        "SELECT true FROM billing_accounts WHERE organization_id=$1 AND tier<>'community' AND state='active' AND paid_until>now() AND financial_hold=false",
+        org, as: Bool
+      ) == true
+    end
+
+    # Every organization has a licence: the Community one until it subscribes, so a server can connect and keep
+    # running without a payment. A row left by a Checkout that was never paid is Community too.
+    def ensure_community(org : UUID) : Nil
+      community = Tier::Community
+      @db.exec(
+        "INSERT INTO billing_accounts(organization_id,customer_id,state,tier,max_users,max_deployments,sso_allowed,paid_until,verified_at) " \
+        "VALUES ($1,$2,'active',$3,$4,$5,$6,now()+interval '30 days',now()) ON CONFLICT(organization_id) DO NOTHING",
+        org, Ledger.community_customer(org), community.wire, community.max_users, community.max_deployments, community.sso_allowed?
+      )
+      @db.exec(
+        "UPDATE billing_accounts SET state='active',tier=$2,max_users=$3,max_deployments=$4,sso_allowed=$5,paid_until=now()+interval '30 days',verified_at=now() " \
+        "WHERE organization_id=$1 AND subscription_id IS NULL AND manual_override=false AND financial_hold=false AND state<>'active'",
+        org, community.wire, community.max_users, community.max_deployments, community.sso_allowed?
+      )
     end
 
     def update(evidence : Subscription) : Nil
@@ -87,7 +122,7 @@ module JoobQUI::Licensing
     end
 
     def update(evidence : Subscription, sql : DB::Connection) : Nil
-      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool}) || return
+      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override,tier FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool, String}) || return
       # Manual override protection: do not let Stripe overwrite manual grant
       return if row[4]
 
@@ -105,6 +140,20 @@ module JoobQUI::Licensing
         end
       end
       tier = evidence.tier
+      recorded_state = state
+      downgraded = state != "active"
+      if downgraded && row[5] == Tier::Community.wire && row[2] == "active" && row[1] == evidence.subscription_id
+        # Already at Community: nothing changes, and nothing is audited again at every read of the evidence.
+        sql.exec("UPDATE billing_accounts SET verified_at=now() WHERE customer_id=$1", evidence.customer_id)
+        return
+      end
+      if downgraded
+        # A subscription that ended, or is past its grace, leaves the organization at Community, not locked out:
+        # its servers keep running with the free plan's limits until it subscribes again.
+        tier = Tier::Community.wire
+        state = "active"
+        paid_until = Time.utc + COMMUNITY_PERIOD
+      end
       tier_limits = Tier.limits_for(tier)
 
       sql.exec(
@@ -119,7 +168,13 @@ module JoobQUI::Licensing
         tier_limits[:sso_allowed]
       )
       if row[1] != evidence.subscription_id || row[2] != state || row[3] != paid_until
-        outcome = state == "active" && !evidence.eligible ? "grace" : state
+        outcome = if downgraded
+                    "downgraded"
+                  elsif recorded_state == "active" && !evidence.eligible
+                    "grace"
+                  else
+                    state
+                  end
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
       end
     end
@@ -186,6 +241,7 @@ module JoobQUI::Licensing
 
     def register(actor : Actor, origin : String, name : String = "") : {Deployment, String, String}
       admin(actor)
+      ensure_community(actor.organization_id)
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
       normalized = Licensing.origin(origin)
       secret, id = Random::Secure.hex(32), UUID.random
@@ -274,6 +330,7 @@ module JoobQUI::Licensing
     # its code is redeemed, `redeem_enrollment`).
     private def rotation(actor : Actor, id : UUID, apply : Bool) : {Deployment, String, String}
       admin(actor)
+      ensure_community(actor.organization_id)
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
 
       new_secret = Random::Secure.hex(32)
@@ -457,11 +514,10 @@ module JoobQUI::Licensing
       )
 
       # Check billing account state & subscription
-      billing_row = @db.query_one?(
-        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days FROM billing_accounts WHERE organization_id=$1",
-        org_id,
-        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?}
-      )
+      billing_row = heartbeat_billing_row(org_id) || begin
+        ensure_community(org_id)
+        heartbeat_billing_row(org_id)
+      end
       raise Failure.new(402, "subscription_unpaid") if billing_row.nil?
 
       state = billing_row[0]
@@ -473,8 +529,18 @@ module JoobQUI::Licensing
       sso_allowed = billing_row[6]
       pro_ttl_days = billing_row[7] || @pro_ttl_default
 
-      if financial_hold || paid_until.nil? || paid_until <= now || state != "active"
-        raise Failure.new(402, "subscription_unpaid")
+      # Only a hold (a dispute or refund) locks a deployment out.
+      raise Failure.new(402, "subscription_unpaid") if financial_hold
+
+      community = tier == Tier::Community.wire
+      if community || paid_until.nil? || paid_until <= now || state != "active"
+        # No subscription is in force: the deployment goes on with the Community licence, renewed from this check-in,
+        # rather than being locked out. It gets no paid Pro key.
+        plan = Tier::Community
+        tier, max_users, max_deployments, sso_allowed = plan.wire, plan.max_users, plan.max_deployments, plan.sso_allowed?
+        paid_until = now + COMMUNITY_PERIOD
+        community = true
+        @db.exec("UPDATE billing_accounts SET paid_until=$2,verified_at=now() WHERE organization_id=$1 AND tier='community'", org_id, paid_until)
       end
 
       effective_paid_until = paid_until.not_nil!
@@ -497,7 +563,7 @@ module JoobQUI::Licensing
       # `exp` follows the org's TTL, capped at paid_until + grace. A revoked deployment, or a portal with no
       # signing key, gets no Pro token (Core keeps working).
       pro_token = nil.as(String?)
-      if !pro_revoked && (issuer = @pro_issuer)
+      if !pro_revoked && !community && (issuer = @pro_issuer)
         pro_token = issuer.mint_paid(
           subject: org_id.to_s,
           deployment: deployment_id.to_s,
@@ -524,6 +590,15 @@ module JoobQUI::Licensing
         deployment_id: deployment_id,
         license_key: smart_token,
         pro_license_key: pro_token,
+        features: claims.feature_list,
+      )
+    end
+
+    private def heartbeat_billing_row(org_id : UUID) : {String, Time?, Bool, String, Int32, Int32, Bool, Int32?}?
+      @db.query_one?(
+        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days FROM billing_accounts WHERE organization_id=$1",
+        org_id,
+        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?}
       )
     end
 
@@ -577,6 +652,7 @@ module JoobQUI::Licensing
 
     def authorize_oidc(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String, scope : String, nonce : String) : String
       target = deployment(actor, id)
+      ensure_community(target.organization_id)
       raise Failure.new(402, "paid_license_required") unless eligible?(target.organization_id)
       raise Failure.new(422, "invalid_authorization_request") unless /\A[A-Za-z0-9_-]{43}\z/.matches?(challenge) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(state) && redirect == target.callback
       raise Failure.new(401, "browser_session_required") unless @identity_runtime.deployment_session_valid?(sha(browser), actor.account_id, actor.organization_id)

@@ -433,6 +433,8 @@ module JoobQUI::Licensing
     abstract def attach_customer(org : UUID, customer : String) : String
     abstract def subscription_id(org : UUID) : String?
     abstract def eligible?(org : UUID) : Bool
+    abstract def subscribed?(org : UUID) : Bool
+    abstract def ensure_community(org : UUID) : Nil
     abstract def status(org : UUID) : String
     abstract def event_seen?(id : String) : Bool
     abstract def reconcile(org : UUID, &block : String -> Subscription) : Nil
@@ -465,14 +467,14 @@ module JoobQUI::Licensing
 
   abstract class BillingGateway
     abstract def customer(organization_id : UUID) : String
-    abstract def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    abstract def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "pro") : String
     abstract def portal(customer_id : String) : String
     abstract def subscription(id : String) : Subscription
     abstract def customer_for_charge(id : String) : String
 
     # The tiers sold through Checkout (those with a price).
     def tiers : Array(String)
-      %w[starter team enterprise]
+      %w[pro enterprise]
     end
   end
 

@@ -327,7 +327,7 @@ module LicensedSelfhostSpec
       customer_id
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "pro") : String
       "https://checkout.stripe.com/test"
     end
 
@@ -378,7 +378,7 @@ alias LicensedControlPlane = JoobQUI::ControlPlane
 
 if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "SaaS issuer to licensed self-hosted application integration" do
-    it "completes shared login, denies access after failed payment, and recovers without a local authentication fallback" do
+    it "completes shared login, keeps serving at Community after failed payment, and recovers without a local authentication fallback" do
       db = DB.open(database_url)
       LicensedControlPlane::Migrations.run(db)
       box = LicensedControlPlane::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
@@ -423,10 +423,11 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
         gateway.paid = false
         ledger.update(gateway.subscription(gateway.subscription_id))
         tick += 6.seconds
-        denied = client.get("/api/v1/queues")
-        denied.status_code.should eq(402)
-        JSON.parse(denied.body)["error"]["code"].as_s.should eq("paid_license_required")
+        # An ended subscription leaves the organization at Community: the server keeps serving, it is not locked out.
+        client.get("/api/v1/queues").status_code.should eq(200)
+        ledger.subscribed?(organization.id).should be_false
         bridge.failed = true
+        tick += 6.seconds
         client.get("/api/v1/queues").status_code.should eq(503)
         gateway.paid = true
         ledger.update(gateway.subscription(gateway.subscription_id))

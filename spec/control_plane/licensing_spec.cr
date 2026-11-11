@@ -55,7 +55,7 @@ module PaidLicenseSpec
       customer_id
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "pro") : String
       "https://checkout.stripe.com/c/pay/test"
     end
 
@@ -213,19 +213,26 @@ describe "Multi-tier Stripe pricing and checkout" do
 
   it "maps each tier to its own price and sells only the tiers that have one" do
     http = PL::HTTP.new(PL.subscription)
-    gateway = PL::L::StripeGateway.new(http, {"starter" => "price_starter123", "team" => "price_team456"}, "https://console.example", false)
-    gateway.price_for("starter").should eq("price_starter123")
-    gateway.price_for("team").should eq("price_team456")
-    gateway.tiers.should eq(%w[starter team])
-    expect_raises(PL::L::Failure, "tier_not_self_serve") { gateway.price_for("enterprise") }
-    gateway.tier_for_price("price_starter123").should eq("starter")
-    gateway.tier_for_price("price_team456").should eq("team")
+    gateway = PL::L::StripeGateway.new(http, {"pro" => "price_pro123", "enterprise" => "price_ent456", "starter" => "price_starter789"}, "https://console.example", false, {"price_proyear1" => "pro"})
+    gateway.price_for("pro").should eq("price_pro123")
+    gateway.price_for("enterprise").should eq("price_ent456")
+    # Starter is retired: its price is known (a subscriber keeps the plan) and nothing new is sold with it.
+    gateway.tiers.should eq(%w[pro enterprise])
+    expect_raises(PL::L::Failure, "tier_not_self_serve") { gateway.price_for("team") }
+    gateway.tier_for_price("price_starter789").should eq("starter")
+    gateway.tier_for_price("price_ent456").should eq("enterprise")
+    # A further price of a plan (the annual one) buys the same tier.
+    gateway.tier_for_price("price_proyear1").should eq("pro")
+    gateway.valid_price?("price_proyear1").should be_true
     gateway.valid_price?("price_invalid").should be_false
     single = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
-    single.tiers.should eq(%w[starter])
+    single.tiers.should be_empty
     expect_raises(PL::L::Failure, "tier_not_self_serve") { single.price_for("team") }
     expect_raises(PL::L::Failure, "stripe_prices_not_distinct") do
-      PL::L::StripeGateway.new(http, {"starter" => "price_same", "team" => "price_same"}, "https://console.example", false)
+      PL::L::StripeGateway.new(http, {"pro" => "price_same", "enterprise" => "price_same"}, "https://console.example", false)
+    end
+    expect_raises(PL::L::Failure, "stripe_prices_not_distinct") do
+      PL::L::StripeGateway.new(http, {"pro" => "price_same"}, "https://console.example", false, {"price_same" => "pro"})
     end
   end
 
@@ -403,7 +410,12 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     Spec.after_suite { db.close }
 
     it "denies unpaid organizations and viewers, and binds client credentials to one organization" do
-      expect_raises(PL::L::Failure, "paid_license_required") { ledger.register(actor, "https://queues.example") }
+      # An organization that has not subscribed connects at Community, with the free plan's limits, not a refusal.
+      community_actor = PL::L::Actor.new(other.id, account, "admin")
+      _community_target, _community_secret, community_key = ledger.register(community_actor, "https://community.example")
+      community_claims = PL::L::SmartToken.parse(community_key).claims
+      {community_claims.tier, community_claims.max_users, community_claims.max_deployments, community_claims.feature_list}.should eq({"community", 3, 1, [] of String})
+      expect_raises(PL::L::Failure, "deployment_limit_reached") { ledger.register(community_actor, "https://second.example") }
       expect_raises(PL::L::Failure, "admin_required") { ledger.register(viewer, "https://queues.example") }
       ledger.attach_customer(org.id, gateway.customer_id)
       ledger.update(gateway.subscription(gateway.subscription_id))
@@ -494,15 +506,17 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       gateway.eligible = false
       2.times { billing.event(event) }
       gateway.reads.should eq(before + 1)
-      ledger.eligible?(org.id).should be_false
+      # Stripe says the subscription is not in force: the organization is at Community (still eligible to connect).
+      ledger.subscribed?(org.id).should be_false
+      ledger.eligible?(org.id).should be_true
       gateway.eligible = true
       event = JSON.parse({id: "evt_#{UUID.random.to_s.delete('-')}", type: "invoice.paid", data: {object: {customer: gateway.customer_id, subscription: gateway.subscription_id, paid: false}}}.to_json)
       billing.event(event)
-      ledger.eligible?(org.id).should be_true
-      # A stale paid event cannot grant access when canonical Stripe is past due.
+      ledger.subscribed?(org.id).should be_true
+      # A stale paid event cannot grant the plan when canonical Stripe is past due.
       gateway.eligible = false
       billing.event(JSON.parse({id: "evt_#{UUID.random.to_s.delete('-')}", type: "invoice.paid", data: {object: {customer: gateway.customer_id, subscription: gateway.subscription_id, paid: true}}}.to_json))
-      ledger.eligible?(org.id).should be_false
+      ledger.subscribed?(org.id).should be_false
       gateway.eligible = true
       ledger.update(gateway.subscription(gateway.subscription_id))
     end
@@ -770,11 +784,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       sub = "sub_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(graced.id, customer)
       ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
-      ledger.eligible?(graced.id).should be_true
+      ledger.subscribed?(graced.id).should be_true
 
       started = Time.utc - 2.days
       ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", started))
-      ledger.eligible?(graced.id).should be_true
+      ledger.subscribed?(graced.id).should be_true
       paid_until = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", graced.id, as: Time)
       (paid_until - (started + 7.days)).abs.should be < 1.second
       # A later event in the same arrears does not extend it.
@@ -782,16 +796,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       (db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", graced.id, as: Time) - paid_until).abs.should be < 1.second
 
       ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", Time.utc - 8.days))
-      ledger.eligible?(graced.id).should be_false
+      ledger.subscribed?(graced.id).should be_false
       # A refund or dispute has no grace (no arrears date), even on an active row.
       ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
       ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, false, "team"))
-      ledger.eligible?(graced.id).should be_false
+      ledger.subscribed?(graced.id).should be_false
 
       no_grace = PL::L::Ledger.new(db, grace_days: 0)
       ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
       no_grace.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", Time.utc - 1.hour))
-      ledger.eligible?(graced.id).should be_false
+      ledger.subscribed?(graced.id).should be_false
     end
 
     it "reconciles subscriptions whose evidence is older than six hours and downgrades them" do
@@ -806,7 +820,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       before = stale.reads
       PL::L::Billing.new(ledger, stale).reconcile_stale(limit: 200)
       stale.reads.should be > before
-      db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", stale_org.id, as: String).should eq("unverified")
+      # Evidence that the subscription is no longer in force leaves the organization at Community.
+      db.query_one("SELECT tier FROM billing_accounts WHERE organization_id=$1", stale_org.id, as: String).should eq("community")
       ledger.stale_subscriptions(limit: 200).includes?(stale_org.id).should be_false
     end
 
@@ -884,6 +899,94 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::L::Failure, "deployment_disabled") { ledger.heartbeat(current.claims.deployment_id, current.secret, origin, 1, "1") }
     ensure
       parked.try &.each { |id| db.exec("UPDATE licensed_deployments SET disabled_at=NULL WHERE id=$1", id) }
+    end
+  end
+
+  describe "Community licence against PostgreSQL" do
+    db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
+    PL::CP::Migrations.run(db)
+    box = PL::CP::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
+    state = PL::CP::PostgresControlState.new(db, box)
+    # A throwaway Pro signing key: a paid deployment is handed a Pro key, so "none for Community" means something.
+    signing = PL::L::ProSigningKey::Key.new(Random::Secure.random_bytes(32), "community-spec")
+    ledger = PL::L::Ledger.new(db, pro_issuer: PL::L::ProIssuer.new(signing))
+    account = db.query_one("INSERT INTO accounts(email,username,password_hash,active) VALUES ($1,'community-spec',$2,true) RETURNING id", "#{UUID.random}@example.test", Crypto::Bcrypt::Password.create("shared-SaaS-password-0123456789").to_s, as: Int64)
+    Spec.after_suite { db.close }
+
+    new_organization = -> do
+      org = state.organizations.create("community-#{UUID.random}", "Community organization")
+      state.organizations.grant(org.id, account, PL::T::Role::Admin)
+      {org, PL::L::Actor.new(org.id, account, "admin")}
+    end
+    paid = ->(org : UUID, tier : String, until_sql : String) do
+      db.exec("UPDATE billing_accounts SET tier=$2, max_users=0, state='active', paid_until=#{until_sql}, verified_at=now() WHERE organization_id=$1", org, tier)
+    end
+
+    it "renews at every check-in and hands out no paid Pro key" do
+      org, actor = new_organization.call
+      target, secret, _key = ledger.register(actor, "https://renew.example")
+      first = ledger.heartbeat(target.id, secret, target.origin, 1, "1.0.0")
+      {first.tier, first.status, first.max_users, first.max_deployments, first.features}.should eq({"community", "active", 3, 1, [] of String})
+      first.pro_license_key.should be_nil
+      db.exec("UPDATE billing_accounts SET paid_until=now()+interval '1 hour' WHERE organization_id=$1", org.id)
+      renewed = ledger.heartbeat(target.id, secret, target.origin, 1, "1.0.0")
+      (renewed.paid_until.not_nil! - Time.utc).should be > 29.days
+    end
+
+    it "hands a subscriber its plan and a paid Pro key" do
+      org, actor = new_organization.call
+      target, secret, _key = ledger.register(actor, "https://paid.example")
+      paid.call(org.id, "pro", "now()+interval '30 days'")
+      answer = ledger.heartbeat(target.id, secret, target.origin, 1, "1.0.0")
+      {answer.tier, answer.max_users}.should eq({"pro", 0})
+      answer.pro_license_key.should_not be_nil
+    end
+
+    it "serves the Community licence, not a refusal, once a subscription has ended, and still refuses a financial hold" do
+      org, actor = new_organization.call
+      target, secret, _key = ledger.register(actor, "https://lapsed.example")
+      paid.call(org.id, "pro", "now()-interval '1 hour'")
+      lapsed = ledger.heartbeat(target.id, secret, target.origin, 1, "1.0.0")
+      {lapsed.tier, lapsed.max_users, lapsed.status}.should eq({"community", 3, "active"})
+      lapsed.pro_license_key.should be_nil
+      db.exec("UPDATE billing_accounts SET financial_hold=true WHERE organization_id=$1", org.id)
+      expect_raises(PL::L::Failure, "subscription_unpaid") { ledger.heartbeat(target.id, secret, target.origin, 1, "1.0.0") }
+    end
+
+    it "lets an organization whose Checkout was never paid connect at Community" do
+      org, actor = new_organization.call
+      ledger.attach_customer(org.id, "cus_#{UUID.random.to_s.delete('-')}")
+      ledger.eligible?(org.id).should be_false
+      _target, _secret, key = ledger.register(actor, "https://abandoned.example")
+      PL::L::SmartToken.parse(key).claims.tier.should eq("community")
+      ledger.subscribed?(org.id).should be_false
+    end
+
+    it "downgrades an ended subscription to Community, once and audited" do
+      org, _actor = new_organization.call
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      subscription = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(org.id, customer)
+      ledger.update(PL::L::Subscription.new(customer, subscription, "active", Time.utc + 30.days, true, "pro"))
+      ledger.subscribed?(org.id).should be_true
+      2.times { ledger.update(PL::L::Subscription.new(customer, subscription, "canceled", Time.utc - 1.day, false, "pro")) }
+      ledger.subscribed?(org.id).should be_false
+      ledger.eligible?(org.id).should be_true
+      db.query_one("SELECT tier FROM billing_accounts WHERE organization_id=$1", org.id, as: String).should eq("community")
+      db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND action=$2 AND outcome='downgraded'", org.id, "billing.subscription:#{subscription}", as: Int64).should eq(1)
+    end
+
+    it "lets an organization at Community start Checkout, and refuses a second subscription" do
+      org, actor = new_organization.call
+      gateway = PL::Gateway.new
+      gateway.sold = %w[pro enterprise]
+      gateway.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      billing = PL::L::Billing.new(ledger, gateway)
+      billing.checkout(actor, "key-1", "pro").should start_with("https://checkout.stripe.com/")
+      expect_raises(PL::L::Failure, "tier_not_self_serve") { billing.checkout(actor, "key-2", "starter") }
+      expect_raises(PL::L::Failure, "invalid_license_tier") { billing.checkout(actor, "key-3", "platinum") }
+      paid.call(org.id, "pro", "now()+interval '30 days'")
+      expect_raises(PL::L::Failure, "subscription_already_active") { billing.checkout(actor, "key-4", "pro") }
     end
   end
 end

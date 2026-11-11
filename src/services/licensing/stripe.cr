@@ -63,10 +63,13 @@ module JoobQUI::Licensing
 
   class StripeGateway < BillingGateway
     @prices : Hash(String, String)
+    @also_prices : Hash(String, String)
 
-    # Only the tiers given a price are sold through Checkout; the rest (Enterprise by default) are contact-sales.
+    # `prices` maps a tier to its Checkout price. Only Pro and Enterprise are sold through Checkout (Enterprise is
+    # usually contact-sales); the retired Starter and Team prices stay known so their subscribers keep their plan.
+    # `also_prices` maps further price ids (an annual price, one a salesperson created) to the tier they buy.
     # A single String price is the Starter price (the older JOOBQUI_STRIPE_SELF_HOSTED_PRICE).
-    def initialize(@http : BillingHTTP, prices : Hash(String, String) | String, public_origin : String, @live : Bool = true)
+    def initialize(@http : BillingHTTP, prices : Hash(String, String) | String, public_origin : String, @live : Bool = true, also_prices : Hash(String, String) = {} of String => String)
       @origin = Licensing.origin(public_origin)
       prices = {"starter" => prices} if prices.is_a?(String)
       raise Failure.new(503, "stripe_price_required") if prices.empty?
@@ -74,12 +77,18 @@ module JoobQUI::Licensing
         Tier.parse(tier)
         raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
       end
-      raise Failure.new(503, "stripe_prices_not_distinct") unless prices.values.uniq.size == prices.size
+      also_prices.each do |price_id, tier|
+        Tier.parse(tier)
+        raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
+      end
+      every_price = prices.values + also_prices.keys
+      raise Failure.new(503, "stripe_prices_not_distinct") unless every_price.uniq.size == every_price.size
       @prices = prices.transform_keys(&.downcase)
+      @also_prices = also_prices.transform_values(&.downcase)
     end
 
     def tiers : Array(String)
-      %w[starter team enterprise].select { |tier| @prices.has_key?(tier) }
+      %w[pro enterprise].select { |tier| @prices.has_key?(tier) }
     end
 
     def price_for(tier : String) : String
@@ -90,11 +99,11 @@ module JoobQUI::Licensing
       @prices.each do |tier, pid|
         return tier if pid == price_id
       end
-      nil
+      @also_prices[price_id]?
     end
 
     def valid_price?(price_id : String) : Bool
-      @prices.values.includes?(price_id)
+      @prices.values.includes?(price_id) || @also_prices.has_key?(price_id)
     end
 
     def customer(organization_id : UUID) : String
@@ -102,7 +111,7 @@ module JoobQUI::Licensing
       stripe_id(result["id"].as_s, "cus_")
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "pro") : String
       price = price_for(tier)
       params = URI::Params{
         "customer"                                          => stripe_id(customer_id, "cus_"),
