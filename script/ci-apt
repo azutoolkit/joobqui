@@ -4,37 +4,63 @@
 #   script/ci-apt PACKAGE...
 #
 # A plain `apt-get update && apt-get install` fails a whole job on one DNS or mirror blip, and says only
-# "Unable to locate package" (update "succeeds" with warnings when no index could be fetched). This tries the pair up
-# to CI_APT_ATTEMPTS times (default 6), waiting 15, 30, 60, 120 and 240 seconds in between (about 8 minutes in all),
-# and when it gives up says whether the mirrors' names resolve. It cannot outlast a long outage of the mirrors.
+# "Unable to locate package" (update "succeeds" with warnings when no index could be fetched). This keeps trying for
+# CI_APT_BUDGET seconds (default 600), then says whether the mirrors' names resolve. While none of the mirrors named in
+# apt's sources resolves it only waits for DNS, 15 seconds at a time, and does not run apt: an apt run without DNS takes
+# minutes to time out, and a job should not spend its whole time limit on an outage. It cannot outlast a long one.
 #
 # Runs as root or through sudo (GitHub's runners), on Debian and Ubuntu.
 set -uo pipefail
 
 [ $# -gt 0 ] || { echo "usage: script/ci-apt PACKAGE..." >&2; exit 2; }
 
-apt_get="${CI_APT_GET:-apt-get}" # CI_APT_GET, CI_APT_ATTEMPTS and CI_APT_DELAY are for this script's own check
-attempts="${CI_APT_ATTEMPTS:-6}"
-delay="${CI_APT_DELAY:-15}"
+apt_get="${CI_APT_GET:-apt-get}" # CI_APT_GET, CI_APT_HOSTS, CI_APT_BUDGET and CI_APT_WAIT are for this script's own check
+budget="${CI_APT_BUDGET:-600}"
+wait_s="${CI_APT_WAIT:-15}"
 sudo=""
 [ "$(id -u)" = 0 ] || [ -n "${CI_APT_GET:-}" ] || sudo="sudo -n"
-options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=120)
+options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=120)
+
+# The hosts apt will ask: every http(s) host in its sources and mirror lists.
+if [ -n "${CI_APT_HOSTS:-}" ]; then
+  hosts="$CI_APT_HOSTS"
+else
+  hosts="$(cat /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt 2>/dev/null |
+    grep -v '^[[:space:]]*#' | grep -oE 'https?://[^/[:space:]]+' | sed -E 's#https?://##' | sort -u | tr '\n' ' ')"
+fi
+# The distribution's own archive decides: a third-party source that resolves (Docker, Microsoft, a PPA) says nothing
+# about whether the packages asked for can be fetched.
+archive="$(for host in $hosts; do case "$host" in *ubuntu.com | *debian.org) echo "$host" ;; esac; done | tr '\n' ' ')"
+[ -n "$archive" ] && hosts="$archive"
+mirror_resolves() {
+  [ -n "$hosts" ] || return 0 # nothing recognised in the sources: let apt decide
+  for host in $hosts; do getent hosts "$host" >/dev/null 2>&1 && return 0; done
+  return 1
+}
 
 export DEBIAN_FRONTEND=noninteractive
-for attempt in $(seq 1 "$attempts"); do
-  # update's own exit status says little (failed indexes are only warnings): the install is the test.
-  $sudo "$apt_get" "${options[@]}" update -qq
-  if $sudo "$apt_get" "${options[@]}" install -y -qq --no-install-recommends "$@"; then
-    exit 0
+deadline=$(($(date +%s) + budget))
+attempt=0
+waited=0
+while :; do
+  if mirror_resolves; then
+    attempt=$((attempt + 1))
+    # update's own exit status says little (failed indexes are only warnings): the install is the test.
+    $sudo "$apt_get" "${options[@]}" update -qq
+    if $sudo "$apt_get" "${options[@]}" install -y -qq --no-install-recommends "$@"; then
+      exit 0
+    fi
+    echo "::warning::apt could not install [$*] (attempt $attempt)"
+  elif [ "$waited" = 0 ]; then
+    echo "::warning::none of apt's mirrors resolves ($hosts): waiting for DNS, up to ${budget}s in all"
   fi
-  [ "$attempt" = "$attempts" ] && break
-  echo "::warning::apt could not install [$*] (attempt $attempt of $attempts); trying again in ${delay}s"
-  sleep "$delay"
-  delay=$((delay * 2))
+  [ "$(date +%s)" -ge "$deadline" ] && break
+  sleep "$wait_s"
+  waited=$((waited + wait_s))
 done
 
-echo "::error::apt could not install [$*] after $attempts attempts" >&2
-for host in archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com deb.debian.org; do
+echo "::error::apt could not install [$*] within ${budget}s ($attempt apt attempts)" >&2
+for host in $hosts; do
   if getent hosts "$host" >/dev/null 2>&1; then echo "  $host resolves" >&2; else echo "  $host does NOT resolve (DNS)" >&2; fi
 done
 echo "  A name that does not resolve is an outage outside this repository: re-run the job later." >&2
