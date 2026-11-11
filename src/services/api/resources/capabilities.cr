@@ -23,9 +23,11 @@ module JoobQUI::Api::Resources
       getter sign_up : String
       getter sso : Sso::Info
       getter limits : Limits
+      # The plan in force, present when the server has a licence: what it unlocks, and whether it has lapsed.
+      getter plan : Entitlements::Plan?
 
       def initialize(@api_version : Int32, @versions : Hash(String, String), @features : Hash(String, Bool), @sign_up : String,
-                     @sso : Sso::Info, @limits : Limits)
+                     @sso : Sso::Info, @limits : Limits, @plan : Entitlements::Plan? = nil)
       end
     end
 
@@ -44,6 +46,7 @@ module JoobQUI::Api::Resources
         sign_up: @sign_up.wire, # "open", "invite" or "closed": the sign-in page shows or hides its link
         sso: @sso,              # the sign-in page shows "Sign in with <name>" when enabled; `only` closes password sign-in to non-admins
         limits: Limits.new(MAX_PAGE, MAX_BODY_BYTES),
+        plan: Entitlements.current_plan, # read at each request, not frozen at start
       )
     end
   end

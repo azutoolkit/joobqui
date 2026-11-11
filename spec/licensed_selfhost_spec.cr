@@ -504,7 +504,7 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       sso_resp.status_code.should eq(402)
       JSON.parse(sso_resp.body)["error"]["code"].as_s.should eq("sso_upgrade_required")
 
-      # Expired token triggers 402 paid_license_required on operational routes while keeping /api/v1/session open
+      # An expired licence falls back to Community: operational routes are still served, with the free plan's limits
       expired_claims = JoobQUI::Licensing::EntitlementClaims.new(
         iss: "https://issuer.example",
         org: org_id.to_s,
@@ -520,10 +520,11 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       expired_raw = JoobQUI::Licensing::SmartToken.mint(expired_claims, secret, rsa.to_pem)
       verifier.apply_token!(JoobQUI::Licensing::SmartToken.parse(expired_raw, baked_keys), "env")
       verifier.eligible?.should be_false
+      verifier.lapsed_to_community?.should be_true
 
-      q_resp = client.get("/api/v1/queues")
-      q_resp.status_code.should eq(402)
-      JSON.parse(q_resp.body)["error"]["code"].as_s.should eq("paid_license_required")
+      client.get("/api/v1/queues").status_code.should eq(200)
+      lapsed = JSON.parse(client.get("/api/v1/license").body)
+      {lapsed["tier"].as_s, lapsed["max_users"].as_i, lapsed["lapsed"].as_bool, lapsed["status"].as_s, lapsed["features"].as_a.size}.should eq({"community", 3, true, "expired", 0})
       client.post("/api/v1/session", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
     ensure
       client.close

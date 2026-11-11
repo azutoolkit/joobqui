@@ -543,6 +543,44 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Entitlements.Plan": {
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "grace_until": {
+            "type": "string"
+          },
+          "lapsed": {
+            "type": "boolean"
+          },
+          "max_users": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sso": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "features",
+          "sso",
+          "max_users",
+          "status",
+          "lapsed"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Member": {
         "properties": {
           "active": {
@@ -590,6 +628,9 @@
           },
           "limits": {
             "$ref": "#/components/schemas/JoobQUI.Api.Resources.Capabilities.Limits"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/JoobQUI.Api.Entitlements.Plan"
           },
           "sign_up": {
             "type": "string"

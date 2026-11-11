@@ -148,9 +148,15 @@ describe "Self-hosted Pro token distribution" do
     ent = verifier.heartbeat!(active_users: 0, version: "spec")
     ent.eligible.should be_true
 
-    # A fresh verifier that never checked in has no grace: unreachable fails closed.
+    # A restart during the outage keeps the grace: the last check-in is kept in Redis with the licence.
+    restarted = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token).tap { |h| h.failing = true })
+    restarted.heartbeat!(active_users: 0, version: "spec").eligible.should be_true
+
+    # A fresh verifier with no check-in on record has no grace: unreachable is no longer the paid plan.
+    JoobQ::RedisStore.instance.redis.del(verifier.check_in_redis_key)
     cold = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token).tap { |h| h.failing = true })
     expect_raises(JoobQUI::Licensing::Failure) { cold.heartbeat!(active_users: 0, version: "spec") }
+    {cold.eligible?, cold.lapsed_to_community?, cold.tier}.should eq({false, true, "community"})
   end
 
   it "clears a previously distributed Pro token when the portal stops returning one (revocation takes effect)" do

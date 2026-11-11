@@ -355,6 +355,8 @@ module JoobQUI::Licensing
     REDIS_PREFIX = "joobqui:license:active_token:"
     # Where the renewed Pro token is published for in-process joobq-pro and local Crystal workers to read.
     PRO_REDIS_PREFIX = "joobqui:license:pro_token:"
+    # The wall-clock time of the last successful check-in, so a restart during a portal outage keeps its grace.
+    CHECK_IN_REDIS_PREFIX = "joobqui:license:last_check_in:"
     # Pro features keep working for 7 days after a deployment last reached the portal; after that Pro switches off
     # while Core keeps running. (Governs the licence entitlement's offline grace; the in-process Pro token carries
     # its own `exp`, re-checked offline by joobq-pro.)
@@ -395,6 +397,7 @@ module JoobQUI::Licensing
       @entitlement = initial_entitlement
       load_from_redis!
       load_pro_from_redis!
+      load_check_in_from_redis!
     end
 
     def redis_key : String
@@ -403,6 +406,36 @@ module JoobQUI::Licensing
 
     def pro_redis_key : String
       "#{PRO_REDIS_PREFIX}#{@settings.client_id}"
+    end
+
+    def check_in_redis_key : String
+      "#{CHECK_IN_REDIS_PREFIX}#{@settings.client_id}"
+    end
+
+    # Takes the last check-in a previous run stored, so a restart while the portal is unreachable still has the rest of
+    # its grace instead of failing closed. A stamp from the future (a clock set back, or a value put there) earns
+    # nothing, and the grace can never outlast the licence's own `paid_until`, which is checked with it.
+    def load_check_in_from_redis! : Nil
+      raw = JoobQ::RedisStore.instance.redis.get(check_in_redis_key)
+      stamped = raw.try(&.to_i64?).try { |unix| Time.unix(unix) } || return
+      age = Time.utc - stamped
+      return if age < Time::Span.zero || age > GRACE_WINDOW
+      @lock.synchronize do
+        @last_successful_heartbeat = stamped
+        @last_successful_check_in = @clock.call - age
+      end
+    rescue
+      nil
+    end
+
+    # When the last check-in succeeded (wall clock), or nil when this server has not checked in lately.
+    def last_check_in_at : Time?
+      @lock.synchronize { @last_successful_heartbeat }
+    end
+
+    # Until when the licence is kept if the portal stays unreachable: seven days after the last check-in.
+    def grace_until : Time?
+      last_check_in_at.try { |at| at + GRACE_WINDOW }
     end
 
     # The claims of the Pro token currently distributed (nil when there is no Pro entitlement), read under the lock.
@@ -583,20 +616,52 @@ module JoobQUI::Licensing
       end
     end
 
-    def tier : String
-      entitlement.tier
+    # The licence expired or cannot be renewed (the portal has been unreachable past the grace): the server goes on at
+    # Community, with the free plan's limits and none of the paid features, instead of being locked out. An unlicensed
+    # or disabled deployment, or one on a financial hold, is not this: it stays refused.
+    def lapsed_to_community? : Bool
+      return false if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      return false if eligible?
+      status.in?("expired", "unreachable")
     end
 
+    # Whether the console and API are served: a healthy licence, or one that fell back to Community.
+    def serves? : Bool
+      eligible? || lapsed_to_community?
+    end
+
+    # The plan in force: the licence's own while it is healthy, Community once it has lapsed.
+    def effective_entitlement : Entitlement
+      ent = entitlement
+      return ent unless lapsed_to_community?
+      Entitlement.community(status, @settings.organization_id, @settings.client_id, ent.paid_until)
+    end
+
+    # Whether the plan in force unlocks `feature` (`Licensing::Feature`).
+    def allows?(feature : String) : Bool
+      return true if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      serves? && effective_entitlement.allows?(feature)
+    end
+
+    def tier : String
+      effective_entitlement.tier
+    end
+
+    # The console accounts the plan allows (0 is unlimited).
     def max_users : Int32
-      entitlement.max_users
+      effective_entitlement.max_users
     end
 
     def max_deployments : Int32
-      entitlement.max_deployments
+      effective_entitlement.max_deployments
+    end
+
+    def features : Array(String)
+      effective_entitlement.features
     end
 
     def sso_allowed? : Bool
-      eligible? && entitlement.sso_allowed?
+      allows?(Feature::SSO)
     end
 
     def paid_until : Time?
@@ -656,6 +721,7 @@ module JoobQUI::Licensing
         @source = "redis"
         begin
           JoobQ::RedisStore.instance.redis.set(redis_key, redis_form(verified))
+          JoobQ::RedisStore.instance.redis.set(check_in_redis_key, Time.utc.to_unix.to_s)
         rescue
           # Non-fatal if Redis is temporarily unavailable
         end

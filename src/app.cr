@@ -36,6 +36,18 @@ exit JoobQUI::Cli.run(ARGV) if JoobQUI::Cli.task?(ARGV)
 license_settings = license_settings.not_nil!
 license_verifier = JoobQUI::Licensing::DeploymentVerifier.current || JoobQUI::Licensing::DeploymentVerifier.new(license_settings)
 JoobQUI::Licensing::DeploymentVerifier.current = license_verifier
+# What the plan unlocks (audit export, ...) is enabled or disabled by the licence this server verified.
+JoobQUI::Api::Entitlements.check = ->(feature : String) { license_verifier.allows?(feature) }
+JoobQUI::Api::Entitlements.plan = -> do
+  JoobQUI::Api::Entitlements::Plan.new(
+    tier: license_verifier.tier,
+    features: license_verifier.features,
+    sso: license_verifier.sso_allowed?,
+    max_users: license_verifier.max_users,
+    status: license_verifier.status,
+    lapsed: license_verifier.lapsed_to_community?,
+    grace_until: license_verifier.grace_until.try(&.to_rfc3339))
+end
 # A deployment with no stored Pro key checks in before the server builds its Pro objects, so its first start has Pro.
 checked_in = license_verifier.first_check_in!
 license_verifier.start_background_heartbeat!(first_after: checked_in ? 15.minutes : Time::Span.zero)

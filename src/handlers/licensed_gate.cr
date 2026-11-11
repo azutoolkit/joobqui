@@ -116,7 +116,9 @@ module JoobQUI::Licensing
         end
 
         if path.starts_with?("/api/v1/") || path == "/metrics"
-          unless Settings.dev_bypass? || verifier.eligible?
+          # A licence that lapsed falls back to Community and is still served; only a deployment with no usable licence
+          # (unlicensed, disabled, on a financial hold) is refused.
+          unless Settings.dev_bypass? || verifier.serves?
             raise Failure.new(402, "paid_license_required")
           end
         end

@@ -52,6 +52,12 @@ module JoobQUI::Api::Endpoints::SaasAuth
     getter source : String
     # "Sign in with JoobQ" is offered: the server is connected with a verified licence.
     getter joobq_sign_in : Bool
+    # What the plan in force unlocks beyond its limits (`Licensing::Feature`), and whether the licence has lapsed and
+    # the server is at Community. `last_check_in_at` and `grace_until` let the console say when a lapse would begin.
+    getter features : Array(String)
+    getter lapsed : Bool
+    getter last_check_in_at : String?
+    getter grace_until : String?
 
     def initialize(
       @shared_login : Bool,
@@ -59,13 +65,17 @@ module JoobQUI::Api::Endpoints::SaasAuth
       @configured : Bool,
       @eligible : Bool = true,
       @status : String = "active",
-      @tier : String = "starter",
-      @max_users : Int32 = 5,
+      @tier : String = "community",
+      @max_users : Int32 = 3,
       @active_users : Int32 = 0,
       @sso_allowed : Bool = false,
       @paid_until : String? = nil,
       @source : String = "env",
       @joobq_sign_in : Bool = false,
+      @features : Array(String) = [] of String,
+      @lapsed : Bool = false,
+      @last_check_in_at : String? = nil,
+      @grace_until : String? = nil,
     )
     end
   end
@@ -84,7 +94,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
             shared_login: false,
             issuer: @settings.issuer,
             configured: true,
-            eligible: verifier.eligible?,
+            eligible: verifier.serves?,
             status: verifier.status,
             tier: verifier.tier,
             max_users: verifier.max_users,
@@ -92,7 +102,11 @@ module JoobQUI::Api::Endpoints::SaasAuth
             sso_allowed: verifier.sso_allowed?,
             paid_until: verifier.paid_until.try(&.to_rfc3339),
             source: verifier.source,
-            joobq_sign_in: @settings.verified?
+            joobq_sign_in: @settings.verified?,
+            features: verifier.features,
+            lapsed: verifier.lapsed_to_community?,
+            last_check_in_at: verifier.last_check_in_at.try(&.to_rfc3339),
+            grace_until: verifier.grace_until.try(&.to_rfc3339)
           )
         )
       else

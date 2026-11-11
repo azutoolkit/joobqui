@@ -723,6 +723,37 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Entitlements.Plan": {
+            "properties": {
+              "features": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "grace_until": {
+                "type": "string"
+              },
+              "lapsed": {
+                "type": "string"
+              },
+              "max_users": {
+                "format": "string",
+                "type": "string"
+              },
+              "sso": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Member": {
             "properties": {
               "active": {
@@ -762,6 +793,9 @@
                 "type": "string"
               },
               "limits": {
+                "$ref": "string"
+              },
+              "plan": {
                 "$ref": "string"
               },
               "sign_up": {
@@ -13046,6 +13080,37 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Entitlements.Plan": {
+            "properties": {
+              "features": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "grace_until": {
+                "type": "string"
+              },
+              "lapsed": {
+                "type": "string"
+              },
+              "max_users": {
+                "format": "string",
+                "type": "string"
+              },
+              "sso": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Member": {
             "properties": {
               "active": {
@@ -13085,6 +13150,9 @@
                 "type": "string"
               },
               "limits": {
+                "$ref": "string"
+              },
+              "plan": {
                 "$ref": "string"
               },
               "sign_up": {
@@ -25361,6 +25429,37 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Entitlements.Plan": {
+            "properties": {
+              "features": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "grace_until": {
+                "type": "string"
+              },
+              "lapsed": {
+                "type": "string"
+              },
+              "max_users": {
+                "format": "string",
+                "type": "string"
+              },
+              "sso": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Member": {
             "properties": {
               "active": {
@@ -25400,6 +25499,9 @@
                 "type": "string"
               },
               "limits": {
+                "$ref": "string"
+              },
+              "plan": {
                 "$ref": "string"
               },
               "sign_up": {

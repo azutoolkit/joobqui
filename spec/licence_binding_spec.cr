@@ -132,7 +132,8 @@ describe "Self-hosted licence binding" do
     begin
       verifier = fx.verifier(LB::Portal.new(fx.licence(dep: UUID.random, tier: "enterprise")))
       expect_raises(LB::L::Failure, "invalid_license_response") { verifier.heartbeat!(active_users: 0, version: "spec") }
-      verifier.tier.should eq("team")
+      # The licence held is still its own (the other deployment's was not adopted), whatever plan is in force meanwhile.
+      verifier.entitlement.tier.should eq("team")
       JoobQ::RedisStore.instance.redis.get(fx.redis_key).should be_nil
     ensure
       fx.forget

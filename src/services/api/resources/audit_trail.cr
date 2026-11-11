@@ -18,6 +18,7 @@ module JoobQUI::Api::Resources
 
     # The selection as a file; the export is itself recorded.
     def export(req : Request, filter : AuditFilter, format : String) : {String, String, String}
+      Entitlements.require!(Entitlements::AUDIT_EXPORT)
       events = @log.search(filter, 0, MAX_EXPORT)
       who = req.principal
       @log.record(who.name, who.role.wire, req.client, "audit.export", format, "#{events.size} events", "success", req.context.response.headers["X-Request-Id"]? || "")
