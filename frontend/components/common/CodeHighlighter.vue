@@ -46,7 +46,7 @@ async function copySnippet() {
 }
 
 const TOKEN_CLASSES: Record<CodeTokenType, string> = {
-  comment: 'italic text-slate-400 dark:text-slate-500',
+  comment: 'italic text-slate-600 dark:text-slate-400',
   string: 'text-emerald-700 dark:text-emerald-400',
   symbol: 'text-rose-600 dark:text-rose-400',
   keyword: 'font-semibold text-violet-600 dark:text-violet-400',
