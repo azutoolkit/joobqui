@@ -35,6 +35,5 @@ dependencies:
     version: "= 0.5.6"
   joobq_pro:
     github: azutoolkit/joobq-pro
-    # The commit that trusts the production Pro signing key (joobq-pro-prod-1), until it is released as 0.4.3:
-    # then this goes back to `version: "~> 0.4.3"`.
+    # 0.4.4 is the first release that trusts the production Pro signing key (joobq-pro-prod-1).
     version: "~> 0.4.4"
