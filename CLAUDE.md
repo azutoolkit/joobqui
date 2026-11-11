@@ -93,6 +93,8 @@ script/polyglot-demo
 ./bin/joobqui-selfhosted sdk:generate [--lang LANG]
 # The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
 script/sdk-conformance [--languages python,go,...]
+# Every SDK built as its registry receives it, installed into an empty directory and loaded (CI: --require-all)
+script/sdk-package-check [--languages typescript,php,...]
 
 # The documentation site (docs/site, VitePress): generate the reference pages, run the gates, build (Node 20+)
 script/docs-check

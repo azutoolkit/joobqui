@@ -7,6 +7,7 @@ call with `enqueueMany`) or start workflows. With JoobQ Pro on the server: batch
 JoobQUI version 0.1.0; an SDK talks to a server of its own version or later.
 
 - Requirements: Java 17 or newer; JDK only (java.net.http).
+- Install: the Maven coordinate `io.joobq:joobq:0.1.0` (Gradle: `implementation("io.joobq:joobq:0.1.0")`).
 - Use: the class `io.joobq.JoobQClient`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).

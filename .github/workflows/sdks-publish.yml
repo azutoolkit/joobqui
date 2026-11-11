@@ -4,7 +4,8 @@ name: Publish SDKs
 # or on a tag `sdk-vX.Y.Z` whose version is the SDKs' version (JoobQUI::VERSION, written into every package by
 # `joobqui-selfhosted sdk:generate`). Each registry has its own job, skipped when its credential is not configured, so
 # the registries can be set up one at a time. Secrets and first-time steps: docs/control-plane/sdk-publishing.md.
-# Go and PHP (Packagist) are not published from here: both read a public Git repository and its tags.
+# Go and PHP (Packagist) are read from a public Git repository and its tags: their jobs copy sdks/go and sdks/php to
+# the root of such a repository and tag it vX.Y.Z.
 #
 # Registries never accept the same version twice: bump the version (JoobQUI::VERSION, then sdk:generate) before a new
 # release. CI's sdk-conformance job checks on every master build that sdks/ matches its templates.
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       registries:
-        description: "Registries to publish to (comma-separated: npm,pypi,crates,rubygems,nuget,maven), or all"
+        description: "Registries to publish to (comma-separated: npm,pypi,crates,rubygems,nuget,maven,go,php), or all"
         default: all
   push:
     tags: ["sdk-v*"]
@@ -37,6 +38,8 @@ jobs:
       rubygems: ${{ steps.registries.outputs.rubygems }}
       nuget: ${{ steps.registries.outputs.nuget }}
       maven: ${{ steps.registries.outputs.maven }}
+      go: ${{ steps.registries.outputs.go }}
+      php: ${{ steps.registries.outputs.php }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +78,8 @@ jobs:
           HAS_MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD != '' }}
           HAS_MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY != '' }}
           HAS_MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE != '' }}
+          HAS_GO_SDK_DEPLOY_KEY: ${{ secrets.GO_SDK_DEPLOY_KEY != '' }}
+          HAS_PHP_SDK_DEPLOY_KEY: ${{ secrets.PHP_SDK_DEPLOY_KEY != '' }}
         run: |
           selected() { [ "$SELECTED" = all ] || printf ',%s,' "$SELECTED" | tr -d ' ' | grep -q ",$1,"; }
           decide() { # name, has-credential
@@ -93,6 +98,8 @@ jobs:
           decide rubygems "$(has "$HAS_RUBYGEMS_API_KEY")"
           decide nuget "$(has "$HAS_NUGET_API_KEY")"
           decide maven "$(has "$HAS_MAVEN_CENTRAL_USERNAME" "$HAS_MAVEN_CENTRAL_PASSWORD" "$HAS_MAVEN_GPG_PRIVATE_KEY" "$HAS_MAVEN_GPG_PASSPHRASE")"
+          decide go "$(has "$HAS_GO_SDK_DEPLOY_KEY")"
+          decide php "$(has "$HAS_PHP_SDK_DEPLOY_KEY")"
 
   npm:
     needs: prepare
@@ -224,3 +231,67 @@ jobs:
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: mvn -B -P release deploy
+
+  go:
+    # The Go module proxy serves a module from its repository's tags: the module path is that repository.
+    needs: prepare
+    if: needs.prepare.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-publish # add required reviewers to this environment so a publish waits for approval
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy sdks/go to the root of its public repository and tag it
+        env:
+          DEPLOY_KEY: ${{ secrets.GO_SDK_DEPLOY_KEY }}
+          MIRROR: ${{ vars.GO_SDK_REPOSITORY || 'azutoolkit/joobq-sdk-go' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/sdk_mirror && chmod 600 ~/.ssh/sdk_mirror
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/sdk_mirror -o IdentitiesOnly=yes"
+          git clone "git@github.com:$MIRROR.git" mirror
+          cd mirror
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::notice::$MIRROR already has the tag v$VERSION: nothing to publish"
+            exit 0
+          fi
+          # Replace the whole tree, so a file removed from the SDK is removed from the mirror.
+          git rm -r -q --ignore-unmatch . >/dev/null
+          cp -R "$GITHUB_WORKSPACE/sdks/go/." .
+          git add -A
+          git -c user.name="joobq-release" -c user.email="release@joobq.io" commit -q --allow-empty -m "JoobQ SDK $VERSION (joobqui $GITHUB_SHA)"
+          git tag "v$VERSION"
+          git push origin HEAD "v$VERSION"
+
+  php:
+    # Packagist reads composer.json from the root of a public repository and follows its tags (submit it once).
+    needs: prepare
+    if: needs.prepare.outputs.php == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-publish # add required reviewers to this environment so a publish waits for approval
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy sdks/php to the root of its public repository and tag it
+        env:
+          DEPLOY_KEY: ${{ secrets.PHP_SDK_DEPLOY_KEY }}
+          MIRROR: ${{ vars.PHP_SDK_REPOSITORY || 'azutoolkit/joobq-sdk-php' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/sdk_mirror && chmod 600 ~/.ssh/sdk_mirror
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/sdk_mirror -o IdentitiesOnly=yes"
+          git clone "git@github.com:$MIRROR.git" mirror
+          cd mirror
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::notice::$MIRROR already has the tag v$VERSION: nothing to publish"
+            exit 0
+          fi
+          # Replace the whole tree, so a file removed from the SDK is removed from the mirror.
+          git rm -r -q --ignore-unmatch . >/dev/null
+          cp -R "$GITHUB_WORKSPACE/sdks/php/." .
+          git add -A
+          git -c user.name="joobq-release" -c user.email="release@joobq.io" commit -q --allow-empty -m "JoobQ SDK $VERSION (joobqui $GITHUB_SHA)"
+          git tag "v$VERSION"
+          git push origin HEAD "v$VERSION"

@@ -330,7 +330,7 @@ class WorkflowStepDef:
 
 
 class WorkflowBlueprint:
-    """Declarative workflow builder & saga executor mirroring `JoobQPro::Workflows::DSL`."""
+    """Declarative workflow builder (the engine conducts the run and its compensations), mirroring `JoobQPro::Workflows::DSL`."""
 
     def __init__(
         self,

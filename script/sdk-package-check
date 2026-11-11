@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Builds every SDK the way its registry receives it, installs the built package into an empty directory and loads it
+# from there. A package that only works from the repository path (a file left out of the archive, an autoload that
+# does not match the layout, a build step that never ran) fails here, before it is published.
+#
+#   script/sdk-package-check [--languages typescript,python,...] [--require-all]
+#
+# A language whose toolchain is missing is skipped with a note; --require-all (CI) makes that a failure.
+# Needs the registries the toolchains download from (npm, PyPI, crates.io, Maven Central, Packagist).
+set -uo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+languages="typescript,python,ruby,rust,java,dotnet,php,go"
+require_all=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --languages) languages="$2"; shift 2 ;;
+    --require-all) require_all=1; shift ;;
+    *) echo "unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$root/sdks/typescript/package.json")"
+failed=()
+skipped=()
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+check_typescript() {
+  have npm || return 3
+  cp -r "$root/sdks/typescript" "$work/ts-src" && rm -rf "$work/ts-src/node_modules" "$work/ts-src/dist"
+  (cd "$work/ts-src" && npm install --no-audit --no-fund --silent && npm pack --silent --pack-destination "$work") || return 1
+  mkdir "$work/ts-app" && cd "$work/ts-app" || return 1
+  npm init -y >/dev/null && npm pkg set type=module >/dev/null && npm install --no-audit --no-fund --silent "$work/joobq-$version.tgz" || return 1
+  node -e "const m = await import('joobq'); for (const n of ['JoobQClient','JoobQWorker','workflow','defineJob']) if (!m[n]) { console.error('missing export ' + n); process.exit(1) }" --input-type=module || return 1
+  test -f node_modules/joobq/dist/index.d.ts || { echo "no type declarations in the package" >&2; return 1; }
+}
+
+check_python() {
+  have python3 || return 3
+  cp -r "$root/sdks/python" "$work/py-src" && find "$work/py-src" -name __pycache__ -prune -exec rm -rf {} +
+  python3 -m venv "$work/py-build" && "$work/py-build/bin/pip" install --quiet build || return 1
+  "$work/py-build/bin/python" -m build --outdir "$work/py-dist" "$work/py-src" >/dev/null || return 1
+  python3 -m venv "$work/py-app" || return 1
+  "$work/py-app/bin/pip" install --quiet "$work"/py-dist/joobq-"$version"-*.whl || return 1
+  (cd "$work" && "$work/py-app/bin/python" -c "import joobq; [getattr(joobq, n) for n in ('JoobQClient','JoobQWorker','workflow','job')]") || return 1
+  "$work/py-app/bin/python" -c "import joobq, pathlib; assert (pathlib.Path(joobq.__file__).parent / 'py.typed').exists(), 'py.typed is not in the wheel'" || return 1
+  # The source archive must build too: that is what pip falls back to.
+  "$work/py-app/bin/pip" install --quiet --force-reinstall --no-deps "$work"/py-dist/joobq-"$version".tar.gz || return 1
+}
+
+check_ruby() {
+  have gem || return 3
+  cp -r "$root/sdks/ruby" "$work/rb-src"
+  (cd "$work/rb-src" && gem build joobq.gemspec --silent) || return 1
+  gem install --silent --no-document --install-dir "$work/rb-gems" "$work/rb-src/joobq-$version.gem" || return 1
+  (cd "$work" && GEM_HOME="$work/rb-gems" GEM_PATH="$work/rb-gems" ruby -e 'require "joobq"; JoobQ::Client; JoobQ.method(:workflow)') || return 1
+}
+
+check_rust() {
+  have cargo || return 3
+  # `cargo package` unpacks the archive it made and compiles that, which is the install check.
+  (cd "$root/sdks/rust" && cargo package --quiet --allow-dirty --target-dir "$work/rust-target") || return 1
+}
+
+check_java() {
+  have mvn || return 3
+  cp -r "$root/sdks/java" "$work/java-src" && rm -rf "$work/java-src/target"
+  (cd "$work/java-src" && mvn -B -q -Dmaven.repo.local="$work/m2" install) || return 1
+  mkdir -p "$work/java-app" && cat > "$work/java-app/Probe.java" <<'JAVA'
+public class Probe {
+  public static void main(String[] args) throws Exception {
+    Class.forName("io.joobq.JoobQClient");
+  }
+}
+JAVA
+  jar="$work/java-src/target/joobq-$version.jar"
+  test -f "$jar" || { echo "no jar at $jar" >&2; return 1; }
+  (cd "$work/java-app" && javac -cp "$jar" Probe.java && java -cp "$jar:." Probe) || return 1
+  # Maven Central refuses a release without sources and javadoc archives.
+  test -f "$work/java-src/target/joobq-$version-sources.jar" || { echo "no sources jar" >&2; return 1; }
+  test -f "$work/java-src/target/joobq-$version-javadoc.jar" || { echo "no javadoc jar" >&2; return 1; }
+}
+
+check_dotnet() {
+  have dotnet || return 3
+  cp -r "$root/sdks/dotnet" "$work/dotnet-src" && rm -rf "$work/dotnet-src/bin" "$work/dotnet-src/obj"
+  (cd "$work/dotnet-src" && dotnet pack -c Release -o "$work/nupkg" -nologo -v quiet) || return 1
+  mkdir "$work/dotnet-app" && cd "$work/dotnet-app" || return 1
+  dotnet new console -n Probe -o . --force >/dev/null || return 1
+  dotnet add package JoobQ --version "$version" --source "$work/nupkg" >/dev/null || return 1
+  printf 'System.Console.WriteLine(typeof(JoobQ.JoobQClient).FullName);\n' > Program.cs
+  dotnet run -v quiet >/dev/null || return 1
+}
+
+check_php() {
+  have composer || return 3
+  (cd "$root/sdks/php" && composer validate --strict --quiet) || return 1
+  mkdir "$work/php-app" && cd "$work/php-app" || return 1
+  cat > composer.json <<JSON
+{
+  "repositories": [{"type": "path", "url": "$root/sdks/php", "options": {"symlink": false}}],
+  "require": {"azutoolkit/joobq": "@dev"},
+  "minimum-stability": "dev"
+}
+JSON
+  composer install --quiet --no-interaction || return 1
+  # Through the autoloader only, and a class that is not the file's name first: a PSR-4 mismatch shows here.
+  php -r 'require "vendor/autoload.php"; foreach (["RetryPolicy", "JoobQClient", "JoobQWorker"] as $c) { if (!class_exists("JoobQ\\" . $c)) { fwrite(STDERR, "cannot autoload JoobQ\\$c\n"); exit(1); } }' || return 1
+}
+
+check_go() {
+  have go || return 3
+  (cd "$root/sdks/go" && go vet ./...) || return 1
+  module="$(awk '/^module /{print $2}' "$root/sdks/go/go.mod")"
+  mkdir "$work/go-app" && cd "$work/go-app" || return 1
+  cat > main.go <<GO
+package main
+
+import joobq "$module"
+
+func main() { _ = joobq.NewClient("http://localhost", "token"); _ = joobq.Workflow("probe") }
+GO
+  go mod init probe >/dev/null 2>&1 && go mod edit -require "$module@v$version" -replace "$module=$root/sdks/go" && go mod tidy >/dev/null 2>&1 && go build ./... || return 1
+}
+
+IFS=',' read -r -a wanted <<< "$languages"
+for language in "${wanted[@]}"; do
+  printf '%-11s ' "$language"
+  log="$work/$language.log"
+  ( "check_$language" ) >"$log" 2>&1
+  case $? in
+    0) echo ok ;;
+    3) echo "skipped (toolchain not installed)"; skipped+=("$language") ;;
+    *) echo FAILED; sed 's/^/    /' "$log" | tail -n 25; failed+=("$language") ;;
+  esac
+done
+
+if [ "$require_all" = 1 ] && [ ${#skipped[@]} -gt 0 ]; then
+  echo "skipped under --require-all: ${skipped[*]}" >&2
+  exit 1
+fi
+[ ${#failed[@]} -eq 0 ] || { echo "packaging failed: ${failed[*]}" >&2; exit 1; }

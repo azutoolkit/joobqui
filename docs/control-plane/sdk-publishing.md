@@ -1,7 +1,8 @@
 ---
 description: >-
   Maintainer runbook for publishing the generated SDKs to npm, PyPI, crates.io,
-  RubyGems, Maven Central and NuGet, plus the Go and Packagist steps.
+  RubyGems, Maven Central and NuGet, and to the public repositories Go and
+  Packagist read.
 icon: box
 ---
 
@@ -22,8 +23,8 @@ The eight SDKs in `sdks/<language>` are generated from `templates/sdks/<language
 | Rust | `joobq` | crates.io | `cargo package` |
 | .NET | `JoobQ` | NuGet | `dotnet pack` (`JoobQ.csproj`) |
 | Java | `io.joobq:joobq` | Maven Central | `mvn package`; `mvn -P release deploy` signs and uploads |
-| PHP | `azutoolkit/joobq` | Packagist | `composer.json` in `sdks/php`, read from Git |
-| Go | `github.com/azutoolkit/joobq-sdk-go` | the Go module proxy | `go.mod` in `sdks/go`, read from Git |
+| PHP | `azutoolkit/joobq` | Packagist | `composer.json` in `sdks/php`, read from the public repository `azutoolkit/joobq-sdk-php` |
+| Go | `github.com/azutoolkit/joobq-sdk-go` | the Go module proxy | `go.mod` in `sdks/go`, read from the public repository of that name |
 
 On 2026-11-09 none of the names was taken (each registry's API answered 404 for it).
 
@@ -46,14 +47,33 @@ a missing one is a warning, not a failure. A registry refuses a version it alrea
 | NuGet | `NUGET_API_KEY` | nuget.org > API Keys, "Push new packages and package versions", glob `JoobQ` |
 | Maven Central | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | central.sonatype.com: verify the namespace `io.joobq` (a DNS TXT record on joobq.io), then Account > Generate User Token (username and password). A GPG key for signing: `gpg --quick-gen-key`, publish its public key (`gpg --keyserver keys.openpgp.org --send-keys <id>`), and store `gpg --armor --export-secret-keys <id>` and its passphrase |
 
-## Without a workflow job
+## Go and PHP: a public repository each
 
-- **Go.** The module path `github.com/azutoolkit/joobq-sdk-go` names its own repository, which does not exist yet. Either
-  create that public repository, copy `sdks/go` to its root on each release and tag it `vX.Y.Z` (the proxy then serves
-  it), or change the module path to `github.com/azutoolkit/joobqui/sdks/go` (templates, `examples/**/go.mod`, the docs)
-  and tag this repository `sdks/go/vX.Y.Z`, which works only once this repository is public.
-- **PHP.** Packagist reads `composer.json` from the root of a public Git repository: publish `sdks/php` as its own
-  public repository (or a subtree split), submit it on packagist.org once, and let its GitHub hook pick up each tag.
+Neither has a registry to upload to: the Go module proxy and Packagist read a **public** Git repository and its tags.
+The workflow's `go` and `php` jobs copy `sdks/go` (or `sdks/php`) to the root of that repository, commit and tag
+`vX.Y.Z`; a tag that already exists is left alone. This repository stays private.
+
+| Language | Repository (default) | Secret | Variable to use another repository |
+|---|---|---|---|
+| Go | `azutoolkit/joobq-sdk-go` (it is the module path: do not rename it) | `GO_SDK_DEPLOY_KEY` | `GO_SDK_REPOSITORY` |
+| PHP | `azutoolkit/joobq-sdk-php` | `PHP_SDK_DEPLOY_KEY` | `PHP_SDK_REPOSITORY` |
+
+Once, for each:
+
+1. Create the public repository, empty (no README, no licence: the SDK brings its own).
+2. Make a key pair: `ssh-keygen -t ed25519 -N "" -C joobq-sdk-mirror -f sdk_mirror`.
+3. In the new repository: Settings > Deploy keys > Add deploy key, paste `sdk_mirror.pub`, tick **Allow write access**.
+4. In `azutoolkit/joobqui`: Settings > Secrets and variables > Actions, add the private file `sdk_mirror` as the secret
+   in the table. Delete both files afterwards.
+5. PHP only, after the first tag exists: packagist.org > Submit, the repository's URL. Packagist then follows new tags
+   by itself (its GitHub hook).
+
+## Before publishing: the packaging check
+
+`script/sdk-package-check` builds every SDK as its registry receives it, installs the result into an empty directory
+and loads it from there (`--languages` to pick some; a missing toolchain is skipped unless `--require-all`). CI runs it
+with `--require-all` in the `sdk-conformance` job, so a package that only works from the repository path never
+reaches a registry. It found the PHP package's autoload wrong (PSR-4 over a one-file SDK) before the first release.
 
 ## After the first publish
 

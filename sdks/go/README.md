@@ -7,7 +7,8 @@ call with `EnqueueMany`) or start workflows. With JoobQ Pro on the server: batch
 JoobQUI version 0.1.0; an SDK talks to a server of its own version or later.
 
 - Requirements: Go 1.22 or newer; standard library only.
-- Use: the module `github.com/azutoolkit/joobq-sdk-go` (not published yet: until it is, copy this directory into your module).
+- Install: `go get github.com/azutoolkit/joobq-sdk-go`.
+- Use: the module `github.com/azutoolkit/joobq-sdk-go`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
 

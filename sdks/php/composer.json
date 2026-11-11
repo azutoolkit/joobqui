@@ -18,8 +18,6 @@
         "ext-pcntl": "Graceful shutdown on SIGTERM and SIGINT"
     },
     "autoload": {
-        "psr-4": {
-            "JoobQ\\": "src/"
-        }
+        "files": ["src/JoobQClient.php"]
     }
 }

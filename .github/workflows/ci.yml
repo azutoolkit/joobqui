@@ -272,6 +272,10 @@ jobs:
         run: |
           REDIS_PORT=6379 bin/joobqui-selfhosted sdk:generate
           git diff --exit-code sdks/
+      # Each SDK built as its registry receives it, installed into an empty directory and loaded from there: what
+      # sdks-publish.yml would upload. Runs before the conformance suite (minutes shorter, and independent of it).
+      - name: script/sdk-package-check (every package builds and installs)
+        run: script/sdk-package-check --require-all
       - name: script/sdk-conformance
         run: script/sdk-conformance --json tmp/conformance/matrix.json
         env:

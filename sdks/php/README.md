@@ -7,7 +7,8 @@ call with `enqueueMany`) or start workflows. With JoobQ Pro on the server: batch
 JoobQUI version 0.1.0; an SDK talks to a server of its own version or later.
 
 - Requirements: PHP 8.1 or newer with the `curl` and `json` extensions; `pcntl` for graceful shutdown.
-- Use: the namespace `JoobQ` (PSR-4, `src/`).
+- Install: `composer require azutoolkit/joobq`.
+- Use: the namespace `JoobQ`, loaded by Composer's autoloader (`require 'vendor/autoload.php'`).
 - Run: boot your application, then start `JoobQWorker` headless in a process of its own; handlers use the application's
   own services. With `pcntl` and `posix` loaded the worker always forks a pool (whatever `concurrency` is), each pool
   process a copy of the application made at the fork: open connections lazily or in `onProcessStart: fn () => ...`,
