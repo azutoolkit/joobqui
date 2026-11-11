@@ -37,7 +37,9 @@ RUN crystal build src/control.cr --release --static -o /app/joobqui-control-plan
 # Separate test artifact: private fixture routing lives in specs, not production.
 FROM builder AS integration-builder
 COPY spec/ ./spec/
-RUN crystal build spec/compose_runner.cr -Dcompose_smoke --static -o /app/control-spec
+# Without debug info and with two compiler threads: the default build ran out of memory on a CI runner
+# ("cannot allocate memory"). A test artifact; the production binary above is unchanged.
+RUN crystal build --no-debug --threads 2 spec/compose_runner.cr -Dcompose_smoke --static -o /app/control-spec
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS integration
 COPY --from=integration-builder /app/control-spec /usr/local/bin/control-spec

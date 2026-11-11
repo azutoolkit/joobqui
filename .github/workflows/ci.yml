@@ -148,27 +148,10 @@ jobs:
       - name: Specs and the settings start-order smoke
         env:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
-        # One binary for the whole suite needs more memory than the runner has (the compiler was killed, exit 137):
-        # four binaries, each compiled without debug info, run one after the other. The settings start-order smoke
-        # (Settings::Boot before the app is loaded) is its own step of each pass: it compiles a second whole program,
-        # which beside a running suite exhausts the runner's memory. A pass that fails does not stop the other one.
-        run: |
-          status=0
-          pass() {
-            crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr &&
-            crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden &&
-            crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db &&
-            crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows &&
-            SETTINGS_BOOT_SMOKE=1 crystal spec --no-debug spec/settings/boot_smoke_spec.cr
-          }
-          for workers in 1 4; do
-            echo "::group::CRYSTAL_WORKERS=$workers"
-            # the previous pass holds the run key for its run; a pass that crashed may have left it behind
-            redis-cli -h "$REDIS_HOST" del joobqui:spec:run >/dev/null || true
-            CRYSTAL_WORKERS=$workers pass || { echo "::error::the specs failed with CRYSTAL_WORKERS=$workers"; status=1; }
-            echo "::endgroup::"
-          done
-          exit $status
+        # script/ci-specs: the suite as four programs (one binary for all of it needs more memory than the runner has),
+        # each compiled once without debug info, then run with CRYSTAL_WORKERS=1 and 4. The settings start-order smoke
+        # (Settings::Boot before the app is loaded) is a fifth program. A pass that fails does not stop the other.
+        run: script/ci-specs
 
   # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).
   foundation:

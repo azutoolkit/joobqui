@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Runs the Crystal specs as CI does: every group compiled once, then run with CRYSTAL_WORKERS=1 and with 4.
+#
+#   script/ci-specs            # all groups, both worker counts
+#   script/ci-specs GROUP...   # only the named groups (api-a-l, api-m-z, control, rest, boot-smoke)
+#
+# One binary for the whole suite needs more memory than a CI runner has, so the suite is four programs, compiled
+# without debug info and with two compiler threads. `crystal spec` compiles on every call: run twice (once per worker
+# count) it compiled every group twice, and the runner killed the compiler in the second round. Each group is now
+# built once into a binary that both passes run, so the second pass starts no compiler at all.
+#
+# Needs what the specs need (JOOBQ_ENV=test, a throwaway Redis and PostgreSQL: they are flushed), see CLAUDE.md.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+out="${CI_SPECS_DIR:-tmp/ci-specs}"
+mkdir -p "$out"
+
+files_of() { # the spec files of a group, one per line
+  case "$1" in
+    api-a-l) ls spec/api/[a-l]*_spec.cr ;;
+    api-m-z) ls spec/api/[m-z]*_spec.cr; find spec/golden -name '*_spec.cr' ;;
+    control) find spec/control_plane spec/identity spec/db -name '*_spec.cr' ;;
+    rest) ls spec/*_spec.cr; find spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows -name '*_spec.cr' ;;
+    # Its own program: it compiles a second whole program when it runs, which beside a running suite is too much memory.
+    boot-smoke) echo spec/settings/boot_smoke_spec.cr ;;
+    *) echo "unknown group $1" >&2; return 1 ;;
+  esac | sort
+}
+
+groups=("$@")
+[ ${#groups[@]} -gt 0 ] || groups=(api-a-l api-m-z control rest boot-smoke)
+
+for group in "${groups[@]}"; do
+  entry="$out/$group.cr"
+  # require takes a path relative to the requiring file, without the extension
+  files_of "$group" | while read -r file; do
+    echo "require \"./$(realpath --relative-to="$out" "${file%.cr}")\""
+  done > "$entry"
+  [ -s "$entry" ] || { echo "::error::no spec files in group $group" >&2; exit 2; }
+  echo "::group::compile $group ($(wc -l < "$entry") files)"
+  crystal build --no-debug --threads 2 "$entry" -o "$out/$group" || { echo "::error::the $group specs did not compile"; exit 1; }
+  echo "::endgroup::"
+done
+
+status=0
+for workers in 1 4; do
+  for group in "${groups[@]}"; do
+    echo "::group::$group, CRYSTAL_WORKERS=$workers"
+    # A run holds the key joobqui:spec:run for its run; one that crashed may have left it behind.
+    redis-cli -h "${REDIS_HOST:-localhost}" -p "${REDIS_PORT:-6379}" del joobqui:spec:run >/dev/null 2>&1 || true
+    smoke=""
+    [ "$group" = boot-smoke ] && smoke=1
+    CRYSTAL_WORKERS=$workers SETTINGS_BOOT_SMOKE=$smoke "$out/$group" ||
+      { echo "::error::the $group specs failed with CRYSTAL_WORKERS=$workers"; status=1; }
+    echo "::endgroup::"
+  done
+done
+exit $status
