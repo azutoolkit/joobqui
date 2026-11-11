@@ -8,7 +8,8 @@ name: Publish SDKs
 # the root of such a repository and tag it vX.Y.Z.
 #
 # Registries never accept the same version twice: bump the version (JoobQUI::VERSION, then sdk:generate) before a new
-# release. CI's sdk-conformance job checks on every master build that sdks/ matches its templates.
+# release. The SDK conformance workflow (sdk-conformance.yml, run on request) checks that sdks/ matches its templates: run it
+# before publishing.
 
 on:
   workflow_dispatch:

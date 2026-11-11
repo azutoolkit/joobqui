@@ -13,7 +13,8 @@ icon: box
 
 The eight SDKs in `sdks/<language>` are generated from `templates/sdks/<language>` by
 `joobqui-selfhosted sdk:generate`, package metadata included. Every package carries one version, `JoobQUI::VERSION`
-(`src/joobqui.cr`). CI's `sdk-conformance` job fails when `sdks/` differs from what the templates generate.
+(`src/joobqui.cr`). The SDK conformance workflow (Actions > SDK conformance > Run workflow) fails when `sdks/` differs from what the
+templates generate; it is run on request, so run it before publishing.
 
 | Language | Package | Registry | Built with |
 |---|---|---|---|
@@ -72,7 +73,7 @@ Once, for each:
 
 `script/sdk-package-check` builds every SDK as its registry receives it, installs the result into an empty directory
 and loads it from there (`--languages` to pick some; a missing toolchain is skipped unless `--require-all`). CI runs it
-with `--require-all` in the `sdk-conformance` job, so a package that only works from the repository path never
+with `--require-all` in the SDK conformance workflow, so a package that only works from the repository path never
 reaches a registry. It found the PHP package's autoload wrong (PSR-4 over a one-file SDK) before the first release.
 
 ## After the first publish

@@ -3,7 +3,8 @@ name: CI
 # Pushes to master and manual runs (no pull requests). This workflow also holds what used to be control-plane.yml.
 # Which jobs run follows the git diff of the push (see the `plan` job): documentation-only pushes do not start it
 # at all (docs.yml and website.yml check those), a console-only push runs the console and the stack, an SDK-only
-# push runs the SDK conformance suite, and anything else runs everything.
+# push runs none of these jobs (the SDK conformance suite is sdk-conformance.yml, run on request), and anything else
+# runs everything.
 on:
   push:
     branches: [master]
@@ -317,102 +318,6 @@ jobs:
           # The workflow scenarios need a Pro key: script/e2e makes one for the run (a development build trusts the
           # public key it is given), so no secret is involved.
 
-  sdk-conformance:
-    name: SDK conformance (9 languages against the self-hosted server)
-    needs: plan
-    # Heaviest job (boots a server + 9 language toolchains): runs when the server code or the SDKs changed.
-    if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.sdk == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    services:
-      redis:
-        image: redis:7.4
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: joobqui_conformance
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
-    steps:
-      - uses: actions/checkout@v4
-      # Before install-crystal: that action installs these libraries with one unretried apt call, which fails the job
-      # when a mirror cannot be reached. Installed here with retries, its own call finds nothing left to fetch.
-      - name: System libraries
-        run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools
-      - uses: crystal-lang/install-crystal@v1
-        with:
-          crystal: 1.22.2
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.23.0"
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.3.6"
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.24.7"
-          cache-dependency-path: examples/conformance/go/go.mod
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: "8.3"
-          extensions: pcntl, posix
-      - name: Rust 1.97.0
-        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            examples/conformance/rust/target
-            ~/.nuget/packages
-            lib
-          key: conformance-${{ hashFiles('shard.lock', 'examples/conformance/rust/Cargo.lock', 'sdks/rust/Cargo.toml') }}
-      - name: Access to the private joobq-pro repository
-        env:
-          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
-      - run: shards install --frozen
-      # The conformance harness boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, so this test binary opts
-      # into the bypass with -Ddev_bypass. The shipped image (Dockerfile.selfhosted) is built WITHOUT the flag, so it
-      # ignores that env var entirely.
-      - run: mkdir -p bin && crystal build --no-debug -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted
-      - name: The generated SDKs match their templates
-        run: |
-          REDIS_PORT=6379 bin/joobqui-selfhosted sdk:generate
-          git diff --exit-code sdks/
-      # Each SDK built as its registry receives it, installed into an empty directory and loaded from there: what
-      # sdks-publish.yml would upload. Runs before the conformance suite (minutes shorter, and independent of it).
-      - name: script/sdk-package-check (every package builds and installs)
-        run: script/sdk-package-check --require-all
-      - name: script/sdk-conformance
-        run: script/sdk-conformance --json tmp/conformance/matrix.json
-        env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/joobqui_conformance
-          REDIS_HOST: localhost
-          REDIS_PORT: 6379
-          # JOOBQUI_LICENSE_DEV_BYPASS opens the JoobQUI licence gate; it does NOT bypass JoobQ Pro. The wf_* scenarios
-          # need a Pro key: script/sdk-conformance makes one for the run, so no secret is involved.
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sdk-conformance
-          path: tmp/conformance/
-          retention-days: 7
-
   # The images, built once each with BuildKit's GitHub Actions cache (scope per image): the control-plane image
   # (Dockerfile), the test-only integration artifact (the same Dockerfile, target integration) and the licensed
   # self-hosted image (Dockerfile.selfhosted). They used to be built in two workflows and again in the publish job; the
@@ -478,7 +383,7 @@ jobs:
   # from release-image.yml.
   publish-selfhosted-image:
     name: publish ghcr.io self-hosted image (master)
-    needs: [plan, specs, foundation, console, stack, sdk-conformance, image]
+    needs: [plan, specs, foundation, console, stack, image]
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
