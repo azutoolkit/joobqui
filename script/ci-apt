@@ -10,6 +10,9 @@
 # minutes to time out, and a job should not spend its whole time limit on an outage. It cannot outlast a long one.
 #
 # Runs as root or through sudo (GitHub's runners), on Debian and Ubuntu.
+#
+# Most CI jobs no longer need it: they run in the CI image (.github/ci-image), which has the packages already. It is
+# left for jobs that run on the runner itself (the SDK conformance job).
 set -uo pipefail
 
 [ $# -gt 0 ] || { echo "usage: script/ci-apt PACKAGE..." >&2; exit 2; }

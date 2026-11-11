@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  packages: read # the CI image on ghcr.io (.github/ci-image)
 
 # Cancel superseded runs of a branch started by hand; never on master (a publish must finish).
 concurrency:
@@ -102,7 +103,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     container:
-      image: crystallang/crystal:1.22.2
+      image: ghcr.io/azutoolkit/joobqui-ci:1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     services:
       redis:
         image: redis
@@ -129,8 +133,6 @@ jobs:
       SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@v4
-      - name: System libraries
-        run: script/ci-apt libxml2-dev postgresql-client redis-tools
       - name: Control-plane database
         # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
         # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
@@ -175,7 +177,11 @@ jobs:
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: crystallang/crystal:1.22.2
+    container:
+      image: ghcr.io/azutoolkit/joobqui-ci:1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     services:
       postgres:
         image: postgres:17.9-alpine
@@ -202,8 +208,6 @@ jobs:
       - run: crystal tool format --check src spec
       - name: Verify CQL migration upgrades and profile isolation
         run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec spec/db
-      - name: Install real TLS Redis fixture tools
-        run: script/ci-apt redis-server openssl python3 python3-venv
       - name: Validate OpenAPI 3.1
         run: |
           crystal run scripts/openapi.cr -- --check
@@ -217,9 +221,7 @@ jobs:
       - run: crystal build src/control.cr -o /tmp/joobqui
       - run: /tmp/joobqui version
       - name: Verify official tooling
-        run: |
-          script/ci-apt libreadline-dev
-          scripts/azu version
+        run: scripts/azu version
 
   # The console, both builds of it (self-hosted and control plane): one job instead of one in each of two workflows.
   console:
@@ -228,6 +230,13 @@ jobs:
     if: needs.plan.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # The CI image holds the system libraries Chromium needs, so the browser step downloads the browser only.
+    container:
+      image: ghcr.io/azutoolkit/joobqui-ci:1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --ipc=host # Chromium needs more shared memory than a container gets by default
     defaults:
       run:
         working-directory: frontend
@@ -256,7 +265,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - name: Browser
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
       - name: "Browser tests (mock mode: every page, flows, mobile, accessibility)"
         run: pnpm test:e2e
       - name: "Browser tests (live driver against a stub of the API contract)"
@@ -277,20 +286,20 @@ jobs:
     if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # The CI image has Crystal, the system libraries, redis-server, psql and what Chromium needs: nothing is installed
+    # with apt here. Redis is the one script/e2e starts itself (it does when its port is empty); PostgreSQL is the
+    # service, reached by its name because the job runs in a container.
+    container:
+      image: ghcr.io/azutoolkit/joobqui-ci:1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --ipc=host # Chromium needs more shared memory than a container gets by default
     services:
-      redis:
-        image: redis
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
       postgres:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
@@ -298,13 +307,6 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      # Before install-crystal: that action installs these libraries with one unretried apt call, which fails the job
-      # when a mirror cannot be reached. Installed here with retries, its own call finds nothing left to fetch.
-      - name: System libraries
-        run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools postgresql-client
-      - uses: crystal-lang/install-crystal@v1
-        with:
-          crystal: 1.22.2
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: frontend/package.json
@@ -319,7 +321,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - name: Browser
-        run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+        run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
       - name: Access to the private joobq-pro repository
         env:
           TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
@@ -327,9 +329,8 @@ jobs:
       - name: script/e2e
         run: script/e2e
         env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/joobqui_e2e
+          DATABASE_URL: postgres://postgres:postgres@postgres:5432/joobqui_e2e
           E2E_REDIS_PORT: 6379
-          E2E_FLUSH: 1
           # The workflow scenarios need a Pro key: script/e2e makes one for the run (a development build trusts the
           # public key it is given), so no secret is involved.
 

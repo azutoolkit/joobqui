@@ -95,7 +95,9 @@ script/polyglot-demo
 script/sdk-conformance [--languages python,go,...]
 # Every SDK built as its registry receives it, installed into an empty directory and loaded (CI: --require-all)
 script/sdk-package-check [--languages typescript,php,...]
-# System packages in a workflow step: apt with retries (a bare apt-get fails the job on one mirror or DNS blip)
+# CI runs in its own image (ghcr.io/azutoolkit/joobqui-ci, .github/ci-image/Dockerfile, built by ci-image.yml): a job needs
+# a new system package => add it there, raise .github/ci-image/TAG and the tag in ci.yml. Never apt in a job step.
+# Only the SDK conformance job still runs on the runner and installs with apt, with retries:
 script/ci-apt PACKAGE...
 
 # The documentation site (docs/site, VitePress): generate the reference pages, run the gates, build (Node 20+)
