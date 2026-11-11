@@ -41,7 +41,7 @@ jobs:
       - name: Verify CQL migration upgrades and profile isolation
         run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec spec/db
       - name: Install real TLS Redis fixture tools
-        run: apt-get update -qq && apt-get install -y -qq redis-server openssl python3 python3-venv
+        run: script/ci-apt redis-server openssl python3 python3-venv
       - name: Validate OpenAPI 3.1
         run: |
           crystal run scripts/openapi.cr -- --check
@@ -56,8 +56,7 @@ jobs:
       - run: /tmp/joobqui version
       - name: Verify official tooling
         run: |
-          apt-get update -qq
-          apt-get install -y -qq libreadline-dev
+          script/ci-apt libreadline-dev
           scripts/azu version
   console:
     runs-on: ubuntu-latest

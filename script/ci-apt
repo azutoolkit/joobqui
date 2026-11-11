@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Installs system packages in CI, retrying when the package mirrors cannot be reached.
+#
+#   script/ci-apt PACKAGE...
+#
+# A plain `apt-get update && apt-get install` fails a whole job on one DNS or mirror blip, and says only
+# "Unable to locate package" (update "succeeds" with warnings when no index could be fetched). This tries the pair up
+# to CI_APT_ATTEMPTS times (default 6), waiting 15, 30, 60, 120 and 240 seconds in between (about 8 minutes in all),
+# and when it gives up says whether the mirrors' names resolve. It cannot outlast a long outage of the mirrors.
+#
+# Runs as root or through sudo (GitHub's runners), on Debian and Ubuntu.
+set -uo pipefail
+
+[ $# -gt 0 ] || { echo "usage: script/ci-apt PACKAGE..." >&2; exit 2; }
+
+apt_get="${CI_APT_GET:-apt-get}" # CI_APT_GET, CI_APT_ATTEMPTS and CI_APT_DELAY are for this script's own check
+attempts="${CI_APT_ATTEMPTS:-6}"
+delay="${CI_APT_DELAY:-15}"
+sudo=""
+[ "$(id -u)" = 0 ] || [ -n "${CI_APT_GET:-}" ] || sudo="sudo -n"
+options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=120)
+
+export DEBIAN_FRONTEND=noninteractive
+for attempt in $(seq 1 "$attempts"); do
+  # update's own exit status says little (failed indexes are only warnings): the install is the test.
+  $sudo "$apt_get" "${options[@]}" update -qq
+  if $sudo "$apt_get" "${options[@]}" install -y -qq --no-install-recommends "$@"; then
+    exit 0
+  fi
+  [ "$attempt" = "$attempts" ] && break
+  echo "::warning::apt could not install [$*] (attempt $attempt of $attempts); trying again in ${delay}s"
+  sleep "$delay"
+  delay=$((delay * 2))
+done
+
+echo "::error::apt could not install [$*] after $attempts attempts" >&2
+for host in archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com deb.debian.org; do
+  if getent hosts "$host" >/dev/null 2>&1; then echo "  $host resolves" >&2; else echo "  $host does NOT resolve (DNS)" >&2; fi
+done
+echo "  A name that does not resolve is an outage outside this repository: re-run the job later." >&2
+exit 1

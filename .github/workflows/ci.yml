@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
-        run: apt-get update -qq && apt-get install -y -qq libxml2-dev postgresql-client
+        run: script/ci-apt libxml2-dev postgresql-client
       - name: Control-plane database
         # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
         # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
@@ -169,11 +169,13 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      # Before install-crystal: that action installs these libraries with one unretried apt call, which fails the job
+      # when a mirror cannot be reached. Installed here with retries, its own call finds nothing left to fetch.
+      - name: System libraries
+        run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools postgresql-client
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: 1.22.2
-      - name: System libraries
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-dev redis-tools postgresql-client
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: frontend/package.json
@@ -220,11 +222,13 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      # Before install-crystal: that action installs these libraries with one unretried apt call, which fails the job
+      # when a mirror cannot be reached. Installed here with retries, its own call finds nothing left to fetch.
+      - name: System libraries
+        run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: 1.22.2
-      - name: System libraries
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-dev redis-tools
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
