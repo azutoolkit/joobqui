@@ -1,0 +1,70 @@
+name: Release images
+
+# Publishes the versioned images (:vX.Y.Z) of a tag `v*`: the control-plane image to ghcr.io/<repository> and the
+# licensed self-hosted image to ghcr.io/<repository>-selfhosted. Both were built and verified by ci.yml when the tagged
+# commit was pushed to master, so this job only rebuilds them (every layer comes from ci.yml's BuildKit cache when it
+# is still there) and pushes. It used to be the tail of control-plane.yml, which ran the whole suite again on the tag.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tagged commit is on master (only reviewed, CI-checked code is published)
+        run: |
+          git fetch --no-tags origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master \
+            || { echo "::error::$GITHUB_SHA is not on master: publish only from a commit already on master"; exit 1; }
+      - name: The tag names a version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::$TAG is not a v<version> tag"; exit 1 ;; esac
+      - id: names
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "repository=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the control-plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ steps.names.outputs.repository }}:${{ github.ref_name }}
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=joobqui
+      - name: Build and push the licensed self-hosted image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.selfhosted
+          push: true
+          tags: ghcr.io/${{ steps.names.outputs.repository }}-selfhosted:${{ github.ref_name }}
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=selfhosted

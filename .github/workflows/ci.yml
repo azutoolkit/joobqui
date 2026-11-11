@@ -1,25 +1,49 @@
 name: CI
 
+# Pushes to master and manual runs (no pull requests). This workflow also holds what used to be control-plane.yml.
+# Which jobs run follows the git diff of the push (see the `plan` job): documentation-only pushes do not start it
+# at all (docs.yml and website.yml check those), a console-only push runs the console and the stack, an SDK-only
+# push runs the SDK conformance suite, and anything else runs everything.
 on:
   push:
     branches: [master]
-  pull_request:
-    branches: [master]
+    paths-ignore:
+      - "docs/**"
+      - "website/**"
+      - "frontend/docs/**"
+      - ".claude/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/*.md"
+      - "*.md"
+      - "LICENSE"
+  workflow_dispatch:
 
-# Cancel superseded runs on a branch/PR; never on master.
+permissions:
+  contents: read
+
+# Cancel superseded runs of a branch started by hand; never on master (a publish must finish).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  # azutoolkit/joobq-pro is private and joobqui depends on it, so every job that builds the Crystal side needs
-  # a token that can read it. Without one (a fork, Dependabot, a repository that has not added the secret yet)
-  # those jobs are skipped, loudly, rather than failed: nothing is wrong with the change itself.
-  access:
-    name: access to the private joobq-pro repository
+  # azutoolkit/joobq-pro is private and joobqui depends on it, so every job that builds the Crystal side needs a token
+  # that can read it. Without one (a fork, a repository that has not added the secret yet) those jobs are skipped,
+  # loudly, rather than failed on a manual run: nothing is wrong with the change itself. A push to master must run every
+  # gate, so there a missing token fails the run.
+  #
+  # The same job classifies what the push changed. A path is code unless it is known to be documentation or ignorable,
+  # so a path nobody classified runs everything, and a change to a workflow runs everything. A manual run, a new or
+  # force-pushed ref and an API error run everything too.
+  plan:
+    name: plan (private repository access, changed paths)
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     outputs:
       available: ${{ steps.check.outputs.available }}
+      code: ${{ steps.classify.outputs.code }}
+      frontend: ${{ steps.classify.outputs.frontend }}
+      sdk: ${{ steps.classify.outputs.sdk }}
     steps:
       - id: check
         env:
@@ -28,26 +52,55 @@ jobs:
         run: |
           if [ -n "$TOKEN" ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = "push" ]; then
-            # A push to master must run every gate: without the token the specs, the real stack, the SDK conformance
-            # and the image jobs would all be skipped and the run would still be green.
+          elif [ "$EVENT" = push ]; then
             echo "::error title=No gate ran::Secret JOOBQ_PRO_TOKEN is not set, so the specs, the real-stack run, the SDK conformance and the image build cannot run on this push."
             exit 1
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
             echo "::warning title=Crystal specs, real-stack run and image build did not run::Secret JOOBQ_PRO_TOKEN is not available here, and azutoolkit/joobq-pro is private. Add a repository secret with that name (fine-grained token, Contents: read on joobq-pro) to run them."
           fi
+      - id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          code=false; frontend=false; sdk=false; files=""
+          if [ "$EVENT" = push ] && [ -n "${BEFORE//0/}" ]; then
+            files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || files=""
+          fi
+          if [ -z "$files" ]; then
+            code=true; frontend=true; sdk=true
+          else
+            while IFS= read -r f; do
+              case "$f" in
+                .github/workflows/*) code=true; frontend=true; sdk=true ;;
+                sdks/*|templates/sdks/*|examples/*|script/sdk-*|openapi/*) sdk=true ;;
+                docs/*|website/*|frontend/docs/*|.claude/*|.github/ISSUE_TEMPLATE/*|.github/*.md|LICENSE) ;;
+                frontend/*) frontend=true ;;
+                */*) code=true ;;
+                *.md) ;;
+                *) code=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+          echo "code=$code frontend=$frontend sdk=$sdk"
 
+  # Both worker counts run in this one job: Crystal's default execution context is parallel, so races only show with
+  # more than one thread. The specs differ between the two runs only by CRYSTAL_WORKERS, so they are compiled once and
+  # the second run reuses Crystal's compile cache; the container, the system libraries and the shard install are paid
+  # once instead of twice.
   specs:
-    name: specs (CRYSTAL_WORKERS=${{ matrix.workers }})
-    needs: access
-    if: needs.access.outputs.available == 'true'
+    name: specs (CRYSTAL_WORKERS=1 and 4)
+    needs: plan
+    if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # Crystal's default execution context is parallel: races only show with more than one thread.
-        workers: [1, 4]
+    timeout-minutes: 90
     container:
       image: crystallang/crystal:1.22.2
     services:
@@ -74,11 +127,10 @@ jobs:
       REDIS_PORT: 6379
       DATABASE_URL: postgres://postgres@postgres:5432/joobqui_ci
       SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789abcdef
-      CRYSTAL_WORKERS: ${{ matrix.workers }}
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
-        run: apt-get update -qq && apt-get install -y -qq libxml2-dev postgresql-client
+        run: apt-get update -qq && apt-get install -y -qq libxml2-dev postgresql-client redis-tools
       - name: Control-plane database
         # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
         # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
@@ -91,27 +143,92 @@ jobs:
         run: shards install --frozen
       - name: Format
         run: crystal tool format --check src spec
-      - name: Specs
+      - name: Specs and the settings start-order smoke
         env:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
         # One binary for the whole suite needs more memory than the runner has (the compiler was killed, exit 137):
-        # four binaries, each compiled without debug info, run one after the other.
+        # four binaries, each compiled without debug info, run one after the other. The settings start-order smoke
+        # (Settings::Boot before the app is loaded) is its own step of each pass: it compiles a second whole program,
+        # which beside a running suite exhausts the runner's memory. A pass that fails does not stop the other one.
         run: |
-          set -e
-          crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
-          crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
-          crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
-          crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
-      - name: Settings start-order smoke (Settings::Boot before the app is loaded)
-        env:
-          CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
-          SETTINGS_BOOT_SMOKE: "1"
-        # Its own step: it compiles a second whole program, which beside a running suite exhausts the runner's memory.
-        run: crystal spec --no-debug spec/settings/boot_smoke_spec.cr
+          status=0
+          pass() {
+            crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr &&
+            crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden &&
+            crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db &&
+            crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows &&
+            SETTINGS_BOOT_SMOKE=1 crystal spec --no-debug spec/settings/boot_smoke_spec.cr
+          }
+          for workers in 1 4; do
+            echo "::group::CRYSTAL_WORKERS=$workers"
+            # the previous pass holds the run key for its run; a pass that crashed may have left it behind
+            redis-cli -h "$REDIS_HOST" del joobqui:spec:run >/dev/null || true
+            CRYSTAL_WORKERS=$workers pass || { echo "::error::the specs failed with CRYSTAL_WORKERS=$workers"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
 
-  console:
-    name: console (types, unit tests, build, browser)
+  # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).
+  foundation:
+    name: control plane (migrations, OpenAPI, TLS, identity, binary)
+    needs: plan
+    if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: crystallang/crystal:1.22.2
+    services:
+      postgres:
+        image: postgres:17.9-alpine
+        env:
+          POSTGRES_PASSWORD: integration-only
+          POSTGRES_DB: control_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d control_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      CONTROL_TEST_DATABASE_URL: postgres://postgres:integration-only@postgres/control_test
+      # spec/db boots the app's initializers, and src/initializers/session.cr stops without a session secret.
+      SESSION_SECRET: control-plane-ci-only-0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure private dependency access
+        env:
+          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+      - run: shards install --frozen
+      - run: crystal tool format --check src spec
+      - name: Verify CQL migration upgrades and profile isolation
+        run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec spec/db
+      - name: Install real TLS Redis fixture tools
+        run: apt-get update -qq && apt-get install -y -qq redis-server openssl python3 python3-venv
+      - name: Validate OpenAPI 3.1
+        run: |
+          crystal run scripts/openapi.cr -- --check
+          python3 -m venv /tmp/openapi
+          /tmp/openapi/bin/pip install -r tools/openapi-requirements.txt
+          /tmp/openapi/bin/python scripts/validate-openapi.py
+      - run: python3 scripts/test-control-plane-tls.py
+      - run: CRYSTAL_WORKERS=4 python3 scripts/test-control-plane-tls.py
+      - name: Verify Authly identity against PostgreSQL
+        run: crystal spec spec/identity
+      - run: crystal build src/control.cr -o /tmp/joobqui
+      - run: /tmp/joobqui version
+      - name: Verify official tooling
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq libreadline-dev
+          scripts/azu version
+
+  # The console, both builds of it (self-hosted and control plane): one job instead of one in each of two workflows.
+  console:
+    name: console (types, unit tests, builds, browser)
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: frontend
@@ -126,12 +243,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Type check
-        run: pnpm typecheck
+      - name: Type check (self-hosted console)
+        run: NUXT_CONTROL_PLANE=false pnpm typecheck
+      - name: Type check (control plane)
+        run: NUXT_CONTROL_PLANE=true pnpm typecheck
       - name: Unit tests
         run: pnpm test
       - name: Build
         run: pnpm build
+      - name: Browsers (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - name: Browser
         run: pnpm exec playwright install --with-deps chromium
       - name: "Browser tests (mock mode: every page, flows, mobile, accessibility)"
@@ -139,15 +263,21 @@ jobs:
       - name: "Browser tests (live driver against a stub of the API contract)"
         run: |
           NUXT_PUBLIC_MOCK_MODE=false PORT=3101 node .output/server/index.mjs &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
           for _ in $(seq 1 30); do curl -sf http://localhost:3101 >/dev/null && break; sleep 1; done
           E2E_LIVE=1 E2E_BASE_URL=http://localhost:3101 pnpm exec playwright test e2e/live-contract.spec.ts
+      - run: NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ pnpm generate
+      - run: NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ pnpm generate
+      - name: Browser tests (control plane console)
+        run: pnpm exec playwright test -c playwright.console.config.ts
 
   stack:
     name: real stack (joobqui + Redis + Postgres + worker + browser)
-    needs: access
-    # Heavy job: skip on draft PRs, run on ready-for-review PRs and on master.
-    if: needs.access.outputs.available == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: plan
+    if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       redis:
         image: redis
@@ -182,6 +312,11 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Browsers (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - name: Browser
         run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - name: Access to the private joobq-pro repository
@@ -199,9 +334,9 @@ jobs:
 
   sdk-conformance:
     name: SDK conformance (9 languages against the self-hosted server)
-    needs: access
-    # Heaviest job (boots a server + 9 language toolchains): skip on draft PRs.
-    if: needs.access.outputs.available == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: plan
+    # Heaviest job (boots a server + 9 language toolchains): runs when the server code or the SDKs changed.
+    if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.sdk == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -289,29 +424,82 @@ jobs:
         with:
           name: sdk-conformance
           path: tmp/conformance/
+          retention-days: 7
 
+  # The images, built once each with BuildKit's GitHub Actions cache (scope per image): the control-plane image
+  # (Dockerfile), the test-only integration artifact (the same Dockerfile, target integration) and the licensed
+  # self-hosted image (Dockerfile.selfhosted). They used to be built in two workflows and again in the publish job; the
+  # publish job below now finds every layer in the cache. The token reaches the build as a BuildKit secret: it is never
+  # written into an image layer.
   image:
-    name: docker image builds
-    needs: access
-    # Heavy job: skip on draft PRs, run on ready-for-review PRs and on master.
-    if: needs.access.outputs.available == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    name: docker image builds and compose smoke
+    needs: plan
+    if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      # The token reaches the build as a BuildKit secret: it is never written into an image layer.
-      - name: Build
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the control-plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: joobqui:ci
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=joobqui
+          cache-to: type=gha,scope=joobqui,mode=max
+      - name: Build the licensed self-hosted image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.selfhosted
+          load: true
+          tags: joobqui:selfhosted-ci
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=selfhosted
+          cache-to: type=gha,scope=selfhosted,mode=max
+      - name: Verify the self-hosted image (version, user, health check)
+        run: |
+          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'
+          test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
+          docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q joobq/health/check
+      - name: Build the test-only integration artifact
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: integration
+          load: true
+          tags: joobqui:integration
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=joobqui-integration
+          cache-to: type=gha,scope=joobqui-integration,mode=max
+      - name: Verify Compose deployment and two replicas
         env:
-          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: docker build --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui .
+          JOOBQUI_IMAGE: joobqui:ci
+          JOOBQUI_INTEGRATION_IMAGE: joobqui:integration
+        run: python3 scripts/compose-smoke.py
+      - name: Cleanup
+        if: always()
+        run: docker compose -f compose.yml -f deploy/compose.smoke.yml down
 
   # Every green master build publishes the self-hosted image that deploy/selfhosted.compose.yml defaults to. Only
-  # after every other job passed (a job skipped for want of the joobq-pro token skips this one too), and one publish
-  # at a time so two master pushes land in order. Versioned tags (:vX.Y.Z) still come from control-plane.yml.
+  # after every other job passed (a job skipped for want of the joobq-pro token skips this one too; a job the diff
+  # skipped does not), and one publish at a time so two master pushes land in order. Versioned tags (:vX.Y.Z) come
+  # from release-image.yml.
   publish-selfhosted-image:
     name: publish ghcr.io self-hosted image (master)
-    needs: [access, specs, console, stack, sdk-conformance, image]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.access.outputs.available == 'true'
+    needs: [plan, specs, foundation, console, stack, sdk-conformance, image]
+    if: >-
+      always() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      needs.plan.outputs.available == 'true' &&
+      (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true') &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -321,13 +509,20 @@ jobs:
     env:
       LOCAL_IMAGE: joobqui:selfhosted-publish
       SMOKE_CONTAINER: joobqui-selfhosted-publish-smoke
+      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      # The token reaches the build as a BuildKit secret: it is never written into an image layer.
+      - uses: docker/setup-buildx-action@v3
+      # The same image the `image` job built and verified, from its cache.
       - name: Build Dockerfile.selfhosted
-        env:
-          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: docker build -f Dockerfile.selfhosted --secret id=github_token,env=JOOBQ_PRO_TOKEN -t "$LOCAL_IMAGE" .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.selfhosted
+          load: true
+          tags: joobqui:selfhosted-publish
+          secret-envs: github_token=JOOBQ_PRO_TOKEN
+          cache-from: type=gha,scope=selfhosted
       - name: Verify the image (version, user, health check)
         run: |
           docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'

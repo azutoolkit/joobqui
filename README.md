@@ -185,7 +185,7 @@ The Docker build also passes `--static`.
 
 The self-hosted product is the image built from `Dockerfile.selfhosted` (published as
 `ghcr.io/azutoolkit/joobqui-selfhosted`: CI's `publish-selfhosted-image` job pushes `:latest`, `:master` and
-`:sha-<12 characters>` after every green master build, and `control-plane.yml` pushes `:vX.Y.Z` for a `v*` tag). It needs nothing but a volume at `/data`: started without configuration, it
+`:sha-<12 characters>` after every green master build, and `release-image.yml` pushes `:vX.Y.Z` for a `v*` tag). It needs nothing but a volume at `/data`: started without configuration, it
 prints a one-time setup code in its log and serves a setup page that connects its licence (**Sign in with JoobQ**), asks
 for Redis and PostgreSQL, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`),
 keeps everything encrypted on the volume and restarts into the console. Everything else is set on the console's Settings
@@ -422,7 +422,7 @@ A new spec directory must be added to one of the four lines (in `.github/workflo
 
 On macOS, four examples in `spec/api/static_ui_spec.cr` fail because the temp directory is a symlink; run with `TMPDIR=/private/tmp` to avoid it.
 
-`.github/workflows/ci.yml` sets this up with service containers (once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, the four spec runs and the settings start-order smoke (`spec/settings/boot_smoke_spec.cr`, a step of its own), and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`), the real stack (`script/e2e`), the SDK conformance suite (`sdk:generate` must leave `sdks/` unchanged, then `script/sdk-conformance`), the Docker build, and on master the publish of the self-hosted image. The documentation site's gates run in `.github/workflows/docs.yml` (`script/docs-check` runs them by hand).
+`.github/workflows/ci.yml` sets this up with service containers (one job, once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, the four spec runs and the settings start-order smoke (`spec/settings/boot_smoke_spec.cr`, a step of its own), and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`), the real stack (`script/e2e`), the SDK conformance suite (`sdk:generate` must leave `sdks/` unchanged, then `script/sdk-conformance`), the Docker build, and on master the publish of the self-hosted image. CI runs on pushes to master and by hand, never on pull requests, and only the jobs the push's git diff calls for (the `plan` job classifies it: documentation-only pushes start nothing here, a console-only push runs the console, the real stack and the images, an SDK-only push runs the SDK conformance suite). The control plane's checks (migrations, OpenAPI, TLS Redis, identity) are the `foundation` job of the same workflow. The documentation site's gates run in `.github/workflows/docs.yml` (`script/docs-check` runs them by hand).
 
 `script/e2e` builds everything and drives the built console in a real browser against a real joobqui, Redis, Postgres and a workflow worker. It starts its own Redis (port 6390 by default) and refuses to run against one that is not empty; see [`frontend/docs/e2e.md`](frontend/docs/e2e.md).
 
