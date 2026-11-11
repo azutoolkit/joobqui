@@ -1,0 +1,66 @@
+# The plan matrix: what each plan limits and unlocks, and what the website shows for it.
+#
+# Declared here, enforced in src/services/licensing/contracts.cr (Tier#default_*), and compared with the code by
+# `docs/scripts/check.mjs` (the `tiers` gate) and with website/src/data/pricing.ts. Change the numbers in all of
+# them in one change: the gate fails when they drift.
+#
+# max_users: console accounts (0 = unlimited). max_deployments: production deployments (non-production ones are
+# not counted). features: what the licence unlocks beyond the limits (`sso` is the sso_allowed claim; the rest
+# are Tier#default_features). sold: false for retired plans, kept for customers who bought them.
+# price: what the website shows; the amounts live in Stripe (OPERATIONS.md, "Stripe").
+tiers:
+  - id: community
+    name: Community
+    sold: true
+    self_serve: true
+    price: "$0"
+    period: ""
+    max_users: 3
+    max_deployments: 1
+    sso: false
+    features: []
+
+  - id: pro
+    name: Pro
+    sold: true
+    self_serve: true
+    price: "$79"
+    period: "/ month"
+    price_annual: "$790"
+    max_users: 0
+    max_deployments: 1
+    sso: false
+    features: []
+
+  - id: enterprise
+    name: Enterprise
+    sold: true
+    self_serve: false
+    price: "$399"
+    period: "/ month, billed annually"
+    max_users: 0
+    max_deployments: 10
+    sso: true
+    features: [audit_export]
+
+  - id: starter
+    name: Starter
+    sold: false
+    self_serve: false
+    price: "$49"
+    period: "/ month"
+    max_users: 5
+    max_deployments: 1
+    sso: false
+    features: [audit_export]
+
+  - id: team
+    name: Team
+    sold: false
+    self_serve: false
+    price: "$199"
+    period: "/ month"
+    max_users: 25
+    max_deployments: 3
+    sso: true
+    features: [audit_export]

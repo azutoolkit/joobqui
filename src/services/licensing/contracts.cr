@@ -14,10 +14,23 @@ module JoobQUI::Licensing
     end
   end
 
+  # What a licence unlocks beyond its numeric limits. `SSO` rides on the `sso_allowed` claim (older licences carry no
+  # feature list); every other feature is a name in the claims' `features`. A server enforces what its licence says.
+  module Feature
+    SSO          = "sso"
+    AUDIT_EXPORT = "audit_export"
+
+    ALL = [SSO, AUDIT_EXPORT]
+  end
+
+  # Community, Pro and Enterprise are the plans on sale. Starter and Team are retired: no longer sold, still honoured
+  # with the limits and features they were bought with. New members go at the end: the wire form is the name.
   enum Tier
     Starter
     Team
     Enterprise
+    Community
+    Pro
 
     def wire : String
       to_s.downcase
@@ -45,6 +58,8 @@ module JoobQUI::Licensing
       when "starter"    then Starter
       when "team"       then Team
       when "enterprise" then Enterprise
+      when "community"  then Community
+      when "pro"        then Pro
       else                   nil
       end
     end
@@ -63,14 +78,18 @@ module JoobQUI::Licensing
 
     def default_max_users : Int32
       case self
+      in Community  then 3
+      in Pro        then 0 # 0 denotes unlimited seats
       in Starter    then 5
       in Team       then 25
-      in Enterprise then 0 # 0 denotes unlimited seats
+      in Enterprise then 0
       end
     end
 
     def default_max_deployments : Int32
       case self
+      in Community  then 1
+      in Pro        then 1
       in Starter    then 1
       in Team       then 3
       in Enterprise then 10
@@ -79,9 +98,27 @@ module JoobQUI::Licensing
 
     def default_sso_allowed : Bool
       case self
+      in Community  then false
+      in Pro        then false
       in Starter    then false
       in Team       then true
       in Enterprise then true
+      end
+    end
+
+    # The features beyond SSO (see `Feature`). The retired plans keep what they were sold with.
+    def default_features : Array(String)
+      case self
+      in Community, Pro            then [] of String
+      in Starter, Team, Enterprise then [Feature::AUDIT_EXPORT]
+      end
+    end
+
+    # On sale (checkout or sales), as opposed to retired.
+    def sold? : Bool
+      case self
+      in Community, Pro, Enterprise then true
+      in Starter, Team              then false
       end
     end
 
@@ -97,12 +134,13 @@ module JoobQUI::Licensing
       default_sso_allowed
     end
 
-    def self.limits_for(tier_name : String) : NamedTuple(max_users: Int32, max_deployments: Int32, sso_allowed: Bool)
+    def self.limits_for(tier_name : String) : NamedTuple(max_users: Int32, max_deployments: Int32, sso_allowed: Bool, features: Array(String))
       tier = parse(tier_name)
       {
         max_users:       tier.default_max_users,
         max_deployments: tier.default_max_deployments,
         sso_allowed:     tier.default_sso_allowed,
+        features:        tier.default_features,
       }
     end
   end
@@ -139,6 +177,8 @@ module JoobQUI::Licensing
     getter sso_allowed : Bool
     getter iat : Int64
     getter exp : Int64
+    # Absent from licences issued before features existed: `feature_list` then gives the tier's.
+    getter features : Array(String)?
 
     def initialize(
       @iss : String,
@@ -151,7 +191,12 @@ module JoobQUI::Licensing
       @sso_allowed : Bool,
       @iat : Int64,
       @exp : Int64,
+      @features : Array(String)? = nil,
     )
+    end
+
+    def feature_list : Array(String)
+      @features || tier_enum.default_features
     end
 
     def organization_id : UUID
@@ -195,6 +240,8 @@ module JoobQUI::Licensing
     # The freshly minted Pro entitlement token (Ed25519 JWT), when the deployment is eligible for Pro and not
     # revoked. Independent of `license_key` (the RS256 licence smart token); see `Licensing::ProToken`.
     getter pro_license_key : String?
+    # The features beyond SSO this licence unlocks (`Feature`); `allows?` is how the server asks.
+    getter features : Array(String) = [] of String
 
     def initialize(
       @eligible : Bool,
@@ -208,6 +255,7 @@ module JoobQUI::Licensing
       @deployment_id : UUID? = nil,
       @license_key : String? = nil,
       @pro_license_key : String? = nil,
+      @features : Array(String) = [] of String,
     )
     end
 
@@ -220,6 +268,24 @@ module JoobQUI::Licensing
         max_users: t.max_users,
         max_deployments: t.max_deployments,
         sso_allowed: t.sso_allowed?,
+        features: t.default_features,
+      )
+    end
+
+    # What a licence with no payment unlocks: the Community plan, for a licence that lapsed or cannot be renewed.
+    def self.community(status : String, organization_id : UUID? = nil, deployment_id : UUID? = nil, paid_until : Time? = nil) : Entitlement
+      t = Tier::Community
+      new(
+        eligible: true,
+        status: status,
+        tier: t.wire,
+        max_users: t.max_users,
+        max_deployments: t.max_deployments,
+        sso_allowed: t.sso_allowed?,
+        paid_until: paid_until,
+        organization_id: organization_id,
+        deployment_id: deployment_id,
+        features: t.default_features,
       )
     end
 
@@ -240,6 +306,7 @@ module JoobQUI::Licensing
         organization_id: claims.organization_id,
         deployment_id: claims.deployment_id,
         license_key: license_key,
+        features: claims.feature_list,
       )
     end
 
@@ -249,6 +316,11 @@ module JoobQUI::Licensing
 
     def sso_allowed? : Bool
       @sso_allowed
+    end
+
+    # Whether this licence unlocks `feature` (a `Feature` name). SSO is the `sso_allowed` claim.
+    def allows?(feature : String) : Bool
+      feature == Feature::SSO ? @sso_allowed : @features.includes?(feature)
     end
 
     def unlimited_users? : Bool
@@ -281,6 +353,7 @@ module JoobQUI::Licensing
         "sso_allowed"     => claims.sso_allowed,
         "iat"             => claims.iat,
         "exp"             => claims.exp,
+        "features"        => claims.feature_list,
       }
 
       jwt = if key_id && !key_id.empty?
