@@ -7,8 +7,6 @@ on:
   push:
     branches: [master]
     paths: ["website/**", "docs/**", "examples/conformance/**", "spec/golden/openapi.json", "templates/sdks/**", ".env.example", "deploy/selfhosted.env.example", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance", ".github/workflows/website.yml"]
-  pull_request:
-    paths: ["website/**", "docs/**", "examples/conformance/**", "spec/golden/openapi.json", "templates/sdks/**", ".env.example", "deploy/selfhosted.env.example", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance", ".github/workflows/website.yml"]
   workflow_dispatch:
 
 permissions:

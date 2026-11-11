@@ -164,5 +164,5 @@ GitHub Actions billing is blocked at the time of writing, so the workflow is the
 
 - DNS and TLS for the website's domain (the docs site is served by the website at /docs, section 1).
 - (Done: CI's `publish-selfhosted-image` job publishes `ghcr.io/azutoolkit/joobqui-selfhosted` `:latest`, `:master` and
-  `:sha-<12>` after every green master build; `control-plane.yml` publishes `:vX.Y.Z` for a `v*` tag.)
+  `:sha-<12>` after every green master build; `release-image.yml` publishes `:vX.Y.Z` for a `v*` tag.)
 - A CI-verified Quickstart: it needs a licence key, which CI does not have (the image is published now).
