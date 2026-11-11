@@ -339,6 +339,16 @@ jobs:
       JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      # The Compose smoke runner (Dockerfile, a test-only stage) loads the control plane and needs about 11 GiB to
+      # compile; the runner has 7.7 GiB of memory and 4 GiB of swap ("cannot allocate memory"). Docker builds use
+      # the host's memory and swap.
+      - name: Add swap for the smoke-runner compile
+        run: |
+          sudo fallocate -l 12G /mnt/ci-swap
+          sudo chmod 600 /mnt/ci-swap
+          sudo mkswap /mnt/ci-swap
+          sudo swapon /mnt/ci-swap
+          free -h
       - uses: docker/setup-buildx-action@v3
       - name: Build the control-plane image
         uses: docker/build-push-action@v6
