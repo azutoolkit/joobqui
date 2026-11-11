@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { AlertTriangle, Archive, Bell, BookOpen, Boxes, CalendarClock, CalendarCheck, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ListChecks, ScrollText, Settings, ShieldCheck } from 'lucide-vue-next'
+import type { Capabilities } from '~/types/api'
+import { AlertTriangle, Archive, Lock, Bell, BookOpen, Boxes, CalendarClock, CalendarCheck, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ListChecks, ScrollText, Settings, ShieldCheck } from 'lucide-vue-next'
 
 defineProps<{ collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [] }>()
@@ -7,6 +8,9 @@ const route = useRoute()
 const queues = useQueueStore()
 
 const { isAdmin } = useRole()
+const ui = useUiStore()
+// A page of a feature the plan lacks stays in the menu, locked, so the plan that has it is visible. Only a licensed server reports a plan.
+const locked = (item: { feature?: string }) => !!ui.capabilities?.plan && !!item.feature && !ui.supports(item.feature as keyof Capabilities['features'])
 const items = computed(() =>
   [
     { to: '/', label: 'Overview', icon: LayoutDashboard, section: 'Operations' },
@@ -15,10 +19,10 @@ const items = computed(() =>
     { to: '/dlq', label: 'Dead letters', icon: AlertTriangle },
     { to: '/workers', label: 'Workers', icon: Cpu },
     { to: '/schedules', label: 'Schedules', icon: CalendarClock },
-    { to: '/alerts', label: 'Alerts', icon: Bell },
-    { to: '/workflows', label: 'Workflows', icon: GitBranch, section: 'Workflows' },
-    { to: '/workflow-schedules', label: 'Workflow schedules', icon: CalendarCheck },
-    { to: '/workflow-builds', label: 'Worker builds', icon: Boxes },
+    { to: '/alerts', label: 'Alerts', icon: Bell, feature: 'pro' },
+    { to: '/workflows', label: 'Workflows', icon: GitBranch, section: 'Workflows', feature: 'workflows' },
+    { to: '/workflow-schedules', label: 'Workflow schedules', icon: CalendarCheck, feature: 'workflow_schedules' },
+    { to: '/workflow-builds', label: 'Worker builds', icon: Boxes, feature: 'workflow_build_ids' },
     { to: '/workflow-archive', label: 'Workflow archive', icon: Archive },
     { to: '/access', label: 'Access', icon: KeyRound, admin: true, section: 'Instance' },
     { to: '/audit', label: 'Audit', icon: ScrollText, admin: true },
@@ -60,6 +64,7 @@ const active = (to: string) => (to === '/' ? route.path === '/' : route.path.sta
         <component :is="item.icon" class="size-4 shrink-0" aria-hidden="true" />
         <span :class="collapsed ? 'sr-only' : ''">{{ item.label }}</span>
         <Badge v-if="item.to === '/dlq' && queues.totals.dead > 0 && !collapsed" variant="danger" class="ml-auto">{{ queues.totals.dead }}</Badge>
+        <Lock v-if="locked(item) && !collapsed" class="ml-auto size-3 text-muted-foreground" aria-label="Not in your plan" :data-testid="`locked-${item.to.slice(1)}`" />
       </NuxtLink>
     </template>
   </nav>

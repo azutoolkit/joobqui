@@ -15,6 +15,7 @@ import { MockWorkflowFeatures } from '~/mock/workflowFeatures'
 import { MockWorkflowSchedules } from '~/mock/workflowSchedules'
 import { MockBuilds } from '~/mock/workflowBuilds'
 import { MockArchive } from '~/mock/workflowArchive'
+import { applyPlan, type MockPlan } from '~/mock/plans'
 import type { JoobqApi } from './contract'
 
 export interface MockOptions {
@@ -30,6 +31,10 @@ export interface MockOptions {
   scheduler?: 'alive' | 'down'
   /** Capability flags to report as false, to see the console without them (`?without=workflow_updates,workflow_schedules` on the URL). */
   without?: string[]
+  /** The licence plan to simulate (`?plan=community|pro|enterprise`): what it unlocks is locked or open in the console. Absent: no licence information, nothing locked. */
+  plan?: MockPlan
+  /** `lapsed` simulates a licence that expired: the plan reads as Community with the lapse banner (`?license=lapsed`). */
+  license?: 'ok' | 'lapsed'
   /** Made-up registered workflows on top of the scenarios, to see the list with thousands of names (`?definitions=1500` on the URL); starting one is not simulated. */
   definitions?: number
 }
@@ -44,8 +49,8 @@ const capabilitiesWithout = (without: string[]): Capabilities => ({
 
 /** A complete in-browser backend: the console runs against it with no server at all. */
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
-  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now, scheduler = 'alive', without = [], definitions = 0 } = options
-  const capabilities = capabilitiesWithout(without)
+  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now, scheduler = 'alive', without = [], plan, license = 'ok', definitions = 0 } = options
+  const capabilities = applyPlan(capabilitiesWithout(without), plan, license)
   const definitionNames = mockDefinitionNames(SCENARIOS.map((s) => s.name), definitions)
   const world = new MockWorld(seed, now())
   const alerts = new MockAlerts(now())

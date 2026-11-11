@@ -2,12 +2,14 @@
 import type { LicenseStatus, ProKey } from '../composables/useLicensing'
 const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null })
 const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: [] }>()
-const selectedTier = ref('starter')
+const selectedTier = ref('pro')
 const tierOptions = [
-  { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
-  { id: 'team', name: 'Team', seats: '25 active users · 3 deployments', sso: 'OIDC SSO included' },
-  { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited users · 10+ deployments', sso: 'OIDC SSO + priority support' },
+  { id: 'community', name: 'Community', seats: '3 console accounts · 1 deployment', sso: 'Free: Core jobs and the SDK gateway', free: true },
+  { id: 'pro', name: 'Pro', seats: 'Unlimited accounts · 1 production deployment', sso: 'Workflows, alerts, all 9 languages' },
+  { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited accounts · up to 10 deployments', sso: 'OIDC SSO, audit export, support terms' },
 ]
+// A paid plan is in force (Community is a licence with no payment behind it): only then is there a subscription to manage.
+const paid = computed(() => !!props.data?.eligible && props.data.tier !== 'community')
 // Only tiers with a Stripe price can be bought here; the others (Enterprise) are sold by contact.
 const sold = computed(() => props.data?.self_serve_tiers ?? [])
 const selfServe = (tier: string) => sold.value.includes(tier)
@@ -18,7 +20,7 @@ watch([sold, () => props.preferredPlan], ([tiers, preferred]) => {
 }, { immediate: true })
 // An active subscription changes plan in the Stripe portal (Checkout would refuse a second subscription).
 function purchase() {
-  if (props.data?.eligible && props.data.billing_portal) emit('portal')
+  if (paid.value && props.data?.billing_portal) emit('portal')
   else emit('checkout', selectedTier.value)
 }
 const proKeyType = computed(() => props.data?.pro_key_type ?? 'none')
@@ -41,9 +43,9 @@ const proKeyTtl = computed(() => {
     <div v-else class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
-          <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ data?.eligible ? 'Paid license active' : 'Paid self-hosted license required' }}</span>
-          <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'starter' }} tier</span>
-          <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 5) === 0 ? 'Unlimited seats' : `Up to ${data?.max_users ?? 5} active users` }}</span>
+          <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ !data?.eligible ? 'Licence on hold' : paid ? 'Paid license active' : 'Community: free' }}</span>
+          <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'community' }} plan</span>
+          <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 3) === 0 ? 'Unlimited seats' : `Up to ${data?.max_users ?? 3} active users` }}</span>
           <span class="badge badge-ghost badge-sm">Up to {{ data?.max_deployments ?? 1 }} deployments</span>
           <span v-if="data?.sso_allowed" class="badge badge-primary badge-outline badge-sm">SSO included</span>
         </div>
@@ -63,12 +65,13 @@ const proKeyTtl = computed(() => {
               <span class="text-xs font-semibold">{{ tierOption.name }}</span>
               <p class="mt-1 text-[11px] font-medium">{{ tierOption.seats }}</p>
               <p class="console-muted mt-0.5 text-[10px]">{{ tierOption.sso }}</p>
-              <a class="btn btn-outline btn-xs mt-2" :href="salesUrl">Contact sales</a>
+              <span v-if="tierOption.free" class="badge badge-ghost badge-sm mt-2">{{ data?.tier === 'community' ? 'Your plan' : 'Free plan' }}</span>
+              <a v-else class="btn btn-outline btn-xs mt-2" :href="salesUrl">Contact sales</a>
             </div>
           </template>
         </div>
         <div class="flex flex-wrap gap-3 pt-1">
-          <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
+          <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ paid ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
           <p v-else class="console-muted text-xs">Online purchase is not available here. <a class="link" :href="salesUrl">Contact sales</a>.</p>
           <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
         </div>
@@ -82,7 +85,7 @@ const proKeyTtl = computed(() => {
       <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; workers get it from the web process when they run with the same licence key.</p>
       <dl class="grid gap-3 text-xs sm:grid-cols-3">
         <div><dt class="console-muted">Type</dt><dd class="font-mono">{{ proKeyType }}</dd></div>
-        <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'starter' }}</dd></div>
+        <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'community' }}</dd></div>
         <div><dt class="console-muted">Next-renewal expiry</dt><dd class="font-mono">{{ data.pro_key_expires_at ? new Date(data.pro_key_expires_at).toLocaleString() : '—' }}</dd></div>
       </dl>
       <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Each connected server receives a fresh Pro key with its licence check-in.</p>

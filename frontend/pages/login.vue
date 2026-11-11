@@ -25,7 +25,7 @@ const joobqStart = () => `${String(useRuntimeConfig().public.apiBase ?? '')}/api
 const sso = ref<{ name: string; only: boolean } | null>(null)
 // Where single sign-on sent the browser back to after a refusal (coarse on purpose; the audit log has the reason).
 const licensedErrors: Record<string, string> = {
-  paid_license_required: 'Your organization needs an active paid self-hosted license.',
+  paid_license_required: "This organization's licence is on hold. Contact support.",
   invalid_login_state: 'This sign-in attempt expired or belongs to another browser. Start again.',
   license_service_unavailable: 'JoobQ could not be reached. Please retry.',
   untrusted_license_signer: 'Update this installation to trust the current JoobQUI licensing key. Contact your administrator.',

@@ -184,8 +184,8 @@ useHead({ title: 'Platform creator · JoobQUI' })
         <label class="fieldset">
           <span class="fieldset-legend">Tier</span>
           <select v-model="overrideTier" class="select select-sm w-full text-xs">
-            <option value="starter">Starter</option>
-            <option value="team">Team</option>
+            <option value="community">Community</option>
+            <option value="pro">Pro</option>
             <option value="enterprise">Enterprise</option>
           </select>
         </label>

@@ -63,6 +63,7 @@ const toggleTheme = () => {
         <FlaskConical class="size-3.5 text-warning" aria-hidden="true" />
         Mock mode: all data is synthetic and nothing here touches a real queue.
       </div>
+      <PlanBanner />
 
       <header class="console-shell-header sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-2.5 border-b border-border px-4 py-2 md:px-7">
         <Sheet v-model:open="mobileNav">

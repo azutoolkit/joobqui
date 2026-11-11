@@ -24,7 +24,9 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     const role: Role = wanted === 'viewer' || wanted === 'operator' ? wanted : 'admin'
     const params = new URLSearchParams(location.search)
     const without = (params.get('without') ?? '').split(',').filter(Boolean)
-    const driver = (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate), role, without, scheduler: params.get('scheduler') === 'down' ? 'down' : 'alive', definitions: Number(params.get('definitions')) || 0 })
+    const wantedPlan = params.get('plan')
+    const plan = wantedPlan === 'community' || wantedPlan === 'pro' || wantedPlan === 'enterprise' ? wantedPlan : undefined
+    const driver = (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate), role, without, plan, license: params.get('license') === 'lapsed' ? 'lapsed' : 'ok', scheduler: params.get('scheduler') === 'down' ? 'down' : 'alive', definitions: Number(params.get('definitions')) || 0 })
     setApi(driver)
     setRole((await driver.session.current()).role)
     return

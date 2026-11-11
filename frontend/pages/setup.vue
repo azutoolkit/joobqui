@@ -26,7 +26,7 @@ const route = useRoute()
 const connectErrors: Record<string, string> = {
   invalid_login_state: 'That sign-in expired or was started elsewhere. Sign in again.',
   invalid_enrollment_code: 'That sign-in expired or was already used. Sign in again.',
-  paid_license_required: 'Your organization needs an active paid self-hosted licence.',
+  paid_license_required: "This organization's licence is on hold. Contact support.",
   untrusted_license_signer: 'The licence could not be verified by this server. Update the server, then sign in again.',
   license_origin_mismatch: 'The licence was issued for another address. Check the public address and sign in again.',
   license_service_unavailable: 'The JoobQ portal could not be reached. Try again.',
@@ -175,7 +175,7 @@ async function waitForServer() {
           </section>
           <p v-if="connectError" class="text-sm text-danger" role="alert">{{ connectError }}</p>
           <Button type="button" :disabled="!status?.connect_available || !publicUrl.trim()" @click="signInWithJoobQ">Sign in with JoobQ</Button>
-          <p class="text-xs text-muted-foreground">You need to be an admin of an organization with a paid self-hosted licence. No licence key to copy: the server fetches it.</p>
+          <p class="text-xs text-muted-foreground">You need to be an admin of an organization at app.joobq.io; a free account is enough. No licence key to copy: the server fetches it.</p>
         </div>
 
         <form v-else-if="status" class="grid gap-5" @submit.prevent="finish">

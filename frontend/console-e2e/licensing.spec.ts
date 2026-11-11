@@ -40,14 +40,14 @@ test('an unpaid organization cannot connect a self-hosted server', async ({ page
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
   await page.route('**/v1/licensing/enrollment?*', route => route.fulfill({ json: { origin: 'https://queues.example', eligible: false, reconnect: false, callback_uri: 'https://queues.example/api/v1/license/connect/callback' } }))
   await page.goto(`${base}connect?origin=${encodeURIComponent('https://queues.example')}&challenge=${'c'.repeat(43)}&state=${'s'.repeat(43)}`)
-  await expect(page.getByText('This organization needs an active paid self-hosted license.')).toBeVisible()
+  await expect(page.getByText("The licence of this organization is on hold, so servers cannot connect. Contact support.")).toBeVisible()
   await expect(page.getByRole('button', { name: 'Connect this server', exact: true })).toBeDisabled()
 })
 test('unpaid organizations cannot authorize a self-hosted deployment', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
   await page.route('**/v1/licensing/authorization?*', route => route.fulfill({ json: { origin: 'https://queues.example', callback_uri: 'https://queues.example/api/v1/saas/callback', eligible: false } }))
   await page.goto(`${base}authorize?client_id=instance&organization_id=org-a&challenge=test&state=test&redirect_uri=https%3A%2F%2Fqueues.example%2Fapi%2Fv1%2Fsaas%2Fcallback`)
-  await expect(page.getByText('This organization needs an active paid self-hosted license.')).toBeVisible()
+  await expect(page.getByText("The licence of this organization is on hold, so servers cannot connect. Contact support.")).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue to self-hosted console', exact: true })).toBeDisabled()
 })
 test('the Pro key card offers only the 14-day trial and asks the portal for a trial key', async ({ page }) => {

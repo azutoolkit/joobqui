@@ -88,6 +88,34 @@ export interface Capabilities {
     workflow_archive?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
+  /** The plan in force, read by the server at each request. Absent when the server has no licence (the console then locks nothing). */
+  plan?: Plan | null
+}
+
+/** The plan a licence carries: what it unlocks beyond Core, and whether it has lapsed (the server is then at Community). */
+export interface Plan {
+  tier: string
+  /** Features beyond SSO the plan unlocks, such as `audit_export`. */
+  features: string[]
+  sso: boolean
+  /** Console accounts the plan allows; 0 is unlimited. */
+  max_users: number
+  status: string
+  lapsed: boolean
+  grace_until?: string | null
+}
+
+/** What a plan can unlock; the server enforces each of them. */
+export type PlanFeature = 'sso' | 'audit_export'
+
+/** The plan that includes a feature, for "included in ..." text. */
+export const PLAN_FOR_FEATURE: Record<PlanFeature, string> = { sso: 'Enterprise', audit_export: 'Enterprise' }
+
+/** Whether the plan in force unlocks a feature. Without plan information (no licence, or a server that does not report one) nothing is locked. */
+export function planAllows(capabilities: Capabilities | null, feature: PlanFeature): boolean {
+  const plan = capabilities?.plan
+  if (!plan) return true
+  return feature === 'sso' ? plan.sso : plan.features.includes(feature)
 }
 
 /** What the signed-in caller may do: viewers read, operators also change queues, dead letters and workflows, admins also manage users. */

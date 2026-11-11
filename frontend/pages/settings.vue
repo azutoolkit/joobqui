@@ -4,6 +4,7 @@ const ui = useUiStore()
 const colorMode = useColorMode()
 const { capabilities } = useCapabilities()
 const { license } = useSharedIdentity()
+const { plan, allows, requiredPlan } = useEntitlements()
 const config = useRuntimeConfig().public
 const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('consoleTheme', null)
 </script>
@@ -17,19 +18,31 @@ const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('
       <Switch id="theme" :model-value="consoleTheme ? consoleTheme.dark.value : colorMode.value === 'dark'" @update:model-value="(v) => consoleTheme ? consoleTheme.toggle() : (colorMode.preference = v ? 'dark' : 'light')" />
     </CardContent>
   </Card>
+  <Card v-if="plan && !config.controlPlane">
+    <CardHeader><CardTitle>Plan</CardTitle></CardHeader>
+    <CardContent class="space-y-2 text-sm" data-testid="plan-card">
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge variant="muted" class="uppercase">{{ plan.tier }}</Badge>
+        <Badge :variant="plan.lapsed ? 'warning' : 'success'">{{ plan.lapsed ? 'lapsed: running at Community' : plan.status }}</Badge>
+      </div>
+      <p class="text-muted-foreground">Console accounts: <code class="font-mono">{{ plan.max_users === 0 ? 'Unlimited' : plan.max_users }}</code></p>
+      <p class="text-muted-foreground">Single sign-on (OIDC): <code class="font-mono">{{ allows('sso') ? 'Included' : `${requiredPlan('sso')} plan` }}</code></p>
+      <p class="text-muted-foreground">Audit export: <code class="font-mono">{{ allows('audit_export') ? 'Included' : `${requiredPlan('audit_export')} plan` }}</code></p>
+    </CardContent>
+  </Card>
   <Card v-if="license && !config.controlPlane">
     <CardHeader><CardTitle>License & Entitlements</CardTitle></CardHeader>
     <CardContent class="space-y-2 text-sm">
       <div class="flex flex-wrap items-center gap-2">
         <Badge :variant="license.eligible !== false ? 'success' : 'warning'">{{ license.status ?? 'active' }}</Badge>
-        <Badge variant="muted" class="uppercase">{{ license.tier ?? 'starter' }} tier</Badge>
+        <Badge variant="muted" class="uppercase">{{ license.tier ?? 'community' }} plan</Badge>
         <Badge v-if="license.source" variant="muted">Source: {{ license.source }}</Badge>
       </div>
       <p class="text-muted-foreground">
-        Active user seats: <code class="font-mono">{{ license.active_users ?? 0 }} / {{ (license.max_users ?? 5) === 0 ? '∞' : (license.max_users ?? 5) }}</code>
+        Active user seats: <code class="font-mono">{{ license.active_users ?? 0 }} / {{ (license.max_users ?? 3) === 0 ? '∞' : (license.max_users ?? 3) }}</code>
       </p>
       <p class="text-muted-foreground">
-        Single sign-on (OIDC): <code class="font-mono">{{ license.sso_allowed ? 'Enabled' : 'Team / Enterprise tier required' }}</code>
+        Single sign-on (OIDC): <code class="font-mono">{{ license.sso_allowed ? 'Enabled' : 'Enterprise plan required' }}</code>
       </p>
       <p v-if="license.paid_until" class="text-muted-foreground">
         Valid until: <code class="font-mono">{{ new Date(license.paid_until).toLocaleDateString() }}</code>

@@ -14,18 +14,20 @@ describe('the plan picked on the website', () => {
   afterEach(() => { delete (globalThis as { localStorage?: unknown }).localStorage })
 
   it('accepts only the self-serve plans', () => {
-    expect(parsePlan('starter')).toBe('starter')
-    expect(parsePlan('team')).toBe('team')
+    expect(parsePlan('pro')).toBe('pro')
+    // The retired plans are not sold: a stale link to them preselects nothing.
+    expect(parsePlan('starter')).toBeNull()
+    expect(parsePlan('team')).toBeNull()
     expect(parsePlan('enterprise')).toBeNull()
     expect(parsePlan('<script>')).toBeNull()
     expect(parsePlan(null)).toBeNull()
   })
 
   it('is remembered across tabs until it is forgotten', () => {
-    rememberPlan('team')
-    expect(store.get(PLAN_KEY)).toBe('team')
-    expect(readPlan()).toBe('team')
-    expect(readPlan()).toBe('team')
+    rememberPlan('pro')
+    expect(store.get(PLAN_KEY)).toBe('pro')
+    expect(readPlan()).toBe('pro')
+    expect(readPlan()).toBe('pro')
     forgetPlan()
     expect(readPlan()).toBeNull()
   })

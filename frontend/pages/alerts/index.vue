@@ -10,6 +10,7 @@ useHead({ title: 'Alerts · JoobQ Console' })
 const store = useAlertStore()
 const now = useClock()
 const { canOperate, isAdmin, operatorTitle } = useRole()
+const { supports } = useCapabilities()
 const tab = ref('alerts')
 
 onMounted(() => {
@@ -84,6 +85,7 @@ const metricLabel = (id: string) => store.options?.metrics.find((m) => m.id === 
 </script>
 
 <template>
+  <template v-if="supports('pro')">
   <PageHeader title="Alerts" :description="store.overview ? `${store.overview.summary.active} firing, ${store.overview.summary.pending} pending, ${store.overview.summary.enabled_rules} of ${store.overview.summary.total_rules} rules on` : 'Rules on the system metrics, and who hears about them.'">
     <Button :disabled="!canOperate" :title="operatorTitle" @click="ruleOpen = true"><Plus /> New rule</Button>
   </PageHeader>
@@ -261,4 +263,9 @@ const metricLabel = (id: string) => store.options?.metrics.find((m) => m.id === 
       <AlertDialogFooter><AlertDialogCancel>Keep it</AlertDialogCancel><AlertDialogAction @click="attempt('Could not delete the channel', () => store.removeChannel(channelToDelete!.id), 'Channel deleted')">Delete</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
+  </template>
+  <template v-else>
+    <PageHeader title="Alerts" description="Rules on the system metrics, and who hears about them." />
+    <UnsupportedState feature="Alert rules" />
+  </template>
 </template>

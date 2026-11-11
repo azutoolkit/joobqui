@@ -1,7 +1,7 @@
-// The plan a visitor picked on the website (`/ui/?signup=1&plan=starter|team`). It is kept in localStorage, not
+// The plan a visitor picked on the website (`/ui/?signup=1&plan=pro`). It is kept in localStorage, not
 // sessionStorage, because the email verification link opens in a new tab; it is a preference, never a secret.
 export const PLAN_KEY = 'joobqui.plan'
-export const SELF_SERVE_PLANS = ['starter', 'team'] as const
+export const SELF_SERVE_PLANS = ['pro'] as const
 export type SelfServePlan = typeof SELF_SERVE_PLANS[number]
 export function parsePlan(value: string | null | undefined): SelfServePlan | null {
   return SELF_SERVE_PLANS.find(plan => plan === value) ?? null

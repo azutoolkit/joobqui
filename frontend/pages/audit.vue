@@ -5,6 +5,7 @@ import { formatDateTime } from '~/utils/format'
 
 useHead({ title: 'Audit · JoobQ Console' })
 const { isAdmin } = useRole()
+const { allows, requiredPlan } = useEntitlements()
 const ns = useNamespaceFilter()
 const api = () => useJoobqApi()
 
@@ -48,8 +49,11 @@ const outcomeVariant = (o: AuditOutcome) => (o === 'success' ? 'success' : o ===
 
 <template>
   <PageHeader title="Audit" description="Every change made through the console and the API, and every sign-in.">
-    <Button v-if="isAdmin" as="a" variant="outline" :href="csvUrl" download><Download /> CSV</Button>
-    <Button v-if="isAdmin" as="a" variant="outline" :href="jsonUrl" download><Download /> JSON</Button>
+    <template v-if="isAdmin && allows('audit_export')">
+      <Button as="a" variant="outline" :href="csvUrl" download><Download /> CSV</Button>
+      <Button as="a" variant="outline" :href="jsonUrl" download><Download /> JSON</Button>
+    </template>
+    <Button v-else-if="isAdmin" variant="outline" disabled :title="`Audit export is included in the ${requiredPlan('audit_export')} plan`" data-testid="audit-export-locked"><Lock /> Export</Button>
   </PageHeader>
 
   <EmptyState v-if="!isAdmin" :icon="Lock" title="Admins only" description="The audit log needs the admin role." />
