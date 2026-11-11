@@ -4,6 +4,8 @@ Requires Crystal dependencies installed, openssl and a TLS-enabled redis-server.
 PostgreSQL is selected explicitly with CONTROL_TEST_DATABASE_URL.
 """
 import os
+import signal
+import sys
 from pathlib import Path
 import socket
 import subprocess
@@ -38,7 +40,14 @@ def main():
                 else:raise RuntimeError('TLS Redis fixture startup timed out')
                 env = os.environ.copy()
                 env.update(CONTROL_TLS_TEST='1',CONTROL_TLS_TEST_HOST='127.0.0.1',CONTROL_TLS_TEST_PORT=str(port),CONTROL_TLS_CA_FILE=str(root/'ca.crt'))
-                result = subprocess.run(['crystal','spec','spec/control_plane'],env=env)
+                # Without debug info and with two compiler threads, as the specs job does: this program holds the whole
+                # control plane and the API, and the default build was killed for memory on a CI runner.
+                print('compiling and running spec/control_plane (minutes, silent while compiling)',flush=True)
+                result = subprocess.run(['crystal','spec','--no-debug','--threads','2','spec/control_plane'],env=env)
+                if result.returncode < 0:
+                    name = signal.Signals(-result.returncode).name
+                    print(f'crystal spec was killed by {name}' + (' (out of memory, most likely)' if name == 'SIGKILL' else ''),file=sys.stderr,flush=True)
+                    return 128 - result.returncode
                 return result.returncode
             finally:
                 process.terminate()

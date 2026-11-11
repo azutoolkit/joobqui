@@ -206,19 +206,21 @@ jobs:
           fi
       - run: shards install --frozen
       - run: crystal tool format --check src spec
+      # Every compile in this job is --no-debug --threads 2, as in the specs job: a default build of a program this
+      # size is killed for memory on the runner.
       - name: Verify CQL migration upgrades and profile isolation
-        run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec spec/db
+        run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec --no-debug --threads 2 spec/db
       - name: Validate OpenAPI 3.1
         run: |
-          crystal run scripts/openapi.cr -- --check
+          crystal run --no-debug --threads 2 scripts/openapi.cr -- --check
           python3 -m venv /tmp/openapi
           /tmp/openapi/bin/pip install -r tools/openapi-requirements.txt
           /tmp/openapi/bin/python scripts/validate-openapi.py
       - run: python3 scripts/test-control-plane-tls.py
       - run: CRYSTAL_WORKERS=4 python3 scripts/test-control-plane-tls.py
       - name: Verify Authly identity against PostgreSQL
-        run: crystal spec spec/identity
-      - run: crystal build src/control.cr -o /tmp/joobqui
+        run: crystal spec --no-debug --threads 2 spec/identity
+      - run: crystal build --no-debug --threads 2 src/control.cr -o /tmp/joobqui
       - run: /tmp/joobqui version
       - name: Verify official tooling
         run: scripts/azu version
