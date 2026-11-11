@@ -32,9 +32,21 @@ fi
 # about whether the packages asked for can be fetched.
 archive="$(for host in $hosts; do case "$host" in *ubuntu.com | *debian.org) echo "$host" ;; esac; done | tr '\n' ' ')"
 [ -n "$archive" ] && hosts="$archive"
+# One lookup, cut at 5 seconds: on a runner without DNS a single getent takes about 40 seconds to give up, which with
+# three hosts a round made a 10-minute budget last 14. The last answer per host is kept for the closing report.
+state=""
+resolves() {
+  if timeout 5 getent hosts "$1" >/dev/null 2>&1; then
+    state="$state $1=yes"
+    return 0
+  fi
+  state="$state $1=no"
+  return 1
+}
 mirror_resolves() {
   [ -n "$hosts" ] || return 0 # nothing recognised in the sources: let apt decide
-  for host in $hosts; do getent hosts "$host" >/dev/null 2>&1 && return 0; done
+  state=""
+  for host in $hosts; do resolves "$host" && return 0; done
   return 1
 }
 
@@ -54,14 +66,14 @@ while :; do
   elif [ "$waited" = 0 ]; then
     echo "::warning::none of apt's mirrors resolves ($hosts): waiting for DNS, up to ${budget}s in all"
   fi
-  [ "$(date +%s)" -ge "$deadline" ] && break
+  [ $(($(date +%s) + wait_s)) -ge "$deadline" ] && break
   sleep "$wait_s"
   waited=$((waited + wait_s))
 done
 
 echo "::error::apt could not install [$*] within ${budget}s ($attempt apt attempts)" >&2
-for host in $hosts; do
-  if getent hosts "$host" >/dev/null 2>&1; then echo "  $host resolves" >&2; else echo "  $host does NOT resolve (DNS)" >&2; fi
+for entry in $state; do
+  if [ "${entry#*=}" = yes ]; then echo "  ${entry%%=*} resolves" >&2; else echo "  ${entry%%=*} does NOT resolve (DNS)" >&2; fi
 done
 echo "  A name that does not resolve is an outage outside this repository: re-run the job later." >&2
 exit 1
