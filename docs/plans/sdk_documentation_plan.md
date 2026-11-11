@@ -1,7 +1,11 @@
 # Implementation Plan: Unified Multi-Language SDK Documentation & Tabbed Portal Architecture
 
+> **Superseded.** This plan is history: the SDK documentation is the documentation site in `docs/site/` (plan:
+> `docs/PLAN.md`), served at https://www.joobq.io/docs/, and the console's in-app documentation pages it targeted were
+> removed in `050cba8`. Do not implement it.
+
 **Document Identifier**: `PLAN-SDK-DOCS-UNIFIED-V1`  
-**Status**: Ready for Implementation (Hardened Iteration 2 Specification)  
+**Status**: Superseded (was: Ready for Implementation, Hardened Iteration 2 Specification)  
 **Owner**: Documentation & Frontend Engineering Team  
 **Target Delivery Path**: `docs/reference/worker-sdk.md` & `frontend/`  
 **Reference Specifications**:

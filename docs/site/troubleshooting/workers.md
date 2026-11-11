@@ -80,9 +80,26 @@ Look at the error class and frames on the dead-letter page: a non-retryable erro
 
 ## 402 pro_required
 
-The call needs a JoobQ Pro key and the server has none: workflows, rate limiting, the `until_executing` and
-`until_executed` unique modes, and workflow schedules. See
+The call needs a JoobQ Pro key and the server has none: workflows, rate limiting, Pro batches (`create_batch`,
+`get_batch`), the `until_executing` and `until_executed` unique modes, and workflow schedules. A batch call also answers
+it when the key's licence does not cover batches (the message says so). See
 [Setup and licence](./licence.md#_402-pro-required).
+
+## 422 batch_member_unique
+
+A member of a Pro batch sets a `unique_key`. A deduplicated member would never finish, and neither would its batch, so
+the whole batch is refused and nothing is written. Leave `unique_key` off the members; a callback may not set one
+either, nor `encrypt_fields`, `unique_mode`, `delay_ms` or `run_at_ms` (those answer `422 invalid_request`, naming the
+callback). See [Batch enqueue and batches](/develop/batches#pro-batches).
+
+## A batch stays pending
+
+`get_batch` shows members still `pending`. A member counts once, when it completes or is dead-lettered; a retry is not an
+outcome. A member that is still waiting, delayed or retrying, or whose queue no worker serves, counts when it ends. A
+member deleted from its queue in the console never reports: the batch stays `pending` and `on_complete` never fires, so
+run the follow-up work yourself. A batch record is kept at least 30 days; an outcome after that is not counted (the
+server logs `... found no batch record ...`). The operator runbook ("A Pro batch stays pending" in `OPERATIONS.md`)
+shows how to find the missing members in Redis.
 
 ## Schedules do not fire
 

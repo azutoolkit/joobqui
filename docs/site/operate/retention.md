@@ -54,6 +54,7 @@ tokens that were revoked since. What to do when a store is lost and there is no 
 | Audit events | `JOOBQUI_AUDIT_RETENTION_DAYS` (whole days from 1) | 365 days; purged at start and then daily, recorded as `audit.purge` |
 | Dead letters | `JOOBQUI_DLQ_RETENTION_DAYS` (1 to 36500; unset or 0 keeps them) | kept for ever |
 | Finished workflows (Pro) | `JOOBQUI_WORKFLOW_RETENTION_DAYS` (1 to 36500; unset or 0 keeps them) | kept for ever. Deleted runs, their history and search indexes cannot be restored; open runs are never deleted |
+| SDK batches (Pro) | none: a Redis expiry on the batch record | at least 30 days after the batch was created and after its last outcome; when a member is due later or lives longer, until its due time plus its lifetime plus 7 days. An outcome after that is not counted |
 | Pacing | `JOOBQUI_RETENTION_BATCH` (1 to 5000), `JOOBQUI_RETENTION_INTERVAL_MINUTES` (1 to 1440) | 500, 60 |
 | Sessions | `JOOBQUI_SESSION_TTL_MINUTES` (5 to 1440, from sign-in) | 60 |
 

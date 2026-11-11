@@ -79,6 +79,23 @@ The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cro
 
 With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer), **worker build ids** (`/workflow-builds`: the compatibility sets with their workers and backlog, promoting a build for new runs, retiring one, moving runs between builds), **cancellation scopes** (the scopes and each step's scope in a run's detail, and cancelling one scope while the rest goes on) and the **history archive** (`/workflow-archive`, with `JOOBQUI_WORKFLOW_ARCHIVE_DIR`: retention exports finished runs before it deletes them). Operators trigger, pause and resume schedules, send updates, cancel scopes and replay archived runs; admins create, change and delete schedules, register attribute names, and promote, retire and re-pin builds. Workflow schedules fire only in a joobq-pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
 
+### 🧩 Polyglot SDKs
+
+Eight generated SDKs in `sdks/` (Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET) produce and run work through the
+server's SDK gateway (`/api/v1/sdk/*`, `Authorization: Bearer $JOOBQUI_SDK_TOKEN`), with no Redis credentials of their own.
+A worker runs inside your application, booted as for a web request and started in a process of its own; a handler reads
+the producer's request context from `ctx.context` (`ec.Meta` in Go).
+
+- **Core**: jobs (`enqueue`, and `enqueue_many` for up to 500 in one call) with delays, retries, unique keys, sealed
+  fields, lifetimes and timeouts; code-declared schedules; worker middleware
+- **Pro**: workflows written in the SDKs and conducted by the joobq-pro engine (steps, signals, timers, queries, children,
+  continue-as-new, scopes, updates, change gates), client reads of a run, `rate_limit`, and batches with completion
+  callbacks (`create_batch`, `get_batch`)
+
+The contract every SDK implements is `templates/sdks/CONTRACT.md`; the SDKs are generated from `templates/sdks/` and
+published by `.github/workflows/sdks-publish.yml`. Guides: https://www.joobq.io/docs/workers/ and
+https://www.joobq.io/docs/develop/batches.
+
 ### 🔔 Alerts and notification channels
 
 The Alerts page shows firing alerts, rules and their history. Operators create, disable and delete rules (on queue size, error rate, throughput, running workers and the like) and acknowledge alerts. Admins add channels: email, Slack, PagerDuty or a webhook (JSON, signed with HMAC-SHA-256 when a secret is set). Webhook and Slack addresses are checked before every call: https only, and nothing that resolves to a private, loopback or link-local address. See [`OPERATIONS.md`](OPERATIONS.md) for the details and for what happens with several instances.
@@ -167,7 +184,8 @@ The Docker build also passes `--static`.
 ### Docker Deployment
 
 The self-hosted product is the image built from `Dockerfile.selfhosted` (published as
-`ghcr.io/azutoolkit/joobqui-selfhosted`). It needs nothing but a volume at `/data`: started without configuration, it
+`ghcr.io/azutoolkit/joobqui-selfhosted`: CI's `publish-selfhosted-image` job pushes `:latest`, `:master` and
+`:sha-<12 characters>` after every green master build, and `control-plane.yml` pushes `:vX.Y.Z` for a `v*` tag). It needs nothing but a volume at `/data`: started without configuration, it
 prints a one-time setup code in its log and serves a setup page that connects its licence (**Sign in with JoobQ**), asks
 for Redis and PostgreSQL, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`),
 keeps everything encrypted on the volume and restarts into the console. Everything else is set on the console's Settings
@@ -392,12 +410,19 @@ export JOOBQ_ENV=test
 export REDIS_HOST=localhost REDIS_PORT=6391                     # a Redis meant for tests
 export DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test
 export SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef
-crystal spec
+export CONTROL_TEST_DATABASE_URL=postgres://postgres@localhost:5432/control_test   # the control-plane and identity specs
+# One binary for the whole suite needs more memory than a CI runner has: CI compiles four, one after the other
+crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
+crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
+crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
+crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
 ```
+
+A new spec directory must be added to one of the four lines (in `.github/workflows/ci.yml` too), or CI never runs it.
 
 On macOS, four examples in `spec/api/static_ui_spec.cr` fail because the temp directory is a symlink; run with `TMPDIR=/private/tmp` to avoid it.
 
-`.github/workflows/ci.yml` sets this up with service containers (once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`).
+`.github/workflows/ci.yml` sets this up with service containers (once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, the four spec runs and the settings start-order smoke (`spec/settings/boot_smoke_spec.cr`, a step of its own), and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`), the real stack (`script/e2e`), the SDK conformance suite (`sdk:generate` must leave `sdks/` unchanged, then `script/sdk-conformance`), the Docker build, and on master the publish of the self-hosted image. The documentation site's gates run in `.github/workflows/docs.yml` (`script/docs-check` runs them by hand).
 
 `script/e2e` builds everything and drives the built console in a real browser against a real joobqui, Redis, Postgres and a workflow worker. It starts its own Redis (port 6390 by default) and refuses to run against one that is not empty; see [`frontend/docs/e2e.md`](frontend/docs/e2e.md).
 
@@ -415,7 +440,7 @@ We welcome contributions! Please follow these steps:
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/amazing-feature`)
 3. Write tests for your changes
-4. Ensure all tests pass (`crystal spec`, with the environment above)
+4. Ensure all tests pass (the four spec runs above, with their environment)
 5. Format your code (`crystal tool format`)
 6. Commit your changes (`git commit -am 'Add amazing feature'`)
 7. Push to the branch (`git push origin feature/amazing-feature`)
@@ -594,7 +619,7 @@ JoobQUI itself can be monitored through:
 
 - **Issues**: [GitHub Issues](https://github.com/azutoolkit/joobqui/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/azutoolkit/joobqui/discussions)
-- **Documentation**: [Full Documentation](https://azutoolkit.com/joobqui)
+- **Documentation**: [Full Documentation](https://www.joobq.io/docs/)
 - **JoobQ Documentation**: [JoobQ Docs](https://github.com/azutoolkit/joobq)
 
 ---

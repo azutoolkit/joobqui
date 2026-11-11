@@ -107,7 +107,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/updates/change_address" \
 
 ## 3. Cancel vs. Terminate vs. Cancel a Single Scope
 
-Cancel runs compensations, newest first, before the run ends; terminate ends it at once and runs none; cancelling a scope unwinds only that scope ([Workflows and sagas](https://www.joobq.io/docs/explanation/durable-workflows)):
+Cancel runs compensations, newest first, before the run ends; terminate ends it at once and runs none; cancelling a scope unwinds only that scope ([Durable workflows](https://www.joobq.io/docs/develop/workflows/)):
 
 {% tabs %}
 {% tab title="✂️ Cancel a Single Scope" %}

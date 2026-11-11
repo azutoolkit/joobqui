@@ -6,22 +6,22 @@ gates in `docs/scripts/`, wrappers `script/docs-generate` and `script/docs-check
 
 Rule: a page states only what the code at the documented commit does. Code samples are regions of the conformance workers
 (`examples/conformance/<lang>/`), which `script/sdk-conformance` runs against a real server. Anything not on master is
-"coming" (E3.3 batch 2) or left out.
+"coming" or left out (nothing is "coming" in `features.yml` today: E3.3 batch 2 and the SDK Pro batches have shipped).
 
 ## 1. Why VitePress, next to the two existing doc systems
 
-The repository already has (a) the GitBook pages in `docs/*.md`, which `frontend/scripts/generate-documentation-catalog.mjs`
-turns into the console's in-app catalog, and (b) the Astro marketing site in `website/`, which shows that catalog and the
+The repository already had (a) the GitBook pages in `docs/*.md`, which `frontend/scripts/generate-documentation-catalog.mjs`
+turned into the console's in-app catalog (removed in `050cba8`: the console's Documentation link now opens
+https://www.joobq.io/docs/), and (b) the Astro marketing site in `website/`, which shows that catalog and the
 JoobQ book of the `azutoolkit/joobq` repository. Neither could take generated reference pages, nine-language tabs fed from
 the conformance workers, or the gates below without changing `website/` or `frontend/`, which this workstream does not
-touch. The VitePress site lives in `docs/site/` (its own `.gitignore` opts it back in), does not change the GitBook pages or
-the catalog (the catalog generator still runs, see section 7).
+touch. The VitePress site lives in `docs/site/` (its own `.gitignore` opts it back in), does not change the GitBook pages.
 
 **Decided: the VitePress site is served at /docs.** The website (`website/`, Render service `joobq-website`) builds it
 with `website/scripts/build-docs.mjs` (after `astro build`: `npm ci`, the generator, `vitepress build` with
 `DOCS_BASE=/docs/`) into `website/dist/docs`, with redirect stubs for every old `/docs` URL of the JoobQ book and the
 console catalog (`website/scripts/docs-redirects.json`). The Astro docs, the book download and the catalog copy are gone
-from the website; the console's in-app catalog (`frontend/`) is unchanged. The website's Self-hosted pages were merged
+from the website, and the console's in-app catalog is gone too (`050cba8`). The website's Self-hosted pages were merged
 into `operate/`, its Control plane pages became `control-plane/`. Pages are built as `page.html` (`cleanUrls: false`):
 Render static sites serve no extensionless `page.html`, so `/docs/page` is a stub too.
 
@@ -52,7 +52,7 @@ generated from it. The first review pass (section 5) corrected the user's draft 
 
 | Draft claim | What the code says | Where checked |
 |---|---|---|
-| Batches with completion callbacks: Pro, Crystal only | Confirmed. `JoobQPro::Batch` (`on_complete`/`on_success`/`on_failure`) needs `Durable::Batches`, whose constructor checks the licence. No gateway route exists; `POST /sdk/jobs/batch` is Core batch enqueue | joobq-pro v0.4.1 `src/batches/batch.cr`, `src/durable/batches.cr`; `src/endpoints/api/sdk_endpoints.cr` |
+| Batches with completion callbacks: Pro, Crystal only | Confirmed at the time. `JoobQPro::Batch` (`on_complete`/`on_success`/`on_failure`) needs `Durable::Batches`, whose constructor checks the licence; `POST /sdk/jobs/batch` is Core batch enqueue. **Since shipped for the SDKs**: `POST /sdk/batches` and `GET /sdk/batches/:id` (`create_batch`, `get_batch`, `SdkBatches`), feature `pro-batches-sdk`, conformance `job_batch` | joobq-pro v0.4.1 `src/batches/batch.cr`, `src/durable/batches.cr`; `src/endpoints/api/sdk_endpoints.cr` |
 | Workflow schedules: "SDK register_schedule workflow kind" | **Wrong.** All 8 SDKs send `kind: "job"` only (CONTRACT: "not exposed by the SDK clients"). The raw gateway route accepts `kind: "workflow"` (Pro, `402` without a key; `503 unavailable` when the server started without one); the console/API creates them (`POST /workflow-schedules`, admin) | `templates/sdks/*` (register_schedule bodies), `sdk_gateway.cr` (`register_workflow_schedule`) |
 | Queue throttling Core, "queue config" | Core, but **for SDK queues only where the gateway's own JoobQ configuration defines the queue** (`JoobQ.config.queues[queue].throttle_limit`). YAML queues are not instantiated into `config.queues`, and SDK-only queues are not defined in the shipped server, so an SDK-only deployment cannot configure a throttle today (documented as a warning; reported as a gap) | `sdk_gateway.cr` (`claim_tasks`, `queue_throttle`); joobq v0.5.6 `config_mapper.cr`, `queue_factory.cr`; `src/initializers/joobq.cr` |
 | Alerts Core | **Wrong: Pro.** The alert manager is a Pro object (`Licensing.require!("alerting")`); without a key the `/alerts*` routes are not registered. Notification-channel routes exist either way | `src/services/api/server.cr` (`alert_rules`), joobq-pro `docs/licensing.md` |
@@ -62,12 +62,12 @@ generated from it. The first review pass (section 5) corrected the user's draft 
 | Workflows (engine, sagas, signals, timers, queries, step options): Pro, all 9 | Confirmed (all wf_* scenarios run for all 9 languages) | `script/sdk-conformance` |
 | Workflow client reads: Pro, all 9 | Pro, **the 8 SDKs** (n/a for Crystal, which uses `Workflows::Client`) | `script/sdk-conformance` (`wf_client_read`) |
 | Search attributes, build ids, archive: console/API, build ids admin-only | Confirmed: promote/retire/re-pin are admin; attribute registration is admin; setting attributes and archive replay are operator. Build ids are for joobq-pro (Crystal) workers (`JOOBQ_PRO_BUILD_ID`); the server's conductor runs with no build | `spec/golden/openapi.json` (`x-required-role`), `server.cr` |
-| Batch enqueue Core, all 9 | Core, **the 8 SDKs** (`enqueue_many`); no conformance scenario checks it | `templates/sdks/*`, CONTRACT "Batched calls" |
+| Batch enqueue Core, all 9 | Core, **the 8 SDKs** (`enqueue_many`); no conformance scenario checks it (still true) | `templates/sdks/*`, CONTRACT "Batched calls" |
 | Core vs Pro "402 on every Pro route" | Two kinds: SDK gateway routes answer `402 pro_required` (12 routes, three conditionally); the console's Pro routes are **not registered** without a key (they answer like unknown paths). The server builds Pro objects at start: a key that arrives later needs a restart | `gatedGatewayRoutes()` / `proOnlyConsoleRoutes()` in `docs/scripts/sources.mjs` |
 | `expires_ms`/`timeout_ms` "carried to the worker" (CONTRACT) | **Not at this commit.** Both are stored on the job, but the leased task (`SdkLeasedTask`) carries neither and the gateway does not check `expires` at claim; JoobQ's reaper only scans the queues a Crystal `--worker` defines. Documented as a warning; reported as a code/contract gap | `sdk_job_writer.cr`, `src/responses/api/sdk_views.cr`, joobq `expired_job_reaper.cr` |
 
-Also found while verifying (reported, not changed): the console catalog (`frontend/utils/documentationCatalog.ts`) is stale
-against `docs/reference/worker-sdk.md` on master (regenerating it changes 2 lines); README says the web process only lists
+Also found while verifying (reported, not changed): the console catalog (`frontend/utils/documentationCatalog.ts`, since
+removed) was stale against `docs/reference/worker-sdk.md` on master (regenerating it changed 2 lines); README says the web process only lists
 YAML schedules, but `src/app.cr` runs the schedule runner in the web process too (config/README.md is right); OPERATIONS.md
 lists `doctor`/`migrate` as CLI tasks (they are argv commands of `src/app.cr`, not `JoobQUI::Cli` tasks); `JOOBQUI_API_TOKEN`,
 `JOOBQUI_API_TOKEN_ROLE` and `JOOBQ_CONFIG_PATH` are read but not in `deploy/selfhosted.env.example`.
@@ -80,7 +80,7 @@ lists `doctor`/`migrate` as CLI tasks (they are argv commands of `src/app.cr`, n
 | 2 | Evaluate and Operate pages, Quickstart, Licensing: Core and Pro, the 402 troubleshooting entries | done |
 | 3 | Develop pages for every shipped inventory row, with tabs from the workers, option tables, Core/Pro notes, the no-licence behaviour, gotchas; the comparison tables | done |
 | 4 | Troubleshooting entries, how-to guides, best practices | first set done; more as questions come in |
-| next | E3.3 batch 2 pages (child workflows, scopes, updates, continue-as-new, change gates, only_if, compensation on waits) when the other workstream lands it: flip `wf-sdk-batch2` to shipped, add regions to the workers, write the pages | waiting |
+| 5 | E3.3 batch 2 pages (child workflows, scopes, updates, continue-as-new, change gates, only_if, compensation on waits: `develop/workflows/constructs.md`, `scopes-updates.md`) and the SDK Pro batches (`develop/batches.md`) | done |
 
 ## 5. Review passes
 
@@ -124,7 +124,6 @@ lists `doctor`/`migrate` as CLI tasks (they are argv commands of `src/app.cr`, n
 - **build**: `vitepress build site`.
 
 The gates were checked to fail: removing a route's note, a region marker or a Pro page's badge each turns the check red.
-The console catalog generator still runs with `docs/node_modules` present (it walks `docs/`; `npm` installs without symlinks).
 GitHub Actions billing is blocked at the time of writing, so the workflow is there but the gates are run by hand.
 
 ## 8. Look: fonts, tabs, diagrams, screenshots, audience pages
@@ -164,5 +163,6 @@ GitHub Actions billing is blocked at the time of writing, so the workflow is the
 ## 9. Not done here (user actions)
 
 - DNS and TLS for the website's domain (the docs site is served by the website at /docs, section 1).
-- Publishing the self-hosted image (`ghcr.io/azutoolkit/joobqui-selfhosted:<tag>`), which the Quickstart needs.
-- A CI-verified Quickstart: it needs a licence key and the published image, which CI does not have.
+- (Done: CI's `publish-selfhosted-image` job publishes `ghcr.io/azutoolkit/joobqui-selfhosted` `:latest`, `:master` and
+  `:sha-<12>` after every green master build; `control-plane.yml` publishes `:vX.Y.Z` for a `v*` tag.)
+- A CI-verified Quickstart: it needs a licence key, which CI does not have (the image is published now).

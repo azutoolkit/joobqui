@@ -63,6 +63,16 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
 | `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine definition each version was compiled into |
+| `joobqui:sdk:lease:<token>`, `joobqui:sdk:leases`, `joobqui:sdk:active:<queue>` | SDK task leases: one record per lease (kept 10 minutes past its deadline, so the sweeper can still read it), the open leases by deadline (the sweeper queues a task again once its lease has passed), the number of active leases per queue (the desired concurrency is checked against it) |
+| `joobqui:sdk:batch:<id>`, `joobqui:sdk:batch:<id>:members`, `joobqui:sdk:batch:<id>:outcomes` | Pro batches (`POST /api/v1/sdk/batches`): the record (counts, each callback's job document and whether it fired, `created_at`, `finished_at`), the member jids, each counted member's outcome (`completed` or `dead`). Kept at least 30 days after the creation and after the last outcome, longer when a member is due later; the only copy of the callbacks that have not fired |
+| `joobqui:sdk:wf_context:<run id>` | the request context an SDK workflow run was started with, which every step of the run (and of its continued and child runs) sees (90 days) |
+| `joobqui:sdk:declared_schedules` | schedules SDK code registered with `POST /api/v1/sdk/schedules` (one hash, by name) |
+| `joobqui:queue_throttles`, `joobqui:sdk:throttle:<queue>` | throttles an operator set on a queue the JoobQ configuration does not define (the queues only SDK workers serve), and the gateway's current throttle slot per queue |
+| `joobq_pro:rate_limit:v1:<key>` | the sliding windows of the Pro rate limit (`POST /api/v1/sdk/rate-limit`), each expiring after its period |
+| `joobqui:sdk:notify:<queue>` | not a key: the pub/sub channel on which an instance that queued a task wakes the long polls of the other instances |
+| `joobqui:worker_join:refused:<token id>` | a known worker join token that was refused was audited in the last hour (`worker_join.refused` is written at most hourly per token) |
+| `joobqui:license:active_token:<deployment>`, `joobqui:license:pro_token:<deployment>` | the licence token the heartbeat renewed, and the Pro token published for joobq-pro in this process and in local Crystal workers; both come back with the next heartbeat |
+| `joobqui:settings:version`, `joobqui:settings:reconnect` | the counter a settings save increments (every web instance reloads the live settings when it changes) and the status of a licence reconnect in progress (without the device code) |
 
 Sessions themselves are not stored on the server: they are encrypted, signed cookies (`Session::CookieStore`). Only their revocations are in Redis.
 
@@ -94,11 +104,17 @@ Lost, and not recoverable from this application:
 - workflow instances and their history (`joobq_pro:wf:*`).
 - schedule state: pauses are forgotten (every schedule runs again), last-run times are gone.
 - session revocations: a signed-out cookie works again until it expires (`JOOBQUI_SESSION_TTL_MINUTES`, one hour by default, at most 24 hours). Sessions of an account whose role was changed or that was deactivated are also checked against the database (`AccountStanding`, cached for 30 seconds), so those stay refused. An erased account is inactive, so it too stays refused. A plain sign-out is the case that comes back.
+- Pro batches (`joobqui:sdk:batch:*`): their members were jobs in Redis and are lost with them, and so are the records, so
+  no callback that had not fired will fire. The producer creates the batch again.
+- throttles set on SDK-only queues in the console (`joobqui:queue_throttles`): set them again. The SDK task leases and
+  the request contexts of SDK workflow runs go with the jobs and runs they belonged to.
 - sign-in and recovery throttle counts, unused sign-up invite codes (make new ones with `invites:create`), pending password-reset and email-confirmation links (users ask again), people between a password and their second factor, or in the middle of a single sign-on (they start the sign-in again), alert rules (`joobqui:alerts:rules`; define them again), the live event stream history.
 
 Rebuilt by itself:
 - the schedules and their definitions (they come from JoobQ's configuration, not Redis), the worker registry (workers register again), counters and latency samples (start from zero), the leader leases (an instance takes them again within 30 seconds).
 - SDK workflow blueprints: every SDK worker registers its workflows' blueprints again when it starts (before it shows up on the workers page).
+- schedules declared from SDK code (`joobqui:sdk:declared_schedules`), once that code registers them again (usually at
+  its start); the licence and Pro tokens, with the next licence heartbeat (`./joobqui license:refresh` runs one).
 - workflow definitions are registered by the processes that call `register` when they start (I did not trace where the definition is persisted, so check that your workflows show up after the restart).
 
 Steps: bring Redis back, restart the application instances and the workers (so they register again), check `/api/v1/capabilities` and the console's workers page, tell job owners what was lost, re-create alert rules and unpause schedules that were paused. Accounts, tokens, the audit trail and notification channels are in Postgres and are untouched.
@@ -263,6 +279,30 @@ decides every step (waits, timers, retries, compensation, child runs) and sends 
 `wf_activities:<task_queue>`, where SDK workers lease it and report its outcome. A workflow name that a Crystal worker
 defines cannot be taken over by a blueprint (`409`). A start of a name nobody registered is refused (`422`).
 
+## A Pro batch stays pending
+
+A batch (`POST /api/v1/sdk/batches`) counts each member once, when the gateway sees it complete or dead-lettered (a
+failure with no retry left, a non-retryable error, a lease that expired with no retry left, a job that expired before it
+ran); a retry is not an outcome. `on_failure` fires at the first dead member, `on_complete` (and `on_success` when none
+is dead) once every member is counted, each exactly once, by the Redis script that counts the outcome.
+
+Find the members that have not reported: `GET /api/v1/sdk/batches/<id>` gives `pending`; in Redis the members are
+`SMEMBERS joobqui:sdk:batch:<id>:members` and the counted ones `HKEYS joobqui:sdk:batch:<id>:outcomes`. Look each missing
+jid up in the console (its queue, the delayed and retrying jobs, the dead letters). The usual causes:
+- **Still working.** It is waiting, delayed or retrying, or no SDK worker serves its queue (Workers page; a paused or
+  throttled queue). It counts when it ends.
+- **Deleted.** A member deleted from its queue in the console never reports, so its batch stays `pending` for good and
+  `on_complete` never fires: run the follow-up work yourself. Re-driving a dead member does not change a batch that
+  already counted it.
+- **The record is gone.** An outcome that finds no record (past its retention, at least 30 days, or Redis lost it) is
+  not counted, and the log has `An outcome of batch <id> found no batch record (expired or never written); not counted`.
+- **A callback was not written.** `Batch <id>: callback <kind> was not written: its queue is not a list key` means the
+  callback's queue name is now some other kind of Redis key. Remove or rename that key; the callback is written by the
+  next outcome of the batch (when no member is left to report, run the callback's work yourself).
+
+A lapsed licence does not stop a batch: its members are still counted and its callbacks fire; only the two batch routes
+answer `402 pro_required`. Batches need a single Redis (no Cluster) and a `noeviction` policy (see "Several instances").
+
 ## Several instances and leader leases
 
 Instances of the web process share what matters through PostgreSQL and Redis (the list is under "Several instances" in `frontend/docs/api-contract.md`). Two jobs must run on one instance only, so each instance asks Redis for a lease (`SET NX PX`, 30 seconds, renewed every 10; the value is a random owner, so only the holder can extend or release it):
@@ -276,7 +316,7 @@ Instances of the web process share what matters through PostgreSQL and Redis (th
 
 A holder that cannot reach Redis stops acting as leader no later than its lease can have passed to another instance; one that dies is replaced within 30 seconds. An orderly shutdown (SIGINT or SIGTERM) releases the leases, so a restarted instance or its neighbour takes over at once; after a crash or a kill nothing releases them and the next holder waits for them to expire (up to 30 seconds). `JOOBQUI_ALERT_NOTIFICATIONS=off` keeps an instance from taking part. What stays per instance: alert state (what is firing, who acknowledged it: an acknowledgement sent to another instance answers `404`), the telemetry history and the request metrics; if that matters, send console traffic to one instance. Behind a proxy set `JOOBQUI_CLIENT_IP_HEADER`, or the rate limits count the proxy as one client. The SDK gateway needs no affinity either: leases, waits and delayed jobs are in Redis, and every instance's sweeper claims each change atomically, so SDK workers can poll any instance (`deploy/selfhosted.compose.yml` runs `JOOBQUI_SELF_HOSTED_REPLICAS` instances behind `deploy/Caddyfile.selfhosted`; gateway throughput: `bench/BASELINE.md`).
 
-Redis: version 5 or newer (the throttles are Lua scripts that read the clock with `TIME` and write), a `noeviction` or `volatile-*` policy (so a session revocation is not evicted), one host or a unix socket. Not supported: Sentinel and Cluster. TLS (`REDIS_TLS`, `rediss://`) verifies the certificate chain but not the server name (the Redis client library does not pass it to the handshake); point `REDIS_CA_FILE` at a CA that signs only your Redis if that matters, and `REDIS_TLS_VERIFY=false` is logged as "NOT verified". Any `REDIS_URL` is applied to JoobQ's own store too (JoobQUI installs a store for it and rebuilds JoobQ's delayed-job scheduler on it); the pool size and timeout come from `REDIS_POOL_SIZE`/`REDIS_POOL_TIMEOUT`, else from the YAML file (200 and 2.0 in `config/joobq.production.yml`), else 500 and 2.0.
+Redis: version 6.2 or newer (the SDK gateway claims a task with `LMOVE`, a 6.2 command; the throttles are Lua scripts that read the clock with `TIME` and write), a `noeviction` or `volatile-*` policy (so a session revocation is not evicted; with Pro batches use `noeviction`: a batch record has an expiry, so a `volatile-*` policy may evict it under memory pressure, and its callbacks with it), one host or a unix socket. Not supported: Sentinel and Cluster. TLS (`REDIS_TLS`, `rediss://`) verifies the certificate chain but not the server name (the Redis client library does not pass it to the handshake); point `REDIS_CA_FILE` at a CA that signs only your Redis if that matters, and `REDIS_TLS_VERIFY=false` is logged as "NOT verified". Any `REDIS_URL` is applied to JoobQ's own store too (JoobQUI installs a store for it and rebuilds JoobQ's delayed-job scheduler on it); the pool size and timeout come from `REDIS_POOL_SIZE`/`REDIS_POOL_TIMEOUT`, else from the YAML file (200 and 2.0 in `config/joobq.production.yml`), else 500 and 2.0.
 
 ## Worker build ids and cancellation scopes
 

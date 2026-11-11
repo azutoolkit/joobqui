@@ -17,7 +17,7 @@ Ensure the following tools are installed and running on your machine:
 - **Redis** (`redis-server` and `redis-cli` on `PATH`)
 - **Node.js** `20+` & **pnpm** (`corepack enable`)
 - **OpenSSL** & **Python 3** (used by local dev scripts to generate TLS certs and secrets)
-- *(Optional for Polyglot Demo)* **Ruby** and **Go** (Python, Node/TypeScript, and Crystal run natively; Rust, Java, PHP, and .NET are automatically simulated by `workload_simulator.py` if their toolchains are not installed)
+- *(Optional for the Polyglot Demo)* the toolchains of the SDK languages you want to see: Python 3 runs the Python worker and the traffic generator, Node the TypeScript worker; Ruby, Go, Rust (`cargo`), Java (`javac`), PHP and .NET each run one worker (a worker whose toolchain is missing only fails in its log in `tmp/polyglot-demo/`)
 
 Install Crystal shards and frontend dependencies once from the repository root:
 
@@ -43,6 +43,11 @@ shards build joobqui-control-plane joobqui-selfhosted
 - **Dedicated Local Redis** on `127.0.0.1:6392`
 - **Self-Hosted Queue Worker** (`bin/joobqui-selfhosted --worker`)
 - **Self-Hosted Demo Workflow Worker** (`bin/joobqui-selfhosted --demo-worker`)
+
+**Workflows run locally.** The stack makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`);
+the local portal signs this deployment's Pro key with it, and the self-hosted processes verify against its public half
+(`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine and unlocks nothing
+elsewhere. A stack built before this needs one `./script/dev --build`.
 
 ### Step 2.1 — Launch the Stack
 
@@ -134,67 +139,52 @@ The `examples/polyglot-demo/` directory contains realistic Acme Commerce microse
 
 | Language | Entry Point | Service Name | Queue | Team |
 |----------|-------------|--------------|-------|------|
-| **Crystal** | `bin/joobqui-selfhosted --demo-worker --continuous` | `core-workflow-engine` | `wf_activities`, `default`, `critical`, `mailers` | `platform-trust` |
+| **Crystal** | `bin/joobqui-selfhosted --worker` and `--demo-worker` (started by `script/dev-console`) | `core-workflow-engine` | `wf_activities`, `default`, `critical`, `mailers` | `platform-trust` |
 | **Python** | `examples/polyglot-demo/python/app.py` | `ai-fraud-billing-service` | `billing-python` | `payments-fintech` |
 | **TypeScript** | `examples/polyglot-demo/typescript/app.ts` | `checkout-orchestrator-service` | `orders-typescript` | `commerce-checkout` |
 | **Ruby** | `examples/polyglot-demo/ruby/app.rb` | `customer-lifecycle-crm` | `crm-ruby` | `commerce-checkout` |
 | **Go** | `examples/polyglot-demo/go/main.go` | `logistics-fulfillment-service` | `fulfillment-go` | `supply-chain-ops` |
-| **Rust** | `examples/polyglot-demo/rust/src/main.rs` *(or simulator)* | `ledger-settlement-service` | `ledger-rust` | `payments-fintech` |
-| **Java** | `examples/polyglot-demo/java/App.java` *(or simulator)* | `risk-compliance-kyc-service` | `compliance-java` | `platform-trust` |
-| **PHP** | `examples/polyglot-demo/php/app.php` *(or simulator)* | `invoice-vat-pdf-service` | `invoicing-php` | `payments-fintech` |
-| **.NET** | `examples/polyglot-demo/dotnet/Program.cs` *(or simulator)* | `erp-inventory-sync-service` | `erp-dotnet` | `supply-chain-ops` |
+| **Rust** | `examples/polyglot-demo/rust/src/main.rs` | `ledger-settlement-service` | `ledger-rust` | `payments-fintech` |
+| **Java** | `examples/polyglot-demo/java/App.java` | `risk-compliance-kyc-service` | `compliance-java` | `risk-compliance` |
+| **PHP** | `examples/polyglot-demo/php/app.php` | `invoice-vat-pdf-service` | `invoicing-php` | `finance-ops` |
+| **.NET** | `examples/polyglot-demo/dotnet/Program.cs` | `erp-inventory-sync-service` | `erp-dotnet` | `supply-chain-ops` |
 
-You can run the Polyglot Demo in two ways:
+The demo runs on the stack of section 2: `script/polyglot-demo` starts no server of its own, and stops with an error
+when `https://localhost:4444` does not answer. The stack's own Crystal workers (`--worker`, `--demo-worker`) are the
+ninth language; the script starts the other eight and a continuous traffic generator (`workload_simulator.py`).
 
-### Option A: Standalone One-Command Polyglot Demo (`http://localhost:8080/ui/`)
-
-Requires a local Redis on `localhost:6379` (start one with `redis-server --daemonize yes` if not already running).
+In Terminal 1, start the stack and wait for its "ready" line:
 
 ```bash
-# Run in foreground (Ctrl-C stops all workers)
+./script/dev-console
+```
+
+In Terminal 2:
+
+```bash
+# Run in the foreground (Ctrl-C stops the demo's workers, not the stack)
 ./script/polyglot-demo
 
-# Or run in the background:
+# Or in the background (logs in tmp/polyglot-demo/):
 ./script/polyglot-demo --daemon
 
-# Check live registered workers, queues, and throughput KPIs:
+# Registered workers, queues, workflows and throughput:
 ./script/polyglot-demo --status
 
-# Stop background demo workers:
+# Stop the background demo workers (the stack keeps running):
 ./script/polyglot-demo --stop
 ```
 
-Then open **http://localhost:8080/ui/** and sign in with:
-- **Username**: `admin@acme.io`
-- **Password**: `AdminSecret123!`
+Then open **https://localhost:4444/ui/** and sign in with `developer@example.test` and the password both scripts print
+(`secrets/local-development/password`). Filter the Workers, Queues and Workflows pages by **Team** (`payments-fintech`,
+`commerce-checkout`, `supply-chain-ops`, ...) and **Service**.
 
-### Option B: Attach Polyglot Workers to Your Running `./script/dev` Self-Hosted Instance (`https://localhost:4444`)
-
-While `./script/dev` is running in Terminal 1, open Terminal 2 and point the Polyglot workers and workload simulator at `https://localhost:4444`:
-
-```bash
-export JOOBQ_GATEWAY_URL="https://localhost:4444"
-export JOOBQUI_SDK_TOKEN="demo-polyglot-sdk-token"
-export SSL_CERT_FILE="$PWD/secrets/local-development/ca.pem"
-export NODE_EXTRA_CA_CERTS="$PWD/secrets/local-development/ca.pem"
-
-# Start Python AI Fraud & Billing worker
-JOOBQ_TEAM="payments-fintech" python3 examples/polyglot-demo/python/app.py &
-
-# Start TypeScript Checkout Orchestrator worker
-JOOBQ_TEAM="commerce-checkout" node examples/polyglot-demo/typescript/app.ts &
-
-# Start Ruby Customer Lifecycle CRM worker
-JOOBQ_TEAM="commerce-checkout" ruby examples/polyglot-demo/ruby/app.rb &
-
-# Start Go Logistics Fulfillment worker (if Go is installed)
-(cd examples/polyglot-demo/go && JOOBQ_TEAM="supply-chain-ops" go run .) &
-
-# Start the continuous multi-language traffic & workflow simulator (Rust, Java, PHP, .NET + producer)
-python3 examples/polyglot-demo/workload_simulator.py
-```
-
-Open **https://localhost:4444/ui/workers**, **https://localhost:4444/ui/queues**, and **https://localhost:4444/ui/workflows** to filter by **Team** (`payments-fintech`, `commerce-checkout`, `supply-chain-ops`, `platform-trust`) and **Service** across all 9 languages!
+The workers do not have to trust the stack's certificate authority (`secrets/local-development/ca.pem`):
+`script/polyglot-demo` starts a loopback TLS relay (`script/fixtures/tls_relay.py`, `http://127.0.0.1:8080`, port
+`POLYGLOT_RELAY_PORT`) and gives it to them as `JOOBQ_GATEWAY_URL`, with `JOOBQUI_SDK_TOKEN` (default
+`demo-polyglot-sdk-token`, the value `script/dev-console` gives its server: set both scripts' tokens together, or
+neither). Without a Pro key on the stack the workers still run their jobs, and the script says that the workflows are
+refused (`402 pro_required`).
 
 ---
 

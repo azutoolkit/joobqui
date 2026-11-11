@@ -1,7 +1,7 @@
 require "../api/access_support"
 
 # A long poll checks ClientPresence before it claims tasks: a worker that died while it waited must not be handed any.
-def eventually(&block : -> Bool) : Nil
+private def eventually(&block : -> Bool) : Nil
   deadline = Time.instant + 2.seconds
   until block.call
     raise "condition not met within 2 s" if Time.instant > deadline

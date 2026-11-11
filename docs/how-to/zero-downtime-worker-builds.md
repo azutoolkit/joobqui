@@ -117,4 +117,4 @@ curl -X POST "$BASE_URL/workflow-builds/2026.10.01/retire" \
 
 ## See also
 
-- [Workflows and sagas](https://www.joobq.io/docs/explanation/durable-workflows): how runs are pinned to a build.
+- [Durable workflows](https://www.joobq.io/docs/develop/workflows/): how runs are pinned to a build.
