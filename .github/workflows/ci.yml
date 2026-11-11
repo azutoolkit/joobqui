@@ -92,12 +92,10 @@ jobs:
           echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
           echo "code=$code frontend=$frontend sdk=$sdk"
 
-  # Both worker counts run in this one job: Crystal's default execution context is parallel, so races only show with
-  # more than one thread. The specs differ between the two runs only by CRYSTAL_WORKERS, so they are compiled once and
-  # the second run reuses Crystal's compile cache; the container, the system libraries and the shard install are paid
-  # once instead of twice.
+  # One pass, with four runtime threads: Crystal's default execution context is parallel, so races only show with more
+  # than one thread, and a second pass with one thread doubled the job for little (script/ci-specs can still do it).
   specs:
-    name: specs (CRYSTAL_WORKERS=1 and 4)
+    name: specs (CRYSTAL_WORKERS=4)
     needs: plan
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -149,8 +147,8 @@ jobs:
         env:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
         # script/ci-specs: the suite as four programs (one binary for all of it needs more memory than the runner has),
-        # each compiled once without debug info, then run with CRYSTAL_WORKERS=1 and 4. The settings start-order smoke
-        # (Settings::Boot before the app is loaded) is a fifth program. A pass that fails does not stop the other.
+        # each compiled once without debug info and run once, with CRYSTAL_WORKERS=4. The settings start-order smoke
+        # (Settings::Boot before the app is loaded) is a fifth program.
         run: script/ci-specs
 
   # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).

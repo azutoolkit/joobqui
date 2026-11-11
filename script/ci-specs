@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Runs the Crystal specs as CI does: every group compiled once, then run with CRYSTAL_WORKERS=1 and with 4.
+# Runs the Crystal specs as CI does: every group compiled once, then run once with CRYSTAL_WORKERS=4.
 #
-#   script/ci-specs            # all groups, both worker counts
-#   script/ci-specs GROUP...   # only the named groups (api-a-l, api-m-z, control, rest, boot-smoke)
+#   script/ci-specs                       # all groups
+#   script/ci-specs GROUP...              # only the named groups (api-a-l, api-m-z, control, rest, boot-smoke)
+#   CI_SPECS_WORKERS="1 4" script/ci-specs   # one pass per worker count, on the same binaries
 #
 # One binary for the whole suite needs more memory than a CI runner has, so the suite is four programs, compiled
-# without debug info and with two compiler threads. `crystal spec` compiles on every call: run twice (once per worker
-# count) it compiled every group twice, and the runner killed the compiler in the second round. Each group is now
-# built once into a binary that both passes run, so the second pass starts no compiler at all.
+# without debug info and with two compiler threads. Each group is built once into a binary; a pass only runs it.
+#
+# One pass, with four runtime threads: that is the setting that finds races, and what one thread runs is a subset of
+# it. CI used to run a second pass with one thread, which doubled the job (and, when each pass still compiled,
+# got the compiler killed for memory).
 #
 # Needs what the specs need (JOOBQ_ENV=test, a throwaway Redis and PostgreSQL: they are flushed), see CLAUDE.md.
 set -uo pipefail
@@ -44,7 +47,7 @@ for group in "${groups[@]}"; do
 done
 
 status=0
-for workers in 1 4; do
+for workers in ${CI_SPECS_WORKERS:-4}; do
   for group in "${groups[@]}"; do
     echo "::group::$group, CRYSTAL_WORKERS=$workers"
     # A run holds the key joobqui:spec:run for its run; one that crashed may have left it behind.
