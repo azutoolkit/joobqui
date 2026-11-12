@@ -51,6 +51,22 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
   expect(checkout).toEqual({ tier: 'team' })
 })
 
+test('the sign-up form carries the terms and privacy notice, and the sign-in form does not', async ({ page }) => {
+  await shell(page, () => false)
+  await page.goto(`${base}?signup=1`)
+  const notice = page.getByText('By creating an account you agree to the Terms of Service and acknowledge the Privacy Policy.')
+  await expect(notice).toBeVisible()
+  for (const [name, href] of [['Terms of Service', 'https://www.joobq.io/terms'], ['Privacy Policy', 'https://www.joobq.io/privacy']] as const) {
+    const link = notice.getByRole('link', { name })
+    await expect(link).toHaveAttribute('href', href)
+    await expect(link).toHaveAttribute('target', '_blank')
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  }
+  await page.getByRole('button', { name: 'Already have an organization? Sign in' }).click()
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+  await expect(page.getByText('By creating an account')).toHaveCount(0)
+})
+
 test('the sign-up form does not open from a pricing link while sign-up is closed', async ({ page }) => {
   await page.route('**/auth/capabilities', r => r.fulfill({ json: { ...capabilities, sign_up: 'closed' } }))
   await page.route('**/v1/console/session', r => r.fulfill({ status: 401, json: { error: { code: 'unauthenticated' } } }))
