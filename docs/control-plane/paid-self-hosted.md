@@ -33,7 +33,9 @@ installation. The self-hosted backend receives a deployment-specific credential.
 ```dotenv
 JOOBQUI_IMAGE=ghcr.io/YOUR_ORGANIZATION/joobqui:YOUR_RELEASE
 JOOBQUI_PUBLIC_ORIGIN=https://console.example.com
-JOOBQUI_STRIPE_SELF_HOSTED_PRICE=price_YOUR_RECURRING_PRICE
+JOOBQUI_STRIPE_PRO_MONTHLY_PRICE=price_YOUR_MONTHLY_PRICE
+# Optional: a yearly Pro price. Enterprise and extra-deployment prices are set in the portal's own environment, not here.
+JOOBQUI_STRIPE_PRO_YEARLY_PRICE=price_YOUR_YEARLY_PRICE
 JOOBQUI_STRIPE_LIVE_MODE=true
 JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS=1
 ```
@@ -248,7 +250,7 @@ volume are one installation) and the source address in `pro_usage_reports`, and 
 `instances_exceed_servers`, `instance_limit_exceeded` and `multiple_networks`
 from the instances that checked in within the last hour (an instance that
 restarted is not counted again). Each check-in also evaluates its own deployment:
-above the licence's soft instance limit (starter 2, team 5, enterprise unlimited;
+above the licence's soft instance limit (pro 2, enterprise unlimited;
 `billing_accounts.max_instances`, `platform:instance-limit ORG N|default`) on two
 check-ins in a row it is flagged on the organization's licensing page and the org
 and platform admins are mailed, at most once a day per deployment; more than one

@@ -27,7 +27,7 @@ struct EmailJob
     when "beta_invite"
       service.send_beta_invite_email(email, username)
     when "subscription"
-      service.send_subscription_confirmation_email(email, username, "team")
+      service.send_subscription_confirmation_email(email, username, "pro")
     else
       Log.warn { "Unknown email template: #{template}" }
     end

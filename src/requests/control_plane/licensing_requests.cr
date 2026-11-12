@@ -43,15 +43,17 @@ module JoobQUI::ControlPlane
     end
   end
 
-  # `POST /v1/licensing/checkout` body: the plan to buy (`starter` when omitted). The tier itself is checked by
-  # `Billing#checkout` (unknown, or not self-serve, answers 422 with its own code).
+  # `POST /v1/licensing/checkout` body: the tier to buy (`pro` when omitted) and its billing interval, `billing`
+  # (`monthly` or `yearly`; Pro monthly and Enterprise yearly when omitted). Both are checked by `Billing#checkout`
+  # (unknown, or not self-serve, answers 422 with its own code).
   struct LicensingCheckoutRequest
     include Azu::Request
     include JSON::Serializable::Strict
 
     getter tier : String? = nil
+    getter billing : String? = nil
 
-    def initialize(@tier : String? = nil)
+    def initialize(@tier : String? = nil, @billing : String? = nil)
     end
   end
 
@@ -143,17 +145,17 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter tier : String = "starter"
+    getter tier : String = "pro"
     getter state : String = "active"
-    getter max_users : Int32 = 5
+    getter max_users : Int32 = 0
     getter max_deployments : Int32 = 1
     getter sso_allowed : Bool = false
     getter paid_until : Time? = nil
 
     def initialize(
-      @tier : String = "starter",
+      @tier : String = "pro",
       @state : String = "active",
-      @max_users : Int32 = 5,
+      @max_users : Int32 = 0,
       @max_deployments : Int32 = 1,
       @sso_allowed : Bool = false,
       @paid_until : Time? = nil,

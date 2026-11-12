@@ -157,6 +157,8 @@ module JoobQUI::ControlPlane
       getter paid_until : Time?
       # The tiers sold through Stripe Checkout (those with a price); others are contact-sales. Empty without Stripe.
       getter self_serve_tiers : Array(String)
+      # The plans behind them, by Stripe lookup key (`pro_monthly`, ...): the billing periods the console offers.
+      getter self_serve_plans : Array(String)
       # Whether a Stripe customer is recorded, so the billing portal can be opened.
       getter billing_portal : Bool
       # Per-customer Pro key lifetime in days (null ⇒ platform default). Platform-admin only to change.
@@ -172,13 +174,14 @@ module JoobQUI::ControlPlane
         @eligible : Bool,
         @status : String,
         @deployments : Array(LicensingDeploymentSummary),
-        @tier : String = "starter",
-        @max_users : Int32 = 5,
+        @tier : String = "pro",
+        @max_users : Int32 = 0,
         @max_deployments : Int32 = 1,
         @sso_allowed : Bool = false,
         @manual_override : Bool = false,
         @paid_until : Time? = nil,
         @self_serve_tiers : Array(String) = [] of String,
+        @self_serve_plans : Array(String) = [] of String,
         @billing_portal : Bool = false,
         @pro_key_ttl_days : Int32? = nil,
         @pro_key_type : String = "none",

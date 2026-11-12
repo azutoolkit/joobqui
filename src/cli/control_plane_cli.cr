@@ -76,6 +76,7 @@ require "../services/identity/clients"
 require "../endpoints/identity/oauth_endpoints"
 require "../services/identity/runtime"
 require "../services/licensing/contracts"
+require "../services/licensing/plan"
 require "../services/licensing/pro_token"
 require "../services/licensing/pro_issuer"
 require "../services/licensing/ledger"
@@ -118,7 +119,7 @@ module JoobQUI::ControlPlane
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
     CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
-    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
+    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:extra-deployments platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       # A platform may run "joobqui-control-plane migrate" as arguments of the image's ENTRYPOINT, which is already this
@@ -135,7 +136,7 @@ module JoobQUI::ControlPlane
         return 0
       end
       unless COMMANDS.includes?(command)
-        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|platform:clear-override ORG|platform:pro-key-ttl ORG DAYS|platform:instance-limit ORG N|platform:revoke-pro DEPLOYMENT|platform:restore-pro DEPLOYMENT|billing:attach-customer ORG CUSTOMER_ID|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
+        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|platform:clear-override ORG|platform:pro-key-ttl ORG DAYS|platform:instance-limit ORG N|platform:extra-deployments ORG N|platform:revoke-pro DEPLOYMENT|platform:restore-pro DEPLOYMENT|billing:attach-customer ORG CUSTOMER_ID|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
       config = Configuration.new
@@ -170,6 +171,11 @@ module JoobQUI::ControlPlane
           limit = args[2].downcase.in?("default", "clear", "none") ? nil : args[2].to_i? || raise ArgumentError.new("N must be 0..1000 or 'default'")
           JoobQUI::Licensing::Ledger.new(db).platform_set_instance_limit(UUID.new(args[1]), limit, "cli:platform")
           stdout.puts({organization_id: args[1], max_instances: limit}.to_json)
+        when "platform:extra-deployments"
+          raise ArgumentError.new("platform:extra-deployments requires ORGANIZATION_UUID N (0..100 deployments beyond the tier's)") unless args.size == 3
+          extra = args[2].to_i? || raise ArgumentError.new("N must be 0..100")
+          granted = JoobQUI::Licensing::Ledger.new(db).platform_set_extra_deployments(UUID.new(args[1]), extra, "cli:platform")
+          stdout.puts({organization_id: args[1], extra_deployments: granted[:extra_deployments], max_deployments: granted[:max_deployments]}.to_json)
         when "platform:revoke-pro"
           raise ArgumentError.new("platform:revoke-pro requires DEPLOYMENT_UUID") unless args.size == 2
           JoobQUI::Licensing::Ledger.new(db).platform_set_pro_revoked(UUID.new(args[1]), true, "cli:platform")
@@ -269,7 +275,7 @@ module JoobQUI::ControlPlane
       raise ArgumentError.new("platform:grant-license requires ORGANIZATION_UUID TIER [DAYS]") unless (3..4).includes?(args.size)
       org = UUID.new(args[1])
       tier_str = args[2].downcase
-      tier = JoobQUI::Licensing::Tier.parse?(tier_str) || raise ArgumentError.new("Invalid tier: #{tier_str}. Allowed: starter, team, enterprise")
+      tier = JoobQUI::Licensing::Tier.parse?(tier_str) || raise ArgumentError.new("Invalid tier: #{tier_str}. Allowed: pro, enterprise")
       days = args[3]?.try(&.to_i) || 365
       raise ArgumentError.new("DAYS must be 1..36500") unless (1..36500).includes?(days)
 

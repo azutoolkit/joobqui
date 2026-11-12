@@ -20,8 +20,8 @@ module ProIssuanceSpec
   def self.activate(db, org : UUID, paid_until : Time, ttl_days : Int32? = nil)
     db.exec(
       "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at, pro_key_ttl_days) " \
-      "VALUES ($1,$2,'active','team',25,3,true,true,$3,now(),$4) " \
-      "ON CONFLICT(organization_id) DO UPDATE SET state='active', tier='team', max_deployments=3, paid_until=EXCLUDED.paid_until, manual_override=true, verified_at=now(), pro_key_ttl_days=EXCLUDED.pro_key_ttl_days",
+      "VALUES ($1,$2,'active','enterprise',0,3,true,true,$3,now(),$4) " \
+      "ON CONFLICT(organization_id) DO UPDATE SET state='active', tier='enterprise', max_deployments=3, paid_until=EXCLUDED.paid_until, manual_override=true, verified_at=now(), pro_key_ttl_days=EXCLUDED.pro_key_ttl_days",
       org, L::Ledger.manual_customer(org), paid_until, ttl_days
     )
   end

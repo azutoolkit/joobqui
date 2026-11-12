@@ -30,7 +30,7 @@ useHead({ title: 'License overview · JoobQUI' })
       </div>
       <div class="rounded-xl border border-base-300 bg-base-100 p-5">
         <div class="flex items-center justify-between"><span class="console-muted text-xs">Active tier</span><Crown class="size-4 text-secondary" /></div>
-        <div class="mt-3 text-xl font-semibold uppercase">{{ licensing.data.value?.tier ?? 'starter' }}</div>
+        <div class="mt-3 text-xl font-semibold uppercase">{{ licensing.data.value?.tier ?? 'none' }}</div>
         <div class="console-muted mt-1 text-xs">{{ licensing.data.value?.sso_allowed ? 'OIDC Single Sign-On included' : 'Local auth + TOTP 2FA' }}</div>
       </div>
       <div class="rounded-xl border border-base-300 bg-base-100 p-5">

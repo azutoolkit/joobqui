@@ -129,7 +129,7 @@ module JoobQUI::Licensing
       tier_limits = Tier.limits_for(tier)
 
       sql.exec(
-        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7,sso_allowed=$8,in_arrears=$9,verified_at=now() WHERE customer_id=$1",
+        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7 + extra_deployments,sso_allowed=$8,in_arrears=$9,verified_at=now() WHERE customer_id=$1",
         evidence.customer_id,
         evidence.subscription_id,
         state,
@@ -218,8 +218,8 @@ module JoobQUI::Licensing
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
       normalized = Licensing.origin(origin)
       secret, id = Random::Secure.hex(32), UUID.random
-      tier = "starter"
-      max_users = 5
+      tier = "pro"
+      max_users = 0
       allowed_deployments = @max_deployments
       sso_allowed = false
       paid_until = Time.utc + 30.days
@@ -312,8 +312,8 @@ module JoobQUI::Licensing
       new_secret = Random::Secure.hex(32)
       origin = ""
       name = ""
-      tier = "starter"
-      max_users = 5
+      tier = "pro"
+      max_users = 0
       max_deployments = @max_deployments
       sso_allowed = false
       paid_until = Time.utc + 30.days
@@ -657,9 +657,9 @@ module JoobQUI::Licensing
     def platform_organizations : Array(Records::PlatformOrganization)
       sql = <<-SQL
         SELECT o.id, o.name, o.slug,
-               COALESCE(b.tier, 'starter'),
+               COALESCE(b.tier, 'pro'),
                COALESCE(b.state, 'unlicensed'),
-               COALESCE(b.max_users, 5),
+               COALESCE(b.max_users, 0),
                COALESCE(b.max_deployments, 1),
                COALESCE(b.sso_allowed, false),
                COALESCE(b.manual_override, false),
@@ -852,6 +852,30 @@ module JoobQUI::Licensing
       end
     end
 
+    # Sets how many deployments an organization has beyond its tier's (Pro: extra production deployments, sold by hand
+    # as an add-on item on its subscription). `max_deployments`, the limit every reader uses, is rewritten with it under
+    # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras (Enterprise
+    # beyond its ten is a custom quote, set with the platform override). The grant outlives a cancelled subscription: set
+    # 0 to remove it. Audited as `old->new`.
+    def platform_set_extra_deployments(org_id : UUID, extra : Int32, actor : String = "platform-admin") : NamedTuple(extra_deployments: Int32, max_deployments: Int32)
+      raise Failure.new(422, "invalid_extra_deployments") unless (0..100).includes?(extra)
+      limit = 0
+      @db.transaction do |tx|
+        c = tx.connection
+        row = c.query_one?("SELECT tier, extra_deployments, manual_override FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org_id, as: {String, Int32, Bool})
+        unless row
+          known = c.query_one?("SELECT 1 FROM organizations WHERE id=$1", org_id, as: Int32)
+          raise Failure.new(404, known ? "billing_account_not_found" : "organization_not_found")
+        end
+        raise Failure.new(409, "manual_override_active") if row[2]
+        raise Failure.new(409, "extra_deployments_pro_only") if extra > 0 && Tier.parse(row[0]) != Tier::Pro
+        limit = Tier.limits_for(row[0])[:max_deployments] + extra
+        c.exec("UPDATE billing_accounts SET extra_deployments=$2, max_deployments=$3 WHERE organization_id=$1", org_id, extra, limit)
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.extra_deployments', $3)", org_id, actor, "#{row[1]}->#{extra}")
+      end
+      {extra_deployments: extra, max_deployments: limit}
+    end
+
     # Revokes (or restores) a deployment's Pro entitlement. Platform-admin only; audited. Takes effect at the next
     # renewal: the heartbeat then returns no Pro token, so Pro features switch off after the in-process token's
     # grace; Core keeps working.
@@ -906,7 +930,7 @@ module JoobQUI::Licensing
         SELECT DISTINCT ON (r.deployment_id, r.instance_id)
                r.id, r.organization_id, o.name, r.deployment_id, COALESCE(d.name, ''),
                r.instance_id, r.worker_count, r.features, r.source_ip, r.pro_active, r.reported_at,
-               COALESCE(d.max_deployments_hint, 0), COALESCE(d.tier, 'starter'), d.max_instances
+               COALESCE(d.max_deployments_hint, 0), COALESCE(d.tier, 'pro'), d.max_instances
         FROM pro_usage_reports r
         JOIN organizations o ON o.id = r.organization_id
         LEFT JOIN (

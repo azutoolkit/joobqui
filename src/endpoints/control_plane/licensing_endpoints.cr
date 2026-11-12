@@ -45,8 +45,8 @@ module JoobQUI::ControlPlane
           actor.organization_id,
           as: {String, Int32, Int32, Bool, Bool, Time?, Int32?, Int32?}
         ) : nil
-        tier = billing_row ? billing_row[0] : "starter"
-        max_users = billing_row ? billing_row[1] : 5
+        tier = billing_row ? billing_row[0] : "pro"
+        max_users = billing_row ? billing_row[1] : 0
         max_deployments = billing_row ? billing_row[2] : 1
         sso_allowed = billing_row ? billing_row[3] : false
         manual_override = billing_row ? billing_row[4] : false
@@ -80,6 +80,7 @@ module JoobQUI::ControlPlane
             manual_override: manual_override,
             paid_until: paid_until,
             self_serve_tiers: billing ? billing.tiers : [] of String,
+            self_serve_plans: billing ? billing.plans : [] of String,
             billing_portal: !billing.nil? && !ledger.customer(actor.organization_id).nil?,
             pro_key_ttl_days: pro_key_ttl_days,
             pro_key_type: pro_key_type,
@@ -89,8 +90,8 @@ module JoobQUI::ControlPlane
         )
       when "checkout"
         raise ApiFailure.new(503, "billing_not_configured") unless billing
-        tier = body["tier"]?.try(&.as_s?) || "starter"
-        JsonResponse.new(Views::LicensingUrl.new(url: billing.checkout(actor, header["Idempotency-Key"]?.to_s, tier: tier)))
+        tier = body["tier"]?.try(&.as_s?) || "pro"
+        JsonResponse.new(Views::LicensingUrl.new(url: billing.checkout(actor, header["Idempotency-Key"]?.to_s, tier: tier, interval: body["billing"]?.try(&.as_s?))))
       when "portal"
         raise ApiFailure.new(503, "billing_not_configured") unless billing
         JsonResponse.new(Views::LicensingUrl.new(url: billing.portal(actor)))
