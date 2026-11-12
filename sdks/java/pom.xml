@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.joobq</groupId>
   <artifactId>joobq</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
   <packaging>jar</packaging>
   <name>JoobQ SDK</name>
   <description>JoobQ worker and producer SDK for the JoobQUI SDK gateway</description>
