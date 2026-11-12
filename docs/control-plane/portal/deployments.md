@@ -7,12 +7,12 @@ Every organization member can read it; buying, connecting servers, enrollment to
 
 | Tier | Seats (active accounts on a deployment) | Deployments | Single sign-on |
 |---|---|---|---|
-| Starter | 5 | 1 | no |
-| Team | 25 | 3 | yes |
-| Enterprise | unlimited | 10 | yes |
+| Pro | unlimited | 1 (more by request: $49 a month or $490 a year each) | no |
+| Enterprise | unlimited | 10 (more by quote) | yes |
 
-Choose a tier and click **Purchase _tier_ license**. Starter and Team are paid monthly through a Stripe-hosted checkout
-(taxes are added there where they apply); Enterprise is sold by contact (**Contact sales**). The panel shows **Paid
+Choose a tier and, for Pro, a billing period (monthly $79 or yearly $790), then click **Purchase _tier_ license**.
+Payment is through a Stripe-hosted checkout (taxes are added there where they apply); Enterprise ($4,788 a year) is
+sold by contact (**Contact sales**) unless the portal offers it. Extra Pro deployments are added by the JoobQ team on request. The panel shows **Paid
 license active** once Stripe has confirmed the payment. **Upgrade or change plan** opens Stripe's billing portal, where
 you switch plans or cancel; a cancelled licence runs to the end of the paid period.
 

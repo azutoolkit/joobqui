@@ -1,6 +1,6 @@
 import { useEnvironment } from './useEnvironment'
 import { consoleError } from '../utils/errors'
-import { forgetPlan, readPlan, type SelfServePlan } from '../utils/plan'
+import { forgetPlan, readBilling, readPlan, type BillingInterval, type SelfServePlan } from '../utils/plan'
 export interface LicensedDeployment {
   id: string
   origin: string
@@ -41,6 +41,8 @@ export interface LicenseStatus {
   paid_until?: string | null
   /** Tiers sold through Stripe Checkout; the others are contact-sales. */
   self_serve_tiers?: string[]
+  /** The plans sold through Checkout, by Stripe lookup key (`pro_monthly`, `pro_yearly`, `enterprise_yearly`). */
+  self_serve_plans?: string[]
   /** A Stripe customer exists, so the billing portal can open. */
   billing_portal?: boolean
   /** Per-customer Pro key lifetime in days (null ⇒ platform default). Set by the platform team only. */
@@ -71,6 +73,7 @@ export function useLicensing() {
   const error = ref(''), pending = ref(false), notice = ref(''), confirming = ref(false)
   // The plan picked on the website before sign-up, offered first at checkout until one starts.
   const preferredPlan = ref<SelfServePlan | null>(import.meta.client ? readPlan() : null)
+  const preferredBilling = ref<BillingInterval | null>(import.meta.client ? readBilling() : null)
   let request = 0, poll: ReturnType<typeof setTimeout> | undefined
   const canAdmin = computed(() => scope.identity.value?.role === 'admin' && !scope.identity.value.environment_id && !scope.demo.value)
   async function refresh() {
@@ -79,9 +82,9 @@ export function useLicensing() {
       data.value = {
         eligible: true,
         status: 'active',
-        tier: 'team',
-        max_users: 25,
-        max_deployments: 3,
+        tier: 'enterprise',
+        max_users: 0,
+        max_deployments: 10,
         sso_allowed: true,
         paid_until: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
         pro_key_ttl_days: 30,
@@ -94,7 +97,7 @@ export function useLicensing() {
     }
     try {
       const result = await scope.api<LicenseStatus>('/v1/licensing')
-      if (id === request && generation === scope.generation()) { data.value = result; if (result.eligible) { forgetPlan(); preferredPlan.value = null } }
+      if (id === request && generation === scope.generation()) { data.value = result; if (result.eligible) { forgetPlan(); preferredPlan.value = null; preferredBilling.value = null } }
       if (canAdmin.value) {
         const list = await scope.api<{ tokens: EnrollmentToken[] }>('/v1/licensing/enrollment-tokens').catch(() => ({ tokens: [] as EnrollmentToken[] }))
         if (id === request && generation === scope.generation()) tokens.value = list.tokens ?? []
@@ -103,7 +106,7 @@ export function useLicensing() {
     catch (e) { if (id === request && generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (id === request) pending.value = false }
   }
-  async function command(action: 'checkout' | 'portal' | 'disable' | 'pro-key', value = '') {
+  async function command(action: 'checkout' | 'portal' | 'disable' | 'pro-key', value: string | { tier: string; billing: string } = '') {
     if (!canAdmin.value || pending.value) return
     if (action === 'pro-key') {
       const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
@@ -117,14 +120,15 @@ export function useLicensing() {
     const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
     try {
       if (action === 'checkout') {
-        forgetPlan(); preferredPlan.value = null
-        const result = await scope.api<{ url: string }>('/v1/licensing/checkout', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ tier: value || 'starter' }) })
+        forgetPlan(); preferredPlan.value = null; preferredBilling.value = null
+        const choice = typeof value === 'string' ? { tier: value || 'pro' } : value
+        const result = await scope.api<{ url: string }>('/v1/licensing/checkout', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(choice) })
         if (generation === scope.generation()) { const url = new URL(result.url); if (url.protocol !== 'https:' || !['checkout.stripe.com', 'billing.stripe.com'].includes(url.hostname)) throw new Error('billing_redirect_invalid'); window.location.assign(url.href) }
       } else if (action === 'portal') {
         const result = await scope.api<{ url: string }>('/v1/licensing/portal', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: '{}' })
         if (generation === scope.generation()) { const url = new URL(result.url); if (url.protocol !== 'https:' || !['checkout.stripe.com', 'billing.stripe.com'].includes(url.hostname)) throw new Error('billing_redirect_invalid'); window.location.assign(url.href) }
       } else {
-        await scope.api(`/v1/licensing/deployments/${encodeURIComponent(value)}/disable`, { method: 'POST', body: '{}' })
+        await scope.api(`/v1/licensing/deployments/${encodeURIComponent(String(value))}/disable`, { method: 'POST', body: '{}' })
         if (generation === scope.generation()) await refresh()
       }
     } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
@@ -189,5 +193,5 @@ export function useLicensing() {
   watch([scope.organization, scope.identity, scope.demo], () => { ++request; proKey.value = null; createdToken.value = null; tokens.value = []; data.value = null; notice.value = ''; void refresh() })
   onMounted(() => { if (!scope.demo.value && new URLSearchParams(window.location.search).get('checkout') === 'complete') void confirmCheckout(); else void refresh() })
   onScopeDispose(() => { ++request; clearTimeout(poll) })
-  return { scope, data, proKey, tokens, createdToken, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copyProKey, createToken, revokeToken, copyToken }
+  return { scope, data, proKey, tokens, createdToken, error, pending, notice, confirming, preferredPlan, preferredBilling, canAdmin, refresh, command, copyProKey, createToken, revokeToken, copyToken }
 }

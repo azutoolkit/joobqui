@@ -8,7 +8,7 @@ module ConnectFlowsSpec
   alias CP = JoobQUI::ControlPlane
   alias T = JoobQPro::Tenancy
 
-  def self.activate(db, org : UUID, max_deployments : Int32 = 3, tier : String = "team")
+  def self.activate(db, org : UUID, max_deployments : Int32 = 3, tier : String = "enterprise")
     db.exec(
       "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at) " \
       "VALUES ($1,$2,'active',$4,25,$3,true,true,now() + interval '30 days',now()) " \
@@ -77,7 +77,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       CF.activate(db, org.id, max_deployments, tier)
       {org.id, CF::L::Actor.new(org.id, account, "admin"), email}
     end
-    paid = ->(name : String) { organization.call(name, 3, "team") }
+    paid = ->(name : String) { organization.call(name, 3, "enterprise") }
 
     describe "device code" do
       it "hands the licence out once, to the device code, after an admin approved the user code" do
@@ -141,7 +141,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
 
       it "takes no slot and rotates nothing before the server redeems, and checks the limit then" do
-        org, actor, _ = organization.call("slots", 1, "starter")
+        org, actor, _ = organization.call("slots", 1, "pro")
         ledger = CF::L::Ledger.new(db)
         approved = Array.new(3) { |i| {i, ledger.device_authorize(CF.origin("slot-#{i}"), "", "1", nil, nil)} }
         approved.each { |_, grant| ledger.device_decide(actor, grant.user_code, true) }
@@ -350,7 +350,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
 
       it "flags instances above the tier's limit and mails the org and platform admins at most once a day" do
-        org, actor, email = organization.call("instances", 1, "starter")
+        org, actor, email = organization.call("instances", 1, "pro")
         platform_email = "#{UUID.random}@example.test"
         db.exec("UPDATE accounts SET platform_admin=true WHERE id=$1", ControlPlaneSpec.account(db, "platform", platform_email))
         mailer = CF::Mailer.new
@@ -358,7 +358,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         ledger.notices = CF::L::LicenceNotices.new(db, mailer, "https://portal.example", async: false)
         deployment, secret, _ = ledger.register(actor, CF.origin("instances"), "prod")
         mailer.sent.clear
-        # Starter allows two instances at the same time (replicas, blue/green): no signal.
+        # Pro allows two instances at the same time (replicas, blue/green): no signal.
         2.times { |i| ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "replica-#{i}", source_ip: "192.0.2.1") }
         mailer.sent.should be_empty
         ledger.deployments(org).find! { |d| d.id == deployment.id }.anomaly_flags.should be_empty
@@ -396,7 +396,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
 
       it "withholds the Pro key from an instance above the limit only when the platform enforces it" do
-        org, actor, _ = organization.call("enforce", 1, "starter")
+        org, actor, _ = organization.call("enforce", 1, "pro")
         seed = Random::Secure.random_bytes(32)
         issuer = CF::L::ProIssuer.new(CF::L::ProSigningKey::Key.new(seed, "spec"))
         ledger = CF::L::Ledger.new(db, pro_issuer: issuer)
@@ -422,7 +422,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
     describe "what a plan change and arrears do to connected servers" do
       it "stops renewing the newest servers once the licence has fewer slots, and gives a Pro key in arrears no second grace" do
-        org, actor, _ = organization.call("shrink", 2, "team")
+        org, actor, _ = organization.call("shrink", 2, "enterprise")
         seed = Random::Secure.random_bytes(32)
         issuer = CF::L::ProIssuer.new(CF::L::ProSigningKey::Key.new(seed, "spec"))
         ledger = CF::L::Ledger.new(db, pro_issuer: issuer)
@@ -480,7 +480,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
 
       it "records the poll even when the redemption fails, so polling faster still gets slow_down" do
-        _, actor, _ = organization.call("poll-fail", 1, "starter")
+        _, actor, _ = organization.call("poll-fail", 1, "pro")
         ledger = CF::L::Ledger.new(db)
         first = ledger.device_authorize(CF.origin("poll-fail"), "", "1", nil, nil)
         second = ledger.device_authorize(CF.origin("poll-fail"), "", "1", nil, nil)

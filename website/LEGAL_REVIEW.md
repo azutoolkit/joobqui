@@ -4,7 +4,7 @@ Status: **draft, pending legal review**. Every page shows the draft banner, is `
 
 ## Before publishing
 
-1. Merge PR #89 (Pro and Enterprise plans, extra deployments) first: the Terms and License Agreement describe that offer, and some Portal text still says Starter/Team until it lands.
+1. PR #89 (Pro and Enterprise plans, extra deployments) has merged, so the code now matches the offer the Terms and License Agreement describe. Re-read Terms 2.3 and 4 against the plan limits in `src/services/licensing/` once more before publishing.
 2. Fill the company facts in `src/legal/legal-config.mjs` that are still placeholders: DMCA designated agent (registered with the U.S. Copyright Office), registered mailing address, effective date.
 3. Resolve every `[PLACEHOLDER: ...]` listed below (counsel and owner decisions). `pnpm check:legal` lists them.
 4. Settle the open owner decisions at the end of this file (licence files of the other repositories, IP assignment, data-subject request procedure, mailboxes).
@@ -186,7 +186,7 @@ Total: 95 placeholder fields (`pnpm check:legal` prints the distinct list).
 Collected while each page was checked against the code. Items marked as owner decisions need an answer before publication.
 
 Terms of Service (code-reviewer's notes, not legal advice)
-- Dependency: the Terms describe the new offer (Pro monthly/yearly, extra deployments, Enterprise annual, Pro instance limit 2). That code is in PR #89; merge #89 before publishing these pages.
+- The Terms describe the new offer (Pro monthly/yearly, extra deployments, Enterprise annual, Pro instance limit 2); that code is in PR #89, which has merged.
 - 7.3 arbitration (per #88): rules and seat are placeholders; no opt-out window, fee allocation or mass-arbitration protocol; class-waiver severability should not leave arbitration standing alone; courts fallback in New Jersey.
 - 6.4 liability cap (greater of 12 months' fees or $100) also covers JoobQ OSS/free use at $100; 6.5 exceptions list willful misconduct and negligence causing death/injury but not gross negligence or indemnities; 6.3/6.4 are not mirrored for the customer's liability.
 - 6.6 broad customer indemnity ((a) customer content, (d) disputes with your own users) vs 3.5 (JoobQ is not a processor); "Our indemnification" is a placeholder; DPA page now in the suite.
@@ -207,7 +207,7 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - S5 Cookie Policy must list sessionStorage `joobqui.organization` too, and the privacy policy must re-link /cookies there.
 
 ### License Agreement (S4): owner to confirm
-- Tiers differ between code and Terms: `src/services/licensing/contracts.cr` still has Starter/Team/Enterprise (5/25/unlimited console accounts, 1/3/10 deployments, 2/5/unlimited instances); the Terms and the Agreement describe Pro/Enterprise (unlimited accounts, extra Pro deployments). The Agreement points to Terms 2.3 for limits; confirm PR #89 lands before publishing.
+- Resolved by the merge of PR #89: `src/services/licensing/contracts.cr` now has Pro and Enterprise like the Terms and the Agreement (the earlier Starter/Team mismatch is gone).
 - RESOLVED by the owner: JoobQUI and joobq-pro are proprietary. The `joobq-pro` `LICENSE` (an older "JoobQ Pro Commercial License" naming "Azu Toolkit" as licensor, Oregon law, audit right, "Source URL" delivery, perpetual/fixed-term options, 2-week refund) and the MIT metadata of joobqui and joobq-pro were replaced with a short proprietary notice pointing to /license and /terms. Counsel still has to decide how customers who received joobq-pro under the old agreement move to the new License Agreement (placeholder in License Agreement 1.4).
 - All 8 SDKs (`sdks/*`) are MIT (LICENSE file and registry metadata, Copyright eliasjpr 2024), so the Agreement treats them as open source (Terms 5.2 allows it); confirm that is intended, and who holds the copyright.
 - Delivery of JoobQ Pro (private GitHub repo `azutoolkit/joobq-pro` read access vs "Source URL") and of the JoobQUI image (`ghcr.io/azutoolkit/joobqui-selfhosted`) is not described in the Terms; placeholder in 2.1.

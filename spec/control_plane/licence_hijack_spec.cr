@@ -12,7 +12,7 @@ module LicenceHijackSpec
   def self.activate(db, org : UUID, max_deployments : Int32 = 3)
     db.exec(
       "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at) " \
-      "VALUES ($1,$2,'active','team',25,$3,true,true,now() + interval '30 days',now()) " \
+      "VALUES ($1,$2,'active','enterprise',0,$3,true,true,now() + interval '30 days',now()) " \
       "ON CONFLICT(organization_id) DO UPDATE SET state='active', max_deployments=EXCLUDED.max_deployments, manual_override=true, verified_at=now()",
       org, L::Ledger.manual_customer(org), max_deployments
     )

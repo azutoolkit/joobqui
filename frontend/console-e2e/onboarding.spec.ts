@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 const base = process.env.CONSOLE_E2E_PATH ?? '/ui/'
 const identity = { account_id: 7, organization_id: 'org-a', organization_locked: false, environment_id: null, role: 'admin', organizations: [{ id: 'org-a', name: 'Acme', slug: 'acme', role: 'admin' }], mfa_enrolling: false, platform_admin: false }
 const capabilities = { sign_up: 'open', access_credential_login: false, mfa: false, recovery: true, sso: { enabled: false, name: 'SSO', only: false } }
-const unpaid = { eligible: false, status: 'unlicensed', deployments: [], tier: 'starter', max_users: 5, max_deployments: 1, sso_allowed: false, manual_override: false, paid_until: null, self_serve_tiers: ['starter', 'team'], billing_portal: false }
-const paid = { ...unpaid, eligible: true, status: 'active', tier: 'starter', paid_until: new Date(Date.now() + 30 * 86400_000).toISOString(), billing_portal: true }
+const unpaid = { eligible: false, status: 'unlicensed', deployments: [], tier: 'starter', max_users: 5, max_deployments: 1, sso_allowed: false, manual_override: false, paid_until: null, self_serve_tiers: ['pro'], self_serve_plans: ['pro_monthly', 'pro_yearly'], billing_portal: false }
+const paid = { ...unpaid, eligible: true, status: 'active', tier: 'pro', paid_until: new Date(Date.now() + 30 * 86400_000).toISOString(), billing_portal: true }
 
 async function shell(page: Page, signedIn: () => boolean) {
   await page.route('**/auth/capabilities', r => r.fulfill({ json: capabilities }))
@@ -18,9 +18,9 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
   await page.route('**/auth/login', async r => { signedIn = true; await r.fulfill({ json: identity }) })
   await page.route('**/v1/licensing', r => r.fulfill({ json: unpaid }))
 
-  await page.goto(`${base}?signup=1&plan=team`)
+  await page.goto(`${base}?signup=1&plan=pro&billing=yearly`)
   await expect(page.getByRole('heading', { name: 'Create your customer account' })).toBeVisible()
-  await expect(page.getByText('Plan: Team')).toBeVisible()
+  await expect(page.getByText('Plan: Pro, yearly ($790 / year)')).toBeVisible()
   await page.getByLabel('Organization name').fill('Acme')
   await page.getByLabel('Username').fill('ada_admin')
   await page.getByLabel('Work email').fill('ada@example.test')
@@ -43,12 +43,13 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
   expect(await page.evaluate(() => `${JSON.stringify(localStorage)}${JSON.stringify(sessionStorage)}`)).not.toContain('a-long-test-password')
 
   await page.goto(`${base}licensing`)
-  await expect(page.getByLabel('Team plan')).toBeChecked()
+  await expect(page.getByLabel('Pro plan')).toBeChecked()
+  await expect(page.getByLabel(/Yearly/)).toBeChecked()
   await page.route('**/v1/licensing/checkout', async r => { checkout = r.request().postDataJSON(); await r.fulfill({ json: { url: 'https://checkout.stripe.com/c/pay/test' } }) })
   await page.route('https://checkout.stripe.com/**', r => r.fulfill({ contentType: 'text/html', body: '<p>Stripe Checkout</p>' }))
-  await page.getByRole('button', { name: 'Purchase Team license' }).click()
+  await page.getByRole('button', { name: 'Purchase Pro license' }).click()
   await expect(page.getByText('Stripe Checkout')).toBeVisible()
-  expect(checkout).toEqual({ tier: 'team' })
+  expect(checkout).toEqual({ tier: 'pro', billing: 'yearly' })
 })
 
 test('the sign-up form carries the terms and privacy notice, and the sign-in form does not', async ({ page }) => {
@@ -70,7 +71,7 @@ test('the sign-up form carries the terms and privacy notice, and the sign-in for
 test('the sign-up form does not open from a pricing link while sign-up is closed', async ({ page }) => {
   await page.route('**/auth/capabilities', r => r.fulfill({ json: { ...capabilities, sign_up: 'closed' } }))
   await page.route('**/v1/console/session', r => r.fulfill({ status: 401, json: { error: { code: 'unauthenticated' } } }))
-  await page.goto(`${base}?signup=1&plan=team`)
+  await page.goto(`${base}?signup=1&plan=pro&billing=yearly`)
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Create your customer account' })).toHaveCount(0)
 })

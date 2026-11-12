@@ -77,7 +77,7 @@ without Pro until it is restarted). If Pro is bought after the server started, r
 web process once. A trial key set by hand is
 read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
-<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Team tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
+<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Pro tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
@@ -93,6 +93,6 @@ throughout.
 
 Replicas and blue/green deploys of one server share its licence, and must share its data volume. Every process on one
 volume reports the same installation, so restarts and replicas count once. Each tier expects a number of installations
-running at the same time (Starter 2, Team 5, Enterprise any); more than that, seen on two check-ins in a row, is shown on
+running at the same time (Pro 2, Enterprise any); more than that, seen on two check-ins in a row, is shown on
 the portal's licensing page and mailed to your admins once a day. Check-ins are not refused. If your deployment needs
 more instances, ask us to raise the limit.

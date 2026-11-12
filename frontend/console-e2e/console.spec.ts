@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 const base = process.env.CONSOLE_E2E_PATH ?? '/ui/'
 const identity = { account_id: 1, organization_id: 'org-a', organization_locked: false, environment_id: null, role: 'admin', organizations: [{ id: 'org-a', slug: 'a', name: 'Test organization', role: 'admin' }] }
-const licensing = { eligible: true, status: 'active', tier: 'team', max_users: 25, max_deployments: 3, sso_allowed: true, deployments: [{ id: 'deployment-a', origin: 'https://queues.example', name: 'Production', disabled: false, reported_users: 4, reported_version: '1.2.3', last_heartbeat_at: new Date().toISOString() }] }
+const licensing = { eligible: true, status: 'active', tier: 'enterprise', max_users: 0, max_deployments: 10, sso_allowed: true, deployments: [{ id: 'deployment-a', origin: 'https://queues.example', name: 'Production', disabled: false, reported_users: 4, reported_version: '1.2.3', last_heartbeat_at: new Date().toISOString() }] }
 
 test('the license portal shows the live organization license, never demo fixtures', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
@@ -17,5 +17,5 @@ test('the license portal shows the live organization license, never demo fixture
   await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(navigation.getByRole('link', { name: 'Platform creator', exact: true })).toHaveCount(0)
   await expect(page.locator('tbody')).toContainText('https://queues.example')
-  await expect(page.locator('tbody')).toContainText('4 / 25')
+  await expect(page.locator('tbody')).toContainText('4 / ∞')
 })

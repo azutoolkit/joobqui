@@ -154,13 +154,15 @@ module JoobQUI::ControlPlane::Records
       timestamp :verified_at, null: true, sql_type: :timestamptz
       boolean :financial_hold, default: false
       foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
-      text :tier, default: "starter", sql_type: :text
-      integer :max_users, default: 5
+      text :tier, default: "pro", sql_type: :text
+      integer :max_users, default: 0
       integer :max_deployments, default: 1
       boolean :sso_allowed, default: false
       boolean :manual_override, default: false
       # `paid_until` is the end of a grace period (a failed renewal), not of a paid period: see the migration.
       boolean :in_arrears, default: false
+      # Deployments granted beyond the tier's (`max_deployments` is the tier's plus this); see the migration.
+      integer :extra_deployments, default: 0
       # Per-customer Pro key lifetime (days); NULL falls back to JOOBQUI_PRO_KEY_TTL_DAYS. Editable only by the
       # platform admin.
       integer :pro_key_ttl_days, null: true

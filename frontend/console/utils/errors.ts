@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   email_already_registered: 'An account with this email already exists. Sign in, or reset its password.',
   invalid_signup_request: 'Check the form fields: a username of at least 3 characters and an organization name.',
   tier_not_self_serve: 'This plan is sold by our team. Contact sales.',
+  invalid_license_plan: 'That plan is not sold with that billing period. Choose another.',
+  invalid_billing_interval: 'Choose monthly or yearly billing.',
   manual_override_active: 'Your licence was granted by the JoobQ team. Contact sales to change it.',
   insufficient_scope: 'This client does not have the required scope.',
 

@@ -115,7 +115,7 @@ test('the Pro key card offers only the 14-day trial and asks the portal for a tr
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
   await page.route('**/v1/licensing', route => route.fulfill({ json: { eligible: true, status: 'active', deployments: [], pro_key_type: 'paid' } }))
   let requested: unknown
-  await page.route('**/v1/licensing/pro-token', async route => { requested = route.request().postDataJSON(); await route.fulfill({ status: 201, json: { token: 'trial-token-test-only', type: 'trial', tier: 'starter', expires_at: new Date(Date.now() + 14 * 86400 * 1000).toISOString() } }) })
+  await page.route('**/v1/licensing/pro-token', async route => { requested = route.request().postDataJSON(); await route.fulfill({ status: 201, json: { token: 'trial-token-test-only', type: 'trial', tier: 'pro', expires_at: new Date(Date.now() + 14 * 86400 * 1000).toISOString() } }) })
   await page.goto(`${base}licensing`)
   const card = page.getByTestId('pro-key-card')
   await expect(card.getByRole('button', { name: 'Start 14-day trial', exact: true })).toBeVisible()
