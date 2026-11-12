@@ -14,11 +14,14 @@ interface Props {
   description?: string;
   /** True on the landing page: nav anchors then scroll in place. */
   landing?: boolean;
+  /** Keeps the page out of search results (drafts that are not reviewed yet). */
+  noindex?: boolean;
 }
 
-const { title, description = site.description, landing = false } = Astro.props;
+const { title, description = site.description, landing = false, noindex = false } = Astro.props;
 const pageTitle = title ? `${title} · ${site.name}` : site.title;
-const canonical = new URL(Astro.url.pathname, Astro.site).toString();
+// No trailing slash (except the root): the sitemap and the legal pages' canonical URLs are /terms, not /terms/.
+const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site).toString();
 ---
 
 <!doctype html>
@@ -40,6 +43,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
     <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={monoLatin} as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href={url('/favicon.svg')} />

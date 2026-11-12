@@ -1,0 +1,10 @@
+[
+  {
+    "slug": "terms",
+    "file": "terms-of-service",
+    "title": "Terms of Service",
+    "short": "Terms",
+    "description": "Terms for JoobQ Pro, the JoobQUI self-hosted console and the JoobQ licence portal. JoobQ OSS stays MIT licensed.",
+    "footer": true
+  }
+]

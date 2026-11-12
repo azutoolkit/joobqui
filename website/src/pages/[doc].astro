@@ -1,0 +1,15 @@
+---
+// One page per document in src/legal/docs.json, at the site root (/terms, /privacy, ...).
+import LegalLayout from '../components/LegalLayout.astro';
+import { legalDocs, type LegalDoc } from '../legal';
+
+export function getStaticPaths() {
+  return legalDocs.map((doc) => ({ params: { doc: doc.slug }, props: { doc } }));
+}
+interface Props {
+  doc: LegalDoc;
+}
+const { doc } = Astro.props;
+---
+
+<LegalLayout doc={doc} />

@@ -1,0 +1,29 @@
+// The one place the legal pages read the company's facts from. The Markdown documents in this folder use {{tokens}}
+// (see src/lib/remark-legal-tokens.mjs); the layout, the sitemap and scripts/check-legal.mjs read this too. A value that
+// is not known yet is a "[PLACEHOLDER: ...]" string: the built pages list them, and `reviewed: false` refuses any left.
+// Entity name: issue #88 ("JoobQ, LLC"); #68 may rename the selling entity, change it here only.
+
+/** @typedef {{ companyName: string, entityType: string, formationState: string, governingState: string, websiteUrl: string, portalUrl: string, contactEmail: string, privacyEmail: string, supportEmail: string, billingEmail: string, securityEmail: string, abuseEmail: string, dmcaEmail: string, dmcaAgent: string, mailingAddress: string, effectiveDate: string, lastUpdated: string, reviewed: boolean }} LegalConfig */
+
+/** @type {LegalConfig} */
+export const legalConfig = {
+  companyName: 'JoobQ, LLC',
+  entityType: 'limited liability company',
+  formationState: 'Delaware',
+  governingState: 'Delaware',
+  websiteUrl: 'https://www.joobq.io',
+  portalUrl: 'https://app.joobq.io',
+  contactEmail: 'legal@joobq.io',
+  privacyEmail: 'privacy@joobq.io',
+  supportEmail: 'support@joobq.io',
+  billingEmail: 'billing@joobq.io',
+  securityEmail: 'security@joobq.io',
+  abuseEmail: 'abuse@joobq.io',
+  dmcaEmail: 'legal@joobq.io',
+  dmcaAgent: '[PLACEHOLDER: designated DMCA agent name, registered with the U.S. Copyright Office]',
+  mailingAddress: '[PLACEHOLDER: registered mailing address]',
+  effectiveDate: '[PLACEHOLDER: effective date]',
+  lastUpdated: '2026-11-12',
+  // false while counsel has not signed the texts off: every page shows the draft banner. Flip it only then.
+  reviewed: false,
+};
