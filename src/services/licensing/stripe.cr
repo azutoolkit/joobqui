@@ -145,16 +145,17 @@ module JoobQUI::Licensing
       eligible = false
       in_arrears = false
       renewing = false
+      # Least privilege for evidence that licenses nothing (the ledger still stores its tier and limits); a licensed
+      # item sets the tier below.
       tier = "starter"
+      licensed = licensed_item(value["items"]?)
 
       if invoice = value["latest_invoice"]?.try(&.as_h?)
         if charge = invoice["charge"]?.try(&.as_h?)
-          items = value["items"]["data"].as_a
           paid_lines = invoice["lines"]?.try(&.["data"].as_a?) || [] of JSON::Any
           paid_period = paid_lines.any? { |line| (line["period"]?.try { |period| period["end"]?.try(&.as_i64?) } || 0_i64) >= until_time.to_unix }
-          if items.size == 1
-            price_id = items[0]["price"]["id"].as_s
-            tier = tier_for_price(price_id) || value["metadata"]?.try(&.["joobqui_tier"]?.try(&.as_s?)) || "starter"
+          if licensed
+            tier = tier_for_price(licensed["price"]["id"].as_s) || tier
             eligible = state == "active" &&
                        value["livemode"].as_bool == @live &&
                        invoice["paid"]?.try(&.as_bool?) == true &&
@@ -163,32 +164,27 @@ module JoobQUI::Licensing
                        charge["paid"]?.try(&.as_bool?) == true &&
                        charge["refunded"]?.try(&.as_bool?) == false &&
                        charge["disputed"]?.try(&.as_bool?) == false &&
-                       valid_price?(price_id) &&
-                       items[0]["quantity"].as_i == 1 &&
                        paid_period
             # A renewal that failed: the subscription is past_due, nothing was refunded or disputed. The ledger may
             # keep access for the grace period (JOOBQUI_BILLING_GRACE_DAYS) counted from the period start.
             in_arrears = state == "past_due" &&
                          value["livemode"].as_bool == @live &&
                          charge["refunded"]?.try(&.as_bool?) != true &&
-                         charge["disputed"]?.try(&.as_bool?) != true &&
-                         valid_price?(price_id) &&
-                         items[0]["quantity"].as_i == 1
+                         charge["disputed"]?.try(&.as_bool?) != true
           end
-        elsif state == "past_due" && value["livemode"].as_bool == @live && (items = value["items"]["data"].as_a).size == 1 && valid_price?(items[0]["price"]["id"].as_s) && items[0]["quantity"].as_i == 1
+        elsif licensed && state == "past_due" && value["livemode"].as_bool == @live
           # The failed renewal invoice may carry no charge at all (no payment method could be attempted).
-          tier = tier_for_price(items[0]["price"]["id"].as_s) || "starter"
+          tier = tier_for_price(licensed["price"]["id"].as_s) || tier
           in_arrears = true
         end
       end
       # A renewal Stripe has not charged yet: the subscription is still active and its newest invoice is a draft or
       # open, so nothing is paid for the new period and nothing has failed. The ledger keeps access for a short margin
       # from the period start (`Ledger::RENEWAL_MARGIN`); a failed charge turns the subscription past_due (arrears).
-      if !eligible && !in_arrears && state == "active" && value["livemode"].as_bool == @live &&
+      if licensed && !eligible && !in_arrears && state == "active" && value["livemode"].as_bool == @live &&
          (pending = value["latest_invoice"]?.try(&.as_h?)) && {"draft", "open"}.includes?(pending["status"]?.try(&.as_s?)) &&
-         pending["paid"]?.try(&.as_bool?) != true &&
-         (lines = value["items"]["data"].as_a).size == 1 && valid_price?(lines[0]["price"]["id"].as_s) && lines[0]["quantity"].as_i == 1
-        tier = tier_for_price(lines[0]["price"]["id"].as_s) || "starter"
+         pending["paid"]?.try(&.as_bool?) != true
+        tier = tier_for_price(licensed["price"]["id"].as_s) || tier
         renewing = true
       end
       Subscription.new(customer, id, state, until_time, eligible, tier, in_arrears ? period_start : nil, renewing ? period_start : nil)
@@ -201,6 +197,27 @@ module JoobQUI::Licensing
     def customer_for_charge(id : String) : String
       value = @http.call("GET", "/v1/charges/#{stripe_id(id, "ch_")}", URI::Params.new)
       stripe_id(value["customer"].as_s, "cus_")
+    end
+
+    # The item that licenses a subscription: exactly one base-plan item at quantity 1, and every other item a known
+    # extra-deployment add-on of the same billing interval at a quantity of 1 to 100 (Stripe bills all items of a
+    # subscription on one interval). Anything else licenses nothing: an unknown price, a second base plan, a malformed
+    # item, or a list Stripe did not send whole (`has_more`).
+    private def licensed_item(list : JSON::Any?) : JSON::Any?
+      return nil if list.nil? || list["has_more"]?.try(&.as_bool?) == true
+      items = list["data"]?.try(&.as_a?) || return nil
+      entries = items.map do |item|
+        price_id = item["price"]?.try(&.["id"]?.try(&.as_s?))
+        quantity = item["quantity"]?.try(&.as_i64?)
+        return nil unless price_id && quantity
+        {item, plan_for_price(price_id), quantity}
+      end
+      bases = entries.select { |entry| entry[1].try { |plan| !plan.add_on? } }
+      return nil unless bases.size == 1 && bases[0][2] == 1
+      base_plan = bases[0][1].not_nil!
+      extras = entries - bases
+      return nil unless extras.all? { |entry| entry[1].try { |plan| plan.add_on? && plan.interval == base_plan.interval } == true && (1_i64..100_i64).includes?(entry[2]) }
+      bases[0][0]
     end
 
     private def stripe_id(id : String, prefix : String) : String

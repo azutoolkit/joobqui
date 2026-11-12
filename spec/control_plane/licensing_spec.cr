@@ -416,6 +416,125 @@ describe "Stripe paid evidence and webhook authenticity" do
     gateway.subscription("sub_paid").arrears_since.should be_nil
   end
 
+  describe "subscriptions with yearly plans and extra-deployment items" do
+    prices = {"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1", "enterprise_yearly" => "price_entyearly1", "pro_extra_deployment_monthly" => "price_extramonthly1", "pro_extra_deployment_yearly" => "price_extrayearly1"}
+    item = ->(price : String, quantity : Int32) { JSON.parse({price: {id: price}, quantity: quantity}.to_json) }
+    with_items = ->(value : JSON::Any, items : Array(JSON::Any)) do
+      value.as_h["items"] = JSON::Any.new({"data" => JSON::Any.new(items)})
+      value
+    end
+    evidence = ->(value : JSON::Any) { PL::L::StripeGateway.new(PL::HTTP.new(value), prices, "https://console.example", false).subscription("sub_paid") }
+
+    it "licenses a monthly or a yearly Pro subscription as tier pro" do
+      %w[price_promonthly1 price_proyearly1].each do |price|
+        paid = evidence.call(with_items.call(PL.subscription, [item.call(price, 1)]))
+        {paid.eligible, paid.tier}.should eq({true, "pro"})
+      end
+    end
+
+    it "keeps a subscription licensed when extra-deployment items ride on it, in either order" do
+      with_extra = with_items.call(PL.subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 3)])
+      {evidence.call(with_extra).eligible, evidence.call(with_extra).tier}.should eq({true, "pro"})
+      yearly = with_items.call(PL.subscription, [item.call("price_extrayearly1", 1), item.call("price_proyearly1", 1)])
+      evidence.call(yearly).eligible.should be_true
+    end
+
+    it "licenses Enterprise yearly as tier enterprise, and reports the least-privileged tier for what licenses nothing" do
+      enterprise = evidence.call(with_items.call(PL.subscription, [item.call("price_entyearly1", 1)]))
+      {enterprise.eligible, enterprise.tier}.should eq({true, "enterprise"})
+      nothing = evidence.call(with_items.call(PL.subscription, [item.call("price_unknown1", 1)]))
+      {nothing.eligible, nothing.tier}.should eq({false, "starter"})
+    end
+
+    it "licenses nothing when the items are not exactly one base plan at quantity 1 plus known add-ons of its interval" do
+      [
+        [item.call("price_extramonthly1", 1)],                                      # an add-on alone
+        [item.call("price_promonthly1", 1), item.call("price_unknown1", 1)],        # an unknown item
+        [item.call("price_promonthly1", 1), item.call("price_proyearly1", 1)],      # two base plans
+        [item.call("price_promonthly1", 2)],                                        # base plan at quantity 2
+        [item.call("price_promonthly1", 1), item.call("price_extrayearly1", 1)],    # add-on of another interval
+        [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 0)],   # add-on at quantity 0
+        [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 101)], # add-on beyond the limit
+        [item.call("price_promonthly1", 0)],                                        # base plan at quantity 0
+        [JSON.parse(%({"price":{"id":"price_promonthly1"}}))],                      # no quantity (metered)
+        [JSON.parse(%({"price":{"id":"price_promonthly1"},"quantity":null}))],      # null quantity
+        [JSON.parse(%({"quantity":1}))],                                            # no price
+        [] of JSON::Any,
+      ].each do |items|
+        evidence.call(with_items.call(PL.subscription, items)).eligible.should be_false
+      end
+      evidence.call(JSON.parse(%({"id":"sub_paid","customer":"cus_paid","status":"active","livemode":false,"current_period_end":#{(Time.utc + 30.days).to_unix}}))).eligible.should be_false
+    end
+
+    it "licenses nothing when Stripe did not send the whole item list" do
+      value = with_items.call(PL.subscription, [item.call("price_promonthly1", 1)])
+      evidence.call(value).eligible.should be_true
+      value["items"].as_h["has_more"] = JSON::Any.new(true)
+      evidence.call(value).eligible.should be_false
+    end
+
+    it "still refuses a refunded, disputed, cancelled, incomplete, trialing, other-mode or unpaid-invoice subscription that carries an add-on" do
+      items = [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 1)]
+      %w[refunded disputed].each do |flag|
+        value = with_items.call(PL.subscription, items)
+        value["latest_invoice"]["charge"].as_h[flag] = JSON::Any.new(true)
+        evidence.call(value).eligible.should be_false
+      end
+      %w[canceled incomplete trialing].each do |status|
+        value = with_items.call(PL.subscription, items)
+        value.as_h["status"] = JSON::Any.new(status)
+        evidence.call(value).eligible.should be_false
+      end
+      value = with_items.call(PL.subscription, items)
+      value.as_h["livemode"] = JSON::Any.new(true)
+      evidence.call(value).eligible.should be_false
+      value = with_items.call(PL.subscription, items)
+      value["latest_invoice"].as_h["paid"] = JSON::Any.new(false)
+      evidence.call(value).eligible.should be_false
+    end
+
+    it "counts the grace period of a failed yearly renewal, with or without an add-on, from the period start" do
+      [[item.call("price_proyearly1", 1)], [item.call("price_proyearly1", 1), item.call("price_extrayearly1", 2)]].each do |items|
+        value = with_items.call(PL.past_due_subscription, items)
+        late = evidence.call(value)
+        late.eligible.should be_false
+        late.arrears_since.not_nil!.to_unix.should eq(value["current_period_start"].as_i64)
+      end
+      refused = with_items.call(PL.past_due_subscription, [item.call("price_proyearly1", 1), item.call("price_unknown1", 1)])
+      evidence.call(refused).arrears_since.should be_nil
+      # The same refusals hold on the failed invoice without a charge, and on an uncharged renewal.
+      odd = [item.call("price_promonthly1", 1), item.call("price_extrayearly1", 1)]
+      no_charge = with_items.call(PL.past_due_subscription, odd)
+      no_charge["latest_invoice"].as_h.delete("charge")
+      evidence.call(no_charge).arrears_since.should be_nil
+      renewing = with_items.call(PL.subscription, odd)
+      renewing.as_h["current_period_start"] = JSON::Any.new((Time.utc - 1.hour).to_unix)
+      renewing["latest_invoice"].as_h.delete("charge")
+      renewing["latest_invoice"].as_h["status"] = JSON::Any.new("open")
+      renewing["latest_invoice"].as_h["paid"] = JSON::Any.new(false)
+      evidence.call(renewing).renewal_since.should be_nil
+      refunded = with_items.call(PL.past_due_subscription, [item.call("price_proyearly1", 1), item.call("price_extrayearly1", 1)])
+      refunded["latest_invoice"]["charge"].as_h["refunded"] = JSON::Any.new(true)
+      evidence.call(refunded).arrears_since.should be_nil
+      # No charge at all on the failed invoice: same answer.
+      uncharged = with_items.call(PL.past_due_subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 1)])
+      uncharged["latest_invoice"].as_h.delete("charge")
+      evidence.call(uncharged).arrears_since.should_not be_nil
+    end
+
+    it "reports an uncharged renewal of a subscription with an add-on as renewing" do
+      value = with_items.call(PL.subscription, [item.call("price_proyearly1", 1), item.call("price_extrayearly1", 1)])
+      value.as_h["current_period_start"] = JSON::Any.new((Time.utc - 1.hour).to_unix)
+      invoice = value["latest_invoice"].as_h
+      invoice.delete("charge")
+      invoice["status"] = JSON::Any.new("open")
+      invoice["paid"] = JSON::Any.new(false)
+      evidence.call(value).renewal_since.should_not be_nil
+      value.as_h["items"] = JSON::Any.new({"data" => JSON::Any.new([item.call("price_proyearly1", 1), item.call("price_unknown1", 1)])})
+      evidence.call(value).renewal_since.should be_nil
+    end
+  end
+
   it "checks Stripe signatures, timestamp bounds and rotated signature entries" do
     secret = "whsec_" + "x" * 32
     now = Time.utc
