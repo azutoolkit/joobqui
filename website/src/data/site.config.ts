@@ -221,7 +221,7 @@ export const site: SiteConfig = {
       ],
     },
   ],
-  copyright: 'JoobQ is MIT licensed. JoobQ Pro is commercial software.',
+  copyright: 'JoobQ OSS is MIT licensed. JoobQ Pro and JoobQUI are commercial software.',
   notFound: {
     title: 'Page not found',
     body: 'That page does not exist, or it moved.',

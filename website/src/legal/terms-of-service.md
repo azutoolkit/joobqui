@@ -27,7 +27,7 @@ The Paid Services are for businesses and professional developers. You must be at
 
 ### 1.5 Order of precedence
 
-If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the pricing page in effect when you purchase, and our [Privacy Policy](/privacy) together make up the entire agreement about the Paid Services.
+If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the pricing page in effect when you purchase, and our [Privacy Policy](/privacy) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
 
 ---
 
@@ -190,7 +190,7 @@ The following are proprietary to JoobQ and its licensors and are **not** open so
 
 ### 5.3 License to you
 
-While your subscription is in good standing, we grant you a limited, non-exclusive, non-transferable, non-sublicensable, revocable license to install and run the Proprietary Materials on infrastructure you control, for up to the number of deployments and console accounts of your tier, to operate your own applications and your organization's internal operations, and to make reasonable copies for backup and deployment.
+While your subscription is in good standing, we grant you a limited, non-exclusive, non-transferable, non-sublicensable, revocable license to install and run the Proprietary Materials on infrastructure you control, for up to the number of deployments and console accounts of your tier, to operate your own applications and your organization's internal operations, and to make reasonable copies for backup and deployment. For JoobQ Pro and JoobQUI, the [License Agreement](/license), which is part of these Terms, sets out this license in more detail, how it is checked, and the rules that apply to the software.
 
 ### 5.4 Restrictions
 
@@ -275,7 +275,7 @@ Subject to Section 7.2, any dispute that is not resolved informally will be sett
 - **Term.** These Terms apply from when you accept them until terminated.
 - **By you.** You may stop using the Paid Services and cancel at any time (Section 4.4).
 - **By us.** We may suspend or terminate your account or license, with notice where practicable, if you materially breach these Terms and do not cure within ten (10) days of notice (or immediately for non-payment, for breach of Section 5.4 or 3.7, for a security risk, for legal reasons, or if you tamper with licensing), or if we discontinue the Paid Services (in which case we will refund prepaid fees for the unused period).
-- **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive.
+- **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive, together with the sections of the License Agreement that its Section 10 lists.
 - **Data export.** Because your data is in your infrastructure, you do not need to export it from us. We will provide your invoices and account records on request.
 
 ## 9. Changes to the Terms and Services
@@ -292,7 +292,7 @@ We may update these Terms. If a change is material we will post the new version 
 - **Assignment.** You may not assign these Terms without our prior written consent, except to a successor in a merger or sale of substantially all your business that is not our competitor. We may assign these Terms to an affiliate or successor.
 - **Force majeure.** Neither party is liable for delay or failure caused by events beyond its reasonable control (other than payment obligations).
 - **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}).
-- **Entire agreement; severability; waiver.** These Terms, with any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
+- **Entire agreement; severability; waiver.** These Terms, with the License Agreement and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
 - **Relationship.** The parties are independent contractors.
 - **Reporting security issues.** Please report vulnerabilities in JoobQ to [{{securityEmail}}](mailto:{{securityEmail}}). We ask you to give us reasonable time to fix them before disclosure.
 

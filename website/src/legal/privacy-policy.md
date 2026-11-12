@@ -40,7 +40,7 @@ Payments are handled by **Stripe**. You enter your card or other payment details
 
 #### (c) The automated license check-in
 
-Paid deployments contact our license server at `app.joobq.io` over HTTPS at start-up and then **about every 15 minutes**. Each check-in sends only this metadata:
+When you connect a self-hosted server (by device code or enrollment token), it sends our license server the deployment's public address, a name or label of up to 100 characters, its software version and the public half of its installation key, which we keep as Section 1.2(a) says. After that, paid deployments contact our license server at `app.joobq.io` over HTTPS at start-up and then **about every 15 minutes**. Each check-in sends only this metadata:
 
 | Data | Purpose |
 |---|---|

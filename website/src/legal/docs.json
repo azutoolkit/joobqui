@@ -14,5 +14,13 @@
     "short": "Terms",
     "description": "Terms for JoobQ Pro, the JoobQUI self-hosted console and the JoobQ licence portal. JoobQ OSS stays MIT licensed.",
     "footer": true
+  },
+  {
+    "slug": "license",
+    "file": "license-agreement",
+    "title": "License Agreement",
+    "short": "License",
+    "description": "The license to run JoobQ Pro and the JoobQUI self-hosted console: grant, restrictions, license checks and what happens when a license lapses.",
+    "footer": true
   }
 ]
