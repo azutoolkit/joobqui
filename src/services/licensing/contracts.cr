@@ -421,14 +421,18 @@ module JoobQUI::Licensing
 
   abstract class BillingGateway
     abstract def customer(organization_id : UUID) : String
-    abstract def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    abstract def checkout(customer_id : String, organization_id : UUID, key : String, plan : Plan) : String
     abstract def portal(customer_id : String) : String
     abstract def subscription(id : String) : Subscription
     abstract def customer_for_charge(id : String) : String
 
-    # The tiers sold through Checkout (those with a price).
+    # The base plans sold through Checkout (those with a price).
+    def plans : Array(Plan)
+      Plan::BASE.values
+    end
+
     def tiers : Array(String)
-      %w[starter team enterprise]
+      plans.map(&.tier.wire).uniq!
     end
   end
 

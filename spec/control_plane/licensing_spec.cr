@@ -41,9 +41,9 @@ module PaidLicenseSpec
   class Gateway < L::BillingGateway
     property eligible = true
     property arrears_since : Time? = nil
-    property sold = %w[starter team]
+    property sold = [PL::L::Plan.parse("pro_monthly"), PL::L::Plan.parse("pro_yearly")]
 
-    def tiers : Array(String)
+    def plans : Array(PL::L::Plan)
       sold
     end
 
@@ -55,7 +55,7 @@ module PaidLicenseSpec
       customer_id
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, plan : PL::L::Plan) : String
       "https://checkout.stripe.com/c/pay/test"
     end
 
@@ -211,30 +211,35 @@ describe "Multi-tier Stripe pricing and checkout" do
     expect_raises(JSON::SerializableError) { PL::CP::LicensingRequest.from_json(%({"tier":"team"})) }
   end
 
-  it "maps each tier to its own price and sells only the tiers that have one" do
+  it "maps each plan to its own price and sells only the base plans that have one" do
     http = PL::HTTP.new(PL.subscription)
-    gateway = PL::L::StripeGateway.new(http, {"starter" => "price_starter123", "team" => "price_team456"}, "https://console.example", false)
-    gateway.price_for("starter").should eq("price_starter123")
-    gateway.price_for("team").should eq("price_team456")
-    gateway.tiers.should eq(%w[starter team])
-    expect_raises(PL::L::Failure, "tier_not_self_serve") { gateway.price_for("enterprise") }
-    gateway.tier_for_price("price_starter123").should eq("starter")
-    gateway.tier_for_price("price_team456").should eq("team")
+    gateway = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1", "pro_extra_deployment_monthly" => "price_extramonthly1"}, "https://console.example", false)
+    gateway.price_for(PL::L::Plan.parse("pro_yearly")).should eq("price_proyearly1")
+    gateway.plans.map(&.key).should eq(%w[pro_monthly pro_yearly])
+    gateway.tiers.should eq(%w[pro])
+    expect_raises(PL::L::Failure, "tier_not_self_serve") { gateway.price_for(PL::L::Plan.parse("enterprise_yearly")) }
+    gateway.tier_for_price("price_proyearly1").should eq("pro")
+    gateway.plan_for_price("price_extramonthly1").try(&.key).should eq("pro_extra_deployment_monthly")
+    gateway.valid_price?("price_promonthly1").should be_true
+    gateway.valid_price?("price_extramonthly1").should be_false # an add-on never licenses a subscription by itself
     gateway.valid_price?("price_invalid").should be_false
-    single = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
-    single.tiers.should eq(%w[starter])
-    expect_raises(PL::L::Failure, "tier_not_self_serve") { single.price_for("team") }
     expect_raises(PL::L::Failure, "stripe_prices_not_distinct") do
-      PL::L::StripeGateway.new(http, {"starter" => "price_same", "team" => "price_same"}, "https://console.example", false)
+      PL::L::StripeGateway.new(http, {"pro_monthly" => "price_same", "pro_yearly" => "price_same"}, "https://console.example", false)
     end
+    expect_raises(PL::L::Failure, "stripe_price_required") do
+      PL::L::StripeGateway.new(http, {"pro_extra_deployment_monthly" => "price_extramonthly1"}, "https://console.example", false)
+    end
+    expect_raises(PL::L::Failure, "invalid_license_plan") { PL::L::StripeGateway.new(http, {"team" => "price_team1"}, "https://console.example", false) }
   end
 
   it "asks Checkout for tax, a billing address and tax ids, no promotion codes, and returns the session id" do
     recorder = PL::RecordingHTTP.new(JSON.parse({url: "https://checkout.stripe.com/c/pay/cs_test"}.to_json))
-    gateway = PL::L::StripeGateway.new(recorder, {"starter" => "price_starter123", "team" => "price_team456"}, "https://app.joobq.io", false)
-    gateway.checkout("cus_test123", UUID.random, "key-1", "team").should eq("https://checkout.stripe.com/c/pay/cs_test")
+    gateway = PL::L::StripeGateway.new(recorder, {"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1"}, "https://app.joobq.io", false)
+    gateway.checkout("cus_test123", UUID.random, "key-1", PL::L::Plan.parse("pro_yearly")).should eq("https://checkout.stripe.com/c/pay/cs_test")
     sent = recorder.params.last
-    sent["line_items[0][price]"].should eq("price_team456")
+    sent["line_items[0][price]"].should eq("price_proyearly1")
+    sent["subscription_data[metadata][joobqui_tier]"].should eq("pro")
+    sent["subscription_data[metadata][joobqui_plan]"].should eq("pro_yearly")
     sent["automatic_tax[enabled]"].should eq("true")
     sent["billing_address_collection"].should eq("required")
     sent["customer_update[address]"].should eq("auto")
@@ -247,18 +252,18 @@ end
 describe "Control-plane billing configuration" do
   issuer = "https://app.joobq.io"
   base = {
-    "JOOBQUI_STRIPE_SECRET_KEY"     => "rk_test_" + "a" * 24,
-    "JOOBQUI_STRIPE_WEBHOOK_SECRET" => "whsec_" + "b" * 32,
-    "JOOBQUI_STRIPE_STARTER_PRICE"  => "price_starter1",
-    "JOOBQUI_STRIPE_TEAM_PRICE"     => "price_team1",
-    "JOOBQUI_STRIPE_LIVE_MODE"      => "false",
-    "JOOBQUI_PUBLIC_ORIGIN"         => "https://app.joobq.io",
+    "JOOBQUI_STRIPE_SECRET_KEY"        => "rk_test_" + "a" * 24,
+    "JOOBQUI_STRIPE_WEBHOOK_SECRET"    => "whsec_" + "b" * 32,
+    "JOOBQUI_STRIPE_PRO_MONTHLY_PRICE" => "price_promonthly1",
+    "JOOBQUI_STRIPE_PRO_YEARLY_PRICE"  => "price_proyearly1",
+    "JOOBQUI_STRIPE_LIVE_MODE"         => "false",
+    "JOOBQUI_PUBLIC_ORIGIN"            => "https://app.joobq.io",
   }
 
   it "accepts a consistent test-mode configuration" do
     config = PL::L::BillingConfiguration.from_env(base, issuer)
     config.live?.should be_false
-    config.prices.should eq({"starter" => "price_starter1", "team" => "price_team1"})
+    config.prices.should eq({"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1"})
     config.grace_days.should eq(7)
     config.inspect.should_not contain("rk_test_")
   end
@@ -278,14 +283,31 @@ describe "Control-plane billing configuration" do
     PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_PUBLIC_ORIGIN" => "https://APP.joobq.io/"}), issuer).origin.should eq("https://app.joobq.io")
   end
 
-  it "refuses a Team price equal to the Starter price and does not fall back to Starter" do
-    expect_raises(ArgumentError, /TEAM_PRICE must differ/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_TEAM_PRICE" => "price_starter1"}), issuer) }
-    PL::L::BillingConfiguration.from_env(base.reject("JOOBQUI_STRIPE_TEAM_PRICE"), issuer).prices.keys.should eq(%w[starter])
+  it "reads all five plan prices and refuses a price used twice, naming the variables" do
+    all = base.merge({
+      "JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE"            => "price_entyearly1",
+      "JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE" => "price_extramonthly1",
+      "JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE"  => "price_extrayearly1",
+    })
+    PL::L::BillingConfiguration.from_env(all, issuer).prices.keys.should eq(PL::L::Plan::KEYS.sort_by { |k| %w[pro_monthly pro_yearly enterprise_yearly pro_extra_deployment_monthly pro_extra_deployment_yearly].index(k).not_nil! })
+    expect_raises(ArgumentError, /ENTERPRISE_YEARLY_PRICE must differ from JOOBQUI_STRIPE_PRO_MONTHLY_PRICE/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE" => "price_promonthly1"}), issuer) }
+    expect_raises(ArgumentError, /PRO_YEARLY_PRICE must be a Stripe price id/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_PRO_YEARLY_PRICE" => "not-a-price"}), issuer) }
+  end
+
+  it "needs a base price and refuses an add-on whose billing interval has no base price" do
+    expect_raises(ArgumentError, /at least one of JOOBQUI_STRIPE_PRO_MONTHLY_PRICE/) do
+      PL::L::BillingConfiguration.from_env(base.reject("JOOBQUI_STRIPE_PRO_MONTHLY_PRICE", "JOOBQUI_STRIPE_PRO_YEARLY_PRICE").merge({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_old1"}), issuer)
+    end
+    only_monthly = base.reject("JOOBQUI_STRIPE_PRO_YEARLY_PRICE")
+    expect_raises(ArgumentError, /PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE needs JOOBQUI_STRIPE_PRO_YEARLY_PRICE/) do
+      PL::L::BillingConfiguration.from_env(only_monthly.merge({"JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE" => "price_extrayearly1"}), issuer)
+    end
+    PL::L::BillingConfiguration.from_env(only_monthly, issuer).prices.keys.should eq(%w[pro_monthly])
   end
 
   it "ignores Stripe variables that are present but empty (Render sync: false not filled in)" do
-    PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_SECRET_KEY" => "", "JOOBQUI_STRIPE_STARTER_PRICE" => ""}).should be_false
-    PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_x"}).should be_true
+    PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_SECRET_KEY" => "", "JOOBQUI_STRIPE_PRO_MONTHLY_PRICE" => ""}).should be_false
+    PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_PRO_MONTHLY_PRICE" => "price_x"}).should be_true
   end
 
   it "keys rate limits on the proxy's client header only when it holds an address" do
@@ -317,7 +339,7 @@ end
 describe "Stripe paid evidence and webhook authenticity" do
   it "requires paid, undisputed, unrefunded card evidence for the configured price and period" do
     http = PL::HTTP.new(PL.subscription)
-    gateway = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
+    gateway = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", false)
     gateway.subscription("sub_paid").eligible.should be_true
     %w[trialing past_due canceled incomplete].each do |state|
       http.value = PL.subscription
@@ -339,13 +361,13 @@ describe "Stripe paid evidence and webhook authenticity" do
     http.value["latest_invoice"]["lines"]["data"][0]["period"].as_h["end"] = JSON::Any.new(1_i64)
     gateway.subscription("sub_paid").eligible.should be_false
     http.value = PL.subscription
-    live = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", true)
+    live = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", true)
     live.subscription("sub_paid").eligible.should be_false
   end
 
   it "reports an uncharged renewal invoice of an active subscription as renewing from the period start" do
     http = PL::HTTP.new(PL.subscription)
-    gateway = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
+    gateway = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", false)
     gateway.subscription("sub_paid").renewal_since.should be_nil
     %w[draft open].each do |status|
       http.value = PL.subscription
@@ -366,12 +388,12 @@ describe "Stripe paid evidence and webhook authenticity" do
     http.value["latest_invoice"].as_h["paid"] = JSON::Any.new(false)
     gateway.subscription("sub_paid").renewal_since.should be_nil
     http.value["latest_invoice"].as_h["status"] = JSON::Any.new("open")
-    PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", true).subscription("sub_paid").renewal_since.should be_nil
+    PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", true).subscription("sub_paid").renewal_since.should be_nil
   end
 
   it "reports a failed renewal as arrears from the period start, but not a refunded or disputed one" do
     http = PL::HTTP.new(PL.past_due_subscription)
-    gateway = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
+    gateway = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", false)
     evidence = gateway.subscription("sub_paid")
     evidence.eligible.should be_false
     evidence.arrears_since.not_nil!.to_unix.should eq(http.value["current_period_start"].as_i64)
@@ -778,7 +800,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       cli_out.to_s.should contain("No manual licence")
     end
 
-    it "sells only priced tiers through Checkout" do
+    it "sells only the plans with a price through Checkout, by tier and billing interval" do
       tiered = state.organizations.create("tiered-#{UUID.random}", "Tiered")
       state.organizations.grant(tiered.id, account, PL::T::Role::Admin)
       shop = PL::Gateway.new
@@ -786,8 +808,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       shop.eligible = false
       sales = PL::L::Billing.new(ledger, shop)
       buyer = actor.copy_with(organization_id: tiered.id)
-      expect_raises(PL::L::Failure, "tier_not_self_serve") { sales.checkout(buyer, "key-enterprise", "enterprise") }
-      sales.checkout(buyer, "key-team", "team").should start_with("https://checkout.stripe.com/")
+      expect_raises(PL::L::Failure, "tier_not_self_serve") { sales.checkout(buyer, "key-enterprise", "enterprise", "yearly") }
+      expect_raises(PL::L::Failure, "invalid_license_plan") { sales.checkout(buyer, "key-enterprise-m", "enterprise", "monthly") }
+      expect_raises(PL::L::Failure, "invalid_license_plan") { sales.checkout(buyer, "key-team", "team", "monthly") }
+      expect_raises(PL::L::Failure, "invalid_license_tier") { sales.checkout(buyer, "key-bogus", "bogus", "monthly") }
+      expect_raises(PL::L::Failure, "invalid_billing_interval") { sales.checkout(buyer, "key-weekly", "pro", "weekly") }
+      sales.checkout(buyer, "key-pro-y", "pro", "yearly").should start_with("https://checkout.stripe.com/")
+      sales.checkout(buyer, "key-pro-default").should start_with("https://checkout.stripe.com/")
     end
 
     it "keeps a renewing subscription licensed between the period's end and Stripe's charge" do

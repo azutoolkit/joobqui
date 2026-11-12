@@ -64,37 +64,41 @@ module JoobQUI::Licensing
   class StripeGateway < BillingGateway
     @prices : Hash(String, String)
 
-    # Only the tiers given a price are sold through Checkout; the rest (Enterprise by default) are contact-sales.
-    # A single String price is the Starter price (the older JOOBQUI_STRIPE_SELF_HOSTED_PRICE).
-    def initialize(@http : BillingHTTP, prices : Hash(String, String) | String, public_origin : String, @live : Bool = true)
+    # `prices` maps a plan key (`pro_monthly`, ... see `Plan`) to its Stripe price id. Only base plans with a price
+    # are sold through Checkout; an add-on price is known so a subscription carrying one is recognised.
+    def initialize(@http : BillingHTTP, prices : Hash(String, String), public_origin : String, @live : Bool = true)
       @origin = Licensing.origin(public_origin)
-      prices = {"starter" => prices} if prices.is_a?(String)
-      raise Failure.new(503, "stripe_price_required") if prices.empty?
-      prices.each do |tier, price_id|
-        Tier.parse(tier)
+      prices.each do |key, price_id|
+        Plan.parse(key)
         raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
       end
+      raise Failure.new(503, "stripe_price_required") unless prices.keys.any? { |key| !Plan.parse(key).add_on? }
       raise Failure.new(503, "stripe_prices_not_distinct") unless prices.values.uniq.size == prices.size
-      @prices = prices.transform_keys(&.downcase)
+      @prices = prices
     end
 
-    def tiers : Array(String)
-      %w[starter team enterprise].select { |tier| @prices.has_key?(tier) }
+    def plans : Array(Plan)
+      Plan::BASE.values.select { |plan| @prices.has_key?(plan.key) }
     end
 
-    def price_for(tier : String) : String
-      @prices[tier.downcase]? || raise Failure.new(422, "tier_not_self_serve")
+    def price_for(plan : Plan) : String
+      @prices[plan.key]? || raise Failure.new(422, "tier_not_self_serve")
     end
 
-    def tier_for_price(price_id : String) : String?
-      @prices.each do |tier, pid|
-        return tier if pid == price_id
+    def plan_for_price(price_id : String) : Plan?
+      @prices.each do |key, pid|
+        return Plan.parse(key) if pid == price_id
       end
       nil
     end
 
+    def tier_for_price(price_id : String) : String?
+      plan_for_price(price_id).try(&.tier.wire)
+    end
+
+    # A price that licenses a subscription on its own: a base plan's. An add-on price never does.
     def valid_price?(price_id : String) : Bool
-      @prices.values.includes?(price_id)
+      plan_for_price(price_id).try { |plan| !plan.add_on? } || false
     end
 
     def customer(organization_id : UUID) : String
@@ -102,8 +106,8 @@ module JoobQUI::Licensing
       stripe_id(result["id"].as_s, "cus_")
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
-      price = price_for(tier)
+    def checkout(customer_id : String, organization_id : UUID, key : String, plan : Plan) : String
+      price = price_for(plan)
       params = URI::Params{
         "customer"                                          => stripe_id(customer_id, "cus_"),
         "mode"                                              => "subscription",
@@ -119,9 +123,10 @@ module JoobQUI::Licensing
         "success_url"                                       => "#{@origin}/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
         "cancel_url"                                        => "#{@origin}/ui/licensing",
         "subscription_data[metadata][joobqui_organization]" => organization_id.to_s,
-        "subscription_data[metadata][joobqui_tier]"         => tier.downcase,
+        "subscription_data[metadata][joobqui_tier]"         => plan.tier.wire,
+        "subscription_data[metadata][joobqui_plan]"         => plan.key,
       }
-      result = @http.call("POST", "/v1/checkout/sessions", params, "joobqui-checkout:#{organization_id}:#{key}:#{tier.downcase}:#{price}")
+      result = @http.call("POST", "/v1/checkout/sessions", params, "joobqui-checkout:#{organization_id}:#{key}:#{plan.key}:#{price}")
       hosted_url(result["url"].as_s, "checkout.stripe.com")
     end
 

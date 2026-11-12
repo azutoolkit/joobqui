@@ -89,7 +89,7 @@ module JoobQUI::ControlPlane
         )
       when "checkout"
         raise ApiFailure.new(503, "billing_not_configured") unless billing
-        tier = body["tier"]?.try(&.as_s?) || "starter"
+        tier = body["tier"]?.try(&.as_s?) || "pro"
         JsonResponse.new(Views::LicensingUrl.new(url: billing.checkout(actor, header["Idempotency-Key"]?.to_s, tier: tier)))
       when "portal"
         raise ApiFailure.new(503, "billing_not_configured") unless billing

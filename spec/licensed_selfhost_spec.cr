@@ -327,7 +327,7 @@ module LicensedSelfhostSpec
       customer_id
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, plan : JoobQUI::Licensing::Plan) : String
       "https://checkout.stripe.com/test"
     end
 
