@@ -45,8 +45,8 @@ module JoobQUI::ControlPlane
           actor.organization_id,
           as: {String, Int32, Int32, Bool, Bool, Time?, Int32?, Int32?}
         ) : nil
-        tier = billing_row ? billing_row[0] : "starter"
-        max_users = billing_row ? billing_row[1] : 5
+        tier = billing_row ? billing_row[0] : "pro"
+        max_users = billing_row ? billing_row[1] : 0
         max_deployments = billing_row ? billing_row[2] : 1
         sso_allowed = billing_row ? billing_row[3] : false
         manual_override = billing_row ? billing_row[4] : false

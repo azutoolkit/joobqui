@@ -427,10 +427,28 @@ Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `J
 `JOOBQUI_STRIPE_PRO_YEARLY_PRICE`, `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` and, for add-ons,
 `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE` and `..._YEARLY_PRICE`. Billing stays off while the secret key and
 prices are empty; `serve` refuses a price used twice, an add-on price without the Pro price of its interval, and an
-environment that sets only the retired Starter and Team variables. Test a monthly and a yearly Pro purchase with card 4242 4242 4242 4242 (licence
+environment that sets no Pro or Enterprise price. Test a monthly and a yearly Pro purchase with card 4242 4242 4242 4242 (licence
 issued), a failed renewal with card ...0341 on a test clock (active for 7 days, then not), a cancellation (access to the
 period end) and a refund and a dispute (card ...0259: access ends at once). When it works, set
 `JOOBQUI_SIGNUP_POLICY=open` (in `render.yaml`).
+
+**Retiring Starter and Team.** Migration `20261112000002_retire_starter_and_team` runs at the control plane's start and
+moves every Starter organization to Pro (one deployment, unlimited seats, no single sign-on) and every Team
+organization to Pro with two more extra deployments (so it keeps three deployments, loses single sign-on, and keeps its
+soft limit of five instances). A manual licence only changes its tier name. Before deploying it:
+- Size the exposure: `SELECT tier, count(*) FROM billing_accounts WHERE subscription_id IS NOT NULL AND NOT
+  manual_override AND tier IN ('starter','team') GROUP BY 1`.
+- Keep `JOOBQUI_STRIPE_STARTER_PRICE` and `JOOBQUI_STRIPE_TEAM_PRICE` set: a subscription still on one of those prices
+  stays licensed, as Pro, until you move it to a Pro price in Stripe (without them it stops being recognised at the next
+  webhook or reconcile and the organization loses its licence). Remove the variables once none is left.
+- A Team customer's entitlement already issued keeps its single-sign-on flag until it expires (at most the paid
+  period); the next check-in issues the Pro one.
+- A migrated Team organization keeps its three deployments as Pro plus two extras it does not pay for: that is the
+  grandfathering. End it with `platform:extra-deployments ORG 0` once the customer has an add-on subscription item or has
+  moved on.
+- Stop every old instance before the migration runs. Old code writes `tier='team'` or `'starter'` back on any Stripe
+  event; if that happened, run the same migration again (it is idempotent) after the deploy completes.
+- The migration cannot be undone by `down`: the rows stay Pro.
 
 **Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:
 1. Set the matching `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_*_PRICE` variable first: an add-on whose price is not
@@ -502,7 +520,7 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
 - **Copy signals.** Each check-in counts the deployment's distinct installations of the last hour (the instance id is a
   random id saved once in the bootstrap file, so restarts and replicas sharing the volume are one installation;
   `--worker` processes do not check in) and its source networks (IPv4 /24, IPv6 /48). Above the licence's soft instance
-  limit (pro 2, starter 2, team 5, enterprise unlimited; `platform:instance-limit ORG N|default` or
+  limit (pro 2, enterprise unlimited; `platform:instance-limit ORG N|default` or
   `PATCH /v1/platform/organizations/:id/instance-limit`) on two check-ins in a row, the deployment is flagged on the
   organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. More
   than one network is shown as a weak signal and never mailed (one installation can use IPv4 and IPv6). The

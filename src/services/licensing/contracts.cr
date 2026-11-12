@@ -15,8 +15,6 @@ module JoobQUI::Licensing
   end
 
   enum Tier
-    Starter
-    Team
     Enterprise
     Pro
 
@@ -43,8 +41,6 @@ module JoobQUI::Licensing
     def self.from_wire?(text : String?) : Tier?
       return nil if text.nil?
       case text.strip.downcase
-      when "starter"    then Starter
-      when "team"       then Team
       when "pro"        then Pro
       when "enterprise" then Enterprise
       else                   nil
@@ -65,8 +61,6 @@ module JoobQUI::Licensing
 
     def default_max_users : Int32
       case self
-      in Starter    then 5
-      in Team       then 25
       in Pro        then 0 # 0 denotes unlimited seats
       in Enterprise then 0 # 0 denotes unlimited seats
       end
@@ -74,8 +68,6 @@ module JoobQUI::Licensing
 
     def default_max_deployments : Int32
       case self
-      in Starter    then 1
-      in Team       then 3
       in Pro        then 1
       in Enterprise then 10
       end
@@ -86,8 +78,6 @@ module JoobQUI::Licensing
     # and notifies; it refuses nothing unless the platform turns enforcement on (`JOOBQUI_INSTANCE_LIMIT_ENFORCE`).
     def default_max_instances : Int32
       case self
-      in Starter    then 2
-      in Team       then 5
       in Pro        then 2
       in Enterprise then 0
       end
@@ -95,8 +85,6 @@ module JoobQUI::Licensing
 
     def default_sso_allowed : Bool
       case self
-      in Starter    then false
-      in Team       then true
       in Pro        then false
       in Enterprise then true
       end
@@ -131,7 +119,7 @@ module JoobQUI::Licensing
   # of the unpaid period, from which the grace period is counted.
   # `renewal_since` is the start of a period whose invoice Stripe has made but not charged yet (it charges about an hour
   # after the period starts): the subscription is still `active`, nothing failed, nothing is paid for the new period.
-  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter", arrears_since : Time? = nil, renewal_since : Time? = nil
+  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "pro", arrears_since : Time? = nil, renewal_since : Time? = nil
 
   record Deployment,
     id : UUID,
@@ -198,7 +186,7 @@ module JoobQUI::Licensing
     end
 
     def tier_enum : Tier
-      Tier.from_wire?(@tier) || Tier::Starter
+      Tier.from_wire?(@tier) || Tier::Pro
     end
   end
 
@@ -234,8 +222,8 @@ module JoobQUI::Licensing
     )
     end
 
-    def self.ineligible(status : String = "unlicensed", tier : String = "starter") : Entitlement
-      t = Tier.from_wire?(tier) || Tier::Starter
+    def self.ineligible(status : String = "unlicensed", tier : String = "pro") : Entitlement
+      t = Tier.from_wire?(tier) || Tier::Pro
       new(
         eligible: false,
         status: status,
@@ -267,7 +255,7 @@ module JoobQUI::Licensing
     end
 
     def tier_enum : Tier
-      Tier.from_wire?(@tier) || Tier::Starter
+      Tier.from_wire?(@tier) || Tier::Pro
     end
 
     def sso_allowed? : Bool

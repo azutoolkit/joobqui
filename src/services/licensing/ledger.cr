@@ -218,8 +218,8 @@ module JoobQUI::Licensing
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
       normalized = Licensing.origin(origin)
       secret, id = Random::Secure.hex(32), UUID.random
-      tier = "starter"
-      max_users = 5
+      tier = "pro"
+      max_users = 0
       allowed_deployments = @max_deployments
       sso_allowed = false
       paid_until = Time.utc + 30.days
@@ -312,8 +312,8 @@ module JoobQUI::Licensing
       new_secret = Random::Secure.hex(32)
       origin = ""
       name = ""
-      tier = "starter"
-      max_users = 5
+      tier = "pro"
+      max_users = 0
       max_deployments = @max_deployments
       sso_allowed = false
       paid_until = Time.utc + 30.days
@@ -657,9 +657,9 @@ module JoobQUI::Licensing
     def platform_organizations : Array(Records::PlatformOrganization)
       sql = <<-SQL
         SELECT o.id, o.name, o.slug,
-               COALESCE(b.tier, 'starter'),
+               COALESCE(b.tier, 'pro'),
                COALESCE(b.state, 'unlicensed'),
-               COALESCE(b.max_users, 5),
+               COALESCE(b.max_users, 0),
                COALESCE(b.max_deployments, 1),
                COALESCE(b.sso_allowed, false),
                COALESCE(b.manual_override, false),
@@ -930,7 +930,7 @@ module JoobQUI::Licensing
         SELECT DISTINCT ON (r.deployment_id, r.instance_id)
                r.id, r.organization_id, o.name, r.deployment_id, COALESCE(d.name, ''),
                r.instance_id, r.worker_count, r.features, r.source_ip, r.pro_active, r.reported_at,
-               COALESCE(d.max_deployments_hint, 0), COALESCE(d.tier, 'starter'), d.max_instances
+               COALESCE(d.max_deployments_hint, 0), COALESCE(d.tier, 'pro'), d.max_instances
         FROM pro_usage_reports r
         JOIN organizations o ON o.id = r.organization_id
         LEFT JOIN (

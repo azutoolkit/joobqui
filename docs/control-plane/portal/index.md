@@ -30,7 +30,7 @@ erDiagram
   ORGANIZATION ||--o{ LICENSED_DEPLOYMENT : "registers"
   LICENSED_DEPLOYMENT ||--o{ HEARTBEAT : "checks in every 15 min"
   BILLING_ACCOUNT {
-    text tier "pro or enterprise (starter and team are retired)"
+    text tier "pro or enterprise"
     int max_users "seats"
     int max_deployments "deployment slots"
     bool sso_allowed "single sign-on"

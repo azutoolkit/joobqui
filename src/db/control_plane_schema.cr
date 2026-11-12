@@ -154,8 +154,8 @@ module JoobQUI::ControlPlane::Records
       timestamp :verified_at, null: true, sql_type: :timestamptz
       boolean :financial_hold, default: false
       foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
-      text :tier, default: "starter", sql_type: :text
-      integer :max_users, default: 5
+      text :tier, default: "pro", sql_type: :text
+      integer :max_users, default: 0
       integer :max_deployments, default: 1
       boolean :sso_allowed, default: false
       boolean :manual_override, default: false

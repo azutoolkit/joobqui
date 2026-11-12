@@ -4,8 +4,10 @@ module JoobQUI::Licensing
   struct BillingConfiguration
     SECRET_KEYS = %w[JOOBQUI_STRIPE_SECRET_KEY JOOBQUI_STRIPE_SECRET_KEY_FILE JOOBQUI_STRIPE_WEBHOOK_SECRET JOOBQUI_STRIPE_WEBHOOK_SECRET_FILE]
     PRICE_KEYS  = Plan::KEYS.map { |key| "JOOBQUI_STRIPE_#{key.upcase}_PRICE" }
-    # Names this version no longer reads (Starter and Team are retired); an environment still setting only them is told.
-    RETIRED = %w[JOOBQUI_STRIPE_SELF_HOSTED_PRICE JOOBQUI_STRIPE_STARTER_PRICE JOOBQUI_STRIPE_TEAM_PRICE JOOBQUI_STRIPE_ENTERPRISE_PRICE]
+    # Names this version no longer reads. Starter and Team prices are still read, as `legacy_starter` and `legacy_team`
+    # plans: they keep a live subscription licensed (as Pro) until it is moved, and are never sold.
+    LEGACY_VARIABLES = {"legacy_starter" => "JOOBQUI_STRIPE_STARTER_PRICE", "legacy_team" => "JOOBQUI_STRIPE_TEAM_PRICE"}
+    RETIRED          = %w[JOOBQUI_STRIPE_SELF_HOSTED_PRICE JOOBQUI_STRIPE_ENTERPRISE_PRICE]
 
     getter secret : String
     getter webhook_secret : String
@@ -51,9 +53,9 @@ module JoobQUI::Licensing
       # The issuer is baked into every licence key; the portal's links and Stripe's return URLs use the origin.
       raise ArgumentError.new("JOOBQUI_AUTH_ISSUER must equal JOOBQUI_PUBLIC_ORIGIN") unless normalized_issuer == origin
       prices = {} of String => String
-      Plan::KEYS.each { |key| env[price_variable(key)]?.presence.try { |price| prices[key] = price } }
-      if prices.keys.all? { |key| Plan.parse(key).add_on? }
-        retired = RETIRED.any? { |name| env[name]?.presence } ? " (the Starter and Team price variables are retired)" : ""
+      (Plan::KEYS + Plan::LEGACY.keys).each { |key| env[price_variable(key)]?.presence.try { |price| prices[key] = price } }
+      if Plan::BASE.keys.none? { |key| prices.has_key?(key) }
+        retired = RETIRED.any? { |name| env[name]?.presence } ? " (JOOBQUI_STRIPE_SELF_HOSTED_PRICE and JOOBQUI_STRIPE_ENTERPRISE_PRICE are no longer read)" : ""
         raise ArgumentError.new("Set at least one of #{Plan::BASE.keys.map { |key| price_variable(key) }.join(", ")}#{retired}")
       end
       prices.each do |key, price|
@@ -78,7 +80,7 @@ module JoobQUI::Licensing
     end
 
     def self.price_variable(key : String) : String
-      "JOOBQUI_STRIPE_#{key.upcase}_PRICE"
+      LEGACY_VARIABLES[key]? || "JOOBQUI_STRIPE_#{key.upcase}_PRICE"
     end
 
     def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days)

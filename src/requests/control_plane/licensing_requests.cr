@@ -145,17 +145,17 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter tier : String = "starter"
+    getter tier : String = "pro"
     getter state : String = "active"
-    getter max_users : Int32 = 5
+    getter max_users : Int32 = 0
     getter max_deployments : Int32 = 1
     getter sso_allowed : Bool = false
     getter paid_until : Time? = nil
 
     def initialize(
-      @tier : String = "starter",
+      @tier : String = "pro",
       @state : String = "active",
-      @max_users : Int32 = 5,
+      @max_users : Int32 = 0,
       @max_deployments : Int32 = 1,
       @sso_allowed : Bool = false,
       @paid_until : Time? = nil,

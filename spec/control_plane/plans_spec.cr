@@ -21,10 +21,8 @@ end
 alias LicensingTier = JoobQUI::Licensing::Tier
 
 describe "Tier limits" do
-  it "keeps every tier's limits as sold: {users, deployments, instances, sso}" do
+  it "gives every tier the limits that are sold: {users, deployments, instances, sso}" do
     {
-      LicensingTier::Starter    => {5, 1, 2, false},
-      LicensingTier::Team       => {25, 3, 5, true},
       LicensingTier::Enterprise => {0, 10, 0, true},
       LicensingTier::Pro        => {0, 1, 2, false},
     }.each do |tier, limits|
@@ -72,7 +70,6 @@ describe "The plan catalog" do
 
   it "refuses a tier and interval pair that is not sold" do
     expect_raises(JoobQUI::Licensing::Failure, "invalid_license_plan") { LicensingPlan.for(LicensingTier::Enterprise, JoobQUI::Licensing::Interval::Monthly) }
-    expect_raises(JoobQUI::Licensing::Failure, "invalid_license_plan") { LicensingPlan.for(LicensingTier::Starter, JoobQUI::Licensing::Interval::Monthly) }
   end
 
   it "finds the extra-deployment add-on that rides on a base plan" do

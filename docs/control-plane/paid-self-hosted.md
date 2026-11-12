@@ -250,7 +250,7 @@ volume are one installation) and the source address in `pro_usage_reports`, and 
 `instances_exceed_servers`, `instance_limit_exceeded` and `multiple_networks`
 from the instances that checked in within the last hour (an instance that
 restarted is not counted again). Each check-in also evaluates its own deployment:
-above the licence's soft instance limit (pro 2, starter 2, team 5, enterprise unlimited;
+above the licence's soft instance limit (pro 2, enterprise unlimited;
 `billing_accounts.max_instances`, `platform:instance-limit ORG N|default`) on two
 check-ins in a row it is flagged on the organization's licensing page and the org
 and platform admins are mailed, at most once a day per deployment; more than one

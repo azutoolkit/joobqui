@@ -72,7 +72,7 @@ module JoobQUI::Licensing
         Plan.parse(key)
         raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
       end
-      raise Failure.new(503, "stripe_price_required") unless prices.keys.any? { |key| !Plan.parse(key).add_on? }
+      raise Failure.new(503, "stripe_price_required") unless Plan::BASE.keys.any? { |key| prices.has_key?(key) }
       raise Failure.new(503, "stripe_prices_not_distinct") unless prices.values.uniq.size == prices.size
       @prices = prices
     end
@@ -145,9 +145,9 @@ module JoobQUI::Licensing
       eligible = false
       in_arrears = false
       renewing = false
-      # Least privilege for evidence that licenses nothing (the ledger still stores its tier and limits); a licensed
-      # item sets the tier below.
-      tier = "starter"
+      # Pro, the plan with the fewest deployments, for evidence that licenses nothing (the ledger still stores its tier
+      # and limits); a licensed item sets the tier below.
+      tier = "pro"
       licensed = licensed_item(value["items"]?)
 
       if invoice = value["latest_invoice"]?.try(&.as_h?)

@@ -67,7 +67,7 @@ module PaidLicenseSpec
 
     def subscription(id : String) : L::Subscription
       @reads += 1
-      L::Subscription.new(customer_id, id, eligible ? "active" : "past_due", Time.utc + 30.days, eligible, "starter", eligible ? nil : arrears_since)
+      L::Subscription.new(customer_id, id, eligible ? "active" : "past_due", Time.utc + 30.days, eligible, "pro", eligible ? nil : arrears_since)
     end
 
     def customer_for_charge(id : String) : String
@@ -124,9 +124,9 @@ describe "Smart Token specification and offline verification" do
       org: UUID.random.to_s,
       cid: deployment_id.to_s,
       origin: "https://queues.example",
-      tier: "team",
-      max_users: 25,
-      max_deployments: 5,
+      tier: "enterprise",
+      max_users: 0,
+      max_deployments: 10,
       sso_allowed: true,
       iat: Time.utc.to_unix,
       exp: (Time.utc + 30.days).to_unix
@@ -140,9 +140,9 @@ describe "Smart Token specification and offline verification" do
     token = JoobQUI::Licensing::SmartToken.parse(smart_token, public_pem)
     token.expired?.should be_false
     token.claims.deployment_id.should eq(deployment_id)
-    token.claims.tier_enum.should eq(JoobQUI::Licensing::Tier::Team)
-    token.claims.max_users.should eq(25)
-    token.claims.max_deployments.should eq(5)
+    token.claims.tier_enum.should eq(JoobQUI::Licensing::Tier::Enterprise)
+    token.claims.max_users.should eq(0)
+    token.claims.max_deployments.should eq(10)
     token.claims.sso_allowed.should be_true
 
     # Secret verification check
@@ -188,7 +188,7 @@ describe "Smart Token specification and offline verification" do
       org: UUID.random.to_s,
       cid: deployment_id.to_s,
       origin: "https://queues.example",
-      tier: "starter",
+      tier: "pro",
       max_users: 5,
       max_deployments: 1,
       sso_allowed: false,
@@ -207,14 +207,14 @@ end
 describe "Multi-tier Stripe pricing and checkout" do
   it "accepts the console's checkout body (the chosen tier) instead of refusing it as an unknown field" do
     # The console posts {"tier": "..."}; a field-less strict contract made Azu answer 422 bad_request.
-    PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"team"})).tier.should eq("team")
+    PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"pro"})).tier.should eq("pro")
     PL::CP::LicensingCheckoutRequest.from_json("{}").tier.should be_nil
     PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"pro","billing":"yearly"})).billing.should eq("yearly")
     PL::CP::LicensingCheckoutRequest.from_json("{}").billing.should be_nil
     expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"billing":5})) }
     expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"billing":["yearly"]})) }
-    expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"team","extra":1})) }
-    expect_raises(JSON::SerializableError) { PL::CP::LicensingRequest.from_json(%({"tier":"team"})) }
+    expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"pro","extra":1})) }
+    expect_raises(JSON::SerializableError) { PL::CP::LicensingRequest.from_json(%({"tier":"pro"})) }
   end
 
   it "maps each plan to its own price and sells only the base plans that have one" do
@@ -298,6 +298,13 @@ describe "Control-plane billing configuration" do
     PL::L::BillingConfiguration.from_env(all, issuer).prices.keys.should eq(PL::L::Plan::KEYS.sort_by { |k| %w[pro_monthly pro_yearly enterprise_yearly pro_extra_deployment_monthly pro_extra_deployment_yearly].index(k).not_nil! })
     expect_raises(ArgumentError, /ENTERPRISE_YEARLY_PRICE must differ from JOOBQUI_STRIPE_PRO_MONTHLY_PRICE/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE" => "price_promonthly1"}), issuer) }
     expect_raises(ArgumentError, /PRO_YEARLY_PRICE must be a Stripe price id/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_PRO_YEARLY_PRICE" => "not-a-price"}), issuer) }
+  end
+
+  it "reads the old Starter and Team prices as legacy plans that never replace a current price" do
+    config = PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_oldstarter1", "JOOBQUI_STRIPE_TEAM_PRICE" => "price_oldteam1"}), issuer)
+    config.prices["legacy_starter"].should eq("price_oldstarter1")
+    config.prices["legacy_team"].should eq("price_oldteam1")
+    expect_raises(ArgumentError, /STARTER_PRICE must differ from JOOBQUI_STRIPE_PRO_MONTHLY_PRICE/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_promonthly1"}), issuer) }
   end
 
   it "needs a base price and refuses an add-on whose billing interval has no base price" do
@@ -439,11 +446,23 @@ describe "Stripe paid evidence and webhook authenticity" do
       evidence.call(yearly).eligible.should be_true
     end
 
-    it "licenses Enterprise yearly as tier enterprise, and reports the least-privileged tier for what licenses nothing" do
+    it "licenses Enterprise yearly as tier enterprise, and reports Pro for what licenses nothing" do
       enterprise = evidence.call(with_items.call(PL.subscription, [item.call("price_entyearly1", 1)]))
       {enterprise.eligible, enterprise.tier}.should eq({true, "enterprise"})
       nothing = evidence.call(with_items.call(PL.subscription, [item.call("price_unknown1", 1)]))
-      {nothing.eligible, nothing.tier}.should eq({false, "starter"})
+      {nothing.eligible, nothing.tier}.should eq({false, "pro"})
+    end
+
+    it "keeps a subscription on a retired Starter or Team price licensed as Pro, without selling those prices" do
+      legacy = PL::L::StripeGateway.new(PL::HTTP.new(PL.subscription), prices.merge({"legacy_starter" => "price_oldstarter1", "legacy_team" => "price_oldteam1"}), "https://console.example", false)
+      legacy.plans.map(&.key).should eq(%w[pro_monthly pro_yearly enterprise_yearly])
+      legacy.valid_price?("price_oldteam1").should be_true
+      legacy.tier_for_price("price_oldstarter1").should eq("pro")
+      %w[price_oldstarter1 price_oldteam1].each do |price|
+        paid = PL::L::StripeGateway.new(PL::HTTP.new(with_items.call(PL.subscription, [item.call(price, 1), item.call("price_extramonthly1", 2)])), prices.merge({"legacy_starter" => "price_oldstarter1", "legacy_team" => "price_oldteam1"}), "https://console.example", false).subscription("sub_paid")
+        {paid.eligible, paid.tier}.should eq({true, "pro"})
+      end
+      expect_raises(PL::L::Failure, "stripe_price_required") { PL::L::StripeGateway.new(PL::HTTP.new(PL.subscription), {"legacy_team" => "price_oldteam1"}, "https://console.example", false) }
     end
 
     it "licenses nothing when the items are not exactly one base plan at quantity 1 plus known add-ons of its interval" do
@@ -627,8 +646,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       hb = ledger.heartbeat(target.id, new_secret, target.origin, 8, "2.1.0")
       hb.status.should eq("active")
       hb.license_key.not_nil!.should start_with("jq_lic_")
-      hb.tier.should eq("starter")
-      hb.max_users.should eq(5)
+      hb.tier.should eq("pro")
+      hb.max_users.should eq(0)
 
       # Check database telemetry
       dep = ledger.deployment(actor, target.id)
@@ -782,14 +801,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       # CLI platform:grant-license execution
       cli_out = IO::Memory.new
-      cli_status = PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "team", "180"], stdout: cli_out)
+      cli_status = PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "enterprise", "180"], stdout: cli_out)
       cli_status.should eq(0)
       cli_row = db.query_one(
         "SELECT tier, max_users, max_deployments, sso_allowed, manual_override FROM billing_accounts WHERE organization_id=$1",
         org.id,
         as: {String, Int32, Int32, Bool, Bool}
       )
-      cli_row.should eq({"team", 25, 3, true, true})
+      cli_row.should eq({"enterprise", 0, 10, true, true})
+      # The retired tiers are refused.
+      PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "team", "180"], stdout: IO::Memory.new, err: IO::Memory.new).should eq(1)
     end
 
     it "refuses customer self-service sign-up unless JOOBQUI_SIGNUP_POLICY is open" do
@@ -901,8 +922,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
     it "upserts a platform override, clears it, and attaches a real Stripe customer in place of the placeholder" do
       fresh = state.organizations.create("override-#{UUID.random}", "Never billed")
-      ledger.platform_override_license(fresh.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "team", state: "active", max_users: 25, max_deployments: 3, sso_allowed: true, paid_until: Time.utc + 30.days))
-      db.query_one("SELECT tier, manual_override, customer_id FROM billing_accounts WHERE organization_id=$1", fresh.id, as: {String, Bool, String}).should eq({"team", true, "manual:#{fresh.id}"})
+      ledger.platform_override_license(fresh.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "enterprise", state: "active", max_users: 0, max_deployments: 3, sso_allowed: true, paid_until: Time.utc + 30.days))
+      db.query_one("SELECT tier, manual_override, customer_id FROM billing_accounts WHERE organization_id=$1", fresh.id, as: {String, Bool, String}).should eq({"enterprise", true, "manual:#{fresh.id}"})
       ledger.customer(fresh.id).should be_nil
       ledger.eligible?(fresh.id).should be_true
 
@@ -935,7 +956,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       buyer = actor.copy_with(organization_id: tiered.id)
       expect_raises(PL::L::Failure, "tier_not_self_serve") { sales.checkout(buyer, "key-enterprise", "enterprise", "yearly") }
       expect_raises(PL::L::Failure, "invalid_license_plan") { sales.checkout(buyer, "key-enterprise-m", "enterprise", "monthly") }
-      expect_raises(PL::L::Failure, "invalid_license_plan") { sales.checkout(buyer, "key-team", "team", "monthly") }
+      expect_raises(PL::L::Failure, "invalid_license_tier") { sales.checkout(buyer, "key-team", "team", "monthly") }
       expect_raises(PL::L::Failure, "invalid_license_tier") { sales.checkout(buyer, "key-bogus", "bogus", "monthly") }
       expect_raises(PL::L::Failure, "invalid_billing_interval") { sales.checkout(buyer, "key-weekly", "pro", "weekly") }
       sales.plans.should eq(%w[pro_monthly pro_yearly])
@@ -966,9 +987,9 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=-1 WHERE organization_id=$1", grown.id) }
       expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=101 WHERE organization_id=$1", grown.id) }
 
-      # The extra rides on whatever tier the subscription is on (Team's 3 + 2), and a manual licence keeps its own number.
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "team"))
-      limit.call.should eq(5)
+      # The extra rides on whatever tier the subscription is on (Enterprise's 10 + 2), and a manual licence keeps its own number.
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "enterprise"))
+      limit.call.should eq(12)
       db.exec("UPDATE billing_accounts SET manual_override=true, max_deployments=40 WHERE organization_id=$1", grown.id)
       ledger.update(evidence)
       limit.call.should eq(40)
@@ -998,12 +1019,12 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::L::Failure, "organization_not_found") { ledger.platform_set_extra_deployments(UUID.random, 1) }
       unbilled = state.organizations.create("unbilled-#{UUID.random}", "Unbilled")
       expect_raises(PL::L::Failure, "billing_account_not_found") { ledger.platform_set_extra_deployments(unbilled.id, 1) }
-      team = state.organizations.create("team-#{UUID.random}", "Team")
+      team = state.organizations.create("enterprise-#{UUID.random}", "Enterprise")
       team_customer = "cus_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(team.id, team_customer)
-      ledger.update(PL::L::Subscription.new(team_customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "team"))
+      ledger.update(PL::L::Subscription.new(team_customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "enterprise"))
       expect_raises(PL::L::Failure, "extra_deployments_pro_only") { ledger.platform_set_extra_deployments(team.id, 1) }
-      ledger.platform_set_extra_deployments(team.id, 0)[:max_deployments].should eq(3)
+      ledger.platform_set_extra_deployments(team.id, 0)[:max_deployments].should eq(10)
       manual = state.organizations.create("manual-#{UUID.random}", "Manual")
       ledger.platform_override_license(manual.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "pro", state: "active", max_users: 0, max_deployments: 7, sso_allowed: false, paid_until: Time.utc + 30.days))
       expect_raises(PL::L::Failure, "manual_override_active") { ledger.platform_set_extra_deployments(manual.id, 1) }
@@ -1025,35 +1046,63 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       refused.to_s.should contain("invalid_extra_deployments")
     end
 
+    it "moves Starter and Team organizations to Pro: Team keeps its three deployments as extras, manual licences keep their numbers" do
+      org_with = ->(tier : String, max_users : Int32, max_deployments : Int32, sso : Bool, manual : Bool, extra : Int32) do
+        created = state.organizations.create("legacy-#{UUID.random}", "Legacy")
+        db.exec("INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, extra_deployments, sso_allowed, manual_override) VALUES ($1, $2, 'active', $3, $4, $5, $6, $7, $8)",
+          created.id, "cus_#{UUID.random.to_s.delete('-')}", tier, max_users, max_deployments, extra, sso, manual)
+        created.id
+      end
+      row = ->(id : UUID) { db.query_one("SELECT tier, max_users, max_deployments, extra_deployments, sso_allowed, max_instances FROM billing_accounts WHERE organization_id=$1", id, as: {String, Int32, Int32, Int32, Bool, Int32?}) }
+      starter = org_with.call("starter", 5, 1, false, false, 0)
+      team = org_with.call("team", 25, 3, true, false, 0)
+      spaced = org_with.call(" Team ", 25, 3, true, false, 0)
+      team_with_extras = org_with.call("team", 25, 7, true, false, 4)
+      manual_team = org_with.call("team", 25, 9, true, true, 0)
+      manual_mixed = org_with.call("Starter", 5, 2, false, true, 0)
+      enterprise = org_with.call("enterprise", 0, 10, true, false, 0)
+
+      2.times { PL::CP::Migrations::RetireStarterAndTeam::STATEMENTS.each { |statement| db.exec(statement) } } # twice: it is idempotent
+
+      row.call(starter).should eq({"pro", 0, 1, 0, false, nil})
+      row.call(team).should eq({"pro", 0, 3, 2, false, 5})
+      row.call(spaced).should eq({"pro", 0, 3, 2, false, 5})
+      row.call(team_with_extras).should eq({"pro", 0, 7, 6, false, 5})
+      row.call(manual_team).should eq({"pro", 25, 9, 0, true, 5})
+      row.call(manual_mixed).should eq({"pro", 5, 2, 0, false, nil})
+      row.call(enterprise).should eq({"enterprise", 0, 10, 0, true, nil})
+      db.query_one("SELECT column_default FROM information_schema.columns WHERE table_name='billing_accounts' AND column_name='tier'", as: String).should contain("pro")
+    end
+
     it "keeps a renewing subscription licensed between the period's end and Stripe's charge" do
       renewing = state.organizations.create("renew-#{UUID.random}", "Renew")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
       sub = "sub_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(renewing.id, customer)
       period_end = Time.utc + 10.minutes
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", period_end, true, "team"))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", period_end, true, "enterprise"))
       # A paid period runs the margin longer, so the period's last second locks nobody out.
       stored = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", renewing.id, as: Time)
       (stored - (period_end + PL::L::Ledger::RENEWAL_MARGIN)).abs.should be < 1.second
 
       # The period rolled over an hour ago: the invoice is a draft, nothing is paid, nothing failed.
       rolled = Time.utc - 1.hour
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "team", nil, rolled))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "enterprise", nil, rolled))
       db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("active")
       margin_end = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", renewing.id, as: Time)
       (margin_end - (rolled + PL::L::Ledger::RENEWAL_MARGIN)).abs.should be < 1.second
       # A second event in the same wait does not extend it, and a failed charge afterwards still gets the grace.
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "team", nil, rolled))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "enterprise", nil, rolled))
       (db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", renewing.id, as: Time) - margin_end).abs.should be < 1.second
-      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", rolled + 30.days, false, "team", rolled))
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", rolled + 30.days, false, "enterprise", rolled))
       db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("active")
 
       # Still unpaid once the margin is over: the licence ends.
       old = Time.utc - 2.days
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", old + 30.days, false, "team", nil, old))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", old + 30.days, false, "enterprise", nil, old))
       db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("unverified")
       # A subscription that was not active gets no margin from a draft invoice.
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "team", nil, rolled))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", rolled + 30.days, false, "enterprise", nil, rolled))
       db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", renewing.id, as: String).should eq("unverified")
     end
 
@@ -1062,28 +1111,28 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       customer = "cus_#{UUID.random.to_s.delete('-')}"
       sub = "sub_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(graced.id, customer)
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "enterprise"))
       ledger.eligible?(graced.id).should be_true
 
       started = Time.utc - 2.days
-      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", started))
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "enterprise", started))
       ledger.eligible?(graced.id).should be_true
       paid_until = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", graced.id, as: Time)
       (paid_until - (started + 7.days)).abs.should be < 1.second
       # A later event in the same arrears does not extend it.
-      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", started))
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "enterprise", started))
       (db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", graced.id, as: Time) - paid_until).abs.should be < 1.second
 
-      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", Time.utc - 8.days))
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "enterprise", Time.utc - 8.days))
       ledger.eligible?(graced.id).should be_false
       # A refund or dispute has no grace (no arrears date), even on an active row.
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, false, "team"))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "enterprise"))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, false, "enterprise"))
       ledger.eligible?(graced.id).should be_false
 
       no_grace = PL::L::Ledger.new(db, grace_days: 0)
-      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
-      no_grace.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", Time.utc - 1.hour))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "enterprise"))
+      no_grace.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "enterprise", Time.utc - 1.hour))
       ledger.eligible?(graced.id).should be_false
     end
 
