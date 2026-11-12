@@ -129,7 +129,7 @@ module JoobQUI::Licensing
       tier_limits = Tier.limits_for(tier)
 
       sql.exec(
-        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7,sso_allowed=$8,in_arrears=$9,verified_at=now() WHERE customer_id=$1",
+        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7 + extra_deployments,sso_allowed=$8,in_arrears=$9,verified_at=now() WHERE customer_id=$1",
         evidence.customer_id,
         evidence.subscription_id,
         state,

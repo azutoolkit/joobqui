@@ -829,6 +829,30 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       shop.last_plan.try(&.key).should eq("enterprise_yearly")
     end
 
+    it "adds the extra deployments an organization was granted to its tier's, and keeps them when the subscription is re-read" do
+      grown = state.organizations.create("grown-#{UUID.random}", "Grown")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      sub = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(grown.id, customer)
+      evidence = PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro")
+      limit = -> { db.query_one("SELECT max_deployments FROM billing_accounts WHERE organization_id=$1", grown.id, as: Int32) }
+
+      ledger.update(evidence)
+      limit.call.should eq(1)
+      db.exec("UPDATE billing_accounts SET extra_deployments=2 WHERE organization_id=$1", grown.id)
+      ledger.update(evidence)
+      limit.call.should eq(3)
+      expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=-1 WHERE organization_id=$1", grown.id) }
+      expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=101 WHERE organization_id=$1", grown.id) }
+
+      # The extra rides on whatever tier the subscription is on (Team's 3 + 2), and a manual licence keeps its own number.
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "team"))
+      limit.call.should eq(5)
+      db.exec("UPDATE billing_accounts SET manual_override=true, max_deployments=40 WHERE organization_id=$1", grown.id)
+      ledger.update(evidence)
+      limit.call.should eq(40)
+    end
+
     it "keeps a renewing subscription licensed between the period's end and Stripe's charge" do
       renewing = state.organizations.create("renew-#{UUID.random}", "Renew")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
