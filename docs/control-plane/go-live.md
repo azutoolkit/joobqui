@@ -187,14 +187,15 @@ status 0. This is the test that would have caught the missing licence key, and n
 
 Stripe Checkout and the customer portal link to these pages, so they are part of taking money.
 
-1. **Terms:** replace the text of `website/src/pages/terms.astro` with your reviewed terms and remove the banner that
-   says "Draft placeholder, pending legal review".
-2. **Privacy:** the same for `website/src/pages/privacy.astro`.
-3. **Sales mailbox:** confirm `sales@joobq.io` receives mail. It is the website's contact link and the portal's
+1. **Legal pages:** the Terms, Privacy Policy and the other policies are Markdown in `website/src/legal/*.md`, with the
+   company facts in `website/src/legal/legal-config.mjs`. Fill every `[PLACEHOLDER: ...]` (`website/LEGAL_REVIEW.md`
+   lists them), have counsel review the text, then set `reviewed: true` in `legalConfig`. Until then the pages show a
+   draft banner, are `noindex` and stay out of the sitemap; `pnpm check:legal` enforces this.
+2. **Sales mailbox:** confirm `sales@joobq.io` receives mail. It is the website's contact link and the portal's
    **Contact sales** link (`website/src/data/site.config.ts`).
-4. **Pricing claims:** `website/src/data/pricing.ts` has two notes to confirm: what support each tier includes, and
+3. **Pricing claims:** `website/src/data/pricing.ts` has two notes to confirm: what support each tier includes, and
    the Enterprise terms. Tell me the answers and I update the copy.
-5. Send me the final text for 1 and 2 if you want me to place it; the content itself is yours and your counsel's.
+The legal text itself is yours and your counsel's to approve.
 
 **Check:** `https://www.joobq.io/terms` and `/privacy` show no draft banner, and a test message to the sales address
 arrives.

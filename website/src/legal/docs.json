@@ -1,5 +1,13 @@
 [
   {
+    "slug": "privacy",
+    "file": "privacy-policy",
+    "title": "Privacy Policy",
+    "short": "Privacy",
+    "description": "What JoobQ collects, why, who processes it and your rights, including GDPR, UK GDPR and CCPA/CPRA.",
+    "footer": true
+  },
+  {
     "slug": "terms",
     "file": "terms-of-service",
     "title": "Terms of Service",

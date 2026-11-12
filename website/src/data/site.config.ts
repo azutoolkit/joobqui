@@ -218,8 +218,6 @@ export const site: SiteConfig = {
       // The public policies listed in src/legal/docs.json (footer: true), in that order.
       links: [
         ...legalDocs.filter((doc) => doc.footer).map((doc) => ({ label: doc.title, href: `/${doc.slug}` })),
-        // TODO(#88 slice 3): drop this once privacy is in docs.json; src/pages/privacy.astro is still the page until then.
-        ...(legalDocs.some((doc) => doc.slug === 'privacy') ? [] : [{ label: 'Privacy Policy', href: '/privacy' }]),
       ],
     },
   ],
