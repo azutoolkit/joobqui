@@ -27,7 +27,7 @@ The Paid Services are for businesses and professional developers. You must be at
 
 ### 1.5 Order of precedence
 
-If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the pricing page in effect when you purchase, and our [Privacy Policy](/privacy) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
+If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Privacy Policy](/privacy) and our [Cookie Policy](/cookies) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy and the Cookie Policy describe how we handle personal data and which items we set in your browser. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
 
 ---
 
@@ -87,7 +87,7 @@ When the grace period ends without a successful check-in, the deployment is trea
 
 ### 2.6 Registration of deployments
 
-You must register each deployment through the Portal ("Sign in with JoobQ"), and may register no more deployments than your tier allows. Do not share deployment credentials between unrelated organizations.
+You must register each deployment through the Portal, by device code or enrollment token (Section 5.1 of the License Agreement), and may register no more deployments than your tier allows. Do not share deployment credentials between unrelated organizations. The label "Sign in with JoobQ" is used for two separate steps: on the server's setup page it starts this registration, and on a registered server's sign-in page it lets people sign in with their Portal account, which is a separate OAuth sign-in; what each sends us is described in Sections 1.2(c) and 1.2(c-bis) of the [Privacy Policy](/privacy).
 
 ---
 
@@ -130,7 +130,7 @@ We do not access your deployment. If you ask for support, you decide what logs o
 
 ### 3.7 Acceptable use
 
-You may not use the Paid Services to violate law or others' rights; to attack, probe or overload systems you do not own or have permission to test; to introduce malware; to bypass licensing or usage limits; or to build a competing licensing or workflow product by copying our proprietary code or images.
+You may not use the Paid Services to violate law or others' rights; to attack, probe or overload systems you do not own or have permission to test; to introduce malware; to bypass licensing or usage limits; or to build a competing licensing or workflow product by copying our proprietary code or images. You must also follow our [Acceptable Use Policy](/acceptable-use), which is incorporated into these Terms and explains what this Section means for our Sites, the Portal and the license server; a breach of it is a breach of these Terms.
 
 ---
 
@@ -266,7 +266,7 @@ Before starting a formal proceeding, each party will first send written notice o
 
 ### 7.3 Binding arbitration and class-action waiver
 
-Subject to Section 7.2, any dispute that is not resolved informally will be settled by **binding individual arbitration** administered under the [PLACEHOLDER: arbitration rules, for example the AAA Commercial Arbitration Rules] with its seat in [PLACEHOLDER: arbitration seat], by one arbitrator, in English. **You and we each waive the right to a jury trial and to bring or take part in any class, collective or representative action.** The arbitrator may not consolidate claims or award relief to anyone but the parties. Either party may bring an individual claim in small-claims court, and may seek injunctive relief in any competent court to protect its intellectual property or confidential information. If this Section 7.3 is held unenforceable as to a claim, that claim will be heard exclusively in the state and federal courts of {{governingState}}, and each party submits to their personal jurisdiction.
+Subject to Section 7.2, any dispute that is not resolved informally will be settled by **binding individual arbitration** administered under the [PLACEHOLDER: arbitration rules, for example the AAA Commercial Arbitration Rules] with its seat in [PLACEHOLDER: arbitration seat], by one arbitrator, in English. **You and we each waive the right to a jury trial and to bring or take part in any class, collective or representative action.** The arbitrator may not consolidate claims or award relief to anyone but the parties. Either party may bring an individual claim in small-claims court, and may seek injunctive relief in any competent court to protect its intellectual property or confidential information. If this Section 7.3 is held unenforceable as to a claim, that claim will be heard exclusively in the state courts located in, and the federal courts for, {{governingState}}, and each party submits to their personal jurisdiction.
 
 ---
 
@@ -275,7 +275,8 @@ Subject to Section 7.2, any dispute that is not resolved informally will be sett
 - **Term.** These Terms apply from when you accept them until terminated.
 - **By you.** You may stop using the Paid Services and cancel at any time (Section 4.4).
 - **By us.** We may suspend or terminate your account or license, with notice where practicable, if you materially breach these Terms and do not cure within ten (10) days of notice (or immediately for non-payment, for breach of Section 5.4 or 3.7, for a security risk, for legal reasons, or if you tamper with licensing), or if we discontinue the Paid Services (in which case we will refund prepaid fees for the unused period).
-- **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive, together with the sections of the License Agreement that its Section 10 lists.
+- **Breach of the Acceptable Use Policy.** A breach of the [Acceptable Use Policy](/acceptable-use) is a breach of Section 3.7, so suspension or termination for it needs no cure period. Short of that, and without a cure period or prior notice, we may also take the narrower steps of Section 5.1 of that Policy, in proportion to the problem: rate-limit or block requests or addresses, refuse a request, or suspend a token or other credential or the license of a deployment. [PLACEHOLDER: counsel to confirm the draft position that no cure period applies to breaches of the Acceptable Use Policy, or to name the breaches that get the ten-day cure period.]
+- **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive, together with the sections of the License Agreement that its Section 10 lists and Sections 5.3, 5.4 and 6 of the Acceptable Use Policy.
 - **Data export.** Because your data is in your infrastructure, you do not need to export it from us. We will provide your invoices and account records on request.
 
 ## 9. Changes to the Terms and Services
@@ -292,7 +293,7 @@ We may update these Terms. If a change is material we will post the new version 
 - **Assignment.** You may not assign these Terms without our prior written consent, except to a successor in a merger or sale of substantially all your business that is not our competitor. We may assign these Terms to an affiliate or successor.
 - **Force majeure.** Neither party is liable for delay or failure caused by events beyond its reasonable control (other than payment obligations).
 - **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}).
-- **Entire agreement; severability; waiver.** These Terms, with the License Agreement and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
+- **Entire agreement; severability; waiver.** These Terms, with the License Agreement, the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Cookie Policy](/cookies) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
 - **Relationship.** The parties are independent contractors.
 - **Reporting security issues.** Please report vulnerabilities in JoobQ to [{{securityEmail}}](mailto:{{securityEmail}}). We ask you to give us reasonable time to fix them before disclosure.
 

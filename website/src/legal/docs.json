@@ -22,5 +22,21 @@
     "short": "License",
     "description": "The license to run JoobQ Pro and the JoobQUI self-hosted console: grant, restrictions, license checks and what happens when a license lapses.",
     "footer": true
+  },
+  {
+    "slug": "cookies",
+    "file": "cookie-policy",
+    "title": "Cookie Policy",
+    "short": "Cookies",
+    "description": "Every cookie and browser-storage item the JoobQ websites and Portal use: names, purposes, who sets them, how long they last and how to control them.",
+    "footer": true
+  },
+  {
+    "slug": "acceptable-use",
+    "file": "acceptable-use-policy",
+    "title": "Acceptable Use Policy",
+    "short": "Acceptable Use",
+    "description": "What you may not do with the JoobQ websites, Portal and Paid Services, how to report abuse and security issues, and how we enforce this policy.",
+    "footer": true
   }
 ]

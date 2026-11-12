@@ -148,7 +148,7 @@ We use the check-ins to compare your use with your license: the number of deploy
 
 ### 5.8 No other remote access
 
-Apart from connecting a deployment (Section 5.1: the device-code requests to `/v1/licensing/device/authorize` and `/v1/licensing/device/token`, or the enrollment request to `/v1/licensing/enroll`), disconnecting it, the check-ins (Section 5.3) and "Sign in with JoobQ" (Section 2.6 of the Terms), the Licensed Software does not contact us. We do not access your deployment, your Redis or PostgreSQL, or your jobs (Section 3.6 of the Terms).
+Apart from connecting a deployment (Section 5.1: the device-code requests to `/v1/licensing/device/authorize` and `/v1/licensing/device/token`, or the enrollment request to `/v1/licensing/enroll`), disconnecting it, the check-ins (Section 5.3) and the sign-in of people with their Portal account ("Sign in with JoobQ", an OAuth authorization-code flow with PKCE: the requests to `/oauth/token`, `/oauth/introspect` and `/oauth/revoke`, a separate step from connecting a deployment even though the setup page uses the same label for it; what it sends is in Section 1.2(c-bis) of the [Privacy Policy](/privacy)), the Licensed Software does not contact us. We do not access your deployment, your Redis or PostgreSQL, or your jobs (Section 3.6 of the Terms).
 
 ---
 
@@ -172,7 +172,7 @@ Support for the Licensed Software is described in Section 10 of the Terms, on th
 
 ### 7.1 We do not receive your job data
 
-The Licensed Software runs in your infrastructure, and **it never sends us your job data**: not your jobs, queues, workflow histories or event logs, job arguments, payloads or results, database or Redis connection strings, encryption keys, session secrets, or API and SDK tokens (Section 2.4 of the Terms and Section 1.1 of the [Privacy Policy](/privacy)). The data it does send is the connection data described in Section 5.1 and the license and usage metadata described in Section 5.3, both set out in Section 1.2(c) of the Privacy Policy, which also explains how we use it and your rights.
+The Licensed Software runs in your infrastructure, and **it never sends us your job data**: not your jobs, queues, workflow histories or event logs, job arguments, payloads or results, database or Redis connection strings, encryption keys, session secrets, or API and SDK tokens (Section 2.4 of the Terms and Section 1.1 of the [Privacy Policy](/privacy)); the only credentials that reach us are ones that we issued: the enrollment token used to connect a deployment, the deployment's client identifier and secret, which the server presents on every check-in and every sign-in request, and the access token of a "Sign in with JoobQ" session, which the server sends us to be validated (Sections 1.1, 1.2(c) and 1.2(c-bis) of the Privacy Policy). The data it does send is the connection data described in Section 5.1 and the license and usage metadata described in Section 5.3, both set out in Section 1.2(c) of the Privacy Policy, which also explains how we use it and your rights.
 
 ### 7.2 Your data and ours
 
@@ -241,7 +241,7 @@ The Licensed Software and its documentation are "commercial computer software" a
 - **Changes.** We may update this Agreement as Section 9 of the Terms describes, on at least 30 days' notice of a material change.
 - **Governing law and disputes.** Section 7 of the Terms applies, including its governing law of **{{governingState}}**, the informal resolution step, and the arbitration and class-action waiver.
 - **Assignment, notices, severability and the rest.** The provisions of Section 10 of the Terms apply to this Agreement.
-- **Entire agreement.** This Agreement, the Terms, the pricing page in effect when you purchase, the [Privacy Policy](/privacy) and any order form are the entire agreement about the Licensed Software. If a provision of this Agreement is unenforceable, the rest remains in effect.
+- **Entire agreement.** This Agreement, the Terms, the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, the [Privacy Policy](/privacy), the [Cookie Policy](/cookies) and any order form are the entire agreement about the Licensed Software. If a provision of this Agreement is unenforceable, the rest remains in effect.
 - **Third-party notices.** See Section 2.2.
 
 ---
