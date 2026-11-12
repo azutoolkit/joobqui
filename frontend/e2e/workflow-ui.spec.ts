@@ -34,6 +34,8 @@ test('detail: header shows ids and duration; four tabs switch and persist in the
   await expect(page).toHaveURL(/tab=payloads/) // the router writes it asynchronously; reloading earlier loses the tab
 
   await page.reload()
+  // the tab list renders only once the workflow has loaded: wait for that before looking at the tab
+  await expect(page.getByTestId('workflow-meta')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Payloads' })).toHaveAttribute('aria-selected', 'true')
 })
 
