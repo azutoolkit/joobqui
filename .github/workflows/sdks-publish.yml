@@ -173,6 +173,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist
+          # This workflow runs as a reusable workflow called from ci.yml, so the attestation's certificate names ci.yml
+          # as the build workflow and PyPI rejects it against the trusted publisher (sdks-publish.yml): 400 on upload.
+          attestations: false
           # Empty when trusted publishing is used: the action then exchanges the job's OIDC token instead.
           password: ${{ vars.PYPI_TRUSTED_PUBLISHING != 'true' && secrets.PYPI_TOKEN || '' }}
 
