@@ -85,8 +85,8 @@ export interface SiteConfig {
 // signed-out visitor frontend/console/app.vue renders the sign-in form at the console root.
 // Its final address is app.joobq.io (render.yaml `domains`), also the Authly issuer in every licence key.
 const controlPlaneUrl = 'https://app.joobq.io/ui/';
-/** Opens the portal's sign-up form with a plan chosen (frontend/console/app.vue reads `signup` and `plan`). */
-export const signUpUrl = (plan: 'starter' | 'team'): string => `${controlPlaneUrl}?signup=1&plan=${plan}`;
+/** Opens the portal's sign-up form with a plan and a billing period chosen (frontend/console/app.vue reads `signup`, `plan` and `billing`). */
+export const signUpUrl = (plan: 'pro', billing: 'monthly' | 'yearly'): string => `${controlPlaneUrl}?signup=1&plan=${plan}&billing=${billing}`;
 
 export const site: SiteConfig = {
   name: 'JoobQ',
