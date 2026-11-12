@@ -38,16 +38,21 @@ module JoobQUI::Licensing
       count
     end
 
-    def checkout(actor : Actor, key : String, tier : String = "pro", interval : String = "monthly") : String
+    def checkout(actor : Actor, key : String, tier : String = "pro", interval : String? = nil) : String
       @ledger.admin(actor)
       raise Failure.new(422, "invalid_idempotency_key") unless /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(key)
-      billing_interval = Interval.from_wire?(interval) || raise Failure.new(422, "invalid_billing_interval")
+      billing_interval = Interval.from_wire?(interval || default_interval(tier)) || raise Failure.new(422, "invalid_billing_interval")
       plan = Plan.for(Tier.parse(tier), billing_interval)
       raise Failure.new(422, "tier_not_self_serve") unless @gateway.plans.includes?(plan)
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
       raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
       @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
+    end
+
+    # Enterprise is sold yearly only; every other tier defaults to monthly.
+    private def default_interval(tier : String) : String
+      tier.strip.downcase == "enterprise" ? "yearly" : "monthly"
     end
 
     def portal(actor : Actor) : String

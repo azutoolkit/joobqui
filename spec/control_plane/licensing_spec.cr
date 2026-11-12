@@ -42,6 +42,7 @@ module PaidLicenseSpec
     property eligible = true
     property arrears_since : Time? = nil
     property sold = [PL::L::Plan.parse("pro_monthly"), PL::L::Plan.parse("pro_yearly")]
+    getter last_plan : PL::L::Plan? = nil
 
     def plans : Array(PL::L::Plan)
       sold
@@ -56,6 +57,7 @@ module PaidLicenseSpec
     end
 
     def checkout(customer_id : String, organization_id : UUID, key : String, plan : PL::L::Plan) : String
+      @last_plan = plan
       "https://checkout.stripe.com/c/pay/test"
     end
 
@@ -207,6 +209,10 @@ describe "Multi-tier Stripe pricing and checkout" do
     # The console posts {"tier": "..."}; a field-less strict contract made Azu answer 422 bad_request.
     PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"team"})).tier.should eq("team")
     PL::CP::LicensingCheckoutRequest.from_json("{}").tier.should be_nil
+    PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"pro","billing":"yearly"})).billing.should eq("yearly")
+    PL::CP::LicensingCheckoutRequest.from_json("{}").billing.should be_nil
+    expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"billing":5})) }
+    expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"billing":["yearly"]})) }
     expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"team","extra":1})) }
     expect_raises(JSON::SerializableError) { PL::CP::LicensingRequest.from_json(%({"tier":"team"})) }
   end
@@ -815,6 +821,12 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::L::Failure, "invalid_billing_interval") { sales.checkout(buyer, "key-weekly", "pro", "weekly") }
       sales.checkout(buyer, "key-pro-y", "pro", "yearly").should start_with("https://checkout.stripe.com/")
       sales.checkout(buyer, "key-pro-default").should start_with("https://checkout.stripe.com/")
+      shop.last_plan.try(&.key).should eq("pro_monthly") # no interval: Pro is sold monthly
+      # Enterprise is sold yearly only, so that is its default; without a price it is refused like the yearly plan.
+      expect_raises(PL::L::Failure, "tier_not_self_serve") { sales.checkout(buyer, "key-enterprise-default", "enterprise") }
+      shop.sold = shop.sold + [PL::L::Plan.parse("enterprise_yearly")]
+      sales.checkout(buyer, "key-enterprise-default-2", "enterprise").should start_with("https://checkout.stripe.com/")
+      shop.last_plan.try(&.key).should eq("enterprise_yearly")
     end
 
     it "keeps a renewing subscription licensed between the period's end and Stripe's charge" do
