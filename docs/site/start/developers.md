@@ -22,8 +22,10 @@ is what is tested.
 
 ## Pick your language
 
-Each SDK is a copy of `sdks/<language>/` referenced by path (none is on a package registry yet). This is how a
-worker in each language references it:
+Python, TypeScript, Ruby, Go and Rust install from their package registries (`pip install joobq`, `npm install joobq`,
+`gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`); Java, PHP and .NET are not on a
+registry yet, so copy `sdks/<language>/` and reference it by path. This is how the repository's example worker in each
+language references the SDK (by path, since it runs against the checkout):
 
 <!--@include: ../snippets/sdk-install.md-->
 

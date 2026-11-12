@@ -58,7 +58,7 @@ The console has no documentation of its own: its Documentation link opens `https
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false`, a short string or `{ text, partial?, note? }` (footnotes in `comparisonNotes`). The first group is the summary shown folded |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
 | Hero code tabs | `src/data/code-examples.ts`: regions of the conformance workers (`examples/conformance/<lang>/`) and the docs site's Quickstart commands, copied unchanged (dedented), never written for the page |
-| SDK install tabs, language tiles and data-flow diagram | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry); the diagram follows `docs/site/evaluate/architecture.md` |
+| SDK install tabs, language tiles and data-flow diagram | `src/data/sdks.ts`: only install methods that work today (registry installs for Python, TypeScript, Ruby, Go and Rust; path copies for Java, PHP and .NET until they are on Maven Central, Packagist and NuGet); the diagram follows `docs/site/evaluate/architecture.md` |
 | Console replica (#console) | `src/data/console-preview.ts` (sample data; the pages copy `frontend/pages`), styles in `src/styles/console-replica.css` |
 | Saga / signal simulator, the #workflows contrast card | `src/data/workflow-sim.ts` |
 | Licence terms and the sovereignty strip under pricing | `src/data/pricing.ts` (`licenceTerms`, `sovereignty`) |
