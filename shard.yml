@@ -12,7 +12,7 @@ targets:
 
 crystal: ">= 1.22.2"
 
-license: MIT
+license: Proprietary
 
 dependencies:
   authly:
