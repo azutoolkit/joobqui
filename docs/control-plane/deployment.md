@@ -8,7 +8,7 @@
 ## 1. Architecture Overview
 
 The **Control Plane** (`bin/joobqui-control-plane`, built from `src/control.cr` and `Dockerfile`) is a stateless Crystal + Azu web service backed by **PostgreSQL** (no Redis required). It provides:
-- **Customer Self-Service License Portal (`/ui/`)**: Organization sign-up (`POST /auth/signup`, closed with `403 sign_up_closed` unless `JOOBQUI_SIGNUP_POLICY=open`), Stripe seat-tier checkout & billing portal (`Starter`, `Team`, `Enterprise`), and connecting self-hosted servers: by device code (`/ui/connect`: an organization admin approves the short code the server shows; the server polls and collects its Smart License Key `jq_lic_<jwt>.<secret>`, and only then is the deployment registered or an active one at that origin reconnected) or by enrollment token (unattended installs). Customers never copy a key.
+- **Customer Self-Service License Portal (`/ui/`)**: Organization sign-up (`POST /auth/signup`, closed with `403 sign_up_closed` unless `JOOBQUI_SIGNUP_POLICY=open`), Stripe checkout & billing portal (`Pro` monthly or yearly, `Enterprise` yearly), and connecting self-hosted servers: by device code (`/ui/connect`: an organization admin approves the short code the server shows; the server polls and collects its Smart License Key `jq_lic_<jwt>.<secret>`, and only then is the deployment registered or an active one at that origin reconnected) or by enrollment token (unattended installs). Customers never copy a key.
 - **Deployment Heartbeat & Auto-Renewal (`POST /v1/licensing/heartbeat`)**: Authenticates customer self-hosted deployments via Basic Auth (`deployment_id:secret`), records seat/version telemetry, and returns renewed RS256-signed Smart License Keys.
 - **Connecting self-hosted servers**: `POST /v1/licensing/device/authorize` `{origin, name, software_version, public_key}` (public; global ceiling, and 10/min and 20 pending per address when the client address header names the caller; answers `device_code`, `user_code`, `verification_uri(_complete)`, `expires_in` 600, `interval` 5), `POST /v1/licensing/device/lookup` `{user_code}` and `POST /v1/licensing/device/approve|deny` `{user_code}` (org admin in person, audited critical, throttled per account and address), `POST /v1/licensing/device/token` `{device_code}` (public; RFC 8628 answers, the licence once), `GET|POST /v1/licensing/enrollment-tokens`, `POST /v1/licensing/enrollment-tokens/:id/revoke` (org admin in person, audited critical; tokens are hash-only, 1-168 h, 1-10 uses, optional allowed origin), `POST /v1/licensing/enroll` `{token, origin, name, software_version, public_key}` (public, 10/min per address), and `POST /v1/licensing/self/disable` (Basic `deployment_id:secret`, plus the installation key's signature once registered; `joobqui-selfhosted disconnect --yes`). Only heartbeat and self-disable are signed; the secret alone still authenticates `/oauth/token` and `/oauth/introspect`. Tables: `licensed_device_requests`, `licensed_enrollment_tokens`, `licensed_checkin_nonces`. `POST /v1/licensing/deployments` and `/rotate` remain in the API but the portal UI no longer calls them.
 - **Platform Creator Console (`/ui/platform` & `/v1/platform/*`)**: Global visibility and manual license overrides across all customer organizations and connected self-hosted deployments.
@@ -62,13 +62,14 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | :--- | :--- |
 | `JOOBQUI_STRIPE_SECRET_KEY` (or `_FILE`) | Stripe secret or restricted API key (`sk_`/`rk_live_...` or `sk_`/`rk_test_...`); its mode must match `JOOBQUI_STRIPE_LIVE_MODE` |
 | `JOOBQUI_STRIPE_WEBHOOK_SECRET` (or `_FILE`) | Stripe webhook signing secret (`whsec_...`) for `POST /billing/stripe/webhook` |
-| `JOOBQUI_STRIPE_STARTER_PRICE` | Stripe Price ID for the **Starter** tier (5 active users, 1 deployment, no SSO) |
-| `JOOBQUI_STRIPE_TEAM_PRICE` | Stripe Price ID for the **Team** tier (25 active users, 3 deployments, OIDC SSO); must differ from Starter. Unset: Team is not sold online |
-| `JOOBQUI_STRIPE_ENTERPRISE_PRICE` | Optional. Unset (the default): Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
+| `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE` | Stripe Price ID of **Pro, monthly** (unlimited active users, 1 deployment, no SSO) |
+| `JOOBQUI_STRIPE_PRO_YEARLY_PRICE` | Stripe Price ID of **Pro, yearly** |
+| `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` | Stripe Price ID of **Enterprise, yearly** (unlimited users, 10 deployments, OIDC SSO). Unset: Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
+| `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE` | Optional. The price of an extra Pro deployment, so a subscription that carries it stays licensed. Never sold in Checkout: an operator adds it to the subscription and runs `platform:extra-deployments` (below). Each needs the Pro price of the same interval |
 | `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default) or `false` (with `sk_test_`/`rk_test_` keys) |
 | `JOOBQUI_BILLING_GRACE_DAYS` | `7` (0 to 30): a renewal that failed keeps the licence active this many days from the unpaid period's start |
 
-`serve` and `doctor` refuse to start when Stripe is configured without Authly, when the key's mode disagrees with `JOOBQUI_STRIPE_LIVE_MODE`, when `JOOBQUI_AUTH_ISSUER` is not `JOOBQUI_PUBLIC_ORIGIN` (normalized), or when the Team price equals the Starter price. A tier without a price is never sold at another tier's price.
+`serve` and `doctor` refuse to start when Stripe is configured without Authly, when the key's mode disagrees with `JOOBQUI_STRIPE_LIVE_MODE`, when `JOOBQUI_AUTH_ISSUER` is not `JOOBQUI_PUBLIC_ORIGIN` (normalized), when no Pro or Enterprise price is set (an extra-deployment price alone is not enough), when two plans share a price id, or when an extra-deployment price has no Pro price of its interval. The Starter, Team and old self-hosted price variables are no longer read. A plan without a price is never sold at another plan's price.
 
 ### Optional Runtime Variables
 
@@ -156,9 +157,9 @@ services:
       JOOBQUI_AUTH_MODE: "authly"
       JOOBQUI_AUTH_ISSUER: "https://portal.joobqui.com"
       JOOBQUI_AUTH_KEY_ID: "k2026"
-      JOOBQUI_STRIPE_STARTER_PRICE: "price_starter_id"
-      JOOBQUI_STRIPE_TEAM_PRICE: "price_team_id"
-      JOOBQUI_STRIPE_ENTERPRISE_PRICE: "price_enterprise_id"
+      JOOBQUI_STRIPE_PRO_MONTHLY_PRICE: "price_pro_monthly_id"
+      JOOBQUI_STRIPE_PRO_YEARLY_PRICE: "price_pro_yearly_id"
+      JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE: "price_enterprise_yearly_id"
       JOOBQUI_STRIPE_LIVE_MODE: "true"
       DATABASE_URL_FILE: "/run/secrets/database_url"
       JOOBQUI_ENCRYPTION_KEYS_FILE: "/run/secrets/encryption_keys"
@@ -263,9 +264,9 @@ interval up to its maximum), so these limits do not fail a connect that is being
      JOOBQUI_AUTH_PUBLIC_KEYS="$(cat secrets/auth_public_keys.json)" \
      JOOBQUI_STRIPE_SECRET_KEY="sk_live_..." \
      JOOBQUI_STRIPE_WEBHOOK_SECRET="whsec_..." \
-     JOOBQUI_STRIPE_STARTER_PRICE="price_..." \
-     JOOBQUI_STRIPE_TEAM_PRICE="price_..." \
-     JOOBQUI_STRIPE_ENTERPRISE_PRICE="price_..."
+     JOOBQUI_STRIPE_PRO_MONTHLY_PRICE="price_..." \
+     JOOBQUI_STRIPE_PRO_YEARLY_PRICE="price_..." \
+     JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE="price_..."
    ```
 3. Deploy using `Dockerfile`:
    ```bash
@@ -304,7 +305,8 @@ All commands run via `joobqui-control-plane <command>`:
 | `joobqui-control-plane doctor` | Check config, PostgreSQL connectivity, schema version, identity (Authly) and Stripe setup (mode and tiers sold) |
 | `joobqui-control-plane healthcheck` | Probe `GET http://127.0.0.1:$PORT/health/live` (used by container `HEALTHCHECK`) |
 | `joobqui-control-plane bootstrap SLUG NAME EMAIL USERNAME` | Provision the Platform Creator organization and `platform_admin` account (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |
-| `joobqui-control-plane platform:grant-license ORG_UUID TIER [DAYS]` | Grant or override a customer organization's license (`starter`, `team`, or `enterprise`, default `365` days) with `manual_override = true` |
+| `joobqui-control-plane platform:grant-license ORG_UUID TIER [DAYS]` | Grant or override a customer organization's license (`pro` or `enterprise`; the retired `starter` and `team` are still accepted; default `365` days) with `manual_override = true` |
+| `joobqui-control-plane platform:extra-deployments ORG_UUID N` | Set the deployments an organization has beyond its tier's (0 to 100; Pro only, not on a manual licence); audited as `platform.extra_deployments`. Add the matching add-on item to its Stripe subscription first (see `OPERATIONS.md`, "Stripe") |
 | `joobqui-control-plane platform:clear-override ORG_UUID` | End a manual grant: Stripe evidence decides again (no subscription means no licence) |
 | `joobqui-control-plane billing:attach-customer ORG_UUID cus_...` | Attach an existing Stripe customer (for example one invoiced by hand) to an organization, replacing the manual placeholder |
 | `joobqui-control-plane member-add ORG_UUID EMAIL USERNAME admin` | Add an administrator to an organization (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |

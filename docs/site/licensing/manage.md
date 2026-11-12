@@ -9,8 +9,7 @@ enrollment tokens and disabling need an organization **admin**.
 
 | Tier | Seats | Server slots | Instances of one server | Single sign-on |
 |---|---|---|---|---|
-| Starter | 5 | 1 | 2 | No |
-| Team | 25 | 3 | 5 | Yes |
+| Pro | Unlimited | 1 | 2 | No |
 | Enterprise | Unlimited | 10 | Any | Yes |
 
 - A **seat** is an active account on a server's console.
@@ -18,8 +17,10 @@ enrollment tokens and disabling need an organization **admin**.
 - **Instances** are running copies of one server that share its data volume: replicas, or the old and the new during
   a deploy. They take one slot together.
 
-Choose a tier and purchase it. Starter and Team are paid monthly through a Stripe-hosted checkout; Enterprise is sold
-by contact (**Contact sales**). The page shows **Paid license active** once the payment is confirmed.
+Choose a tier and purchase it. Pro is $79 a month or $790 a year; Enterprise is $4,788 a year, billed annually. Pro is
+paid through a Stripe-hosted checkout; Enterprise is sold by contact (**Contact sales**) unless the page offers it. More
+production deployments are available: Pro adds one for $49 a month (or its yearly price) each, set up by the JoobQ team
+on request; Enterprise beyond its ten is a custom quote. The page shows **Paid license active** once the payment is confirmed.
 
 ## Change or cancel
 

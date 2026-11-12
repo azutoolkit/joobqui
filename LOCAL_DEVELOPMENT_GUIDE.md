@@ -89,7 +89,7 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 3. **Creator Platform Admin (`/ui/platform`)**:
    - Because `developer@example.test` is bootstrapped with `platform_admin = true`, open **Platform Admin** in the left navigation.
    - Inspect all customer organizations, seat limits, and deployment heartbeat telemetry.
-   - Use **Override Tier** to switch an organization between `starter` (5 seats), `team` (25 seats + SSO), and `enterprise` (unlimited seats + SSO).
+   - Use **Override Tier** to switch an organization between `pro` (unlimited seats, 1 deployment, no SSO) and `enterprise` (unlimited seats, 10 deployments, SSO).
 
 ### Step 2.3 — Test the Licensed Self-Hosted Console (`https://localhost:4444/ui/`)
 

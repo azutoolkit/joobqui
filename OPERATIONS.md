@@ -407,25 +407,49 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
 In the Stripe dashboard:
 
-- **Products and prices:** Starter ($49/month) and Team ($199/month), monthly recurring, no trial (a $0 invoice is not
-  paid evidence). Enterprise has no price: the portal shows "Contact sales" for it.
+- **Products and prices** (lookup keys in brackets), no trial (a $0 invoice is not paid evidence): Pro $79/month
+  (`pro_monthly`) and $790/year (`pro_yearly`); Enterprise $4,788/year, billed annually (`enterprise_yearly`); an extra
+  Pro deployment $49/month (`pro_extra_deployment_monthly`) with a yearly price (`pro_extra_deployment_yearly`), because
+  Stripe bills every item of a subscription on one interval. The extra-deployment prices are never sold in Checkout:
+  an operator adds them by hand (below).
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
-- **Customer portal:** cancellation at period end only; plan switching only between the Starter and Team prices, no
-  quantity change; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
+- **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices, no
+  quantity change (an add-on is never changed by the customer). A subscription that carries an add-on is switched
+  between monthly and yearly by an operator, with its add-on, in one step: the portal reads mixed intervals as unlicensed; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
   pending legal review).
 - **Restricted key** (`rk_test_`): write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,
   Invoices, Charges and Disputes.
 - **Stripe Tax** on (Checkout sends `automatic_tax`, collects the billing address and tax ids).
 
-Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_STARTER_PRICE`,
-`JOOBQUI_STRIPE_TEAM_PRICE`. Billing stays off while they are empty. Test with card 4242 4242 4242 4242 (licence
+Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE`,
+`JOOBQUI_STRIPE_PRO_YEARLY_PRICE`, `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` and, for add-ons,
+`JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE` and `..._YEARLY_PRICE`. Billing stays off while the secret key and
+prices are empty; `serve` refuses a price used twice, an add-on price without the Pro price of its interval, and an
+environment that sets only the retired Starter and Team variables. Test a monthly and a yearly Pro purchase with card 4242 4242 4242 4242 (licence
 issued), a failed renewal with card ...0341 on a test clock (active for 7 days, then not), a cancellation (access to the
 period end) and a refund and a dispute (card ...0259: access ends at once). When it works, set
 `JOOBQUI_SIGNUP_POLICY=open` (in `render.yaml`).
 
-**Going live:** repeat the dashboard steps in live mode, replace the four Stripe values with live ones and set
+**Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:
+1. Set the matching `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_*_PRICE` variable first: an add-on whose price is not
+   configured is an unknown item and the subscription would license nothing. In the Stripe dashboard, add the *extra deployment* price (`pro_extra_deployment_monthly` for a monthly
+   subscription, `pro_extra_deployment_yearly` for a yearly one: Stripe bills every item of a subscription on one
+   interval) to the customer's subscription, at a quantity equal to the number of extra deployments. The portal reads
+   a subscription with one Pro item plus add-on items of the same interval at quantity 1 to 100 as licensed; an unknown
+   item, a second Pro item or an add-on of the other interval licenses nothing.
+2. Run `joobqui-control-plane platform:extra-deployments ORG_UUID N` with the same number. It raises that
+   organization's server slots to the tier's plus N and writes an audit row (`platform.extra_deployments`, `old->new`).
+   Only Pro takes extras (Enterprise beyond its ten is a custom quote: `platform:grant-license` or the platform
+   override), and a manual licence is refused. The number is not read from Stripe: keep the two in step.
+3. The grant survives renewals, plan switches within Pro and a cancelled subscription; run the command with `0` to
+   remove it when the add-on ends.
+
+The failed-payment grace (`JOOBQUI_BILLING_GRACE_DAYS`, counted from the start of the unpaid period), refunds and
+disputes work the same for a yearly subscription and for one with an add-on item.
+
+**Going live:** repeat the dashboard steps in live mode, replace the Stripe values with live ones and set
 `JOOBQUI_STRIPE_LIVE_MODE=true`, remove test-mode customers from the database (their `cus_` ids do not exist in live
 mode: `platform:clear-override` / `billing:attach-customer`, or delete the test organizations), then make one real
 purchase and refund it.
@@ -478,7 +502,7 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
 - **Copy signals.** Each check-in counts the deployment's distinct installations of the last hour (the instance id is a
   random id saved once in the bootstrap file, so restarts and replicas sharing the volume are one installation;
   `--worker` processes do not check in) and its source networks (IPv4 /24, IPv6 /48). Above the licence's soft instance
-  limit (starter 2, team 5, enterprise unlimited; `platform:instance-limit ORG N|default` or
+  limit (pro 2, starter 2, team 5, enterprise unlimited; `platform:instance-limit ORG N|default` or
   `PATCH /v1/platform/organizations/:id/instance-limit`) on two check-ins in a row, the deployment is flagged on the
   organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. More
   than one network is shown as a weak signal and never mailed (one installation can use IPv4 and IPv6). The

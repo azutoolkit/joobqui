@@ -93,6 +93,6 @@ throughout.
 
 Replicas and blue/green deploys of one server share its licence, and must share its data volume. Every process on one
 volume reports the same installation, so restarts and replicas count once. Each tier expects a number of installations
-running at the same time (Starter 2, Team 5, Enterprise any); more than that, seen on two check-ins in a row, is shown on
+running at the same time (Pro 2, Enterprise any); more than that, seen on two check-ins in a row, is shown on
 the portal's licensing page and mailed to your admins once a day. Check-ins are not refused. If your deployment needs
 more instances, ask us to raise the limit.

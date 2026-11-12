@@ -119,8 +119,9 @@ services:
         sync: false
 
       # Stripe (OPERATIONS.md, "Stripe"). Test mode first: an sk_test_/rk_test_ key with LIVE_MODE=false; `serve`
-      # refuses a key whose mode disagrees. Starter and Team prices are monthly recurring prices and must differ;
-      # Enterprise has no price (contact sales). Billing stays off until the secret key and a price are filled in.
+      # refuses a key whose mode disagrees. Pro monthly and yearly, Enterprise yearly and the two extra-deployment prices
+      # are Stripe price ids and must all differ; an add-on needs the Pro price of its interval. Billing stays off until
+      # the secret key and prices are both filled in; with only one of them `serve` refuses to start.
       - key: JOOBQUI_STRIPE_LIVE_MODE
         value: "false"
       - key: JOOBQUI_BILLING_GRACE_DAYS
@@ -129,9 +130,15 @@ services:
         sync: false
       - key: JOOBQUI_STRIPE_WEBHOOK_SECRET
         sync: false
-      - key: JOOBQUI_STRIPE_STARTER_PRICE
+      - key: JOOBQUI_STRIPE_PRO_MONTHLY_PRICE
         sync: false
-      - key: JOOBQUI_STRIPE_TEAM_PRICE
+      - key: JOOBQUI_STRIPE_PRO_YEARLY_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE
         sync: false
 
   # The marketing and documentation website (website/, Astro, fully static, served at the domain root).
