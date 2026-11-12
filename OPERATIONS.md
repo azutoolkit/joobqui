@@ -417,7 +417,7 @@ In the Stripe dashboard:
   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
 - **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices, no
   quantity change (an add-on is never changed by the customer). A subscription that carries an add-on is switched
-  between monthly and yearly by an operator, with its add-on, in one step: the portal reads mixed intervals as unlicensed; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
+  between monthly and yearly by an operator, with its add-on, in one step: the portal reads mixed intervals as unlicensed; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (drafts
   pending legal review).
 - **Restricted key** (`rk_test_`): write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,
   Invoices, Charges and Disputes.

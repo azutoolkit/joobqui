@@ -627,7 +627,7 @@ JoobQUI itself can be monitored through:
 
 ## 📄 License
 
-JoobQUI is released under the [MIT License](LICENSE).
+JoobQUI is proprietary software, licensed under the [JoobQ License Agreement](https://www.joobq.io/license); see [LICENSE](LICENSE). The SDKs in `sdks/` are MIT licensed.
 
 ---
 

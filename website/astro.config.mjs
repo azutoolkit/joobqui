@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
+import { remarkLegalTokens } from './src/lib/remark-legal-tokens.mjs';
 
 // Deployment target. Render (render.yaml) serves the site from the domain root;
 // set BASE_PATH only when hosting under a sub-path (e.g. GitHub Pages: /joobqui).
@@ -12,6 +13,8 @@ export default defineConfig({
   site,
   base,
   output: 'static',
+  // {{tokens}} in src/legal/*.md come from src/legal/legal-config.mjs.
+  markdown: { remarkPlugins: [remarkLegalTokens] },
   trailingSlash: 'ignore',
   vite: {
     plugins: [tailwindcss()],

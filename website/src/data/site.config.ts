@@ -1,6 +1,8 @@
 // Site-wide settings: names, links, navigation, the announcement banner and the hero copy.
 // Components read everything from here; change copy in this file, not in a component.
 
+import legalDocs from '../legal/docs.json';
+
 export interface NavLink {
   label: string;
   /** In-page anchor ("#pricing") or a site path ("/docs"). Site paths get the base prefix. */
@@ -213,13 +215,13 @@ export const site: SiteConfig = {
     },
     {
       heading: 'Legal',
+      // The public policies listed in src/legal/docs.json (footer: true), in that order.
       links: [
-        { label: 'Terms of Service', href: '/terms' },
-        { label: 'Privacy Policy', href: '/privacy' },
+        ...legalDocs.filter((doc) => doc.footer).map((doc) => ({ label: doc.title, href: `/${doc.slug}` })),
       ],
     },
   ],
-  copyright: 'JoobQ is MIT licensed. JoobQ Pro is commercial software.',
+  copyright: 'JoobQ OSS is MIT licensed. JoobQ Pro and JoobQUI are commercial software.',
   notFound: {
     title: 'Page not found',
     body: 'That page does not exist, or it moved.',

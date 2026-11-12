@@ -146,3 +146,20 @@ All vanilla scripts in the components, no framework:
   randomness); it appears in `#workflows` and in the console's workflow view. Calls an operator makes (the signal, a
   re-drive, the console's dead-letter re-drive) go through `src/lib/audit-feed.ts`, which appends the row to every
   `<tbody data-audit-feed>` on the page, with the real action names (`dlq.redrive`, `METHOD /path`).
+
+## 7. Legal pages
+
+The legal documents (Terms, Privacy, Licence, Cookies, Acceptable Use, DMCA, DPA) are Markdown in `src/legal/`, listed in
+`src/legal/docs.json` (slug, title, order, whether the footer links them) and rendered at `/<slug>` by `src/pages/[doc].astro`
+through `LegalLayout.astro` (table of contents from the `##` headings, last-updated badge, cross-navigation, print styles).
+
+- The company's facts live in `src/legal/legal-config.mjs` (`legalConfig`): name, emails, address, governing state, dates. Write
+  them in the Markdown as `{{companyName}}`, `{{privacyEmail}}` and so on (an unknown token fails the build). A value not known
+  yet is a `[PLACEHOLDER: ...]` string.
+- `reviewed: false` (the default) shows the "Draft, pending legal review" banner and a `noindex` tag on every page. Flip it to
+  `true` only when counsel has signed the texts off: `pnpm check:legal` then fails while any `[PLACEHOLDER]` remains or the
+  banner is still shown.
+- `pnpm build` runs `scripts/check-legal.mjs` after `astro build` (titles, canonical URLs, navigation, sitemap.xml, robots.txt,
+  footer links, banner and placeholders). Run `pnpm check:legal` for the strict version.
+- The documents are templates written for counsel's review, not legal advice.
+- `LEGAL_REVIEW.md` is the checklist for counsel: what must be done before publishing, every `[PLACEHOLDER]` by document, the files this work touched and the open owner decisions. Regenerate its placeholder list after a text changes (`pnpm check:legal` prints the distinct ones).

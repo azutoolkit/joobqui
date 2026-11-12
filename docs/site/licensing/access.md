@@ -15,6 +15,8 @@ organization can use **Sign in with JoobQ** on a connected server and gets the s
 2. Give your email, a user name (3 to 100 characters), a password (12 to 72 bytes) and your organization's name.
 3. Follow the verification link in the mail. It is valid for 24 hours, and you cannot sign in before.
 
+The sign-up form links the [Terms of Service](https://www.joobq.io/terms) and the [Privacy Policy](https://www.joobq.io/privacy): creating an account means you agree to the Terms and acknowledge the Policy.
+
 Signing up makes your account and a new organization with you as its admin. The organization has no licence yet:
 [buy one](./manage.md#buy-a-licence).
 

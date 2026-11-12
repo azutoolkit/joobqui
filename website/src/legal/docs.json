@@ -1,0 +1,58 @@
+[
+  {
+    "slug": "privacy",
+    "file": "privacy-policy",
+    "title": "Privacy Policy",
+    "short": "Privacy",
+    "description": "What JoobQ collects, why, who processes it and your rights, including GDPR, UK GDPR and CCPA/CPRA.",
+    "footer": true
+  },
+  {
+    "slug": "terms",
+    "file": "terms-of-service",
+    "title": "Terms of Service",
+    "short": "Terms",
+    "description": "Terms for JoobQ Pro, the JoobQUI self-hosted console and the JoobQ licence portal. JoobQ OSS stays MIT licensed.",
+    "footer": true
+  },
+  {
+    "slug": "license",
+    "file": "license-agreement",
+    "title": "License Agreement",
+    "short": "License",
+    "description": "The license to run JoobQ Pro and the JoobQUI self-hosted console: grant, restrictions, license checks and what happens when a license lapses.",
+    "footer": true
+  },
+  {
+    "slug": "cookies",
+    "file": "cookie-policy",
+    "title": "Cookie Policy",
+    "short": "Cookies",
+    "description": "Every cookie and browser-storage item the JoobQ websites and Portal use: names, purposes, who sets them, how long they last and how to control them.",
+    "footer": true
+  },
+  {
+    "slug": "acceptable-use",
+    "file": "acceptable-use-policy",
+    "title": "Acceptable Use Policy",
+    "short": "Acceptable Use",
+    "description": "What you may not do with the JoobQ websites, Portal and Paid Services, how to report abuse and security issues, and how we enforce this policy.",
+    "footer": true
+  },
+  {
+    "slug": "dmca",
+    "file": "dmca-policy",
+    "title": "DMCA Policy",
+    "short": "DMCA",
+    "description": "How to report claimed copyright infringement to JoobQ under 17 U.S.C. 512: our designated agent, what a notice and a counter-notice must contain, and our repeat-infringer policy.",
+    "footer": false
+  },
+  {
+    "slug": "dpa",
+    "file": "data-processing-addendum",
+    "title": "Data Processing Addendum",
+    "short": "DPA",
+    "description": "A summary of the data-processing terms for GDPR, UK GDPR and CCPA: roles, what JoobQ processes on your behalf, subprocessors, security, transfers and how to get a signed copy.",
+    "footer": false
+  }
+]
