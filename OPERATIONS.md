@@ -409,7 +409,7 @@ In the Stripe dashboard:
 
 - **Products and prices** (lookup keys in brackets), no trial (a $0 invoice is not paid evidence): Pro $79/month
   (`pro_monthly`) and $790/year (`pro_yearly`); Enterprise $4,788/year, billed annually (`enterprise_yearly`); an extra
-  Pro deployment $49/month (`pro_extra_deployment_monthly`) with a yearly price (`pro_extra_deployment_yearly`), because
+  Pro deployment $49/month (`pro_extra_deployment_monthly`) and $490/year (`pro_extra_deployment_yearly`), because
   Stripe bills every item of a subscription on one interval. The extra-deployment prices are never sold in Checkout:
   an operator adds them by hand (below).
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
@@ -422,6 +422,18 @@ In the Stripe dashboard:
 - **Restricted key** (`rk_test_`): write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,
   Invoices, Charges and Disputes.
 - **Stripe Tax** on (Checkout sends `automatic_tax`, collects the billing address and tax ids).
+
+Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQUI_STRIPE_LIVE_MODE` is `false`):
+
+| Plan | Lookup key | Amount | Price id |
+|---|---|---|---|
+| Pro monthly | `pro_monthly` | $79 / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
+| Pro yearly | `pro_yearly` | $790 / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
+| Enterprise yearly | `enterprise_yearly` | $4,788 / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
+| Extra deployment monthly | `pro_extra_deployment_monthly` | $49 / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
+| Extra deployment yearly | `pro_extra_deployment_yearly` | $490 / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
+
+None of the five has a subscription yet. Live mode has its own ids: replace all five when going live.
 
 Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE`,
 `JOOBQUI_STRIPE_PRO_YEARLY_PRICE`, `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` and, for add-ons,
@@ -436,11 +448,10 @@ period end) and a refund and a dispute (card ...0259: access ends at once). When
 moves every Starter organization to Pro (one deployment, unlimited seats, no single sign-on) and every Team
 organization to Pro with two more extra deployments (so it keeps three deployments, loses single sign-on, and keeps its
 soft limit of five instances). A manual licence only changes its tier name. Before deploying it:
-- Size the exposure: `SELECT tier, count(*) FROM billing_accounts WHERE subscription_id IS NOT NULL AND NOT
+- No subscription may still be on a Starter or Team price: those prices are not read, so such a subscription is no longer
+  recognised and its organization loses its licence at the next webhook or reconcile. Check first (there were none in
+  Stripe test mode): `SELECT tier, count(*) FROM billing_accounts WHERE subscription_id IS NOT NULL AND NOT
   manual_override AND tier IN ('starter','team') GROUP BY 1`.
-- Keep `JOOBQUI_STRIPE_STARTER_PRICE` and `JOOBQUI_STRIPE_TEAM_PRICE` set: a subscription still on one of those prices
-  stays licensed, as Pro, until you move it to a Pro price in Stripe (without them it stops being recognised at the next
-  webhook or reconcile and the organization loses its licence). Remove the variables once none is left.
 - A Team customer's entitlement already issued keeps its single-sign-on flag until it expires (at most the paid
   period); the next check-in issues the Pro one.
 - A migrated Team organization keeps its three deployments as Pro plus two extras it does not pay for: that is the

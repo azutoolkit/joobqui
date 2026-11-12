@@ -69,7 +69,7 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default) or `false` (with `sk_test_`/`rk_test_` keys) |
 | `JOOBQUI_BILLING_GRACE_DAYS` | `7` (0 to 30): a renewal that failed keeps the licence active this many days from the unpaid period's start |
 
-`serve` and `doctor` refuse to start when Stripe is configured without Authly, when the key's mode disagrees with `JOOBQUI_STRIPE_LIVE_MODE`, when `JOOBQUI_AUTH_ISSUER` is not `JOOBQUI_PUBLIC_ORIGIN` (normalized), when no Pro or Enterprise price is set (an extra-deployment price alone is not enough), when two plans share a price id, or when an extra-deployment price has no Pro price of its interval. `JOOBQUI_STRIPE_STARTER_PRICE` and `JOOBQUI_STRIPE_TEAM_PRICE` are optional legacy prices: a subscription still on one stays licensed, as Pro, until it is moved; they are never sold. The old self-hosted and Enterprise price variables are no longer read. A plan without a price is never sold at another plan's price.
+`serve` and `doctor` refuse to start when Stripe is configured without Authly, when the key's mode disagrees with `JOOBQUI_STRIPE_LIVE_MODE`, when `JOOBQUI_AUTH_ISSUER` is not `JOOBQUI_PUBLIC_ORIGIN` (normalized), when no Pro or Enterprise price is set (an extra-deployment price alone is not enough), when two plans share a price id, or when an extra-deployment price has no Pro price of its interval. The Starter, Team, Enterprise and old self-hosted price variables are no longer read. A plan without a price is never sold at another plan's price.
 
 ### Optional Runtime Variables
 

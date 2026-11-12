@@ -28,16 +28,10 @@ module JoobQUI::Licensing
       "pro_extra_deployment_monthly" => new("pro_extra_deployment_monthly", Tier::Pro, Interval::Monthly, true),
       "pro_extra_deployment_yearly"  => new("pro_extra_deployment_yearly", Tier::Pro, Interval::Yearly, true),
     }
-    # The retired Starter and Team prices: a subscription still on one keeps its licence (as Pro) until it is moved to a
-    # current price, but they are never sold.
-    LEGACY = {
-      "legacy_starter" => new("legacy_starter", Tier::Pro, Interval::Monthly, false),
-      "legacy_team"    => new("legacy_team", Tier::Pro, Interval::Monthly, false),
-    }
     KEYS = BASE.keys + ADD_ONS.keys
 
     def self.parse?(key : String) : Plan?
-      BASE[key]? || ADD_ONS[key]? || LEGACY[key]?
+      BASE[key]? || ADD_ONS[key]?
     end
 
     def self.parse(key : String) : Plan

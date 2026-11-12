@@ -7,7 +7,7 @@ Every organization member can read it; buying, connecting servers, enrollment to
 
 | Tier | Seats (active accounts on a deployment) | Deployments | Single sign-on |
 |---|---|---|---|
-| Pro | unlimited | 1 (more by request: $49 a month each, or the yearly price) | no |
+| Pro | unlimited | 1 (more by request: $49 a month or $490 a year each) | no |
 | Enterprise | unlimited | 10 (more by quote) | yes |
 
 Choose a tier and, for Pro, a billing period (monthly $79 or yearly $790), then click **Purchase _tier_ license**.

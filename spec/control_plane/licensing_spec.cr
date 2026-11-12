@@ -300,13 +300,6 @@ describe "Control-plane billing configuration" do
     expect_raises(ArgumentError, /PRO_YEARLY_PRICE must be a Stripe price id/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_PRO_YEARLY_PRICE" => "not-a-price"}), issuer) }
   end
 
-  it "reads the old Starter and Team prices as legacy plans that never replace a current price" do
-    config = PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_oldstarter1", "JOOBQUI_STRIPE_TEAM_PRICE" => "price_oldteam1"}), issuer)
-    config.prices["legacy_starter"].should eq("price_oldstarter1")
-    config.prices["legacy_team"].should eq("price_oldteam1")
-    expect_raises(ArgumentError, /STARTER_PRICE must differ from JOOBQUI_STRIPE_PRO_MONTHLY_PRICE/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_promonthly1"}), issuer) }
-  end
-
   it "needs a base price and refuses an add-on whose billing interval has no base price" do
     expect_raises(ArgumentError, /at least one of JOOBQUI_STRIPE_PRO_MONTHLY_PRICE/) do
       PL::L::BillingConfiguration.from_env(base.reject("JOOBQUI_STRIPE_PRO_MONTHLY_PRICE", "JOOBQUI_STRIPE_PRO_YEARLY_PRICE").merge({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_old1"}), issuer)
@@ -451,18 +444,6 @@ describe "Stripe paid evidence and webhook authenticity" do
       {enterprise.eligible, enterprise.tier}.should eq({true, "enterprise"})
       nothing = evidence.call(with_items.call(PL.subscription, [item.call("price_unknown1", 1)]))
       {nothing.eligible, nothing.tier}.should eq({false, "pro"})
-    end
-
-    it "keeps a subscription on a retired Starter or Team price licensed as Pro, without selling those prices" do
-      legacy = PL::L::StripeGateway.new(PL::HTTP.new(PL.subscription), prices.merge({"legacy_starter" => "price_oldstarter1", "legacy_team" => "price_oldteam1"}), "https://console.example", false)
-      legacy.plans.map(&.key).should eq(%w[pro_monthly pro_yearly enterprise_yearly])
-      legacy.valid_price?("price_oldteam1").should be_true
-      legacy.tier_for_price("price_oldstarter1").should eq("pro")
-      %w[price_oldstarter1 price_oldteam1].each do |price|
-        paid = PL::L::StripeGateway.new(PL::HTTP.new(with_items.call(PL.subscription, [item.call(price, 1), item.call("price_extramonthly1", 2)])), prices.merge({"legacy_starter" => "price_oldstarter1", "legacy_team" => "price_oldteam1"}), "https://console.example", false).subscription("sub_paid")
-        {paid.eligible, paid.tier}.should eq({true, "pro"})
-      end
-      expect_raises(PL::L::Failure, "stripe_price_required") { PL::L::StripeGateway.new(PL::HTTP.new(PL.subscription), {"legacy_team" => "price_oldteam1"}, "https://console.example", false) }
     end
 
     it "licenses nothing when the items are not exactly one base plan at quantity 1 plus known add-ons of its interval" do
