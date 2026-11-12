@@ -89,7 +89,7 @@ Using the Sites, the Portal or the Paid Services in violation of applicable law,
 
 If you see conduct that breaks this Policy, such as spam that appears to come from our systems, use of our name for fraud, or someone else misusing a JoobQ-branded service, report it to **[{{abuseEmail}}](mailto:{{abuseEmail}})**. Please include what you saw, when, any message headers or links, and how we can reach you. We will try to treat the report in confidence, as far as the law allows, but we may need to give the person you report enough information to answer it.
 
-Reports of intellectual-property infringement go to [{{dmcaEmail}}](mailto:{{dmcaEmail}}). For problems with your own account, write to [{{supportEmail}}](mailto:{{supportEmail}}) or use the support channel on our pricing page or in your order form (Section 10 of the Terms).
+Reports of intellectual-property infringement go to [{{dmcaEmail}}](mailto:{{dmcaEmail}}); see our [DMCA Policy](/dmca) for what a notice must contain. For problems with your own account, write to [{{supportEmail}}](mailto:{{supportEmail}}) or use the support channel on our pricing page or in your order form (Section 10 of the Terms).
 
 ---
 

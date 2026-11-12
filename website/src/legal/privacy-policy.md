@@ -10,7 +10,7 @@ JoobQ is infrastructure software. **You run it in your own network, so the data 
 
 This policy does not cover JoobQ OSS (the open-source library, which has no connection to us and sends us nothing), your own deployments, or other companies' services we link to.
 
-**Our role.** For the account, billing and license data described in this policy, we are the **controller** (GDPR) or **business** (CCPA). For the data in your jobs, workflows and applications, **you** are the controller or business and we are not a processor, because we never receive that data.
+**Our role.** For the account, billing and license data described in this policy, we are the **controller** (GDPR) or **business** (CCPA). Where the [Data Processing Addendum](/dpa) applies to a customer organization, we handle some of that data on its behalf as its processor, as Section 2 of that addendum describes (support material it sends us [PLACEHOLDER: and the administration of its members, for counsel to confirm]). For the data in your jobs, workflows and applications, **you** are the controller or business and we are not a processor, because we never receive that data.
 
 ---
 
