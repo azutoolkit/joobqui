@@ -162,3 +162,4 @@ through `LegalLayout.astro` (table of contents from the `##` headings, last-upda
 - `pnpm build` runs `scripts/check-legal.mjs` after `astro build` (titles, canonical URLs, navigation, sitemap.xml, robots.txt,
   footer links, banner and placeholders). Run `pnpm check:legal` for the strict version.
 - The documents are templates written for counsel's review, not legal advice.
+- `LEGAL_REVIEW.md` is the checklist for counsel: what must be done before publishing, every `[PLACEHOLDER]` by document, the files this work touched and the open owner decisions. Regenerate its placeholder list after a text changes (`pnpm check:legal` prints the distinct ones).
