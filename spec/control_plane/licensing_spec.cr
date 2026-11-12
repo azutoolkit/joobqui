@@ -938,6 +938,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::L::Failure, "invalid_license_plan") { sales.checkout(buyer, "key-team", "team", "monthly") }
       expect_raises(PL::L::Failure, "invalid_license_tier") { sales.checkout(buyer, "key-bogus", "bogus", "monthly") }
       expect_raises(PL::L::Failure, "invalid_billing_interval") { sales.checkout(buyer, "key-weekly", "pro", "weekly") }
+      sales.plans.should eq(%w[pro_monthly pro_yearly])
+      sales.tiers.should eq(%w[pro])
       sales.checkout(buyer, "key-pro-y", "pro", "yearly").should start_with("https://checkout.stripe.com/")
       sales.checkout(buyer, "key-pro-default").should start_with("https://checkout.stripe.com/")
       shop.last_plan.try(&.key).should eq("pro_monthly") # no interval: Pro is sold monthly

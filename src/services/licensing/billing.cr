@@ -16,6 +16,11 @@ module JoobQUI::Licensing
       @ledger.eligible?(org)
     end
 
+    # The plans sold through Checkout, by Stripe lookup key.
+    def plans : Array(String)
+      @gateway.plans.map(&.key)
+    end
+
     # The tiers with a plan sold through Checkout; the others are sold by contact.
     def tiers : Array(String)
       @gateway.tiers

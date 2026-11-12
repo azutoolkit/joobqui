@@ -153,7 +153,7 @@ export class MockSettings {
       this.restart()
     }
     return this.connected
-      ? { connected: true, organization_id: 'org-acme', organization_name: 'Acme', deployment_id: '6f1c2a90-0000-4000-8000-000000000001', tier: 'team', status: 'active', eligible: true, origin: 'https://jobs.example.com', last_check_in: this.now() - 4 * 60_000, signed_check_ins: true, restart_pending: this.connected !== this.licenceStarted, reconnect: s }
+      ? { connected: true, organization_id: 'org-acme', organization_name: 'Acme', deployment_id: '6f1c2a90-0000-4000-8000-000000000001', tier: 'pro', status: 'active', eligible: true, origin: 'https://jobs.example.com', last_check_in: this.now() - 4 * 60_000, signed_check_ins: true, restart_pending: this.connected !== this.licenceStarted, reconnect: s }
       : { connected: false, organization_id: null, organization_name: null, deployment_id: null, tier: null, status: null, eligible: null, origin: null, last_check_in: null, signed_check_ins: false, restart_pending: this.connected !== this.licenceStarted, reconnect: s }
   }
 

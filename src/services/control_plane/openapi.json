@@ -840,6 +840,12 @@
           "pro_key_type": {
             "type": "string"
           },
+          "self_serve_plans": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "self_serve_tiers": {
             "items": {
               "type": "string"
@@ -866,6 +872,7 @@
           "sso_allowed",
           "manual_override",
           "self_serve_tiers",
+          "self_serve_plans",
           "billing_portal",
           "pro_key_type",
           "max_instances"

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { EnrollmentToken, EnrollmentTokenInput, LicenseStatus, ProKey } from '../composables/useLicensing'
-const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
-const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: []; createToken: [input: EnrollmentTokenInput]; revokeToken: [id: string]; copyToken: [] }>()
+import { BILLING_INTERVALS, parseBilling, planPrice, type BillingInterval, type SoldTier } from '../utils/plan'
+const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; preferredBilling?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
+const emit = defineEmits<{ refresh: []; checkout: [choice: { tier: string; billing: string }]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: []; createToken: [input: EnrollmentTokenInput]; revokeToken: [id: string]; copyToken: [] }>()
 // Servers whose licence showed copy signals in the last day (more instances at once than the limit, several networks).
 const flagged = computed(() => (props.data?.deployments ?? []).filter(d => !d.disabled && (d.anomaly_flags?.length ?? 0) > 0))
 const signalText = (flag: string) => flag === 'instance_limit_exceeded' ? `more than ${props.data?.max_instances || 'the allowed number of'} instances at once` : flag === 'multiple_networks' ? 'check-ins from more than one network' : flag
@@ -9,24 +10,46 @@ const tokenForm = reactive({ name: '', allowed_origin: '', expires_in_hours: 24,
 function createToken() {
   emit('createToken', { name: tokenForm.name.trim(), allowed_origin: tokenForm.allowed_origin.trim() || null, expires_in_hours: Number(tokenForm.expires_in_hours) || 24, max_uses: Number(tokenForm.max_uses) || 1 })
 }
-const selectedTier = ref('starter')
+const selectedTier = ref('pro')
+const selectedBilling = ref<BillingInterval>('monthly')
 const tierOptions = [
-  { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
-  { id: 'team', name: 'Team', seats: '25 active users · 3 deployments', sso: 'OIDC SSO included' },
-  { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited users · 10+ deployments', sso: 'OIDC SSO + priority support' },
+  { id: 'pro', name: 'Pro', seats: 'Unlimited console accounts · 1 deployment', sso: 'Extra deployments: $49 / month each, added by our team' },
+  { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited accounts · 10 deployments', sso: 'SSO included · more deployments by quote' },
 ]
-// Only tiers with a Stripe price can be bought here; the others (Enterprise) are sold by contact.
+// Only plans with a Stripe price can be bought here; the others (Enterprise by default) are sold by contact.
+const plans = computed(() => props.data?.self_serve_plans ?? [])
 const sold = computed(() => props.data?.self_serve_tiers ?? [])
 const selfServe = (tier: string) => sold.value.includes(tier)
+const intervalsFor = (tier: string) => BILLING_INTERVALS.filter(interval => plans.value.includes(`${tier}_${interval}`))
+// What the card advertises is what is sold: only the billing periods that have a price.
+const priceLine = (tier: string) => {
+  const offered = (selfServe(tier) ? intervalsFor(tier) : BILLING_INTERVALS.filter(interval => planPrice(tier as SoldTier, interval))).map(interval => planPrice(tier as SoldTier, interval))
+  return offered.join(' · ')
+}
+const intervalLabel = (interval: BillingInterval) => interval === 'yearly' ? 'Yearly' : 'Monthly'
 const tierName = (tier: string) => tierOptions.find(option => option.id === tier)?.name ?? tier
-watch([sold, () => props.preferredPlan], ([tiers, preferred]) => {
-  if (preferred && tiers.includes(preferred)) selectedTier.value = preferred
-  else if (!tiers.includes(selectedTier.value) && tiers.length) selectedTier.value = tiers[0]!
+// The website's choice preselects the plan once, when the sold plans first arrive; a later refresh keeps what the
+// visitor picked since.
+let preferenceApplied = false
+watch([sold, plans], ([tiers]) => {
+  if (!preferenceApplied && tiers.length) {
+    preferenceApplied = true
+    if (props.preferredPlan && tiers.includes(props.preferredPlan)) selectedTier.value = props.preferredPlan
+    const wanted = parseBilling(props.preferredBilling)
+    if (wanted && intervalsFor(selectedTier.value).includes(wanted)) selectedBilling.value = wanted
+  }
+  if (!tiers.includes(selectedTier.value) && tiers.length) selectedTier.value = tiers[0]!
+  const intervals = intervalsFor(selectedTier.value)
+  if (!intervals.includes(selectedBilling.value) && intervals.length) selectedBilling.value = intervals[0]!
 }, { immediate: true })
+watch(selectedTier, (tier) => {
+  const intervals = intervalsFor(tier)
+  if (!intervals.includes(selectedBilling.value) && intervals.length) selectedBilling.value = intervals[0]!
+})
 // An active subscription changes plan in the Stripe portal (Checkout would refuse a second subscription).
 function purchase() {
   if (props.data?.eligible && props.data.billing_portal) emit('portal')
-  else emit('checkout', selectedTier.value)
+  else emit('checkout', { tier: selectedTier.value, billing: selectedBilling.value })
 }
 const proKeyType = computed(() => props.data?.pro_key_type ?? 'none')
 const proActive = computed(() => proKeyType.value !== 'none')
@@ -58,7 +81,7 @@ const proKeyTtl = computed(() => {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ data?.eligible ? 'Paid license active' : 'Paid self-hosted license required' }}</span>
-          <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'starter' }} tier</span>
+          <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'none' }} tier</span>
           <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 5) === 0 ? 'Unlimited seats' : `Up to ${data?.max_users ?? 5} active users` }}</span>
           <span class="badge badge-ghost badge-sm">Up to {{ data?.max_deployments ?? 1 }} deployments</span>
           <span v-if="data?.sso_allowed" class="badge badge-primary badge-outline badge-sm">SSO included</span>
@@ -68,21 +91,30 @@ const proKeyTtl = computed(() => {
       <p v-if="confirming" role="status" class="flex items-center gap-2 text-xs"><span class="loading loading-spinner loading-xs" /> Confirming your payment with Stripe…</p>
       <p v-if="data?.manual_override" class="console-muted text-xs">This licence was granted by the JoobQ team. <a class="link" :href="salesUrl">Contact sales</a> to change it.</p>
       <template v-else-if="canAdmin">
-        <div class="grid gap-3 pt-2 sm:grid-cols-3">
+        <fieldset class="grid gap-3 pt-2 sm:grid-cols-2">
+          <legend class="sr-only">Plan</legend>
           <template v-for="tierOption in tierOptions" :key="tierOption.id">
             <label v-if="selfServe(tierOption.id)" class="cursor-pointer rounded-lg border p-3 transition-colors" :class="selectedTier === tierOption.id ? 'border-primary bg-primary/5' : 'border-base-300 hover:border-base-content/30'">
-              <div class="flex items-center justify-between"><span class="text-xs font-semibold">{{ tierOption.name }}</span><input v-model="selectedTier" type="radio" :value="tierOption.id" class="radio radio-primary radio-xs" :aria-label="`${tierOption.name} plan`" /></div>
-              <p class="mt-1 text-[11px] font-medium">{{ tierOption.seats }}</p>
+              <div class="flex items-center justify-between"><span class="text-xs font-semibold">{{ tierOption.name }}</span><input v-model="selectedTier" name="license-tier" type="radio" :value="tierOption.id" class="radio radio-primary radio-xs" :aria-label="`${tierOption.name} plan`" /></div>
+              <p class="mt-1 text-[11px] font-medium">{{ priceLine(tierOption.id) }}</p>
+              <p class="mt-0.5 text-[11px]">{{ tierOption.seats }}</p>
               <p class="console-muted mt-0.5 text-[10px]">{{ tierOption.sso }}</p>
             </label>
             <div v-else class="rounded-lg border border-base-300 p-3" :data-tier="tierOption.id">
               <span class="text-xs font-semibold">{{ tierOption.name }}</span>
-              <p class="mt-1 text-[11px] font-medium">{{ tierOption.seats }}</p>
+              <p class="mt-1 text-[11px] font-medium">{{ priceLine(tierOption.id) }}</p>
+              <p class="mt-0.5 text-[11px]">{{ tierOption.seats }}</p>
               <p class="console-muted mt-0.5 text-[10px]">{{ tierOption.sso }}</p>
               <a class="btn btn-outline btn-xs mt-2" :href="salesUrl">Contact sales</a>
             </div>
           </template>
-        </div>
+        </fieldset>
+        <fieldset v-if="intervalsFor(selectedTier).length > 1" class="flex flex-wrap gap-2 pt-1">
+          <legend class="sr-only">Billing period</legend>
+          <label v-for="interval in intervalsFor(selectedTier)" :key="interval" class="cursor-pointer rounded-lg border px-3 py-1.5 text-xs" :class="selectedBilling === interval ? 'border-primary bg-primary/5' : 'border-base-300'">
+            <input v-model="selectedBilling" name="billing-period" type="radio" :value="interval" class="radio radio-primary radio-xs mr-2 align-middle" />{{ intervalLabel(interval) }} · {{ planPrice(selectedTier as SoldTier, interval) }}
+          </label>
+        </fieldset>
         <div class="flex flex-wrap gap-3 pt-1">
           <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
           <p v-else class="console-muted text-xs">Online purchase is not available here. <a class="link" :href="salesUrl">Contact sales</a>.</p>
@@ -98,7 +130,7 @@ const proKeyTtl = computed(() => {
       <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; the server's workers get it from their server: those that joined with a join token (Settings → Workers on the server) in what they fetch, those that share its data volume through Redis.</p>
       <dl class="grid gap-3 text-xs sm:grid-cols-3">
         <div><dt class="console-muted">Type</dt><dd class="font-mono">{{ proKeyType }}</dd></div>
-        <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'starter' }}</dd></div>
+        <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'none' }}</dd></div>
         <div><dt class="console-muted">Next-renewal expiry</dt><dd class="font-mono">{{ data.pro_key_expires_at ? new Date(data.pro_key_expires_at).toLocaleString() : '—' }}</dd></div>
       </dl>
       <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Each connected server receives a fresh Pro key with its licence check-in.</p>

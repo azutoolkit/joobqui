@@ -80,6 +80,7 @@ module JoobQUI::ControlPlane
             manual_override: manual_override,
             paid_until: paid_until,
             self_serve_tiers: billing ? billing.tiers : [] of String,
+            self_serve_plans: billing ? billing.plans : [] of String,
             billing_portal: !billing.nil? && !ledger.customer(actor.organization_id).nil?,
             pro_key_ttl_days: pro_key_ttl_days,
             pro_key_type: pro_key_type,
