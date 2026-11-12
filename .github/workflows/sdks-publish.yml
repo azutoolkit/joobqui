@@ -145,14 +145,19 @@ jobs:
         with:
           node-version: "22"
           registry-url: https://registry.npmjs.org
+      # `npm stage` needs npm 11.15 or newer; Node 22 ships npm 10.
+      - run: npm install --global npm@^11.15.0
       - run: npm install --no-audit --no-fund
       - run: npm pack --dry-run
-      - name: npm publish
+      # NPM_TOKEN is a granular "Read and write (stage only)" token: it can only put the version in npm's stage queue.
+      # The version is NOT live until a maintainer with two-factor authentication approves it (`npm stage list`,
+      # `npm stage approve`, or the package's Staged tab on npmjs.com).
+      - name: npm stage publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           # npm attaches a provenance statement only for a public source repository.
           PROVENANCE: ${{ github.event.repository.private == false && '--provenance' || '' }}
-        run: npm publish --access public $PROVENANCE
+        run: npm stage publish --access public $PROVENANCE
 
   pypi:
     needs: prepare
