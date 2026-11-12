@@ -1,24 +1,30 @@
 # SDKs: install and connect
 
 Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other eight languages use a
-thin SDK in the joobqui repository (`sdks/<language>/`). **None is published to a package registry yet**: copy the SDK
-into your project and reference it by path.
+thin SDK (source in the joobqui repository, `sdks/<language>/`). Python, TypeScript, Ruby, Go and Rust install from their
+package registries; Java, PHP and .NET are **not on Maven Central, Packagist or NuGet yet**: copy the SDK into your project
+and reference it by path.
 
-| Language | What to copy | How to reference it |
+| Language | Install | Use |
 |---|---|---|
-| Crystal | nothing: `shard.yml` dependencies `joobq` (MIT) and, for Pro, `joobq_pro` (private repository) | `require "joobq"` / `require "joobq_pro"` |
-| Python | `sdks/python/joobq` (standard library only) | put its parent directory on `PYTHONPATH`, `from joobq import ...` |
-| TypeScript | `sdks/typescript/src/index.ts` (Node built-ins) | import it by path |
-| Ruby | `sdks/ruby/lib` | `require_relative ".../lib/joobq"` |
-| Go | `sdks/go` (module `github.com/azutoolkit/joobq-sdk-go`) | `replace github.com/azutoolkit/joobq-sdk-go => ./path/to/copy` |
-| Rust | `sdks/rust` (crate `joobq`) | `joobq = { path = "..." }` |
-| Java | `sdks/java/src` (`io/joobq/JoobQClient.java`, JDK only) | compile it with your sources |
-| PHP | `sdks/php/src/JoobQClient.php` (namespace `JoobQ`) | `require_once` |
-| .NET | `sdks/dotnet/JoobQClient.cs` (namespace `JoobQ`) | copy it into the project folder |
+| Crystal | `shard.yml` dependencies `joobq` (MIT) and, for Pro, `joobq_pro` (private repository) | `require "joobq"` / `require "joobq_pro"` |
+| Python | `pip install joobq` (PyPI) | `from joobq import JoobQClient, JoobQWorker, Job` |
+| TypeScript | `npm install joobq` (npm) | `import { JoobQClient, JoobQWorker } from 'joobq'` |
+| Ruby | `gem install joobq`, or `gem "joobq"` in a Gemfile (RubyGems) | `require "joobq"` |
+| Go | `go get github.com/azutoolkit/joobq-sdk-go` | `import joobq "github.com/azutoolkit/joobq-sdk-go"` |
+| Rust | `cargo add joobq` (crates.io) | `use joobq::{JoobQClient, ...}` |
+| Java | not on Maven Central yet: copy `sdks/java/src` (`io/joobq/JoobQClient.java`, JDK only) | compile it with your sources |
+| PHP | not on Packagist yet: copy `sdks/php/src/JoobQClient.php` (namespace `JoobQ`) | `require_once` |
+| .NET | not on NuGet yet: copy `sdks/dotnet/JoobQClient.cs` (namespace `JoobQ`) | put it in the project folder |
 
-## Reference the SDK
+Every SDK version matches the JoobQUI server it was generated with, and an SDK talks to a server of its own version or
+later: install the SDK that matches your server, or an older one.
 
-How a worker in each language references its SDK (the Crystal worker uses the `joobq` and `joobq_pro` shards):
+## Reference the SDK in code
+
+How the repository's own example workers reference the SDK. They run against the checkout, so their manifests use paths
+(a Go `replace`, a Cargo `path`); with a registry install you skip that line and keep the rest (the Crystal worker uses the
+`joobq` and `joobq_pro` shards):
 
 <!--@include: ../snippets/sdk-install.md-->
 

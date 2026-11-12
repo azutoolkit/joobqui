@@ -2,11 +2,14 @@
 // site's SDK page is docs/site/develop/index.md). Every line is checked against the joobqui repository:
 // - Crystal: the shards joobq (MIT) and joobq_pro (commercial, private repository), as in joobqui's shard.yml.
 // - The other 8: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
-//   (`joobqui-selfhosted sdk:generate [--lang LANG]`). None is published to a package registry: only
-//   sdks/go/go.mod (module github.com/azutoolkit/joobq-sdk-go) and sdks/rust/Cargo.toml (crate joobq) are
-//   manifests, and examples/polyglot-demo/ uses every SDK by path (Go `replace`, Cargo `path`,
-//   require_relative, require_once, sys.path, a relative import). The tabs show exactly that.
-// Do not add registry commands (pip install, npm install, ...) until a package is really published.
+//   (`joobqui-selfhosted sdk:generate [--lang LANG]`). Published since 0.1.0 (checked against the registries'
+//   own APIs on 2026-11-12): Python on PyPI (`joobq`), TypeScript on npm (`joobq`), Ruby on RubyGems (`joobq`),
+//   Rust on crates.io (`joobq`), Go through the module proxy (`github.com/azutoolkit/joobq-sdk-go`, a mirror
+//   repository tagged by .github/workflows/sdks-publish.yml). Not on a registry yet: Java (Maven Central), PHP
+//   (Packagist) and .NET (NuGet); their tabs copy the SDK from sdks/<lang>/ and reference it by path, as
+//   examples/polyglot-demo/ does for every SDK.
+// Add a registry command (pip install, ...) only after the package is really there; the install lines are the ones in
+// templates/sdks/<lang>/README.md.j2.
 
 import type { CodeExample } from './code-examples';
 import { site } from './site.config';
@@ -16,10 +19,10 @@ export const sdkHeading = {
   title: 'Workers in the language your service is written in',
   intro:
     'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (`/api/v1/sdk`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.',
-  note: 'Registry packages: on the roadmap. The 8 SDKs are not published to package registries yet. Copy `sdks/<language>` from the joobqui repository into your project and reference it by path.',
+  note: 'Python, TypeScript, Ruby, Go and Rust install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io). Java, PHP and .NET are not on Maven Central, Packagist or NuGet yet: copy `sdks/<language>` from the joobqui repository and reference it by path.',
 };
 
-/** Where every non-Crystal tab expects the copied SDK; the paths in the samples below use it. */
+/** Where the tabs of the SDKs that are not on a registry yet (Java, PHP, .NET) expect the copied SDK. */
 const vendor = 'vendor/joobq-sdk';
 const gateway = 'export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server\nexport JOOBQUI_SDK_TOKEN=...                       # JOOBQUI_SDK_TOKEN set on the server';
 
@@ -58,14 +61,12 @@ export const sdkInstall: CodeExample[] = [
     id: 'python',
     label: 'Python',
     badge: 'Via JoobQUI gateway',
-    caption: 'One package, `joobq`, standard library only. Not on PyPI: copy it and put its folder on the import path.',
+    caption: 'One package, `joobq`, on PyPI. Standard library only.',
     files: [
       {
         filename: 'terminal',
         lang: 'bash',
-        code: `mkdir -p ${vendor}/python
-cp -r joobqui/sdks/python/joobq ${vendor}/python/
-export PYTHONPATH=${vendor}/python
+        code: `pip install joobq
 ${gateway}`,
       },
       {
@@ -82,19 +83,18 @@ client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQUI_SDK_TO
     id: 'typescript',
     label: 'TypeScript',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `index.ts`, on Node built-ins (`fetch`, `node:crypto`). Not on npm: import it by path.',
+    caption: 'The npm package `joobq`: an ES module with its type declarations, on Node built-ins (`fetch`, `node:crypto`).',
     files: [
       {
         filename: 'terminal',
         lang: 'bash',
-        code: `mkdir -p ${vendor}/typescript
-cp joobqui/sdks/typescript/src/index.ts ${vendor}/typescript/
+        code: `npm install joobq
 ${gateway}`,
       },
       {
         filename: 'app.ts',
         lang: 'typescript',
-        code: `import { JoobQClient, JoobQWorker, defineJob } from './${vendor}/typescript/index.ts'
+        code: `import { JoobQClient, JoobQWorker, defineJob } from 'joobq'
 
 const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQUI_SDK_TOKEN!)`,
       },
@@ -104,19 +104,18 @@ const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQ
     id: 'ruby',
     label: 'Ruby',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `lib/joobq.rb`, on `json` and `net/http`. Not a published gem: require it by path.',
+    caption: 'The gem `joobq`, on RubyGems, on `json` and `net/http`.',
     files: [
       {
         filename: 'terminal',
         lang: 'bash',
-        code: `mkdir -p ${vendor}/ruby
-cp -r joobqui/sdks/ruby/lib ${vendor}/ruby/
+        code: `gem install joobq   # or: gem "joobq" in your Gemfile
 ${gateway}`,
       },
       {
         filename: 'app.rb',
         lang: 'ruby',
-        code: `require_relative "${vendor}/ruby/lib/joobq"
+        code: `require "joobq"
 
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQUI_SDK_TOKEN"))`,
       },
@@ -126,24 +125,18 @@ client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: E
     id: 'go',
     label: 'Go',
     badge: 'Via JoobQUI gateway',
-    caption: 'Module `github.com/azutoolkit/joobq-sdk-go` (Go 1.22, no dependencies). It is not fetchable with `go get`: point the module path at the copy with `replace`.',
+    caption: 'Module `github.com/azutoolkit/joobq-sdk-go` (Go 1.22, no dependencies), fetched with `go get`.',
     files: [
       {
-        filename: 'go.mod',
-        lang: 'text',
-        code: `module example.com/billing
-
-go 1.22
-
-require github.com/azutoolkit/joobq-sdk-go v0.1.0
-
-replace github.com/azutoolkit/joobq-sdk-go => ./${vendor}/go`,
+        filename: 'terminal',
+        lang: 'bash',
+        code: `go get github.com/azutoolkit/joobq-sdk-go
+${gateway}`,
       },
       {
         filename: 'main.go',
         lang: 'go',
-        code: `// cp -r joobqui/sdks/go ${vendor}/go
-import joobq "github.com/azutoolkit/joobq-sdk-go"
+        code: `import joobq "github.com/azutoolkit/joobq-sdk-go"
 
 client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK_TOKEN"))`,
       },
@@ -153,14 +146,13 @@ client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK
     id: 'rust',
     label: 'Rust',
     badge: 'Via JoobQUI gateway',
-    caption: 'Crate `joobq` 0.1.0 (edition 2021; pinned dependencies: serde, serde_json, ureq with rustls, signal-hook). Not on crates.io: add it as a path dependency.',
+    caption: 'Crate `joobq` on crates.io (edition 2021; pinned dependencies: serde, serde_json, ureq with rustls, signal-hook).',
     files: [
       {
-        filename: 'Cargo.toml',
-        lang: 'toml',
-        code: `# cp -r joobqui/sdks/rust ${vendor}/rust
-[dependencies]
-joobq = { path = "${vendor}/rust" }`,
+        filename: 'terminal',
+        lang: 'bash',
+        code: `cargo add joobq
+${gateway}`,
       },
       {
         filename: 'src/main.rs',
