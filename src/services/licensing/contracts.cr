@@ -18,6 +18,7 @@ module JoobQUI::Licensing
     Starter
     Team
     Enterprise
+    Pro
 
     def wire : String
       to_s.downcase
@@ -44,6 +45,7 @@ module JoobQUI::Licensing
       case text.strip.downcase
       when "starter"    then Starter
       when "team"       then Team
+      when "pro"        then Pro
       when "enterprise" then Enterprise
       else                   nil
       end
@@ -65,6 +67,7 @@ module JoobQUI::Licensing
       case self
       in Starter    then 5
       in Team       then 25
+      in Pro        then 0 # 0 denotes unlimited seats
       in Enterprise then 0 # 0 denotes unlimited seats
       end
     end
@@ -73,6 +76,7 @@ module JoobQUI::Licensing
       case self
       in Starter    then 1
       in Team       then 3
+      in Pro        then 1
       in Enterprise then 10
       end
     end
@@ -84,6 +88,7 @@ module JoobQUI::Licensing
       case self
       in Starter    then 2
       in Team       then 5
+      in Pro        then 2
       in Enterprise then 0
       end
     end
@@ -92,6 +97,7 @@ module JoobQUI::Licensing
       case self
       in Starter    then false
       in Team       then true
+      in Pro        then false
       in Enterprise then true
       end
     end

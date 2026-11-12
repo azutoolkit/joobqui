@@ -269,7 +269,7 @@ module JoobQUI::ControlPlane
       raise ArgumentError.new("platform:grant-license requires ORGANIZATION_UUID TIER [DAYS]") unless (3..4).includes?(args.size)
       org = UUID.new(args[1])
       tier_str = args[2].downcase
-      tier = JoobQUI::Licensing::Tier.parse?(tier_str) || raise ArgumentError.new("Invalid tier: #{tier_str}. Allowed: starter, team, enterprise")
+      tier = JoobQUI::Licensing::Tier.parse?(tier_str) || raise ArgumentError.new("Invalid tier: #{tier_str}. Allowed: starter, team, pro, enterprise")
       days = args[3]?.try(&.to_i) || 365
       raise ArgumentError.new("DAYS must be 1..36500") unless (1..36500).includes?(days)
 
