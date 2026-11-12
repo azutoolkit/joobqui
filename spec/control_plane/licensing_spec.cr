@@ -853,6 +853,57 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       limit.call.should eq(40)
     end
 
+    it "lets an operator grant extra deployments, audited, so a Pro organization registers a second server" do
+      grown = state.organizations.create("extra-#{UUID.random}", "Extra")
+      state.organizations.grant(grown.id, account, PL::T::Role::Admin)
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(grown.id, customer)
+      ledger.update(PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro"))
+      buyer = actor.copy_with(organization_id: grown.id)
+      ledger.register(buyer, "https://one.example")
+      expect_raises(PL::L::Failure, "deployment_limit_reached") { ledger.register(buyer, "https://two.example") }
+
+      ledger.platform_set_extra_deployments(grown.id, 1, "cli:platform")
+      ledger.update(PL::L::Subscription.new(customer, db.query_one("SELECT subscription_id FROM billing_accounts WHERE organization_id=$1", grown.id, as: String), "active", Time.utc + 30.days, true, "pro"))
+      ledger.register(buyer, "https://two.example")
+      expect_raises(PL::L::Failure, "deployment_limit_reached") { ledger.register(buyer, "https://three.example") }
+      db.query_one("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments' ORDER BY id DESC LIMIT 1", grown.id, as: String).should eq("0->1")
+
+      ledger.platform_set_extra_deployments(grown.id, 0, "cli:platform")
+      db.query_one("SELECT max_deployments FROM billing_accounts WHERE organization_id=$1", grown.id, as: Int32).should eq(1)
+    end
+
+    it "refuses extra deployments for an unknown organization, a manual licence, or an out-of-range number" do
+      expect_raises(PL::L::Failure, "organization_not_found") { ledger.platform_set_extra_deployments(UUID.random, 1) }
+      unbilled = state.organizations.create("unbilled-#{UUID.random}", "Unbilled")
+      expect_raises(PL::L::Failure, "billing_account_not_found") { ledger.platform_set_extra_deployments(unbilled.id, 1) }
+      team = state.organizations.create("team-#{UUID.random}", "Team")
+      team_customer = "cus_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(team.id, team_customer)
+      ledger.update(PL::L::Subscription.new(team_customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "team"))
+      expect_raises(PL::L::Failure, "extra_deployments_pro_only") { ledger.platform_set_extra_deployments(team.id, 1) }
+      ledger.platform_set_extra_deployments(team.id, 0)[:max_deployments].should eq(3)
+      manual = state.organizations.create("manual-#{UUID.random}", "Manual")
+      ledger.platform_override_license(manual.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "pro", state: "active", max_users: 0, max_deployments: 7, sso_allowed: false, paid_until: Time.utc + 30.days))
+      expect_raises(PL::L::Failure, "manual_override_active") { ledger.platform_set_extra_deployments(manual.id, 1) }
+      expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(manual.id, 101) }
+      expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(manual.id, -1) }
+    end
+
+    it "sets extra deployments from the command line and says what changed" do
+      cli_org = state.organizations.create("cli-extra-#{UUID.random}", "CliExtra")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(cli_org.id, customer)
+      ledger.update(PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro"))
+      output = IO::Memory.new
+      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "2"], stdout: output).should eq(0)
+      JSON.parse(output.to_s).as_h.transform_values(&.raw).should eq({"organization_id" => cli_org.id.to_s, "extra_deployments" => 2_i64, "max_deployments" => 3_i64})
+      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "many"], stdout: IO::Memory.new, err: IO::Memory.new).should eq(1)
+      refused = IO::Memory.new
+      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "101"], stdout: IO::Memory.new, err: refused).should eq(1)
+      refused.to_s.should contain("invalid_extra_deployments")
+    end
+
     it "keeps a renewing subscription licensed between the period's end and Stripe's charge" do
       renewing = state.organizations.create("renew-#{UUID.random}", "Renew")
       customer = "cus_#{UUID.random.to_s.delete('-')}"

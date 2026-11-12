@@ -852,6 +852,30 @@ module JoobQUI::Licensing
       end
     end
 
+    # Sets how many deployments an organization has beyond its tier's (Pro: extra production deployments, sold by hand
+    # as an add-on item on its subscription). `max_deployments`, the limit every reader uses, is rewritten with it under
+    # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras (Enterprise
+    # beyond its ten is a custom quote, set with the platform override). The grant outlives a cancelled subscription: set
+    # 0 to remove it. Audited as `old->new`.
+    def platform_set_extra_deployments(org_id : UUID, extra : Int32, actor : String = "platform-admin") : NamedTuple(extra_deployments: Int32, max_deployments: Int32)
+      raise Failure.new(422, "invalid_extra_deployments") unless (0..100).includes?(extra)
+      limit = 0
+      @db.transaction do |tx|
+        c = tx.connection
+        row = c.query_one?("SELECT tier, extra_deployments, manual_override FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org_id, as: {String, Int32, Bool})
+        unless row
+          known = c.query_one?("SELECT 1 FROM organizations WHERE id=$1", org_id, as: Int32)
+          raise Failure.new(404, known ? "billing_account_not_found" : "organization_not_found")
+        end
+        raise Failure.new(409, "manual_override_active") if row[2]
+        raise Failure.new(409, "extra_deployments_pro_only") if extra > 0 && Tier.parse(row[0]) != Tier::Pro
+        limit = Tier.limits_for(row[0])[:max_deployments] + extra
+        c.exec("UPDATE billing_accounts SET extra_deployments=$2, max_deployments=$3 WHERE organization_id=$1", org_id, extra, limit)
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.extra_deployments', $3)", org_id, actor, "#{row[1]}->#{extra}")
+      end
+      {extra_deployments: extra, max_deployments: limit}
+    end
+
     # Revokes (or restores) a deployment's Pro entitlement. Platform-admin only; audited. Takes effect at the next
     # renewal: the heartbeat then returns no Pro token, so Pro features switch off after the in-process token's
     # grace; Core keeps working.
