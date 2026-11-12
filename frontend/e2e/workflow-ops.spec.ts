@@ -98,7 +98,11 @@ test.describe('worker builds page', () => {
     await page.getByTestId('repin-submit').click()
     const progress = page.getByTestId('repin-progress')
     await expect(progress).toContainText('still pinned')
+    // Every batch before the last prints "still pinned", so that text alone cannot tell a finished batch from the one
+    // before it: wait for the progress text to change, or the next click lands while a batch is still being folded in.
+    const afterFirst = (await progress.textContent()) ?? ''
     await page.getByTestId('repin-submit').click()
+    await expect(progress).not.toHaveText(afterFirst)
     await expect(progress).toContainText('still pinned')
     await expect(page.getByTestId('repin-submit')).toHaveText('Continue')
     await page.getByTestId('repin-submit').click()
