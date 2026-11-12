@@ -49,7 +49,7 @@ require "./db/schema"
 
 module JoobQUI
   include Azu
-  VERSION = "0.1.0"
+  VERSION = "0.1.1"
 
   # What anyone may reach without signing in: the console, its API and `/metrics` (which authenticate themselves), the
   # redirects into the console, and the health check JoobQ serves for Fly. Everything else needs a session.
