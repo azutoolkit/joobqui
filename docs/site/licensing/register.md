@@ -97,7 +97,7 @@ A server whose licence was disconnected, disabled or replaced is connected again
 Licence → Reconnect** shows a code, an admin approves it on the portal as above, and the server restarts by itself to
 use the new licence. From a terminal: `./joobqui connect --reconnect`.
 
-<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Team tier, with the organization, the deployment id, the address, the last check-in, and Reconnect and Disconnect buttons." caption="The Licence card of a connected server, with Reconnect and Disconnect (mock data)." />
+<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Pro tier, with the organization, the deployment id, the address, the last check-in, and Reconnect and Disconnect buttons." caption="The Licence card of a connected server, with Reconnect and Disconnect (mock data)." />
 
 When the organization already has an active server at the same address, the portal's button reads **Approve and
 reconnect**: once this server has collected its licence, the old one stops being licensed. That is how you replace a

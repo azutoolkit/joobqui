@@ -77,7 +77,7 @@ without Pro until it is restarted). If Pro is bought after the server started, r
 web process once. A trial key set by hand is
 read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
-<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Team tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
+<Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Pro tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|

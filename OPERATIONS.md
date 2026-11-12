@@ -433,6 +433,9 @@ Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQU
 | Extra deployment monthly | `pro_extra_deployment_monthly` | $49 / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
 | Extra deployment yearly | `pro_extra_deployment_yearly` | $490 / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
 
+The step-by-step test run (Pro monthly, Pro yearly, one extra deployment, with the expected results) is
+`docs/control-plane/stripe-test-runbook.md`.
+
 None of the five has a subscription yet. Live mode has its own ids: replace all five when going live.
 
 Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE`,
