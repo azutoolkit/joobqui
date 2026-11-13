@@ -1,0 +1,5 @@
+Contact: mailto:support@joobq.io
+Expires: 2027-09-30T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://www.joobq.io/.well-known/security.txt
+Policy: https://www.joobq.io/acceptable-use
