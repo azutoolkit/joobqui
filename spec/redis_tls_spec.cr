@@ -29,6 +29,19 @@ describe "Redis over TLS" do
     expect_raises(Redis::CannotConnectError, /certificate verify failed/) { tls_config(tls.right.port).client.ping }
     expect_raises(Redis::CannotConnectError, /certificate verify failed/) { tls_config(tls.right.port).pool(1, 1.0).ping }
   end
+
+  it "refuses a chain-valid certificate issued for another name, however the connection is made" do
+    tls = TlsRedis.fixture
+    config = tls_config(tls.wrong.port, tls.ca)
+    expect_raises(Redis::CannotConnectError, /certificate verify failed/) { config.client.ping }
+    expect_raises(Redis::CannotConnectError, /certificate verify failed/) { config.pool(1, 1.0).ping }
+    expect_raises(Redis::CannotConnectError, /certificate verify failed/) { JoobQUI::ConfiguredRedisStore.new(config, 1, 1.0).redis.ping }
+  end
+
+  it "still connects to the right certificate through the store" do
+    tls = TlsRedis.fixture
+    JoobQUI::ConfiguredRedisStore.new(tls_config(tls.right.port, tls.ca), 1, 1.0).redis.ping.should eq("PONG")
+  end
 end
 
 describe TlsRedis do

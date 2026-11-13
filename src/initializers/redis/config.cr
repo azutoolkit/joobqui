@@ -129,18 +129,15 @@ module JoobQUI
       to_s(io)
     end
 
-    # The context for the TLS connection, or nil for a plain one. The certificate chain is checked against the CA file
-    # (or the system's authorities) unless verification is off. The `redis` shard does not pass a host name to the
-    # handshake, so the server's name is not matched against its certificate: point REDIS_CA_FILE at a CA that signs
-    # only your Redis if that matters.
+    # The context for the TLS connection, or nil for a plain one, built by JoobQ's `RedisEndpoint`. The certificate chain
+    # is checked against the CA file (or the system's authorities) and the server's name against the host (a DNS or IP
+    # SAN); TLS below 1.2 is refused. No server name (SNI) is sent. REDIS_TLS_VERIFY=false turns both checks off.
     def ssl_context : OpenSSL::SSL::Context::Client?
       return unless @tls
 
-      context = OpenSSL::SSL::Context::Client.new
-      context.add_options(OpenSSL::SSL::Options::NO_SSL_V2 | OpenSSL::SSL::Options::NO_SSL_V3)
-      @ca_file.try { |path| context.ca_certificates = path }
-      context.verify_mode = OpenSSL::SSL::VerifyMode::NONE unless @tls_verify
-      context
+      JoobQ::RedisEndpoint.new(@host, @port, tls: true, verify: @tls_verify, ca_file: @ca_file).ssl_context
+    rescue ex : JoobQ::RedisEndpoint::Invalid
+      raise Invalid.new(ex.message)
     end
 
     # One connection (not pooled), for blocking reads and for tools.
