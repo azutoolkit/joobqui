@@ -129,26 +129,24 @@ describe "CQL account persistence" do
 
   it "reads the audit table forward from a cursor, ascending by id, and reports the newest id" do
     tag = Random::Secure.hex(6)
-    {% if JoobQUI::AuditStore.has_method?(:after) && JoobQUI::AuditStore.has_method?(:newest_id) %}
-      log = JoobQUI::AuditStore.new
-      cursor = log.newest_id
-      log.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "pending", request_id: tag)
-      log.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "success", request_id: tag)
-      log.record("bob@example.com", "operator", "127.0.0.1", "queue.pause", "default", outcome: "denied", request_id: tag)
+    log = JoobQUI::AuditStore.new
+    cursor = log.newest_id
+    log.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "pending", request_id: tag)
+    log.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "success", request_id: tag)
+    log.record("bob@example.com", "operator", "127.0.0.1", "queue.pause", "default", outcome: "denied", request_id: tag)
 
-      rows = log.after(cursor, 10).select { |event| event.request_id == tag }
-      rows.map(&.outcome).should eq(%w[pending success denied])
-      ids = rows.map(&.id)
-      ids.each_cons(2) { |pair| (pair[1] > pair[0]).should be_true }
-      (ids.first > cursor).should be_true
+    rows = log.after(cursor, 10).select { |event| event.request_id == tag }
+    rows.map(&.outcome).should eq(%w[pending success denied])
+    ids = rows.map(&.id)
+    ids.each_cons(2) { |pair| (pair[1] > pair[0]).should be_true }
+    (ids.first > cursor).should be_true
 
-      log.after(cursor, 2).map(&.id).should eq(ids.first(2))
-      log.after(ids[0], 10).select { |event| event.request_id == tag }.map(&.id).should eq(ids[1..])
-      log.after(ids.last, 10).select { |event| event.request_id == tag }.should be_empty
-      log.newest_id.should be >= ids.last
-    {% else %}
-      fail "AuditStore#after / #newest_id are not defined"
-    {% end %}
+    log.after(cursor, 2).map(&.id).should eq(ids.first(2))
+    log.after(ids[0], 10).select { |event| event.request_id == tag }.map(&.id).should eq(ids[1..])
+    log.after(ids.last, 10).select { |event| event.request_id == tag }.should be_empty
+    log.newest_id.should be >= ids.last
+    log.after(cursor, 0).should be_empty
+    log.after(cursor, -1).should be_empty
   ensure
     JoobQUI::AuditEventRecord.delete_by!(request_id: tag)
   end

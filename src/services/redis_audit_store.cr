@@ -5,6 +5,9 @@ module JoobQUI
     SEQ_KEY     = "joobqui:audit:seq"
     EVENTS_KEY  = "joobqui:audit:events"
     MAX_ENTRIES = 10_000
+    # `after` and `newest_id` read the list head first: a peek of PEEK entries, then windows of AFTER_CHUNK.
+    PEEK        =  50
+    AFTER_CHUNK = 500
 
     def initialize(@redis : -> ::Redis::PooledClient = -> { JoobQ::RedisStore.instance.redis }, @max_entries : Int32 = MAX_ENTRIES)
     end
@@ -32,16 +35,34 @@ module JoobQUI
       stored.select { |ev| matches?(ev, filter) }.skip(offset).first(limit)
     end
 
-    # The kept events with an id above `cursor`, oldest first, at most `limit`.
-    def after(cursor : Int64, limit : Int32) : Array(Api::AuditEvent)
-      stored.select { |ev| ev.id > cursor }.reverse!.first(limit)
+    # The kept events with an id above `cursor`, ascending by id, at most `limit` (a negative limit reads nothing).
+    # `write` pushes after a separate INCR, so racing writers can leave the list slightly out of id order: the
+    # list is read head first, window by window, until a whole window holds nothing newer than `cursor`, and the
+    # result is sorted. Cost: the new events plus one window, so an idle poll parses `peek` entries. The list is
+    # trimmed to `max_entries`: a cursor older than its tail gets the oldest kept event first.
+    def after(cursor : Int64, limit : Int32, peek : Int32 = PEEK, chunk : Int32 = AFTER_CHUNK) : Array(Api::AuditEvent)
+      return [] of Api::AuditEvent if limit <= 0
+
+      r = @redis.call
+      found = [] of Api::AuditEvent
+      start = 0
+      size = peek
+      loop do
+        window = parse(r.lrange(EVENTS_KEY, start, start + size - 1))
+        newer = window.select { |ev| ev.id > cursor }
+        found.concat(newer)
+        break if newer.empty? || window.size < size
+
+        start += size
+        size = chunk
+      end
+      found.sort_by!(&.id).first(limit)
     end
 
-    # The id of the newest kept event (the head of the list), 0 when there is none.
+    # The greatest id among the PEEK most recently pushed events, 0 when there is none. Racing writers can push a
+    # lower id last, so the head alone may not be the greatest; trimmed or purged events are not counted.
     def newest_id : Int64
-      @redis.call.lindex(EVENTS_KEY, 0).try { |entry| Api::AuditEvent.from_json(entry.to_s).id } || 0_i64
-    rescue JSON::ParseException
-      0_i64
+      parse(@redis.call.lrange(EVENTS_KEY, 0, PEEK - 1)).max_of?(&.id) || 0_i64
     end
 
     def purge(before : Time) : Int64
@@ -74,7 +95,10 @@ module JoobQUI
 
     # Every kept event, newest first; an entry that is not an event is skipped.
     private def stored : Array(Api::AuditEvent)
-      raw = @redis.call.lrange(EVENTS_KEY, 0, -1)
+      parse(@redis.call.lrange(EVENTS_KEY, 0, -1))
+    end
+
+    private def parse(raw : Array) : Array(Api::AuditEvent)
       events = Array(Api::AuditEvent).new(raw.size)
       raw.each do |entry|
         events << Api::AuditEvent.from_json(entry.to_s)

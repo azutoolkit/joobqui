@@ -31,22 +31,51 @@ describe JoobQUI::RedisAuditStore do
   end
 
   it "reads forward from a cursor, ascending by id, and reports the newest id (0 when empty)" do
-    {% if JoobQUI::RedisAuditStore.has_method?(:after) && JoobQUI::RedisAuditStore.has_method?(:newest_id) %}
-      store.newest_id.should eq(0_i64)
-      store.after(0_i64, 10).should eq([] of JoobQUI::Api::AuditEvent)
+    store.newest_id.should eq(0_i64)
+    store.after(0_i64, 10).should eq([] of JoobQUI::Api::AuditEvent)
 
-      store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "pending", request_id: "req-1")
-      store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "success", request_id: "req-1")
-      store.record("bob@example.com", "operator", "127.0.0.1", "queue.pause", "default", outcome: "denied", request_id: "req-2")
+    store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "pending", request_id: "req-1")
+    store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "success", request_id: "req-1")
+    store.record("bob@example.com", "operator", "127.0.0.1", "queue.pause", "default", outcome: "denied", request_id: "req-2")
 
-      store.after(0_i64, 2).map(&.id).should eq([1_i64, 2_i64])
-      store.after(0_i64, 10).map(&.outcome).should eq(%w[pending success denied])
-      store.after(1_i64, 10).map(&.id).should eq([2_i64, 3_i64])
-      store.after(3_i64, 10).should eq([] of JoobQUI::Api::AuditEvent)
-      store.newest_id.should eq(3_i64)
-    {% else %}
-      fail "RedisAuditStore#after / #newest_id are not defined"
-    {% end %}
+    store.after(0_i64, 2).map(&.id).should eq([1_i64, 2_i64])
+    store.after(0_i64, 10).map(&.outcome).should eq(%w[pending success denied])
+    store.after(1_i64, 10).map(&.id).should eq([2_i64, 3_i64])
+    store.after(3_i64, 10).should eq([] of JoobQUI::Api::AuditEvent)
+    store.newest_id.should eq(3_i64)
+  end
+
+  it "handles the boundaries: one event, no limit, a negative limit or cursor" do
+    3.times { |i| store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", request_id: "req-#{i}") }
+    store.after(0_i64, 1).map(&.id).should eq([1_i64])
+    store.after(0_i64, 0).should eq([] of JoobQUI::Api::AuditEvent)
+    store.after(0_i64, -1).should eq([] of JoobQUI::Api::AuditEvent)
+    store.after(-5_i64, 10).map(&.id).should eq([1_i64, 2_i64, 3_i64])
+  end
+
+  it "keeps only the newest max_entries: a cursor older than the tail gets the oldest kept event" do
+    7.times { |i| store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", request_id: "req-#{i}") }
+    store.after(0_i64, 10).map(&.id).should eq([3_i64, 4_i64, 5_i64, 6_i64, 7_i64])
+    store.newest_id.should eq(7_i64)
+  end
+
+  it "returns events ascending by id even when racing writers pushed them out of order" do
+    redis = JoobQ::RedisStore.instance.redis
+    [6_i64, 5_i64].each do |id|
+      redis.lpush(JoobQUI::RedisAuditStore::EVENTS_KEY, JoobQUI::Api::AuditEvent.new(id, Time.utc.to_unix_ms, "a", "admin", "c", "x.y", "t", nil, "success", "r").to_json)
+    end
+    store.after(0_i64, 10).map(&.id).should eq([5_i64, 6_i64])
+    store.after(5_i64, 10).map(&.id).should eq([6_i64])
+    store.newest_id.should eq(6_i64)
+  end
+
+  it "reads only new events across several windows and nothing on an idle poll" do
+    wide = JoobQUI::RedisAuditStore.new(max_entries: 20)
+    12.times { |i| wide.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", request_id: "req-#{i}") }
+    wide.after(12_i64, 10, peek: 2, chunk: 3).should eq([] of JoobQUI::Api::AuditEvent)
+    wide.after(4_i64, 10, peek: 2, chunk: 3).map(&.id).should eq((5_i64..12_i64).to_a)
+    wide.after(4_i64, 3, peek: 2, chunk: 3).map(&.id).should eq([5_i64, 6_i64, 7_i64])
+    wide.after(0_i64, 20, peek: 2, chunk: 3).map(&.id).should eq((1_i64..12_i64).to_a)
   end
 end
 
