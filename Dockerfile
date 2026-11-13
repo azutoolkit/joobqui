@@ -40,6 +40,9 @@ COPY spec/ ./spec/
 # Without debug info and with two compiler threads: the default build ran out of memory on a CI runner
 # ("cannot allocate memory"). A test artifact; the production binary above is unchanged.
 RUN crystal build --no-debug --threads 2 spec/compose_runner.cr -Dcompose_smoke --static -o /app/control-spec
+# The pricing parity spec (spec/control_plane/pricing_catalog_spec.cr) reads these at their build-time paths; after the build so its cache is kept.
+COPY catalog/ ./catalog/
+COPY OPERATIONS.md ./
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS integration
 COPY --from=integration-builder /app/control-spec /usr/local/bin/control-spec
@@ -47,6 +50,8 @@ COPY --from=integration-builder /usr/share/zoneinfo /usr/share/zoneinfo
 # The OpenAPI drift specs compare against the checked-in documents, found at their build-time paths.
 COPY --from=integration-builder /app/src/services/control_plane/openapi.json /app/src/services/control_plane/openapi.json
 COPY --from=integration-builder /app/spec/golden/openapi.json /app/spec/golden/openapi.json
+COPY --from=integration-builder /app/catalog/pricing.json /app/catalog/pricing.json
+COPY --from=integration-builder /app/OPERATIONS.md /app/OPERATIONS.md
 ENTRYPOINT ["control-spec"]
 CMD []
 
