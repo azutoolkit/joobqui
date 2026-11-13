@@ -2,7 +2,7 @@
 // retypes them. A catalog value that cannot be printed exactly throws, so the build fails instead of showing a wrong price.
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-/** 7900 -> "$79", 478800 -> "$4,788", 7905 -> "$79.05". */
+/** 1200 -> "$12", 123400 -> "$1,234", 1205 -> "$12.05". */
 export function usd(cents) {
   if (!Number.isSafeInteger(cents) || cents < 0) throw new RangeError(`not a whole, non-negative number of cents: ${cents}`);
   const rest = cents % 100;

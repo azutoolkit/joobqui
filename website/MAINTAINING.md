@@ -54,7 +54,8 @@ The console has no documentation of its own: its Documentation link opens `https
 
 | What | File |
 | --- | --- |
-| Pricing tiers, prices, card bullets | `src/data/pricing.ts` (set `placeholder: false` once a price is real) |
+| Prices, limits, Stripe lookup keys | `../catalog/pricing.json` only, then `node script/catalog.mjs generate` from the repository root: it rewrites the generated copies (website, console) and every price marker in the docs and OPERATIONS.md; `check` (CI, `script/docs-check`) fails on a stale copy or a price typed anywhere else. A price in prose is `<!--price:pro.monthly-->$79<!--/price-->`, in a legal page `{{priceProMonthly}}` |
+| Card copy and bullets | `src/data/pricing.ts` (amounts and limits come from the catalog through `src/lib/pricing-facts.mjs`; the grid follows the number of plans, `src/lib/pricing-grid.mjs`) |
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false`, a short string or `{ text, partial?, note? }` (footnotes in `comparisonNotes`). The first group is the summary shown folded |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
 | Hero code tabs | `src/data/code-examples.ts`: regions of the conformance workers (`examples/conformance/<lang>/`) and the docs site's Quickstart commands, copied unchanged (dedented), never written for the page |

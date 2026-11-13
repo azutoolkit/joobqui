@@ -1,6 +1,6 @@
 // The pricing catalog's tool: `node script/catalog.mjs validate` checks catalog/pricing.json (the one place plans, prices,
 // Stripe lookup keys and limits are written; website, console and docs read it).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pricingFacts } from '../website/src/lib/pricing-facts.mjs';
 
@@ -123,6 +123,41 @@ function current(path) {
 
 const allTargets = () => [...TARGETS, ...DOC_TARGETS];
 
+// A catalog price typed anywhere else is a second copy that can drift. Tests and specs pin the amounts on purpose and
+// the generated files are the catalog itself, so both are exempt. Skipped: dependencies, build output, caches and tool
+// folders by name (at any depth), and the catalog, the generated SDKs, the recorded golden specs and the vendored shards
+// by path from the root. Other hidden folders (docs/site/.vitepress) are scanned.
+const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'cache', '.git', '.github', '.claude', '.factory', '.nuxt', '.output', '.astro', '.shards', '.code-review-graph']);
+const SKIPPED_PATHS = new Set(['catalog/', 'sdks/', 'spec/', 'lib/', 'tools/lib/', 'public/ui/']);
+const SCANNED = /\.(md|mdx|mjs|cjs|js|ts|mts|cts|tsx|vue|astro|cr|ecr|ya?ml|json|html|txt|css|toml|py|rb|go|rs|sh|j2)$/;
+const EXEMPT = /\.(generated|test|spec)\.|(pnpm-lock\.yaml|package-lock\.json)$/;
+
+function* filesUnder(dir) {
+  for (const entry of readdirSync(new URL(dir, ROOT), { withFileTypes: true })) {
+    const path = `${dir}${entry.name}`;
+    if (SKIPPED_NAMES.has(entry.name) || SKIPPED_PATHS.has(`${path}/`)) continue;
+    if (entry.isDirectory()) yield* filesUnder(`${path}/`);
+    else if (SCANNED.test(entry.name) && !EXEMPT.test(entry.name)) yield path;
+  }
+}
+
+function pricesIn(path, patterns) {
+  let text;
+  try {
+    text = read(path);
+  } catch (error) {
+    return [`${path}: unreadable (${error.code ?? error.message}), so it was not checked for typed prices`];
+  }
+  return text.replace(MARKER, '').split('\n').flatMap((line, index) =>
+    patterns.filter(([, pattern]) => pattern.test(line)).map(([amount]) => `${path}:${index + 1}: hand-typed price ${amount}: take it from catalog/pricing.json`));
+}
+
+function typedPrices(catalog) {
+  const amounts = Object.values(pricingFacts(catalog)).flatMap((tier) => Object.values(tier).filter((v) => typeof v === 'string' && v.startsWith('$')));
+  const patterns = [...new Set(amounts)].map((amount) => [amount, new RegExp(`${amount.replace(/\$/g, '\\$')}(?!\\d|,\\d)`)]);
+  return [...filesUnder('')].flatMap((path) => pricesIn(path, patterns));
+}
+
 function stale(catalog) {
   return allTargets()
     .filter(({ path, render }) => current(path) !== render(catalog, current(path)))
@@ -135,7 +170,7 @@ function run(command, catalog) {
     files.forEach(([path, text]) => writeFileSync(new URL(path, ROOT), text));
     return [];
   }
-  return command === 'check' ? stale(catalog) : [];
+  return command === 'check' ? [...stale(catalog), ...typedPrices(catalog)] : [];
 }
 
 function main(command) {

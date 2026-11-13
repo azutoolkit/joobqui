@@ -1,0 +1,3 @@
+# Generated from catalog/pricing.json by script/catalog.mjs: byte-for-byte what `check` compares, so never CRLF.
+*.generated.mjs text eol=lf
+*.generated.ts text eol=lf

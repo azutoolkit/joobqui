@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -160,6 +160,46 @@ test('the docs type no catalog price outside a marker', () => {
     const text = readFileSync(new URL(`../${doc}`, import.meta.url), 'utf8').replace(MARKER, '');
     for (const amount of amounts) assert.doesNotMatch(text, new RegExp(`${amount.replace(/[$]/g, '\\$')}(?!\\d|,\\d)`), `${doc} types ${amount}`);
   }
+});
+
+test('check refuses a price typed outside the catalog, its markers and the tests', (t) => {
+  const { root } = scratchRoot(t);
+  assert.equal(runIn(root, 'generate').status, 0);
+  mkdirSync(join(root, 'src/web'), { recursive: true });
+  mkdirSync(join(root, 'node_modules/x'), { recursive: true });
+  writeFileSync(join(root, 'README.md'), 'ok\nPro costs $79 a month.\n');
+  writeFileSync(join(root, 'src/web/page.test.mjs'), "expect('$79')\n");
+  writeFileSync(join(root, 'node_modules/x/readme.md'), '$79\n');
+  writeFileSync(join(root, 'notes.md'), 'big $790 and $4,788 and <!--price:pro.monthly-->$79<!--/price-->\n');
+  const result = runIn(root, 'check');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /README\.md:2: hand-typed price \$79/);
+  assert.match(result.stderr, /notes\.md:1: hand-typed price \$790/);
+  assert.match(result.stderr, /notes\.md:1: hand-typed price \$4,788/);
+  assert.doesNotMatch(result.stderr, /page\.test|node_modules/);
+  assert.doesNotMatch(result.stderr, /notes\.md:1: hand-typed price \$79(?!0)/);
+});
+
+test('the guard reads hidden config folders and nested lib folders, skips build output, and reports an unreadable file without losing the rest', (t) => {
+  const { root } = scratchRoot(t);
+  assert.equal(runIn(root, 'generate').status, 0);
+  const put = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  put('docs/site/.vitepress/config.mts', "export const price = '$79'\n");
+  put('website/src/lib/page.mjs', "export const price = '$49'\n");
+  put('lib/vendored/README.md', '$79\n');
+  put('docs/site/.vitepress/cache/deps.json', '"$79"\n');
+  put('README.md', 'Pro $790\n');
+  symlinkSync(join(root, 'missing'), join(root, 'broken.md'));
+  const result = runIn(root, 'check');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /docs\/site\/\.vitepress\/config\.mts:1: hand-typed price \$79/);
+  assert.match(result.stderr, /website\/src\/lib\/page\.mjs:1: hand-typed price \$49/);
+  assert.match(result.stderr, /README\.md:1: hand-typed price \$790/);
+  assert.match(result.stderr, /broken\.md: unreadable/);
+  assert.doesNotMatch(result.stderr, /lib\/vendored|cache\/deps/);
 });
 
 test('check fails when a generated copy is missing or stale, and passes after generate', (t) => {
