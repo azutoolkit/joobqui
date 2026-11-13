@@ -1,4 +1,9 @@
+import { pricingFacts } from '../lib/pricing-facts.mjs';
+import catalog from './catalog.generated.mjs';
 import { signUpUrl } from './site.config';
+
+// Amounts and limits come from catalog/pricing.json (edit it, then `node script/catalog.mjs generate`), never typed here.
+const facts = pricingFacts(catalog);
 
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
 // (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 10 / SSO).
@@ -17,8 +22,6 @@ export interface PricingTier {
   /** Display price, e.g. "$0" or "Contact us". */
   price: string;
   period?: string;
-  /** Marks a placeholder price with a visible "placeholder" badge. Set false once real. */
-  placeholder: boolean;
   blurb: string;
   features: string[];
   cta: { label: string; href: string };
@@ -36,7 +39,6 @@ export const pricingHeading = {
   title: 'Free to start, licensed when you run the console',
   intro:
     'JoobQ is open source and free. A paid plan licenses the self-hosted JoobQUI server for your deployments, and every one of them includes JoobQ Pro: there is no separate Pro price.',
-  placeholderBadge: 'placeholder',
   // Shown on the highlighted tier. Not "Most popular": there are no sales figures to back that.
   popularBadge: 'Recommended',
 };
@@ -49,7 +51,6 @@ export const pricing: PricingTier[] = [
     id: 'free',
     name: 'Free Forever',
     price: '$0',
-    placeholder: false,
     blurb: 'JoobQ, the open-source core, in Crystal. MIT licensed, no key, no limits we enforce.',
     features: [
       'Typed jobs, queues, retries and dead letters',
@@ -64,41 +65,39 @@ export const pricing: PricingTier[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$79',
+    price: facts.pro.monthly,
     period: '/ month',
-    placeholder: false,
-    blurb: 'One self-hosted console, unlimited accounts. Or $790 a year.',
+    blurb: `One self-hosted console, unlimited accounts. Or ${facts.pro.yearly} a year.`,
     features: [
       'Everything in Free',
-      'Self-hosted JoobQUI: unlimited console accounts, 1 deployment',
-      'Extra production deployments: $49 / month or $490 / year each, added by our team',
+      `Self-hosted JoobQUI: unlimited console accounts, ${facts.pro.deploymentsLabel}`,
+      `Extra production deployments: ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year each, added by our team`,
       'The SDK gateway: workers in 8 more languages',
       'A JoobQ Pro key, renewed with each licence check-in',
       'Live KPIs, workflows, alerts, dead-letter triage',
       'Roles, API tokens, audit log, TOTP (no single sign-on)',
     ],
     cta: { label: 'Get Pro monthly', href: signUpUrl('pro', 'monthly') },
-    secondaryCta: { label: 'Or pay $790 a year', href: signUpUrl('pro', 'yearly') },
+    secondaryCta: { label: `Or pay ${facts.pro.yearly} a year`, href: signUpUrl('pro', 'yearly') },
     highlighted: true,
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
-    scope: { seats: 'Unlimited', deployments: '1', sso: false },
+    scope: { seats: facts.pro.seats, deployments: facts.pro.deployments, sso: facts.pro.sso },
   },
   {
     id: 'enterprise',
     name: 'Enterprise',
-    price: '$399',
-    period: '/ month, billed annually ($4,788)',
-    placeholder: false,
+    price: facts.enterprise.monthlyEquivalent,
+    period: `/ month, billed annually (${facts.enterprise.yearly})`,
     blurb: 'Unlimited accounts for organisations with many operators.',
     features: [
       'Everything in Pro',
-      'Unlimited accounts, 10 deployments',
+      `Unlimited accounts, ${facts.enterprise.deploymentsLabel}`,
       'OpenID Connect single sign-on (PKCE) and SSO group-to-role mapping',
       'More deployments by custom quote',
     ],
     cta: { label: 'Contact sales', href: 'contact' },
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
-    scope: { seats: 'Unlimited', deployments: '10', sso: true },
+    scope: { seats: facts.enterprise.seats, deployments: facts.enterprise.deployments, sso: facts.enterprise.sso },
   },
 ];
 

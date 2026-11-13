@@ -31,7 +31,6 @@ const stripIcons = [Server, ShieldCheck, KeyRound, Users];
               <h3 class="text-lg font-semibold tracking-tight">{tier.name}</h3>
               <span class="flex flex-wrap justify-end gap-1.5">
                 {tier.highlighted && <span class="pill pill-accent pill-dot">{pricingHeading.popularBadge}</span>}
-                {tier.placeholder && <span class="pill pill-warn">{pricingHeading.placeholderBadge}</span>}
               </span>
             </div>
             <p class:list={['mt-1 font-mono text-[0.66rem] uppercase tracking-[0.08em]', tier.scope ? 'text-ok' : 'text-accent']}>{tier.product}</p>
