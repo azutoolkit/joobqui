@@ -434,7 +434,8 @@ Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQU
 | Extra deployment yearly | `pro_extra_deployment_yearly` | $490 / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
 
 The step-by-step test run (Pro monthly, Pro yearly, one extra deployment, with the expected results) is
-`docs/control-plane/stripe-test-runbook.md`.
+`docs/control-plane/stripe-test-runbook.md`. Support and billing cases (extra deployments, Enterprise licences, refunds,
+disputes, failed payments, cancellations): `docs/control-plane/support-and-billing-runbook.md`.
 
 None of the five has a subscription yet. Live mode has its own ids: replace all five when going live.
 
