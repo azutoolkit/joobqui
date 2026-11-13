@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { validate } from './catalog.mjs';
@@ -58,9 +59,12 @@ test('a malformed catalog is reported, never thrown', () => {
   }
 });
 
-test('a tier needs prices', () => {
+test('a tier needs prices and limits', () => {
   assert.match(errors((c) => delete c.tiers.pro.prices).join('\n'), /pro: prices is required/);
   assert.match(errors((c) => (c.tiers.pro.prices = {})).join('\n'), /pro: prices is required/);
+  assert.match(errors((c) => delete c.tiers.pro.limits).join('\n'), /pro: limits is required/);
+  assert.match(errors((c) => (c.tiers.pro.limits.deployments = 0)).join('\n'), /deployments/);
+  assert.match(errors((c) => (c.tiers.pro.limits.sso = 'no')).join('\n'), /sso/);
 });
 
 test('the add-on yearly price must beat twelve months too', () => {
@@ -70,4 +74,10 @@ test('the add-on yearly price must beat twelve months too', () => {
 
 test('a lookup key must start with its tier', () => {
   assert.match(errors((c) => (c.tiers.pro.prices.monthly.lookup_key = 'team_monthly')).join('\n'), /starting with pro_/);
+});
+
+test('the command line exits 0 on the committed catalog, 2 on an unknown command', () => {
+  const run = (arg) => spawnSync(process.execPath, [new URL('./catalog.mjs', import.meta.url).pathname, arg], { encoding: 'utf8' });
+  assert.equal(run('validate').status, 0);
+  assert.equal(run('nope').status, 2);
 });

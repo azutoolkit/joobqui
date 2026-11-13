@@ -1,4 +1,7 @@
-// validate() reports what is wrong with catalog/pricing.json, the one place plans, prices and Stripe lookup keys are written.
+// The pricing catalog's tool: `node script/catalog.mjs validate` checks catalog/pricing.json (the one place plans, prices,
+// Stripe lookup keys and limits are written; website, console and docs read it).
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const INTERVALS = ['monthly', 'yearly'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -21,6 +24,15 @@ function priceErrors(where, tier, prices, seen) {
   return errors;
 }
 
+function limitErrors(tier, limits) {
+  if (!isObject(limits)) return [`${tier}: limits is required`];
+  const errors = [];
+  if (limits.seats !== 'unlimited' && !positiveInt(limits.seats)) errors.push(`${tier}.limits: seats must be "unlimited" or a positive integer`);
+  if (!positiveInt(limits.deployments)) errors.push(`${tier}.limits: deployments must be a positive integer`);
+  if (typeof limits.sso !== 'boolean') errors.push(`${tier}.limits: sso must be true or false`);
+  return errors;
+}
+
 function extraErrors(tier, spec, seen) {
   const extra = spec.extra_deployment;
   if (extra === undefined) return [];
@@ -35,7 +47,7 @@ function extraErrors(tier, spec, seen) {
 
 function tierErrors(tier, spec, seen) {
   if (!isObject(spec)) return [`${tier}: must be an object`];
-  return [...priceErrors(tier, tier, spec.prices, seen), ...extraErrors(tier, spec, seen)];
+  return [...priceErrors(tier, tier, spec.prices, seen), ...limitErrors(tier, spec.limits), ...extraErrors(tier, spec, seen)];
 }
 
 /** Returns the list of problems (empty when valid), for any input. */
@@ -45,3 +57,20 @@ export function validate(catalog) {
   const seen = new Set();
   return tiers.flatMap(([tier, spec]) => tierErrors(tier, spec, seen));
 }
+
+function main(command) {
+  if (command !== 'validate') {
+    console.error('usage: node script/catalog.mjs validate');
+    return 2;
+  }
+  try {
+    const problems = validate(JSON.parse(readFileSync(new URL('../catalog/pricing.json', import.meta.url), 'utf8')));
+    problems.forEach((p) => console.error(`catalog: ${p}`));
+    return problems.length === 0 ? 0 : 1;
+  } catch (error) {
+    console.error(`catalog: ${error.message}`);
+    return 1;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv[2]));
