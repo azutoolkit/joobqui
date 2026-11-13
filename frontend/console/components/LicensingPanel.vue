@@ -13,7 +13,7 @@ function createToken() {
 const selectedTier = ref('pro')
 const selectedBilling = ref<BillingInterval>('monthly')
 const tierOptions = [
-  { id: 'pro', name: 'Pro', seats: 'Unlimited console accounts · 1 deployment', sso: 'Extra deployments: $49 / month or $490 / year each, added by our team' },
+  { id: 'pro', name: 'Pro', seats: 'Unlimited console accounts · 1 deployment', sso: 'Up to 3 extra deployments (4 in all): $49 / month or $490 / year each, added by our team; more is Enterprise' },
   { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited accounts · 10 deployments', sso: 'SSO included · more deployments by quote' },
 ]
 // Only plans with a Stripe price can be bought here; the others (Enterprise by default) are sold by contact.

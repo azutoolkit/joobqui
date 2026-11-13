@@ -113,10 +113,10 @@ Use the monthly organization from section 1 (`ORG`). Its slot count is 1.
 - Trigger one more Stripe event (for example change the item quantity in Stripe and back): `max_deployments` stays `2`
   (the grant survives a re-read).
 
-To remove the grant: `platform:extra-deployments ORG 0`. Only Pro takes extras; a manual licence is refused.
-
 **Expected refusal (the cap):** `platform:extra-deployments ORG 4` on this Pro organization answers
 `extra_deployments_enterprise_only` and changes nothing (`extra_deployments` stays `1`, no new audit row).
+
+To remove the grant: `platform:extra-deployments ORG 0`. Only Pro takes extras; a manual licence is refused.
 
 ## 4. Rules to spot-check (optional, 30 minutes)
 
