@@ -34,6 +34,16 @@ module JoobQUI
       query.order(id: :desc).limit(limit).offset(offset).all.map(&.to_api)
     end
 
+    # The events with an id above `cursor`, oldest first, at most `limit` (a range scan of the primary key).
+    def after(cursor : Int64, limit : Int32) : Array(Api::AuditEvent)
+      AuditEventRecord.query.where { |row| row.id > cursor }.order(id: :asc).limit(limit).all.map(&.to_api)
+    end
+
+    # The greatest id written so far, 0 when there is none.
+    def newest_id : Int64
+      AuditEventRecord.query.order(id: :desc).limit(1).all.first?.try(&.id!) || 0_i64
+    end
+
     def purge(before : Time) : Int64
       AuditEventRecord.delete_where { |row| row.occurred_at < before.to_utc }
     end

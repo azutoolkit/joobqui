@@ -29,6 +29,25 @@ describe JoobQUI::RedisAuditStore do
     remaining = store.search(JoobQUI::Api::AuditFilter.new, 0, 10)
     remaining.map(&.request_id).should eq(["req-2"])
   end
+
+  it "reads forward from a cursor, ascending by id, and reports the newest id (0 when empty)" do
+    {% if JoobQUI::RedisAuditStore.has_method?(:after) && JoobQUI::RedisAuditStore.has_method?(:newest_id) %}
+      store.newest_id.should eq(0_i64)
+      store.after(0_i64, 10).should eq([] of JoobQUI::Api::AuditEvent)
+
+      store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "pending", request_id: "req-1")
+      store.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", outcome: "success", request_id: "req-1")
+      store.record("bob@example.com", "operator", "127.0.0.1", "queue.pause", "default", outcome: "denied", request_id: "req-2")
+
+      store.after(0_i64, 2).map(&.id).should eq([1_i64, 2_i64])
+      store.after(0_i64, 10).map(&.outcome).should eq(%w[pending success denied])
+      store.after(1_i64, 10).map(&.id).should eq([2_i64, 3_i64])
+      store.after(3_i64, 10).should eq([] of JoobQUI::Api::AuditEvent)
+      store.newest_id.should eq(3_i64)
+    {% else %}
+      fail "RedisAuditStore#after / #newest_id are not defined"
+    {% end %}
+  end
 end
 
 describe JoobQUI::RedisChannelStore do

@@ -29,14 +29,19 @@ module JoobQUI
     end
 
     def search(filter : Api::AuditFilter, offset : Int32, limit : Int32) : Array(Api::AuditEvent)
-      raw = @redis.call.lrange(EVENTS_KEY, 0, -1)
-      events = Array(Api::AuditEvent).new(raw.size)
-      raw.each do |entry|
-        ev = Api::AuditEvent.from_json(entry.to_s)
-        events << ev if matches?(ev, filter)
-      rescue JSON::ParseException
-      end
-      events.skip(offset).first(limit)
+      stored.select { |ev| matches?(ev, filter) }.skip(offset).first(limit)
+    end
+
+    # The kept events with an id above `cursor`, oldest first, at most `limit`.
+    def after(cursor : Int64, limit : Int32) : Array(Api::AuditEvent)
+      stored.select { |ev| ev.id > cursor }.reverse!.first(limit)
+    end
+
+    # The id of the newest kept event (the head of the list), 0 when there is none.
+    def newest_id : Int64
+      @redis.call.lindex(EVENTS_KEY, 0).try { |entry| Api::AuditEvent.from_json(entry.to_s).id } || 0_i64
+    rescue JSON::ParseException
+      0_i64
     end
 
     def purge(before : Time) : Int64
@@ -65,6 +70,17 @@ module JoobQUI
         end
       end
       removed
+    end
+
+    # Every kept event, newest first; an entry that is not an event is skipped.
+    private def stored : Array(Api::AuditEvent)
+      raw = @redis.call.lrange(EVENTS_KEY, 0, -1)
+      events = Array(Api::AuditEvent).new(raw.size)
+      raw.each do |entry|
+        events << Api::AuditEvent.from_json(entry.to_s)
+      rescue JSON::ParseException
+      end
+      events
     end
 
     private def matches?(e : Api::AuditEvent, f : Api::AuditFilter) : Bool

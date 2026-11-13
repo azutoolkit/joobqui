@@ -84,6 +84,10 @@ module JoobQUI::Api
     abstract def search(filter : AuditFilter, offset : Int32, limit : Int32) : Array(AuditEvent)
     # Deletes the events older than `before`; says how many.
     abstract def purge(before : Time) : Int64
+    # The events with an id above `cursor`, oldest first, at most `limit`.
+    abstract def after(cursor : Int64, limit : Int32) : Array(AuditEvent)
+    # The greatest id written so far, 0 when there is none.
+    abstract def newest_id : Int64
 
     # The widths of the columns (`audit_events`); what is longer is cut, never refused.
     def self.sanitize(event : AuditEvent) : AuditEvent
@@ -118,6 +122,16 @@ module JoobQUI::Api
     def purge(before : Time) : Int64
       0_i64
     end
+
+    # Nothing is kept, so nothing follows any cursor.
+    def after(cursor : Int64, limit : Int32) : Array(AuditEvent)
+      [] of AuditEvent
+    end
+
+    # Nothing is kept: always 0.
+    def newest_id : Int64
+      0_i64
+    end
   end
 
   # Keeps events in memory, newest last; for specs.
@@ -140,6 +154,16 @@ module JoobQUI::Api
     def purge(before : Time) : Int64
       kept = @events.reject { |e| e.at < before.to_unix_ms }
       (@events.size - kept.size).to_i64.tap { @events = kept }
+    end
+
+    # The events with an id above `cursor`, oldest first, at most `limit`.
+    def after(cursor : Int64, limit : Int32) : Array(AuditEvent)
+      @events.select { |e| e.id > cursor }.first(limit)
+    end
+
+    # The greatest id written so far, 0 when there is none.
+    def newest_id : Int64
+      @events.last?.try(&.id) || 0_i64
     end
 
     private def matches?(e : AuditEvent, f : AuditFilter) : Bool
