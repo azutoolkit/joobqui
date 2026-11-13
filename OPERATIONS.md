@@ -460,7 +460,7 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
 - A Team customer's entitlement already issued keeps its single-sign-on flag until it expires (at most the paid
   period); the next check-in issues the Pro one.
 - A migrated Team organization keeps its three deployments as Pro plus two extras it does not pay for: that is the
-  grandfathering. End it with `platform:extra-deployments ORG 0` once the customer has an add-on subscription item or has
+  grandfathering (two extras, below the Pro cap of 3). End it with `platform:extra-deployments ORG 0` once the customer has an add-on subscription item or has
   moved on.
 - Stop every old instance before the migration runs. Old code writes `tier='team'` or `'starter'` back on any Stripe
   event; if that happened, run the migration's statements again after the deploy completes. They are NOT safe to repeat blindly: the
@@ -479,7 +479,11 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
 2. Run `joobqui-control-plane platform:extra-deployments ORG_UUID N` with the same number. It raises that
    organization's server slots to the tier's plus N and writes an audit row (`platform.extra_deployments`, `old->new`).
    Only Pro takes extras (Enterprise beyond its ten is a custom quote: `platform:grant-license` or the platform
-   override), and a manual licence is refused. The number is not read from Stripe: keep the two in step.
+   override), and a manual licence is refused. The cap is 3 extras (4 deployments in all): a larger N is refused with
+   `extra_deployments_enterprise_only` (409); more is Enterprise. A row already above the cap (sold before it existed) may
+   keep or lower its extras, never raise them. The number is not read from Stripe: keep the two in step. An add-on quantity
+   above 3 in Stripe stays licensed but leaves one `billing.extra_deployments_over_cap` audit row a day (outcome `quantity N
+   > cap 3`): query `control_audit` for it, then fix the Stripe quantity or move the customer to Enterprise.
 3. The grant survives renewals, plan switches within Pro and a cancelled subscription; run the command with `0` to
    remove it when the add-on ends.
 

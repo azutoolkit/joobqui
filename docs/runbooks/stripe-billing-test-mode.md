@@ -128,6 +128,8 @@ Any future expiry, any CVC, any postal code.
 
   Expect `{"organization_id":"ORG","extra_deployments":1,"max_deployments":2}`.
 - [ ] The second server connects now. A third server at a new address is refused with `deployment_limit_reached`.
+- [ ] Expected refusal: `platform:extra-deployments ORG 4` answers `extra_deployments_enterprise_only` and changes nothing
+  (`extra_deployments` stays `1`, no new audit row).
 
 **Expect (billing query):** `max_deployments = 2`, `extra_deployments = 1`. **Audit:** a `platform.extra_deployments`
 row, outcome `0->1`. Trigger one more Stripe event (change the item quantity and back): `max_deployments` stays `2`.

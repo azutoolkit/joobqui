@@ -115,6 +115,9 @@ Use the monthly organization from section 1 (`ORG`). Its slot count is 1.
 
 To remove the grant: `platform:extra-deployments ORG 0`. Only Pro takes extras; a manual licence is refused.
 
+**Expected refusal (the cap):** `platform:extra-deployments ORG 4` on this Pro organization answers
+`extra_deployments_enterprise_only` and changes nothing (`extra_deployments` stays `1`, no new audit row).
+
 ## 4. Rules to spot-check (optional, 30 minutes)
 
 Use the Stripe dashboard on the section 1 organization, on a **test clock** where noted. After each step run the billing

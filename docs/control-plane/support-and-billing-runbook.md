@@ -52,8 +52,10 @@ A Pro licence has 1 deployment (server slot). Each extra one is $49 a month, or 
 customer asks by mail; nothing is self-serve (the add-on price is never sold in Checkout).
 
 **Cap.** At most 3 extras (4 deployments in all), decided in azutoolkit/joobqui#81 (comment) and built in
-azutoolkit/joobqui#94. Not enforced yet: `platform:extra-deployments` accepts 0 to 100 today, so do not grant more
-than 3. For more, the customer is Enterprise: section 3.
+azutoolkit/joobqui#94. It is enforced: `platform:extra-deployments` takes 0 to 3 for Pro and refuses a larger N with
+`extra_deployments_enterprise_only` (a row already above 3 may keep or lower its extras, never raise them). A Stripe
+add-on quantity above 3 stays licensed and leaves a `billing.extra_deployments_over_cap` audit row (once a day): fix the
+quantity or move the customer to Enterprise (section 3).
 
 1. Find `ORG` and read the licence (section 0). It must be `tier = pro`, `state = active`, `manual_override = false`. A
    manual licence refuses extras (`manual_override_active`); Enterprise too (`extra_deployments_pro_only`).
@@ -71,7 +73,7 @@ than 3. For more, the customer is Enterprise: section 3.
    joobqui-control-plane platform:extra-deployments 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 2
    ```
 
-   Output: `{"organization_id":"2f6c...","extra_deployments":2,"max_deployments":3}`. N is 0 to 100 and sets the
+   Output: `{"organization_id":"2f6c...","extra_deployments":2,"max_deployments":3}`. N is 0 to 3 and sets the
    total, it does not add. The number is not read from Stripe: keep the two equal.
 6. Check it took effect:
    - billing query: `extra_deployments = 2`, `max_deployments = 3`;

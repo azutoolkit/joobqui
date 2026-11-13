@@ -3,7 +3,8 @@ import { signUpUrl } from './site.config';
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
 // (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 10 / SSO).
 // Pro is a monthly or a yearly Stripe price the portal sells (JOOBQUI_STRIPE_PRO_MONTHLY_PRICE / _PRO_YEARLY_PRICE: keep
-// the amounts here equal to them); extra Pro deployments are added by hand. Enterprise is billed annually and sold by
+// the amounts here equal to them); extra Pro deployments are added by hand, at most 3 (4 in all: `Tier#max_extra_deployments`,
+// enforced by `platform:extra-deployments`); more is Enterprise. Enterprise is billed annually and sold by
 // contact. Their buttons open the portal's sign-up with the plan and billing period chosen.
 // JoobQ Pro with a tier: every eligible deployment's heartbeat returns a paid Pro key (Licensing::Ledger, `mint_paid`,
 // `servers` = the tier's deployments), whatever the tier. Free is JoobQ Core only: the self-hosted server (and with it
@@ -71,7 +72,7 @@ export const pricing: PricingTier[] = [
     features: [
       'Everything in Free',
       'Self-hosted JoobQUI: unlimited console accounts, 1 deployment',
-      'Extra production deployments: $49 / month or $490 / year each, added by our team',
+      'Up to 3 extra production deployments (4 in all): $49 / month or $490 / year each, added by our team; more is Enterprise',
       'The SDK gateway: workers in 8 more languages',
       'A JoobQ Pro key, renewed with each licence check-in',
       'Live KPIs, workflows, alerts, dead-letter triage',
