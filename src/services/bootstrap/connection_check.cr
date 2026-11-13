@@ -33,9 +33,22 @@ module JoobQUI::Bootstrap
         ensure
           client.close
         end
+      rescue ex
+        raise ex unless certificate_refused?(ex)
+        Result.new(false, certificate_refused(config.host))
       end
     rescue ex : RedisConfig::Invalid
       Result.new(false, ex.message.to_s)
+    end
+
+    # OpenSSL's text does not say whether the chain or the host name failed, so the message names both.
+    def self.certificate_refused?(ex : Exception) : Bool
+      ex.message.to_s.includes?("certificate verify failed")
+    end
+
+    def self.certificate_refused(host : String) : String
+      "Redis: the server's certificate was refused: it is not trusted (check REDIS_CA_FILE), or it was not issued " \
+      "for the host name #{host} (check REDIS_HOST or the URL, or the server's certificate names)."
     end
 
     def self.postgres(url : String, cap : Int32? = nil) : Result

@@ -1,5 +1,7 @@
 require "spec"
 require "file_utils"
+require "joobq"
+require "./support/tls_redis"
 require "../src/services/bootstrap/setup_server"
 require "../src/services/bootstrap/enrollment"
 
@@ -190,6 +192,14 @@ describe JoobQUI::Bootstrap::SetupCode do
   end
 end
 
+private def expect_certificate_refused(result : JoobQUI::Bootstrap::ConnectionCheck::Result) : Nil
+  result.ok.should be_false
+  result.message.should contain("certificate")
+  result.message.should contain("not trusted")
+  result.message.should_not contain("SSL_connect")
+  result.message.should_not contain("rediss://")
+end
+
 describe JoobQUI::Bootstrap::ConnectionCheck do
   it "never repeats a password or a URL in its messages" do
     B::ConnectionCheck.scrub("auth failed for s3cret at postgres://u:s3cret@h/db", ["s3cret"]).should eq("auth failed for [hidden] at [url]")
@@ -212,6 +222,40 @@ describe JoobQUI::Bootstrap::ConnectionCheck do
     B::ConnectionCheck.redis({"REDIS_HOST" => "127.0.0.1", "REDIS_PORT" => "1"}).ok.should be_false
     B::ConnectionCheck.postgres("postgres://joe@127.0.0.1:1/nowhere").ok.should be_false
     B::ConnectionCheck.postgres("mysql://x").ok.should be_false
+  end
+
+  it "keeps the connection error for an unreachable Redis, without a certificate hint" do
+    result = B::ConnectionCheck.redis({"REDIS_URL" => "rediss://localhost:1"})
+    result.ok.should be_false
+    result.message.should_not contain("certificate")
+    result.message.should_not contain("rediss://")
+  end
+
+  describe "a TLS Redis whose certificate is refused" do
+    before_all { TlsRedis.start }
+    after_all { TlsRedis.stop }
+
+    it "names the host name and REDIS_CA_FILE when the certificate is for another name" do
+      tls = TlsRedis.fixture
+      result = B::ConnectionCheck.redis({"REDIS_URL" => "rediss://localhost:#{tls.wrong.port}", "REDIS_CA_FILE" => tls.ca})
+      expect_certificate_refused(result)
+      result.message.should contain("localhost")
+      result.message.should contain("REDIS_CA_FILE")
+    end
+
+    it "says the certificate is not trusted when the chain does not verify" do
+      tls = TlsRedis.fixture
+      result = B::ConnectionCheck.redis({"REDIS_URL" => "rediss://localhost:#{tls.right.port}"})
+      expect_certificate_refused(result)
+      result.message.should contain("REDIS_CA_FILE")
+    end
+
+    it "still connects when the CA file signed the certificate for the name" do
+      tls = TlsRedis.fixture
+      result = B::ConnectionCheck.redis({"REDIS_URL" => "rediss://localhost:#{tls.right.port}", "REDIS_CA_FILE" => tls.ca})
+      result.ok.should be_true
+      result.message.should start_with("Connected to Redis")
+    end
   end
 end
 
