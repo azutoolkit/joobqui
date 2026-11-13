@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Lock, PlugZap, RefreshCw, Send } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
-import type { SettingTest, SettingTestKind, SettingsList } from '~/types/settings'
-import { changeFor, fieldErrors, groupSettings, shownValue, testValues, testsFor, type SettingsDraft } from '~/utils/settings'
+import type { SettingTest, SettingTestKind, SettingsChange, SettingsList } from '~/types/settings'
+import { auditStreaming, changeFor, fieldErrors, groupSettings, shownValue, testValues, testsFor, type SettingsDraft } from '~/utils/settings'
 
 /**
  * The self-hosted server's settings (admins only). Every group stays mounted, so what was typed in one survives a visit
@@ -12,6 +12,7 @@ import { changeFor, fieldErrors, groupSettings, shownValue, testValues, testsFor
 const props = defineProps<{ section: string }>()
 const emit = defineEmits<{ groups: [groups: { id: string; label: string; dirty: number }[]] }>()
 const { isAdmin } = useRole()
+const { supports } = useCapabilities()
 const api = () => useJoobqApi()
 const now = useClock()
 
@@ -25,6 +26,8 @@ const mailTo = ref('')
 const restarting = ref(false)
 
 const groups = computed(() => (list.value ? groupSettings(list.value) : []))
+// Without an Enterprise licence the Audit streaming group is read-only; a destination saved earlier can still be removed.
+const audit = computed(() => auditStreaming(supports('siem_streaming'), groups.value.find((g) => g.id === 'audit')?.items ?? []))
 
 async function load() {
   try {
@@ -76,6 +79,18 @@ async function save(group: string, confirm = false) {
   } catch (e) {
     errors.value = { ...errors.value, ...fieldErrors(e) }
     if (Object.keys(fieldErrors(e)).length === 0) toastFailure('Could not save the settings', e)
+  } finally {
+    saving.value = null
+  }
+}
+
+async function clearAudit(change: SettingsChange) {
+  saving.value = 'audit'
+  try {
+    list.value = await api().settings.update(change)
+    toast.success('Removed the saved destination.')
+  } catch (e) {
+    toastFailure('Could not save the settings', e)
   } finally {
     saving.value = null
   }
@@ -182,7 +197,11 @@ async function restart() {
           <p v-if="g.critical" class="text-xs text-muted-foreground">Changes here are recorded in the audit log before they are made.</p>
         </CardHeader>
         <CardContent>
-          <form novalidate @submit.prevent="save(g.id)">
+          <div v-if="g.id === 'audit' && !audit.editable" class="space-y-3 rounded-lg border p-3 text-sm text-muted-foreground" role="status" data-testid="audit-streaming-locked">
+            <p>{{ audit.message }}</p>
+            <Button v-if="audit.clear" size="sm" variant="outline" :disabled="saving === 'audit'" data-testid="audit-streaming-clear" @click="clearAudit(audit.clear)">Remove the saved destination</Button>
+          </div>
+          <form v-else novalidate @submit.prevent="save(g.id)">
             <SettingField v-for="item in g.items" :key="item.name" :item="item" :model-value="shownValue(item, draft)" :touched="item.name in draft"
               :error="errors[item.name]" :now="now" @update:model-value="(v) => set(item.name, v)" @reset="reset(item.name)" />
             <div class="flex flex-wrap items-center gap-2 pt-4">

@@ -12,9 +12,12 @@ const GROUPS: SettingGroup[] = [
   { id: 'retention', label: 'Retention', critical: false },
   { id: 'workflows', label: 'Workflows', critical: false },
   { id: 'alerts', label: 'Alerts', critical: false },
+  { id: 'audit', label: 'Audit streaming', critical: true },
   { id: 'runtime', label: 'Runtime', critical: false },
 ]
 
+const SIEM_URL = 'JOOBQUI_SIEM_URL'
+const SIEM_TOKEN = 'JOOBQUI_SIEM_TOKEN'
 const LIVE = ' Applies within seconds on every web instance; --worker processes pick it up when they restart.'
 
 function entry(name: string, group: string, label: string, type: Setting['type'], store: Setting['store'], apply: Setting['apply'], help: string,
@@ -46,6 +49,8 @@ const CATALOG: Entry[] = [
   entry('JOOBQUI_AUDIT_RETENTION_DAYS', 'retention', 'Audit events kept (days)', 'int', 'database', 'restart', 'Purged at start and then daily.', { default: '365', min: 1, max: 36500 }),
   entry('JOOBQUI_WORKFLOW_SCHEDULER', 'workflows', 'Fire workflow schedules here', 'bool', 'database', 'restart', 'The web process also fires workflow schedules.', { default: 'false' }),
   entry('JOOBQUI_ALERT_NOTIFICATIONS', 'alerts', 'Send alert notifications', 'enum', 'database', 'restart', 'off stops sending alert notifications.', { default: 'on', options: ['on', 'off'] }),
+  entry(SIEM_URL, 'audit', 'SIEM address', 'url', 'database', 'live', 'The https address the audit log is streamed to, one JSON object per line. Enterprise only.' + LIVE),
+  entry(SIEM_TOKEN, 'audit', 'SIEM token', 'secret', 'database', 'live', 'The bearer token sent to the SIEM address. Write-only: it is never shown again.' + LIVE),
   entry('JOOBQUI_STREAM_PING_SECONDS', 'runtime', 'Live stream check (seconds)', 'int', 'database', 'restart', 'How often the live stream checks that a connection\'s session is still valid.', { default: '25', min: 1, max: 3600 }),
   entry('JOOBQUI_BOOT_WAIT_SECONDS', 'runtime', 'Start-up wait (seconds)', 'int', 'database', 'restart', 'How long start-up waits for PostgreSQL and Redis before it gives up.', { default: '60', min: 0, max: 3600 }),
 ]
@@ -71,7 +76,8 @@ export class MockSettings {
   private bootId = 'mock-boot-1'
   private boots = 1
 
-  constructor(private readonly now: () => number) {
+  /** *siemAllowed*: whether the (simulated) licence is Enterprise, so audit streaming may be set. */
+  constructor(private readonly now: () => number, private readonly siemAllowed: () => boolean = () => true) {
     for (const e of CATALOG) this.started.set(e.name, this.current(e))
   }
 
@@ -119,6 +125,10 @@ export class MockSettings {
     if ('JOOBQUI_PUBLIC_URL' in wanted && this.connected) fields.JOOBQUI_PUBLIC_URL = 'cannot change while the server is connected: disconnect it on the Licence card first'
     if ('DATABASE_URL' in wanted && !confirm) fields.DATABASE_URL = 'needs confirm: true: another database has other accounts and other saved settings (an empty one has none, so nobody could sign in)'
     if ('REDIS_URL' in wanted && wanted.REDIS_URL?.includes('unreachable')) fields.REDIS_URL = 'was not saved: Redis: timed out.'
+    const siem = [SIEM_URL, SIEM_TOKEN].filter((n) => n in change)
+    if (siem.length && !this.siemAllowed() && !(siem.length === 2 && siem.every((n) => change[n] === null))) {
+      throw new ApiError('enterprise_required', 'Audit streaming needs an Enterprise licence.', 403)
+    }
     if (Object.keys(fields).length) throw new ApiError('invalid_settings', `Settings cannot be saved: ${Object.entries(fields).map(([n, m]) => `${n} ${m}`).join('; ')}`, 422, { fields })
     for (const [name, value] of Object.entries(wanted)) {
       if (value === null) this.saved.delete(name)

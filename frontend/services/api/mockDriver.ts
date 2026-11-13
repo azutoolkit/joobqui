@@ -62,7 +62,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   )
   const builds = new MockBuilds(features, now)
   const archive = new MockArchive(now)
-  const settings = new MockSettings(now)
+  const settings = new MockSettings(now, () => capabilities.features.siem_streaming !== false)
   const workerJoin = new MockWorkerJoin(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 

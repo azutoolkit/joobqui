@@ -90,6 +90,8 @@ export interface Capabilities {
     server_settings?: boolean
     /** Settings → Workers: join tokens for workers started elsewhere (`/worker-join-tokens`); the self-hosted server only. */
     worker_join?: boolean
+    /** Enterprise: stream the audit log to a SIEM (Settings → Audit streaming); false without an Enterprise licence. */
+    siem_streaming?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
 }
@@ -131,10 +133,11 @@ export const ALL_FEATURES_ON: Capabilities['features'] = {
   workflow_archive: true,
   server_settings: true,
   worker_join: true,
+  siem_streaming: true,
 }
 
 /** Flags a server that predates them does not send: absent means unsupported, unlike the older flags (absent means supported). */
-export const OPT_IN_FEATURES: readonly string[] = ['search_attributes', 'workflow_schedules', 'workflow_versioning', 'continue_as_new', 'workflow_updates', 'workflow_replay', 'workflow_retention', 'workflow_build_ids', 'workflow_scopes', 'workflow_archive', 'server_settings', 'worker_join']
+export const OPT_IN_FEATURES: readonly string[] = ['search_attributes', 'workflow_schedules', 'workflow_versioning', 'continue_as_new', 'workflow_updates', 'workflow_replay', 'workflow_retention', 'workflow_build_ids', 'workflow_scopes', 'workflow_archive', 'server_settings', 'worker_join', 'siem_streaming']
 
 /**
  * Whether a feature is on. Before the capabilities have loaded everything is on (no flash of "not available"); afterwards a flag the

@@ -81,3 +81,15 @@ export function testValues(kind: 'redis' | 'postgres' | 'smtp', items: Setting[]
   const change = changeFor(items.filter((i) => i.name.startsWith(prefix)), draft)
   return Object.fromEntries(Object.entries(change).filter(([, v]) => v !== null))
 }
+
+const SIEM_NAMES = ['JOOBQUI_SIEM_URL', 'JOOBQUI_SIEM_TOKEN']
+
+/**
+ * The Audit streaming group without an Enterprise licence is read-only, with the reason; *clear* is the change that removes a
+ * destination saved earlier (both names to null, the one change the server still takes), or null when nothing is saved.
+ */
+export function auditStreaming(supported: boolean, items: Setting[]): { editable: boolean; message: string | null; clear: SettingsChange | null } {
+  if (supported) return { editable: true, message: null, clear: null }
+  const saved = items.some((i) => SIEM_NAMES.includes(i.name) && i.set)
+  return { editable: false, message: 'Streaming the audit log to a SIEM needs an Enterprise licence', clear: saved ? Object.fromEntries(SIEM_NAMES.map((n) => [n, null])) : null }
+}

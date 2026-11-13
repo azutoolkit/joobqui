@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Bell, Cpu, GitBranch, KeyRound, LogIn, Mail, Palette, Plug, ScrollText, ShieldCheck, SlidersHorizontal, Server } from 'lucide-vue-next'
+import { Archive, Bell, Cpu, GitBranch, KeyRound, LogIn, Mail, Palette, Plug, Radio, ScrollText, ShieldCheck, SlidersHorizontal, Server } from 'lucide-vue-next'
 import { activeTab, type SettingsTab } from '~/utils/settings'
 
 /** The self-hosted server's settings, one category at a time, chosen in the navigation on the left. */
@@ -12,7 +12,7 @@ const router = useRouter()
 const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('consoleTheme', null)
 
 const ICONS: Record<string, unknown> = {
-  connections: Plug, access: KeyRound, sign_in: LogIn, mail: Mail, security: ShieldCheck, retention: Archive, workflows: GitBranch, alerts: Bell, runtime: Cpu,
+  connections: Plug, access: KeyRound, sign_in: LogIn, mail: Mail, security: ShieldCheck, retention: Archive, workflows: GitBranch, alerts: Bell, audit: Radio, runtime: Cpu,
 }
 // Server settings and the licence are the admin's, as the Access and Audit pages are.
 const server = computed(() => !!capabilities.value && supports('server_settings') && isAdmin.value)
