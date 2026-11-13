@@ -3,10 +3,22 @@
 // is not known yet is a "[PLACEHOLDER: ...]" string: the built pages list them, and `reviewed: false` refuses any left.
 // Entity name: issue #88 ("JoobQ, LLC"); #68 may rename the selling entity, change it here only.
 
+import catalog from '../data/catalog.generated.mjs';
+import { pricingFacts } from '../lib/pricing-facts.mjs';
+
 /** @typedef {{ companyName: string, entityType: string, formationState: string, governingState: string, websiteUrl: string, portalUrl: string, contactEmail: string, privacyEmail: string, supportEmail: string, billingEmail: string, securityEmail: string, abuseEmail: string, dmcaEmail: string, dmcaAgent: string, mailingAddress: string, effectiveDate: string, lastUpdated: string, reviewed: boolean }} LegalConfig */
 
-/** @type {LegalConfig} */
+// Prices the terms quote, from catalog/pricing.json: {{priceProMonthly}} ... in the Markdown, never typed there.
+const { pro, enterprise } = pricingFacts(catalog);
+
+/** @type {LegalConfig & Record<string, string | boolean>} */
 export const legalConfig = {
+  priceProMonthly: pro.monthly,
+  priceProYearly: pro.yearly,
+  priceExtraMonthly: pro.extraMonthly,
+  priceExtraYearly: pro.extraYearly,
+  priceEnterpriseMonthly: enterprise.monthlyEquivalent,
+  priceEnterpriseYearly: enterprise.yearly,
   companyName: 'JoobQ, LLC',
   entityType: 'limited liability company',
   formationState: 'New Jersey',
