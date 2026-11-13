@@ -8,6 +8,8 @@ pnpm install
 pnpm dev       # http://localhost:4321
 pnpm build     # astro check + static build into dist/, then the docs site into dist/docs
 pnpm check:links  # after a build: every internal link and #anchor of dist/ resolves
+pnpm test      # node specs: pricing facts, grid, copy, legal prices (CI runs them, and `node --test script/*.test.mjs` from the root)
+pnpm check:pricing # after a build, needs Playwright: #pricing at 360-1440 px, light and dark (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
 pnpm preview   # serve dist/
 ```
 
