@@ -172,8 +172,8 @@ module JoobQUI::ControlPlane
           JoobQUI::Licensing::Ledger.new(db).platform_set_instance_limit(UUID.new(args[1]), limit, "cli:platform")
           stdout.puts({organization_id: args[1], max_instances: limit}.to_json)
         when "platform:extra-deployments"
-          raise ArgumentError.new("platform:extra-deployments requires ORGANIZATION_UUID N (0..100 deployments beyond the tier's)") unless args.size == 3
-          extra = args[2].to_i? || raise ArgumentError.new("N must be 0..100")
+          raise ArgumentError.new("platform:extra-deployments requires ORGANIZATION_UUID N (0..3 for Pro (4 deployments in all); more is Enterprise)") unless args.size == 3
+          extra = args[2].to_i? || raise ArgumentError.new("N must be 0..3 for Pro (4 deployments in all); more is Enterprise")
           granted = JoobQUI::Licensing::Ledger.new(db).platform_set_extra_deployments(UUID.new(args[1]), extra, "cli:platform")
           stdout.puts({organization_id: args[1], extra_deployments: granted[:extra_deployments], max_deployments: granted[:max_deployments]}.to_json)
         when "platform:revoke-pro"

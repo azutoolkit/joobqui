@@ -73,6 +73,14 @@ module JoobQUI::Licensing
       end
     end
 
+    # The most extra deployments the tier sells on top of its own (Pro: 3, so 4 in all); more is Enterprise.
+    def max_extra_deployments : Int32
+      case self
+      in Pro        then 3
+      in Enterprise then 0
+      end
+    end
+
     # The soft limit of instances running under one licence at the same time (distinct instance ids that checked in
     # within the last hour): replicas and blue/green deploys fit under it; 0 is unlimited. Above it the portal flags
     # and notifies; it refuses nothing unless the platform turns enforcement on (`JOOBQUI_INSTANCE_LIMIT_ENFORCE`).

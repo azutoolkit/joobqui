@@ -868,7 +868,10 @@ module JoobQUI::Licensing
           raise Failure.new(404, known ? "billing_account_not_found" : "organization_not_found")
         end
         raise Failure.new(409, "manual_override_active") if row[2]
-        raise Failure.new(409, "extra_deployments_pro_only") if extra > 0 && Tier.parse(row[0]) != Tier::Pro
+        tier = Tier.parse(row[0])
+        raise Failure.new(409, "extra_deployments_pro_only") if extra > 0 && tier != Tier::Pro
+        # Rows sold above the cap before it existed may keep or lower their extras, never raise them.
+        raise Failure.new(409, "extra_deployments_enterprise_only") if extra > tier.max_extra_deployments && extra > row[1]
         limit = Tier.limits_for(row[0])[:max_deployments] + extra
         c.exec("UPDATE billing_accounts SET extra_deployments=$2, max_deployments=$3 WHERE organization_id=$1", org_id, extra, limit)
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.extra_deployments', $3)", org_id, actor, "#{row[1]}->#{extra}")
