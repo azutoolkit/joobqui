@@ -7,14 +7,14 @@ const facts = pricingFacts(catalog);
 
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
 // (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 10 / SSO).
-// Pro is a monthly or a yearly Stripe price the portal sells (JOOBQUI_STRIPE_PRO_MONTHLY_PRICE / _PRO_YEARLY_PRICE: keep
-// the amounts here equal to them); extra Pro deployments are added by hand. Enterprise is billed annually and sold by
-// contact. Their buttons open the portal's sign-up with the plan and billing period chosen.
+// Pro is a monthly or a yearly Stripe price the portal sells (the catalog holds the amounts and the lookup keys);
+// extra Pro deployments are added by hand. Enterprise is billed annually and sold by contact (`self_serve: false` in the
+// catalog; its button writes to sales). Pro's buttons open the portal's sign-up with the plan and billing period chosen.
 // JoobQ Pro with a tier: every eligible deployment's heartbeat returns a paid Pro key (Licensing::Ledger, `mint_paid`,
 // `servers` = the tier's deployments), whatever the tier. Free is JoobQ Core only: the self-hosted server (and with it
 // the SDK gateway) serves only its setup page until an organization admin connects it (Sign in with JoobQ), and
 // registering a deployment needs a paid subscription (`Ledger#register` answers 402 paid_license_required). Prices: OPERATIONS.md "Stripe" (the Stripe products).
-// TODO: confirm what support each tier includes; the cards below only state what the code enforces.
+// TODO(#61): confirm what support each tier includes; the cards below only state what the code enforces.
 
 export interface PricingTier {
   id: string;
@@ -88,10 +88,10 @@ export const pricing: PricingTier[] = [
     name: 'Enterprise',
     price: facts.enterprise.monthlyEquivalent,
     period: `/ month, billed annually (${facts.enterprise.yearly})`,
-    blurb: 'Unlimited accounts for organisations with many operators.',
+    blurb: `${facts.enterprise.deploymentsLabel} and single sign-on, for organisations with many operators.`,
     features: [
       'Everything in Pro',
-      `Unlimited accounts, ${facts.enterprise.deploymentsLabel}`,
+      `${facts.enterprise.deploymentsLabel}, against ${facts.pro.deploymentsLabel} in Pro`,
       'OpenID Connect single sign-on (PKCE) and SSO group-to-role mapping',
       'More deployments by custom quote',
     ],
@@ -103,7 +103,7 @@ export const pricing: PricingTier[] = [
 
 /** The licence terms, as bullets under the cards (from pricingNote, docs/site/operate/licence.md and terms.astro). */
 export const licenceTerms = [
-  'Pro monthly or yearly, Enterprise yearly; billed in advance through Stripe, taxes added at checkout where they apply.',
+  'Pro monthly or yearly through Stripe, Enterprise yearly by contract; billed in advance, taxes added where they apply.',
   'No key to paste: each server connects itself with Sign in with JoobQ and fetches its licence.',
   'Seats, deployments and SSO are the limits the licence enforces, nothing hidden.',
   'Cancel any time: the licence runs to the end of the paid period.',
