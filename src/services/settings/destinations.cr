@@ -8,7 +8,8 @@ module JoobQUI::Settings
   #
   # What was checked: Redis (password and URL password -> host, port, user, URL host, TLS, certificate check), mail
   # (SMTP_PASSWORD -> host, port, user; mail is live, and anyone can trigger a reset mail), single sign-on
-  # (JOOBQUI_OIDC_CLIENT_SECRET -> issuer, client id; sent to the issuer's token endpoint). Not routes: DATABASE_URL
+  # (JOOBQUI_OIDC_CLIENT_SECRET -> issuer, client id; sent to the issuer's token endpoint), audit streaming
+  # (JOOBQUI_SIEM_TOKEN -> JOOBQUI_SIEM_URL; sent as the bearer token). Not routes: DATABASE_URL
   # carries its own destination (a new URL replaces the secret with it), JOOBQUI_SDK_TOKEN is only received (workers send
   # it to this server), and webhook URLs and keys of notification channels live in their own table, not in settings.
   module Destinations
@@ -54,6 +55,9 @@ module JoobQUI::Settings
       Route.new("JOOBQUI_OIDC_CLIENT_SECRET", ->(v : Values) { v.has_key?("JOOBQUI_OIDC_CLIENT_SECRET") },
         ->(v : Values) { [v["JOOBQUI_OIDC_ISSUER"]? || "", v["JOOBQUI_OIDC_CLIENT_ID"]? || ""] }, NEVER_WEAKER,
         ->(v : Values) { v["JOOBQUI_OIDC_ISSUER"]?.try(&.strip.presence).nil? }),
+      Route.new("JOOBQUI_SIEM_TOKEN", ->(v : Values) { v.has_key?("JOOBQUI_SIEM_TOKEN") },
+        ->(v : Values) { [v["JOOBQUI_SIEM_URL"]? || ""] }, NEVER_WEAKER,
+        ->(v : Values) { v["JOOBQUI_SIEM_URL"]?.try(&.strip.presence).nil? }),
     ]
 
     # The secrets *change* would send elsewhere, with what to tell the admin: *current* and *candidate* are the whole

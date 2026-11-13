@@ -121,7 +121,8 @@ module JoobQUI::Settings
                    @smtp_check : Proc(Values, String, Result) = ->(values : Values, to : String) { Admin.send_test_mail(values, to) },
                    @pause : Proc(Time::Span, Nil)? = nil,
                    @board : ReconnectBoard = MemoryBoard.new,
-                   @not_applied : Array(Checks::Skipped) = Boot.not_applied)
+                   @not_applied : Array(Checks::Skipped) = Boot.not_applied,
+                   @egress : Api::Notifications::Egress = Api::Notifications::Egress.new)
     end
 
     # This process's id: it changes with every start, so the console can tell a restart has happened.
@@ -224,6 +225,7 @@ module JoobQUI::Settings
         before, after = effective(document, saved), effective(document, saved, wanted)
         errors.merge!(Destinations.problems(before, after, supplied, ->locked?(String))) { |_, first, _| first }
         errors.merge!(Checks.introduced(before, after, wanted.keys)) { |_, first, _| first }
+        egress_problem(wanted["JOOBQUI_SIEM_URL"]?).try { |message| errors["JOOBQUI_SIEM_URL"] ||= message }
         raise Rejected.new(errors) unless errors.empty?
         test_connections(file, document) unless file.empty?
         rows = database.map { |name, value| {name, value.try { |plain| stored(name, plain) }} }
@@ -259,6 +261,14 @@ module JoobQUI::Settings
     end
 
     @update_lock = Sync::Mutex.new
+
+    # Why the server may not send to *url* (an internal address, plain http), or nil. `Refused` never holds the URL.
+    private def egress_problem(url : String?) : String?
+      @egress.check(url) if url
+      nil
+    rescue ex : Api::Notifications::Refused
+      ex.message.to_s
+    end
 
     private def commit(rows : Array({String, String?}), by : String) : Nil
       @store.put_all(rows, by)

@@ -72,12 +72,21 @@ module SettingsSpec
   record Built, server : JoobQUI::Api::Server, admin : Admin, store : JoobQUI::Settings::MemoryStore,
     bootstrap : JoobQUI::Bootstrap::Store, portal : Portal, probe : Probe
 
+  # The save-time egress check of `Settings::Admin` (issue #93, slice 2c) takes `egress:`; until it does, nothing is passed.
+  def self.egress_options(egress : JoobQUI::Api::Notifications::Egress?)
+    {% if JoobQUI::Settings::Admin.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "egress" } } %}
+      {egress: egress || JoobQUI::Api::Notifications::Egress.new}
+    {% else %}
+      NamedTuple.new
+    {% end %}
+  end
+
   def self.build(env = {} of String => String, operator = Set(String).new, started = {} of String => String?,
                  license : String? = OLD_KEY, file = {"DATABASE_URL" => DB_URL, "REDIS_HOST" => "redis.internal", "JOOBQUI_PUBLIC_URL" => "https://q.example"},
                  sealer : JoobQUI::Settings::Sealer = SEALER, board : JoobQUI::Settings::ReconnectBoard = JoobQUI::Settings::MemoryBoard.new,
                  not_applied = [] of JoobQUI::Settings::Checks::Skipped,
                  redis_check : Proc(Hash(String, String), Result)? = nil, bootstrap_dir : String? = nil,
-                 enterprise : Proc(Bool)? = nil) : Built
+                 enterprise : Proc(Bool)? = nil, egress : JoobQUI::Api::Notifications::Egress? = nil) : Built
     # What the process started with: the file's values (as the bootstrap step put them in its environment), then *started*.
     started = file.transform_values(&.as(String?)).merge(started)
     dir = bootstrap_dir || File.tempname("joobqui-settings-spec")
@@ -86,15 +95,16 @@ module SettingsSpec
     store = JoobQUI::Settings::MemoryStore.new
     portal = Portal.new
     probe = Probe.new
-    admin = Admin.new(bootstrap, store, sealer, env: env, operator: operator, started: started, started_license: license,
-      connector: portal,
-      runtime: -> { JoobQUI::Settings::Runtime.new("active", true, "team", Time.unix(1_800_000_000)).as(JoobQUI::Settings::Runtime?) },
-      notify: -> { raise "redis down" if probe.notify_fails; probe.notified += 1; nil },
-      restart: -> { probe.restarted += 1; nil },
-      redis_check: redis_check || ->(values : Hash(String, String)) { probe.redis << values; Result.new(probe.redis_ok, probe.redis_ok ? "Connected to Redis 7.4." : "Redis: connection refused") },
-      postgres_check: ->(url : String) { probe.postgres << url; Result.new(probe.postgres_ok, probe.postgres_ok ? "Connected to PostgreSQL 16." : "PostgreSQL: password authentication failed") },
-      smtp_check: ->(values : Hash(String, String), to : String) { probe.mails << {values, to}; Result.new(true, "Sent a test message to #{to}.") },
-      pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied)
+    options = {env: env, operator: operator, started: started, started_license: license,
+               connector: portal,
+               runtime: -> { JoobQUI::Settings::Runtime.new("active", true, "team", Time.unix(1_800_000_000)).as(JoobQUI::Settings::Runtime?) },
+               notify: -> { raise "redis down" if probe.notify_fails; probe.notified += 1; nil },
+               restart: -> { probe.restarted += 1; nil },
+               redis_check: redis_check || ->(values : Hash(String, String)) { probe.redis << values; Result.new(probe.redis_ok, probe.redis_ok ? "Connected to Redis 7.4." : "Redis: connection refused") },
+               postgres_check: ->(url : String) { probe.postgres << url; Result.new(probe.postgres_ok, probe.postgres_ok ? "Connected to PostgreSQL 16." : "PostgreSQL: password authentication failed") },
+               smtp_check: ->(values : Hash(String, String), to : String) { probe.mails << {values, to}; Result.new(true, "Sent a test message to #{to}.") },
+               pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied}.merge(egress_options(egress))
+    admin = Admin.new(bootstrap, store, sealer, **options)
     Built.new(AccessSpec.server(settings: admin, enterprise: enterprise), admin, store, bootstrap, portal, probe)
   end
 
@@ -716,9 +726,20 @@ module SiemSpec
   end
 
   # The server whose licence is `licence`. Until `Api::Server#initialize` has an `enterprise` argument, every example fails here.
+  OTHER_URL = "https://other.example.test/ingest"
+
+  # Names resolve without asking DNS: "localhost" and literal addresses to themselves, any other name to a public address.
+  def self.resolver : JoobQUI::Api::Notifications::Egress::Resolver
+    ->(host : String) do
+      address = host == "localhost" ? "127.0.0.1" : (host.matches?(/\A[\d.]+\z/) ? host : "93.184.216.34")
+      [Socket::IPAddress.new(address, 0)]
+    end
+  end
+
+  # It reads JOOBQUI_ALLOW_PRIVATE_WEBHOOKS when it is built, like every `Egress.new`.
   def self.build(licence : Licence) : SettingsSpec::Built
     {% if JoobQUI::Api::Server.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "enterprise" } } %}
-      SettingsSpec.build(enterprise: -> { licence.enterprise })
+      SettingsSpec.build(enterprise: -> { licence.enterprise }, egress: JoobQUI::Api::Notifications::Egress.new(resolver: resolver))
     {% else %}
       fail "Server#enterprise is not defined: Api::Server.new needs `enterprise : -> Bool = -> { false }` (issue #93, slice 2b)"
     {% end %}
@@ -726,6 +747,18 @@ module SiemSpec
 
   def self.both : Hash(String, String)
     {"JOOBQUI_SIEM_URL" => URL, "JOOBQUI_SIEM_TOKEN" => TOKEN}
+  end
+
+  def self.with_private_webhooks(&)
+    previous = ENV["JOOBQUI_ALLOW_PRIVATE_WEBHOOKS"]?
+    ENV["JOOBQUI_ALLOW_PRIVATE_WEBHOOKS"] = "true"
+    yield
+  ensure
+    previous ? (ENV["JOOBQUI_ALLOW_PRIVATE_WEBHOOKS"] = previous) : ENV.delete("JOOBQUI_ALLOW_PRIVATE_WEBHOOKS")
+  end
+
+  def self.stored(built : SettingsSpec::Built, name : String) : String?
+    built.store.rows.find { |row| row.name == name }.try(&.value)
   end
 
   def self.settings_events : Array(JoobQUI::Api::AuditEvent)
@@ -820,6 +853,66 @@ describe "the audit streaming settings" do
     SettingsSpec.item(cleared, "JOOBQUI_SIEM_TOKEN")["set"].as_bool.should be_false
     built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
     built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_TOKEN")
+  end
+
+  it "refuses changing only the URL: the saved token must be entered again in the same change" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
+    sealed = SiemSpec.stored(built, "JOOBQUI_SIEM_TOKEN")
+
+    refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => SiemSpec::OTHER_URL})
+    refused.status.should eq(422)
+    refused["error"]["code"].as_s.should eq("invalid_settings")
+    refused["error"]["details"]["fields"]["JOOBQUI_SIEM_TOKEN"].as_s.should contain("must be entered again in the same change")
+    SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq(SiemSpec::URL)
+    SiemSpec.stored(built, "JOOBQUI_SIEM_TOKEN").should eq(sealed)
+    refused.body.should_not contain(SiemSpec::TOKEN)
+    SettingsSpec.item(ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server), "JOOBQUI_SIEM_URL")["value"].as_s.should eq(SiemSpec::URL)
+  end
+
+  it "accepts a new URL with the token, a new token alone, and the same URL again" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
+
+    SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => SiemSpec::URL}).status.should eq(200)
+
+    moved = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => SiemSpec::OTHER_URL, "JOOBQUI_SIEM_TOKEN" => "another-token-value"})
+    moved.status.should eq(200)
+    SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq(SiemSpec::OTHER_URL)
+
+    SettingsSpec.put(built, {"JOOBQUI_SIEM_TOKEN" => "third-token-value"}).status.should eq(200)
+    SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq(SiemSpec::OTHER_URL)
+    SettingsSpec::SEALER.open(SiemSpec.stored(built, "JOOBQUI_SIEM_TOKEN").not_nil!, "setting:JOOBQUI_SIEM_TOKEN").should eq("third-token-value")
+  end
+
+  %w[https://10.0.0.1/ingest https://127.0.0.1/ingest https://localhost/ingest].each do |internal|
+    it "refuses #{internal} at save time: 422, nothing saved, the value not audited" do
+      built = SiemSpec.build(SiemSpec::Licence.new)
+      refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => internal, "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
+      refused.status.should eq(422)
+      refused["error"]["code"].as_s.should eq("invalid_settings")
+      refused["error"]["details"]["fields"]["JOOBQUI_SIEM_URL"].as_s.should contain("inside the network")
+      refused.body.should_not contain(SiemSpec::TOKEN)
+      built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
+      built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_TOKEN")
+      built.probe.notified.should eq(0)
+      AccessSpec.audit.events.map(&.to_json).join.should_not contain(internal.split('/')[2])
+    end
+  end
+
+  it "accepts an internal address when JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true (development)" do
+    SiemSpec.with_private_webhooks do
+      built = SiemSpec.build(SiemSpec::Licence.new)
+      saved = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => "https://10.0.0.1/ingest", "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
+      saved.status.should eq(200)
+      SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq("https://10.0.0.1/ingest")
+    end
+  end
+
+  it "accepts a public https host (its name resolved by the injected resolver, no DNS)" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
+    SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq(SiemSpec::URL)
   end
 
   it "keeps the settings admin-only: an operator cannot set them, even on an Enterprise server" do
