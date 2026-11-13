@@ -17,7 +17,7 @@ export const faq: FaqItem[] = [
     // joobqui src/initializers/redis/config.cr (the chain and the host name are checked).
     question: 'What Redis do I need?',
     answer: [
-      'One Redis server, version 6.2 or newer (the SDK gateway claims tasks with `LMOVE`), reachable by your Crystal workers and the JoobQUI server (SDK workers never connect to it: they talk to the server over HTTPS). Connect with `REDIS_URL` as `redis://`, `rediss://` or a unix socket; ACL users are supported. Over TLS, JoobQUI checks the certificate chain and that it was issued for the host you connect to (`REDIS_CA_FILE` adds your own authority to the system's).',
+      'One Redis server, version 6.2 or newer (the SDK gateway claims tasks with `LMOVE`), reachable by your Crystal workers and the JoobQUI server (SDK workers never connect to it: they talk to the server over HTTPS). Connect with `REDIS_URL` as `redis://`, `rediss://` or a unix socket; ACL users are supported. Over TLS, JoobQUI checks the certificate chain and that it was issued for the host you connect to (`REDIS_CA_FILE` adds your own authority to the ones the system trusts).',
       'Redis Cluster is not supported: keys are not hash-tagged. If losing the last second of workflow history on a crash is not acceptable, run Redis with AOF `appendfsync always`. Use a `noeviction` (or `volatile-*`) policy so the console never forgets a session revocation.',
     ],
   },
