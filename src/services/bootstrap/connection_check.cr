@@ -44,7 +44,7 @@ module JoobQUI::Bootstrap
     # OpenSSL's text does not say whether the chain, the validity dates or the host name failed, so the message names
     # the causes. Only a failed connection or handshake counts, not a reply the server sent.
     def self.certificate_refused?(ex : Exception) : Bool
-      (ex.is_a?(Redis::CannotConnectError) || ex.is_a?(OpenSSL::SSL::Error)) && ex.message.to_s.includes?("certificate verify failed")
+      (ex.is_a?(::Redis::CannotConnectError) || ex.is_a?(OpenSSL::SSL::Error)) && ex.message.to_s.includes?("certificate verify failed")
     end
 
     def self.certificate_refused(host : String) : String
