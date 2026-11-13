@@ -144,6 +144,19 @@ module JoobQUI::Licensing
         outcome = state == "active" && !evidence.eligible ? (evidence.arrears_since ? "grace" : "renewing") : state
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
       end
+      flag_over_cap(row[0], Tier.parse(tier), evidence.add_on_quantity, sql)
+    end
+
+    OVER_CAP = "billing.extra_deployments_over_cap"
+
+    # Stripe sold more add-ons than Pro allows: the licence stays as it is, the platform admins see it in the audit
+    # (at most once a day per organization) and decide.
+    private def flag_over_cap(org : UUID, tier : Tier, quantity : Int32, sql : DB::Connection) : Nil
+      cap = tier.max_extra_deployments
+      return unless tier.pro? && quantity > cap
+      return if sql.query_one?("SELECT 1 FROM control_audit WHERE organization_id=$1 AND action=$2 AND created_at > now() - interval '1 day' LIMIT 1", org, OVER_CAP, as: Int32)
+      sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", org, OVER_CAP, "quantity #{quantity} > cap #{cap}")
+      Log.warn { "extra deployments over cap: organization #{org}, quantity #{quantity} > cap #{cap}" }
     end
 
     def status(org : UUID) : String

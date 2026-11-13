@@ -127,7 +127,8 @@ module JoobQUI::Licensing
   # of the unpaid period, from which the grace period is counted.
   # `renewal_since` is the start of a period whose invoice Stripe has made but not charged yet (it charges about an hour
   # after the period starts): the subscription is still `active`, nothing failed, nothing is paid for the new period.
-  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "pro", arrears_since : Time? = nil, renewal_since : Time? = nil
+  # `add_on_quantity` is the sum of the extra-deployment add-on items' quantities of a licensed subscription.
+  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "pro", arrears_since : Time? = nil, renewal_since : Time? = nil, add_on_quantity : Int32 = 0
 
   record Deployment,
     id : UUID,

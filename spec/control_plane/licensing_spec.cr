@@ -446,6 +446,32 @@ describe "Stripe paid evidence and webhook authenticity" do
       {nothing.eligible, nothing.tier}.should eq({false, "pro"})
     end
 
+    it "reports the add-on quantity of a licensed subscription: the sum of its add-on items, 0 without one" do
+      {% if PL::L::Subscription.has_method?(:add_on_quantity) %}
+        evidence.call(with_items.call(PL.subscription, [item.call("price_promonthly1", 1)])).add_on_quantity.should eq(0)
+        evidence.call(with_items.call(PL.subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 3)])).add_on_quantity.should eq(3)
+        yearly = evidence.call(with_items.call(PL.subscription, [item.call("price_extrayearly1", 2), item.call("price_proyearly1", 1)]))
+        {yearly.eligible, yearly.add_on_quantity}.should eq({true, 2})
+        summed = evidence.call(with_items.call(PL.subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 2), item.call("price_extramonthly1", 3)]))
+        {summed.eligible, summed.add_on_quantity}.should eq({true, 5})
+      {% else %}
+        fail "Subscription#add_on_quantity is not defined"
+      {% end %}
+    end
+
+    it "keeps a Pro subscription with add-ons above the cap of three licensed, and reports their quantity" do
+      {% if PL::L::Subscription.has_method?(:add_on_quantity) %}
+        over = evidence.call(with_items.call(PL.subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 4)]))
+        {over.eligible, over.tier, over.add_on_quantity}.should eq({true, "pro", 4})
+        edge = evidence.call(with_items.call(PL.subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 100)]))
+        {edge.eligible, edge.tier, edge.add_on_quantity}.should eq({true, "pro", 100})
+        beyond = evidence.call(with_items.call(PL.subscription, [item.call("price_promonthly1", 1), item.call("price_extramonthly1", 101)]))
+        beyond.eligible.should be_false
+      {% else %}
+        fail "Subscription#add_on_quantity is not defined"
+      {% end %}
+    end
+
     it "licenses nothing when the items are not exactly one base plan at quantity 1 plus known add-ons of its interval" do
       [
         [item.call("price_extramonthly1", 1)],                                      # an add-on alone
@@ -1097,6 +1123,53 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       usage = IO::Memory.new
       PL::CP::CLI.run(["platform:extra-deployments"], stdout: IO::Memory.new, err: usage).should eq(1)
       usage.to_s.should contain("0..3 for Pro (4 deployments in all); more is Enterprise")
+    end
+
+    it "flags a Pro subscription whose add-on quantity is above the cap in the audit, once a day, and leaves the licence unchanged" do
+      {% if PL::L::Subscription.has_method?(:add_on_quantity) %}
+        over = state.organizations.create("over-cap-#{UUID.random}", "OverCap")
+        customer = "cus_#{UUID.random.to_s.delete('-')}"
+        ledger.attach_customer(over.id, customer)
+        evidence = PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro", add_on_quantity: 4)
+        flags = -> { db.query_all("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='billing.extra_deployments_over_cap' ORDER BY id", over.id, as: String) }
+        stored = -> { db.query_one("SELECT state, tier, extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", over.id, as: {String, String, Int32, Int32}) }
+
+        ledger.update(evidence)
+        flags.call.should eq(["quantity 4 > cap 3"])
+        stored.call.should eq({"active", "pro", 0, 1})
+
+        ledger.update(evidence)
+        flags.call.should eq(["quantity 4 > cap 3"])
+        stored.call.should eq({"active", "pro", 0, 1})
+
+        db.exec("UPDATE control_audit SET created_at = created_at - interval '2 days' WHERE organization_id=$1 AND action='billing.extra_deployments_over_cap'", over.id)
+        ledger.update(evidence)
+        flags.call.should eq(["quantity 4 > cap 3", "quantity 4 > cap 3"])
+        stored.call.should eq({"active", "pro", 0, 1})
+      {% else %}
+        fail "Subscription#add_on_quantity is not defined"
+      {% end %}
+    end
+
+    it "flags each organization on its own, and does not flag add-ons at or below the cap or on Enterprise" do
+      {% if PL::L::Subscription.has_method?(:add_on_quantity) %}
+        flags = ->(id : UUID) { db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND action='billing.extra_deployments_over_cap'", id, as: Int64) }
+        subscribe = ->(tier : String, quantity : Int32) do
+          created = state.organizations.create("cap-#{tier}-#{quantity}-#{UUID.random}", "Cap")
+          customer = "cus_#{UUID.random.to_s.delete('-')}"
+          ledger.attach_customer(created.id, customer)
+          ledger.update(PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, tier, add_on_quantity: quantity))
+          created.id
+        end
+
+        flags.call(subscribe.call("pro", 3)).should eq(0)
+        flags.call(subscribe.call("pro", 0)).should eq(0)
+        flags.call(subscribe.call("enterprise", 4)).should eq(0)
+        flags.call(subscribe.call("pro", 4)).should eq(1)
+        flags.call(subscribe.call("pro", 100)).should eq(1)
+      {% else %}
+        fail "Subscription#add_on_quantity is not defined"
+      {% end %}
     end
 
     it "moves Starter and Team organizations to Pro: Team keeps its three deployments as extras, manual licences keep their numbers" do

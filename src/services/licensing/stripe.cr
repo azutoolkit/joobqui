@@ -187,7 +187,9 @@ module JoobQUI::Licensing
         tier = tier_for_price(licensed["price"]["id"].as_s) || tier
         renewing = true
       end
-      Subscription.new(customer, id, state, until_time, eligible, tier, in_arrears ? period_start : nil, renewing ? period_start : nil)
+      # Every item but the licensed base plan is an add-on (`licensed_item`).
+      add_ons = licensed ? value["items"]["data"].as_a.sum(&.["quantity"].as_i64.to_i32) - 1 : 0
+      Subscription.new(customer, id, state, until_time, eligible, tier, in_arrears ? period_start : nil, renewing ? period_start : nil, add_ons)
     rescue ex : Failure
       raise ex
     rescue
