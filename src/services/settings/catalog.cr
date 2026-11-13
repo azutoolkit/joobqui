@@ -406,6 +406,9 @@ module JoobQUI::Settings
         raise Invalid.new("must be only the scheme and host (and port), without a path") unless uri.path.in?("", "/") && uri.query.nil? && uri.user.nil?
         return text.rstrip('/')
       end
+      if entry.name == "JOOBQUI_SIEM_URL"
+        raise Invalid.new("must be an address without a query string or fragment (the token goes in its own field)") unless uri.query.nil? && uri.fragment.nil?
+      end
       text
     end
   end

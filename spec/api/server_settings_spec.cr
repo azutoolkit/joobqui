@@ -72,15 +72,6 @@ module SettingsSpec
   record Built, server : JoobQUI::Api::Server, admin : Admin, store : JoobQUI::Settings::MemoryStore,
     bootstrap : JoobQUI::Bootstrap::Store, portal : Portal, probe : Probe
 
-  # The save-time egress check of `Settings::Admin` (issue #93, slice 2c) takes `egress:`; until it does, nothing is passed.
-  def self.egress_options(egress : JoobQUI::Api::Notifications::Egress?)
-    {% if JoobQUI::Settings::Admin.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "egress" } } %}
-      {egress: egress || JoobQUI::Api::Notifications::Egress.new}
-    {% else %}
-      NamedTuple.new
-    {% end %}
-  end
-
   def self.build(env = {} of String => String, operator = Set(String).new, started = {} of String => String?,
                  license : String? = OLD_KEY, file = {"DATABASE_URL" => DB_URL, "REDIS_HOST" => "redis.internal", "JOOBQUI_PUBLIC_URL" => "https://q.example"},
                  sealer : JoobQUI::Settings::Sealer = SEALER, board : JoobQUI::Settings::ReconnectBoard = JoobQUI::Settings::MemoryBoard.new,
@@ -103,7 +94,8 @@ module SettingsSpec
                redis_check: redis_check || ->(values : Hash(String, String)) { probe.redis << values; Result.new(probe.redis_ok, probe.redis_ok ? "Connected to Redis 7.4." : "Redis: connection refused") },
                postgres_check: ->(url : String) { probe.postgres << url; Result.new(probe.postgres_ok, probe.postgres_ok ? "Connected to PostgreSQL 16." : "PostgreSQL: password authentication failed") },
                smtp_check: ->(values : Hash(String, String), to : String) { probe.mails << {values, to}; Result.new(true, "Sent a test message to #{to}.") },
-               pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied}.merge(egress_options(egress))
+               pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied,
+               egress: egress || JoobQUI::Api::Notifications::Egress.new}
     admin = Admin.new(bootstrap, store, sealer, **options)
     Built.new(AccessSpec.server(settings: admin, enterprise: enterprise), admin, store, bootstrap, portal, probe)
   end
@@ -725,7 +717,6 @@ module SiemSpec
     property enterprise = true
   end
 
-  # The server whose licence is `licence`. Until `Api::Server#initialize` has an `enterprise` argument, every example fails here.
   OTHER_URL = "https://other.example.test/ingest"
 
   # Names resolve without asking DNS: "localhost" and literal addresses to themselves, any other name to a public address.
@@ -736,13 +727,10 @@ module SiemSpec
     end
   end
 
-  # It reads JOOBQUI_ALLOW_PRIVATE_WEBHOOKS when it is built, like every `Egress.new`.
-  def self.build(licence : Licence) : SettingsSpec::Built
-    {% if JoobQUI::Api::Server.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "enterprise" } } %}
-      SettingsSpec.build(enterprise: -> { licence.enterprise }, egress: JoobQUI::Api::Notifications::Egress.new(resolver: resolver))
-    {% else %}
-      fail "Server#enterprise is not defined: Api::Server.new needs `enterprise : -> Bool = -> { false }` (issue #93, slice 2b)"
-    {% end %}
+  # The server whose licence is `licence`; its address check resolves through `resolver`. It reads
+  # JOOBQUI_ALLOW_PRIVATE_WEBHOOKS when it is built, like every `Egress.new`.
+  def self.build(licence : Licence, resolver : JoobQUI::Api::Notifications::Egress::Resolver = self.resolver) : SettingsSpec::Built
+    SettingsSpec.build(enterprise: -> { licence.enterprise }, egress: JoobQUI::Api::Notifications::Egress.new(resolver: resolver))
   end
 
   def self.both : Hash(String, String)
@@ -913,6 +901,42 @@ describe "the audit streaming settings" do
     built = SiemSpec.build(SiemSpec::Licence.new)
     SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
     SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq(SiemSpec::URL)
+  end
+
+  it "refuses a query string or fragment in the URL: a key there would be stored unsealed and shown in the settings" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    ["#{SiemSpec::URL}?api_key=abc123", "#{SiemSpec::URL}#frag"].each do |url|
+      refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => url, "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
+      refused.status.should eq(422)
+      refused["error"]["details"]["fields"]["JOOBQUI_SIEM_URL"].as_s.should contain("without a query")
+      refused.body.should_not contain("abc123")
+    end
+    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
+  end
+
+  it "refuses credentials in the URL and echoes neither the user nor the password" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => "https://bob:hunter2@siem.example.test/ingest", "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
+    refused.status.should eq(422)
+    refused.body.should_not contain("hunter2")
+    refused.body.should_not contain("bob")
+    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
+    AccessSpec.audit.events.map(&.to_json).join.should_not contain("hunter2")
+  end
+
+  it "clears the URL without asking the resolver, while the token stays saved" do
+    asked = [] of String
+    resolver = ->(host : String) do
+      asked << host
+      [Socket::IPAddress.new("93.184.216.34", 0)]
+    end
+    built = SiemSpec.build(SiemSpec::Licence.new, resolver)
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
+    asked.clear
+
+    SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => nil}).status.should eq(200)
+    asked.should be_empty
+    SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should be_nil
   end
 
   it "keeps the settings admin-only: an operator cannot set them, even on an Enterprise server" do
