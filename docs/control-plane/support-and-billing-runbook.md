@@ -5,8 +5,9 @@ the cases that need a human: extra deployments, Enterprise licences, and billing
 Background: `OPERATIONS.md` ("Stripe"), `docs/control-plane/stripe-test-runbook.md` (the test-mode run),
 `docs/site/licensing/manage.md` (what customers read).
 
-Every command below runs in the service's Shell as `joobqui-control-plane <command>`. Each one acts as `cli:platform`
-and writes a row to `control_audit`.
+Every command below runs in the service's Shell as `joobqui-control-plane <command>`. The `platform:*` commands and
+`billing:attach-customer` write a `control_audit` row with actor `cli:platform`; `member-add` writes one with actor
+`deployment-operator`, action `membership.grant`; `doctor` writes nothing.
 
 ## 0. Tools
 
@@ -50,8 +51,9 @@ Do not quote a response time to a customer until the owner has filled the rows a
 A Pro licence has 1 deployment (server slot). Each extra one is $49 a month, or $490 a year on a yearly plan. The
 customer asks by mail; nothing is self-serve (the add-on price is never sold in Checkout).
 
-**Cap.** Decided, enforced by azutoolkit/joobqui#94 once it ships; until then, do not grant more than 3 extras
-(4 deployments in all). For more, the customer is Enterprise: section 3.
+**Cap.** At most 3 extras (4 deployments in all), decided in azutoolkit/joobqui#81 (comment) and built in
+azutoolkit/joobqui#94. Not enforced yet: `platform:extra-deployments` accepts 0 to 100 today, so do not grant more
+than 3. For more, the customer is Enterprise: section 3.
 
 1. Find `ORG` and read the licence (section 0). It must be `tier = pro`, `state = active`, `manual_override = false`. A
    manual licence refuses extras (`manual_override_active`); Enterprise too (`extra_deployments_pro_only`).
@@ -74,7 +76,8 @@ customer asks by mail; nothing is self-serve (the add-on price is never sold in 
 6. Check it took effect:
    - billing query: `extra_deployments = 2`, `max_deployments = 3`;
    - audit query: a `platform.extra_deployments` row, outcome `old->new` (for example `0->2`);
-   - the customer connects the new server; a server beyond the limit gets `409 deployment_limit_reached`.
+   - the customer connects the new server; a server beyond the limit gets `409 deployment_limit_reached` (how to
+     test it with two servers: section 6).
 7. Mail the customer: the extra deployments are active and billed on their subscription.
 
 **Change or remove.** Rerun the command with the new total and change the Stripe quantity to match. To remove all:
@@ -107,33 +110,53 @@ hand stays as granted until `platform:clear-override`.
 way to set `max_deployments` is the platform override, `PATCH /v1/platform/organizations/ORG/license` (a platform admin
 session with `console:write`), body fields `tier`, `state`, `max_users`, `max_deployments`, `sso_allowed`, `paid_until`
 (RFC 3339). Send `paid_until`: without it the licence has no end date and never counts as paid. Audit
-`platform.license.override`. [UNVERIFIED] The console's Platform page sends `status` and `manual_override` instead of
-`state` and `paid_until`, and the request type is strict (`JSON::Serializable::Strict`): do not rely on the page for
-this until a platform admin has tried it in test mode. The ledger call is covered by `spec/control_plane/licensing_spec.cr`.
+`platform.license.override`. Known defect: the console's Platform page (`frontend/console/pages/platform.vue`) sends
+`status` and `manual_override`, which `PlatformLicenseOverrideRequest` does not have, and that type is
+`JSON::Serializable::Strict`, so the page's call is refused by construction. Use the `PATCH` call directly. The ledger
+call is covered by `spec/control_plane/licensing_spec.cr`.
 
 ### 3.3 From "Talk to us" to a licence
 
 1. **Quote.** Agree users (unlimited), deployments (10, or more), term and price. The standard price is $4,788 a year.
 2. **Order form.** Send it for signature; keep the signed copy with the Stripe customer.
-3. **Organization.** The customer signs up on the portal, or you add them: `member-add ORG EMAIL USERNAME admin`.
-   Note `ORG` (section 0).
-4. **Stripe.** Create the customer (or use theirs) and a subscription with the Enterprise yearly price and collection
-   method **Send invoice**.
-5. **Licence.** The portal licenses a subscription only when its latest invoice shows a paid card charge with a
-   positive amount, on a configured price. An invoice paid by bank transfer or marked paid out of band may not. [UNVERIFIED]
-   whether Stripe attaches a charge in that case; the test in section 6 settles it. Until it is proven, license by hand
-   once the invoice is paid:
+3. **Organization.** The only commands that create an organization are the portal's sign-up and `bootstrap`. Never use
+   `bootstrap` for a customer: it makes the account a platform admin and gives a 100-deployment manual Enterprise
+   licence. The customer signs up on the portal (needs `JOOBQUI_SIGNUP_POLICY=open`, as in `stripe-test-runbook.md`
+   section 0; `render.yaml` sets `closed`) and follows the mailed verification link. [DECISION NEEDED: owner] how a
+   customer signs up while the policy is `closed`. Note `ORG` (section 0). To add more people to it:
+   `member-add ORG EMAIL USERNAME admin`. A new account gets the password in `JOOBQUI_BOOTSTRAP_PASSWORD` (12 to 72
+   bytes, the same for every account it creates): have them change it.
+4. **Stripe customer.** Create the customer in Stripe (or use theirs: if the billing query already shows a `cus_...`,
+   that one), then attach it before any subscription exists. Stripe events are matched to an organization by
+   `customer_id`; an event for an unattached customer is ignored for good.
 
    ```bash
-   joobqui-control-plane platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365
    joobqui-control-plane billing:attach-customer 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 cus_QxY12AbCdEf34
    ```
 
-   Grant for the term the customer paid for. For a custom price (not the configured Enterprise price) always license by
-   hand: an unknown price licenses nothing.
-6. **Check.** Billing query: `tier = enterprise`, `state = active`, `manual_override = true`, `max_deployments = 10`,
-   `paid_until` set. Audit: `license.override`, `billing.customer.attach`.
-7. **Renewal.** The portal sends no renewal mail (its notices are connect, reconnect, enrollment, token and
+   It creates the billing row (or replaces the `manual:<org>` placeholder) with `verified_at` empty. Nothing is read
+   from Stripe yet: the row has no `subscription_id`, so only a later Stripe event for that customer starts the read.
+5. **Subscription.** Create a subscription for that customer with the Enterprise yearly price and collection method
+   **Send invoice**. Its `customer.subscription.created` event stores the `subscription_id`; `invoice.paid` makes the
+   portal read it again.
+6. **Payment.** The portal licenses a subscription only when its latest invoice is paid with a positive amount, on a
+   configured price, and carries a paid, un-refunded, un-disputed charge. Paid on the hosted invoice page by card (test:
+   `4242 4242 4242 4242`), there is a charge. Marked paid out of band ("Mark as paid"), there should be none, so it
+   licenses nothing; section 6 tests both cases. [UNVERIFIED] whether Stripe attaches a charge to an invoice paid by
+   bank transfer.
+7. **Licence.** Read the billing query. `state = active`, `tier = enterprise`, `paid_until` a year out: done, and Stripe
+   renews it. Otherwise, once the invoice is really paid, license by hand for the term the customer paid for:
+
+   ```bash
+   joobqui-control-plane platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365
+   ```
+
+   From then on `manual_override = true` and Stripe events are ignored. For a custom price (not the configured
+   Enterprise price) always license by hand: an unknown price licenses nothing.
+8. **Check.** Billing query: `tier = enterprise`, `state = active`, `max_deployments = 10`, `paid_until` set, and
+   `manual_override` true only if you granted by hand. Audit: `billing.customer.attach`, then a
+   `billing.subscription:sub_...` row (outcome `active`) or `license.override`.
+9. **Renewal.** The portal sends no renewal mail (its notices are connect, reconnect, enrollment, token and
    instance-count mails). A manual licence ends at `paid_until`. [DECISION NEEDED: owner] how many days before the end to
    contact the customer. List what is coming up:
 
@@ -142,7 +165,7 @@ this until a platform admin has tried it in test mode. The ledger call is covere
      WHERE manual_override ORDER BY paid_until;
    ```
 
-   When the renewal invoice is paid, rerun `platform:grant-license ORG enterprise DAYS`.
+   For a manual licence: when the renewal invoice is paid, rerun `platform:grant-license ORG enterprise DAYS`.
 
 ## 4. Billing cases
 
@@ -153,12 +176,12 @@ running whatever the licence says.
 
 | Case | What the customer sees | Check | Do |
 |---|---|---|---|
-| Refund | After a full refund of the latest payment, access ends at once: the portal says "Paid self-hosted license required" and servers answer `402 paid_license_required` after their next check-in. A partial refund changes nothing | Billing query: `state = unverified`. Stripe: the charge shows refunded. Audit: `billing.subscription:sub_...` outcome `unverified` | Refund in Stripe (Payments, Refund). To keep a customer running after refunding, there is no switch: `platform:grant-license` for a stated period, a deliberate manual decision |
+| Refund | After a full refund of the latest payment, access ends at once: the portal says "Paid self-hosted license required" and servers answer `402 paid_license_required` after their next check-in. A partial refund changes nothing | Billing query: `state = unverified`. Stripe: the charge shows refunded. Audit: `billing.subscription:sub_...` outcome `unverified` | [DECISION NEEDED: owner] the refund policy (who may refund, when, how much). Refund in Stripe (Payments, Refund). To keep a customer running after refunding, there is no switch: `platform:grant-license` for a stated period, a deliberate manual decision |
 | Dispute | Same as a full refund: access ends at once | Stripe dashboard, Disputes; billing query as above | Answer the dispute in Stripe. No code reinstates a licence when a dispute is won. [UNVERIFIED] whether Stripe's charge then stops reading `disputed`; check the billing query after the next event, else decide on a manual grant |
-| Failed payment (renewal) | Active for `JOOBQUI_BILLING_GRACE_DAYS` (7) from the start of the unpaid period, then servers answer `402`. The portal licensing page offers the billing portal | Billing query: `in_arrears = true` while in grace; audit outcome `grace`, later `unverified`. Stripe: subscription `past_due`, invoice open | Ask the customer to update the card under "Upgrade or change plan" on the licensing page. Once the invoice is paid the next event restores `active` (servers within 15 minutes, or at once with `./joobqui license:refresh`) |
+| Failed payment (renewal) | Active for `JOOBQUI_BILLING_GRACE_DAYS` (7) from the start of the unpaid period, then servers answer `402`. The portal licensing page offers the billing portal | Billing query: `in_arrears = true` while in grace; audit outcome `grace`, later `unverified`. After grace a row can still read `state = active` until the next Stripe event or re-read (stale subscriptions about every 6 hours): compare `paid_until` with `now()`; past it counts as unpaid. Stripe: subscription `past_due`, invoice open | Ask the customer to update the card in the billing portal: "Upgrade or change plan" on the licensing page while in grace, "Manage Stripe billing & renewals" once grace has ended (not "Purchase Pro license", which starts a new Checkout). Once the invoice is paid the next event restores `active` (servers within 15 minutes, or at once with `./joobqui license:refresh`) |
 | Plan change, monthly to yearly, no add-on | Customer does it in the billing portal (Pro monthly and Pro yearly only) | Billing query after the webhook: `paid_until` moved, `tier = pro` | Nothing |
 | Plan change with an extra-deployment add-on | The customer cannot do it: the billing portal has no quantity or add-on change | Stripe: the subscription's items | In one Stripe update, change both items to the new interval (base price and add-on price). Mixed intervals read as unlicensed, so never change one item alone. Check `state = active`, `extra_deployments` unchanged |
-| Cancellation | Customer cancels at period end in the billing portal. Licence runs to the end of the paid period, then servers answer `402`. A subscription cancelled at once in Stripe ends access at once | Billing query: `state = active` until `paid_until`, then `unverified` | If it had extras, run `platform:extra-deployments ORG 0` (the grant survives cancellation) |
+| Cancellation | Customer cancels at period end in the billing portal. Licence runs to the end of the paid period, then servers answer `402`. A subscription cancelled at once in Stripe ends access at once | Billing query: `state = active` until `paid_until`; it turns `unverified` only at the next Stripe event or re-read (about every 6 hours), so compare `paid_until` with `now()` | If it had extras, run `platform:extra-deployments ORG 0` (the grant survives cancellation) |
 | Paid but unlicensed | Portal says "Paid self-hosted license required"; servers `402` | See the list below | See the list below |
 
 **Paid but unlicensed.** Work down the list and stop at the first hit:
@@ -202,11 +225,15 @@ reaches both results below. Record pass or fail and the query output, as in `doc
 section 8.
 
 1. **Extra deployment.** Buy Pro monthly for a test organization (`stripe-test-runbook.md` section 1), then follow
-   section 2: one add-on item, `platform:extra-deployments ORG 1`. Pass when `max_deployments = 2`,
-   `extra_deployments = 1`, a `platform.extra_deployments` row reads `0->1`, and a second server connects.
+   section 2: one add-on item, `platform:extra-deployments ORG 1`. For the servers, follow
+   `docs/runbooks/stripe-billing-test-mode.md` section 6 and `docs/how-to/get-a-licence-and-connect.md`: two
+   enrollment tokens restricted to different origins, one server each; before the grant the second is refused with
+   `409 deployment_limit_reached`. Pass when `max_deployments = 2`, `extra_deployments = 1`, a
+   `platform.extra_deployments` row reads `0->1`, and the second server connects.
 2. **Enterprise licence.** For a second test organization, follow section 3.3 with the test Enterprise price
-   (`price_1UZd8ODYoUbEa0XrPswjLnRS`): a subscription set to Send invoice, the invoice paid, then the licence. Pass when
-   the billing query reads `tier = enterprise`, `state = active`, and a server connects. Write down whether the
-   subscription alone licensed the organization or only `platform:grant-license` did: that closes the [UNVERIFIED]
-   in 3.3.
+   (`price_1UZd8ODYoUbEa0XrPswjLnRS`): sign-up, `billing:attach-customer`, a subscription set to Send invoice, the
+   invoice paid. Run it twice, once paid on the hosted invoice page with `4242 4242 4242 4242` (expect a licence from
+   the subscription alone) and once with "Mark as paid" (expect none, then `platform:grant-license`). Pass when the
+   billing query reads `tier = enterprise`, `state = active`, and a server connects. Write down which case licensed
+   the organization without a grant.
 3. **Cleanup.** Run `platform:extra-deployments ORG 0` and `platform:clear-override ORG` on the test organizations.
