@@ -12,6 +12,8 @@ module JoobQUI::Api
     "workflow_replay" => {{ JoobQPro::Workflows.has_constant?("Replay") }},
     "workflow_build_ids" => {{ JoobQPro::Workflows.has_constant?("BuildIds") }},
     "workflow_scopes" => {{ JoobQPro::Workflows.has_constant?("Scopes") }},
+    # Streaming the audit log to a SIEM: an Enterprise licence, read on each `GET /capabilities` (`Server#enterprise`).
+    "siem_streaming" => false,
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -75,7 +77,8 @@ module JoobQUI::Api
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
                    workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil,
-                   settings : ::JoobQUI::Settings::Admin? = nil, worker_join : WorkerJoin::Setup? = nil)
+                   settings : ::JoobQUI::Settings::Admin? = nil, worker_join : WorkerJoin::Setup? = nil,
+                   enterprise : -> Bool = -> { false })
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -109,7 +112,7 @@ module JoobQUI::Api
       # to hide (or explain) Pro features instead of calling a route that answers 402.
       pro = Pro.available?
       features = Server.features(pro, archive, retention_settings, settings: !settings.nil?, worker_join: !worker_join.nil?)
-      Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off).routes(router)
+      Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off, enterprise).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
       mfa.try { |service| Resources::TwoFactor.new(service, credentials).routes(router) }
@@ -160,7 +163,7 @@ module JoobQUI::Api
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
       # The Settings page and the Licence card: the self-hosted server only.
-      settings.try { |admin| Resources::ServerSettings.new(admin, @audit).routes(router) }
+      settings.try { |admin| Resources::ServerSettings.new(admin, @audit, enterprise).routes(router) }
       # Join tokens and the bundle of workers that joined by token: the self-hosted server only.
       worker_join.try { |setup| Resources::WorkerJoin.new(setup.store, setup.bundle, @audit, setup.tls).routes(router) }
       @retention = retention.try do |settings|

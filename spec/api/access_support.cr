@@ -28,16 +28,23 @@ module AccessSpec
   end
 
   def self.server(archive : WorkflowArchive? = nil, settings : JoobQUI::Settings::Admin? = settings_admin,
-                  worker_join : WorkerJoin::Setup? = self.worker_join) : Server
+                  worker_join : WorkerJoin::Setup? = self.worker_join, enterprise : Proc(Bool)? = nil) : Server
     authenticator = Authenticators.new([
       BearerTokens.new([BearerTokens.hash(ApiSpec::TOKEN)]),
       BearerTokens.parse("#{BearerTokens.hash(ENV_ADMIN)}:admin"),
       StoredTokens.new(tokens),
       SessionCookie.new(-> { ApiSpec.browser.user.try { |name| Principal.new(name, cookie: true, role: ApiSpec.browser.role, account_id: account_id) } }),
     ] of Authenticator)
-    Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
-      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, settings: settings,
-      worker_join: worker_join)
+    # `Server#initialize` takes `enterprise : -> Bool` once the SIEM gate exists; until then the argument is left out.
+    {% if Server.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "enterprise" } } %}
+      Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
+        sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, settings: settings,
+        worker_join: worker_join, enterprise: enterprise || -> { false })
+    {% else %}
+      Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
+        sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, settings: settings,
+        worker_join: worker_join)
+    {% end %}
   end
 
   # Replaces the server with one whose workflow archive is the given one (the in-memory audit log stays).

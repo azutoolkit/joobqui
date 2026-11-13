@@ -239,6 +239,14 @@ module JoobQUI
     on
   end
 
+  # Whether this deployment runs on an eligible Enterprise licence (audit streaming), asked on each call so a licence
+  # change applies without a restart. A process without a licence verifier has none.
+  def self.enterprise_licence? : Bool
+    return true if Licensing::Settings.dev_bypass?
+    verifier = Licensing::DeploymentVerifier.current
+    !verifier.nil? && verifier.eligible? && verifier.tier == "enterprise"
+  end
+
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server(authenticator : Api::Authenticator = api_authenticator, shared_saas_identity : Bool = false,
                       settings : ::JoobQUI::Settings::Admin? = nil, worker_join : Api::WorkerJoin::Setup? = nil) : Api::Server
@@ -257,7 +265,7 @@ module JoobQUI
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
       workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env, settings: settings,
-      worker_join: worker_join)
+      worker_join: worker_join, enterprise: -> { enterprise_licence? })
       .register(Workflows.smoke_test)
       .register(Workflows.frontend_e2e)
   end

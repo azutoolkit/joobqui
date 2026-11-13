@@ -76,7 +76,8 @@ module SettingsSpec
                  license : String? = OLD_KEY, file = {"DATABASE_URL" => DB_URL, "REDIS_HOST" => "redis.internal", "JOOBQUI_PUBLIC_URL" => "https://q.example"},
                  sealer : JoobQUI::Settings::Sealer = SEALER, board : JoobQUI::Settings::ReconnectBoard = JoobQUI::Settings::MemoryBoard.new,
                  not_applied = [] of JoobQUI::Settings::Checks::Skipped,
-                 redis_check : Proc(Hash(String, String), Result)? = nil, bootstrap_dir : String? = nil) : Built
+                 redis_check : Proc(Hash(String, String), Result)? = nil, bootstrap_dir : String? = nil,
+                 enterprise : Proc(Bool)? = nil) : Built
     # What the process started with: the file's values (as the bootstrap step put them in its environment), then *started*.
     started = file.transform_values(&.as(String?)).merge(started)
     dir = bootstrap_dir || File.tempname("joobqui-settings-spec")
@@ -94,7 +95,7 @@ module SettingsSpec
       postgres_check: ->(url : String) { probe.postgres << url; Result.new(probe.postgres_ok, probe.postgres_ok ? "Connected to PostgreSQL 16." : "PostgreSQL: password authentication failed") },
       smtp_check: ->(values : Hash(String, String), to : String) { probe.mails << {values, to}; Result.new(true, "Sent a test message to #{to}.") },
       pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied)
-    Built.new(AccessSpec.server(settings: admin), admin, store, bootstrap, portal, probe)
+    Built.new(AccessSpec.server(settings: admin, enterprise: enterprise), admin, store, bootstrap, portal, probe)
   end
 
   def self.admin : Hash(String, String)
@@ -701,5 +702,131 @@ describe "the Settings API" do
     ensure
       stop.stop
     end
+  end
+end
+
+# The audit-streaming destination (`JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN`) is an Enterprise setting: the licence is read
+# live (`Api::Server.new(enterprise: -> Bool)`), on each call, so an upgrade or a downgrade applies without a restart.
+module SiemSpec
+  URL   = "https://siem.example.test/ingest"
+  TOKEN = "s3cret-token-value"
+
+  class Licence
+    property enterprise = true
+  end
+
+  # The server whose licence is `licence`. Until `Api::Server#initialize` has an `enterprise` argument, every example fails here.
+  def self.build(licence : Licence) : SettingsSpec::Built
+    {% if JoobQUI::Api::Server.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "enterprise" } } %}
+      SettingsSpec.build(enterprise: -> { licence.enterprise })
+    {% else %}
+      fail "Server#enterprise is not defined: Api::Server.new needs `enterprise : -> Bool = -> { false }` (issue #93, slice 2b)"
+    {% end %}
+  end
+
+  def self.both : Hash(String, String)
+    {"JOOBQUI_SIEM_URL" => URL, "JOOBQUI_SIEM_TOKEN" => TOKEN}
+  end
+
+  def self.settings_events : Array(JoobQUI::Api::AuditEvent)
+    AccessSpec.audit.events.select { |event| event.action == "settings.update" }
+  end
+end
+
+describe "the audit streaming settings" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    AccessSpec.reset
+  end
+
+  after_each { JoobQUI::Settings::Live.reset }
+
+  it "reports the siem_streaming capability from the licence, read on each call" do
+    licence = SiemSpec::Licence.new
+    built = SiemSpec.build(licence)
+    ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_true
+    licence.enterprise = false
+    ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_false
+    licence.enterprise = true
+    ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_true
+  end
+
+  it "is false in the capabilities of a server built with the default licence check" do
+    ApiSpec.get("/api/v1/capabilities", on: SettingsSpec.build.server)["features"]["siem_streaming"].as_bool.should be_false
+  end
+
+  it "lets an Enterprise admin set both, shows the token as set and never its value, and audits the intent by name only" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    saved = SettingsSpec.put(built, SiemSpec.both)
+    saved.status.should eq(200)
+    saved.body.should_not contain(SiemSpec::TOKEN)
+    token = SettingsSpec.item(saved, "JOOBQUI_SIEM_TOKEN")
+    {token["secret"].as_bool, token["set"].as_bool, token["value"].raw}.should eq({true, true, nil})
+    SettingsSpec.item(saved, "JOOBQUI_SIEM_URL")["value"].as_s.should eq(SiemSpec::URL)
+
+    listed = ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)
+    SettingsSpec.item(listed, "JOOBQUI_SIEM_TOKEN")["set"].as_bool.should be_true
+    listed.body.should_not contain(SiemSpec::TOKEN)
+
+    rows = built.store.rows.to_h { |row| {row.name, row.value} }
+    rows["JOOBQUI_SIEM_TOKEN"].should_not contain(SiemSpec::TOKEN)
+    SettingsSpec::SEALER.open(rows["JOOBQUI_SIEM_TOKEN"], "setting:JOOBQUI_SIEM_TOKEN").should eq(SiemSpec::TOKEN)
+
+    events = SiemSpec.settings_events
+    events.map(&.outcome).should eq(%w[pending success])
+    events.each { |event| event.target.should eq("JOOBQUI_SIEM_TOKEN, JOOBQUI_SIEM_URL") }
+    AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::TOKEN)
+    AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::URL)
+  end
+
+  it "refuses both values without an Enterprise licence: 403 enterprise_required, nothing saved, no value audited" do
+    licence = SiemSpec::Licence.new
+    licence.enterprise = false
+    built = SiemSpec.build(licence)
+    refused = SettingsSpec.put(built, SiemSpec.both)
+    {refused.status, refused["error"]["code"].as_s}.should eq({403, "enterprise_required"})
+    refused.body.should_not contain(SiemSpec::TOKEN)
+    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
+    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_TOKEN")
+    built.probe.notified.should eq(0)
+    AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::TOKEN)
+    AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::URL)
+  end
+
+  it "refuses one value without an Enterprise licence" do
+    licence = SiemSpec::Licence.new
+    licence.enterprise = false
+    built = SiemSpec.build(licence)
+    {"JOOBQUI_SIEM_URL" => SiemSpec::URL, "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN}.each do |name, value|
+      refused = SettingsSpec.put(built, {name => value})
+      {refused.status, refused["error"]["code"].as_s}.should eq({403, "enterprise_required"})
+    end
+    built.store.rows.map(&.name).should be_empty
+  end
+
+  it "lets an admin clear both after a downgrade, and refuses clearing only one" do
+    licence = SiemSpec::Licence.new
+    built = SiemSpec.build(licence)
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
+
+    licence.enterprise = false
+    ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_false
+    one = SettingsSpec.put(built, {"JOOBQUI_SIEM_TOKEN" => nil})
+    {one.status, one["error"]["code"].as_s}.should eq({403, "enterprise_required"})
+    built.store.rows.map(&.name).should contain("JOOBQUI_SIEM_TOKEN")
+
+    cleared = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => nil, "JOOBQUI_SIEM_TOKEN" => nil})
+    cleared.status.should eq(200)
+    SettingsSpec.item(cleared, "JOOBQUI_SIEM_TOKEN")["set"].as_bool.should be_false
+    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
+    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_TOKEN")
+  end
+
+  it "keeps the settings admin-only: an operator cannot set them, even on an Enterprise server" do
+    built = SiemSpec.build(SiemSpec::Licence.new)
+    AccessSpec.login(JoobQUI::Api::Role::Operator)
+    reply = ApiSpec.call("PUT", "/api/v1/settings", {values: SiemSpec.both}.to_json, headers: {} of String => String, on: built.server)
+    {reply.status, reply["error"]["code"].as_s}.should eq({403, "forbidden_role"})
+    built.store.rows.map(&.name).should be_empty
   end
 end

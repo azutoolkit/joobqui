@@ -31,7 +31,7 @@ module JoobQUI::Settings
     end
 
     # A change in these groups changes who gets in, what protects the data, where it lives or goes (mail), how long the
-    # evidence is kept (retention) or who is told (alerts): its audit row is written first (`critical`), and the change is
+    # evidence is kept (retention), who is told (alerts) or where the audit trail is sent (audit streaming): its audit row is written first (`critical`), and the change is
     # refused when it cannot be.
     def critical? : Bool
       !(workflows? || runtime?)
@@ -280,7 +280,7 @@ module JoobQUI::Settings
     # Names a join bundle must never hold: the keys of sessions and sealed secrets, the database, the bootstrap file's key.
     NEVER_TO_WORKERS = %w[SESSION_SECRET JOOBQUI_SECRETS_KEY DATABASE_URL JOOBQUI_BOOTSTRAP_KEY JOOBQUI_ENROLLMENT_TOKEN
       JOOBQUI_JOIN_TOKEN JOOBQUI_SDK_TOKEN JOOBQUI_API_TOKENS JOOBQUI_LICENSE_PUBLIC_KEYS JOOBQUI_LICENSE_PUBLIC_KEYS_FILE
-      JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE]
+      JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE JOOBQUI_SIEM_TOKEN]
 
     # Every name a join bundle may carry, in the order it is sent; a worker applies no other name from it.
     def self.worker_names : Array(String)

@@ -7,7 +7,19 @@ module JoobQUI::Api::Resources
     # Connection tests per client and minute (each instance counts its own).
     TESTS_PER_MINUTE = 10
 
-    def initialize(@admin : ::JoobQUI::Settings::Admin, @audit : AuditLog = NoAuditLog.new)
+    # The audit-streaming settings: Enterprise only (`enterprise`, read on each call).
+    SIEM_NAMES = %w[JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL]
+
+    def initialize(@admin : ::JoobQUI::Settings::Admin, @audit : AuditLog = NoAuditLog.new, @enterprise : -> Bool = -> { false })
+    end
+
+    # A change naming a SIEM setting needs an Enterprise licence, except clearing both (a downgraded server can still
+    # stop streaming).
+    private def require_enterprise(changes : Hash(String, JSON::Any)) : Nil
+      named = changes.keys & SIEM_NAMES
+      return if named.empty? || @enterprise.call
+      return if named.size == SIEM_NAMES.size && named.all? { |name| changes[name].raw.nil? }
+      raise Forbidden.new("Audit streaming needs an Enterprise licence.", "enterprise_required")
     end
 
     @tests = {} of String => Array(Time::Instant)
@@ -51,6 +63,7 @@ module JoobQUI::Api::Resources
       raise Invalid.new("values may change at most #{::JoobQUI::Settings::Catalog::ENTRIES.size} settings") if changes.size > ::JoobQUI::Settings::Catalog::ENTRIES.size
       names, critical = ::JoobQUI::Settings::Admin.describe(changes)
       note = req.audit("settings.update", Api.clean(names, 480), nil, critical: critical)
+      require_enterprise(changes)
       changed = translate { @admin.update(changes, Api.clean(req.principal.name, 255), confirm) }
       note.detail = changed.empty? ? "nothing changed" : "#{changed.size} changed"
       note.target = Api.clean(changed.sort.join(", "), 480) unless changed.empty?
