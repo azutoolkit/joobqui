@@ -62,6 +62,19 @@ licence; the generated secrets cannot be recovered (see [Upgrading and backups](
 (`/api/v1/sdk/*`) keeps serving**, so workers and producers keep running jobs and workflows. Renew in the portal, then
 run `license:refresh` or wait for the next check-in.
 
+**JoobQ Pro after a lapse.** The Pro key is separate and is checked by joobq-pro itself. It is renewed every 15 minutes,
+lasts at most 8 days (`JOOBQUI_PRO_KEY_TTL_DAYS`) and never beyond the paid-through date plus the grace period. When the
+portal tells a server its licence has lapsed, the server drops the key at its next check-in. After that:
+
+- Everything already running keeps running, including plain JoobQ jobs, a workflow worker with its in-flight runs, new
+  workflow starts through an existing client, and schedules.
+- A process that starts after the key is gone (a restart, a deploy, a crash, a new instance) cannot start the workflow
+  engine, create schedules or batches, or build the Pro middlewares and metrics objects.
+- Jobs that call `with_timeout`, take a unique lock on enqueue, or call `RateLimiter.reserve` fail while the key is
+  missing: they are retried with backoff and then dead-lettered. The Pro metrics endpoint stops rendering.
+
+A spec in joobq-pro (`spec/license/pro_key_expiry_spec.cr`) pins this behaviour.
+
 ## The JoobQ Pro key
 
 A licensed deployment gets its paid Pro key when it checks in, and the server uses it for the engine. **A Pro key works

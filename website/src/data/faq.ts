@@ -52,7 +52,7 @@ export const faq: FaqItem[] = [
     question: 'What happens if the console cannot reach the license service?',
     answer: [
       'The server checks in every 15 minutes. If the license service cannot be reached, the last good license stays in force for up to 7 days after the server’s last successful check-in, as long as its paid-until date has not passed. A server that has not checked in once since it started gets no such grace.',
-      'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs. `./joobqui license:refresh` checks in on demand.',
+      'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs. JoobQ Pro has its own key: Pro features already running keep running until the process restarts, and a process that restarts without a valid key cannot start the workflow engine or create other Pro objects. Jobs that use timeouts, unique locks or rate reservations fail while the key is missing. `./joobqui license:refresh` checks in on demand.',
     ],
   },
   {
