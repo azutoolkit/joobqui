@@ -19,8 +19,8 @@ enrollment tokens and disabling need an organization **admin**.
 
 Choose a tier and purchase it. Pro is $79 a month or $790 a year; Enterprise is $4,788 a year, billed annually. Pro is
 paid through a Stripe-hosted checkout; Enterprise is sold by contact (**Contact sales**) unless the page offers it. More
-production deployments are available: Pro adds one for $49 a month or $490 a year each, set up by the JoobQ team
-on request; Enterprise beyond its ten is a custom quote. The page shows **Paid license active** once the payment is confirmed.
+production deployments are available: Pro adds up to 3 more (4 in all) for $49 a month or $490 a year each, set up by the JoobQ
+team on request; for more than 4, choose Enterprise (ten deployments, and beyond that a custom quote). The page shows **Paid license active** once the payment is confirmed.
 
 ## Change or cancel
 
