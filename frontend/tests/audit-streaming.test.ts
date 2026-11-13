@@ -3,10 +3,9 @@ import { createMockDriver } from '~/services/api/mockDriver'
 import { MockSettings } from '~/mock/settings'
 import { createLiveDriver } from '~/services/api/liveDriver'
 import { createHttp } from '~/services/api/http'
-import { ALL_FEATURES_ON } from '~/types/api'
+import { ALL_FEATURES_ON, featureOn, type Capabilities } from '~/types/api'
 import type { Setting } from '~/types/settings'
-import * as settingsUtils from '~/utils/settings'
-import { shownValue } from '~/utils/settings'
+import { auditStreaming, shownValue } from '~/utils/settings'
 
 const URL_NAME = 'JOOBQUI_SIEM_URL'
 const TOKEN_NAME = 'JOOBQUI_SIEM_TOKEN'
@@ -21,10 +20,6 @@ const setting = (over: Partial<Setting>): Setting => ({
 const urlItem = (set: boolean) => setting({ name: URL_NAME, type: 'url', set, value: set ? 'https://siem.example.test/ingest' : null })
 const tokenItem = (set: boolean) => setting({ name: TOKEN_NAME, type: 'secret', secret: true, set })
 
-type AuditStreaming = (supported: boolean, items: Setting[]) => { editable: boolean; message: string | null; clear: Record<string, string | null> | null }
-const auditStreaming = (settingsUtils as unknown as { auditStreaming: AuditStreaming }).auditStreaming
-type MockSettingsCtor = new (now: () => number, siemAllowed?: () => boolean) => MockSettings
-const Mock = MockSettings as unknown as MockSettingsCtor
 
 describe('audit streaming capability', () => {
   it('is reported on by default and off when the console is tried without it', async () => {
@@ -37,7 +32,7 @@ describe('audit streaming capability', () => {
 
 describe('mock catalogue of audit streaming', () => {
   it('has the Audit streaming group between Alerts and Runtime, with a destination and a token that is never shown', () => {
-    const settings = new Mock(() => 0)
+    const settings = new MockSettings(() => 0)
     const list = settings.list()
     expect(list.groups.map((g) => g.id).slice(list.groups.findIndex((g) => g.id === 'alerts'), list.groups.findIndex((g) => g.id === 'runtime') + 1)).toEqual(['alerts', 'audit', 'runtime'])
     expect(list.groups.find((g) => g.id === 'audit')).toEqual({ id: 'audit', label: 'Audit streaming', critical: true })
@@ -69,7 +64,7 @@ describe('mock enforcement of the Enterprise licence', () => {
 
   it('always lets both be cleared together, but refuses clearing just one without the capability', () => {
     let allowed = true
-    const settings = new Mock(() => 0, () => allowed)
+    const settings = new MockSettings(() => 0, () => allowed)
     settings.update(SIEM)
     allowed = false
     expect(() => settings.update({ [URL_NAME]: null })).toThrowError(expect.objectContaining({ code: 'enterprise_required', status: 403 }))
@@ -92,15 +87,38 @@ describe('live driver and a 403 enterprise_required', () => {
 
 describe('auditStreaming', () => {
   it('is editable with nothing to say when the licence allows it', () => {
-    expect(auditStreaming(true, [urlItem(true), tokenItem(true)])).toEqual({ editable: true, message: null, clear: null })
+    expect(auditStreaming(true, [urlItem(true), tokenItem(true)])).toEqual({ editable: true, message: null, clear: null, environment: false })
   })
 
   it('explains why it is read-only, and offers to clear both names only when something is saved', () => {
-    expect(auditStreaming(false, [urlItem(false), tokenItem(false)])).toEqual({ editable: false, message: MESSAGE, clear: null })
+    expect(auditStreaming(false, [urlItem(false), tokenItem(false)])).toEqual({ editable: false, message: MESSAGE, clear: null, environment: false })
     const clear = { [URL_NAME]: null, [TOKEN_NAME]: null }
-    expect(auditStreaming(false, [tokenItem(true), urlItem(false)])).toEqual({ editable: false, message: MESSAGE, clear })
-    expect(auditStreaming(false, [urlItem(true)])).toEqual({ editable: false, message: MESSAGE, clear })
-    expect(auditStreaming(false, [])).toEqual({ editable: false, message: MESSAGE, clear: null })
+    expect(auditStreaming(false, [tokenItem(true), urlItem(false)])).toEqual({ editable: false, message: MESSAGE, clear, environment: false })
+    expect(auditStreaming(false, [urlItem(true)])).toEqual({ editable: false, message: MESSAGE, clear, environment: false })
+    expect(auditStreaming(false, [])).toEqual({ editable: false, message: MESSAGE, clear: null, environment: false })
+  })
+})
+
+describe('a destination set by the environment', () => {
+  const locked = (name: string) => setting({ name, type: name === TOKEN_NAME ? 'secret' : 'url', secret: name === TOKEN_NAME, set: true, locked: true, editable: false })
+
+  it('is not offered for removal (the server refuses to change a name the environment sets), and says where to remove it', () => {
+    for (const items of [[locked(URL_NAME), tokenItem(true)], [urlItem(true), locked(TOKEN_NAME)], [locked(URL_NAME), locked(TOKEN_NAME)]]) {
+      expect(auditStreaming(false, items)).toEqual({ editable: false, message: MESSAGE, clear: null, environment: true })
+    }
+  })
+
+  it('is not reported for a destination saved in the console', () => {
+    expect(auditStreaming(false, [urlItem(true), tokenItem(true)]).environment).toBe(false)
+    expect(auditStreaming(true, [locked(URL_NAME)]).environment).toBe(false)
+  })
+})
+
+describe('a server that does not report the capability', () => {
+  it('has audit streaming off, like the other newer features', () => {
+    const caps = { api_version: 1, versions: {}, features: { ...ALL_FEATURES_ON, siem_streaming: undefined }, limits: { max_page: 1, max_payload_bytes: 1 } } as Capabilities
+    expect(featureOn(caps, 'siem_streaming')).toBe(false)
+    expect(featureOn(null, 'siem_streaming')).toBe(true)
   })
 })
 

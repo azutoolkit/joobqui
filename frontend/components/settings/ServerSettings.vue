@@ -197,8 +197,9 @@ async function restart() {
           <p v-if="g.critical" class="text-xs text-muted-foreground">Changes here are recorded in the audit log before they are made.</p>
         </CardHeader>
         <CardContent>
-          <div v-if="g.id === 'audit' && !audit.editable" class="space-y-3 rounded-lg border p-3 text-sm text-muted-foreground" role="status" data-testid="audit-streaming-locked">
+          <div v-if="g.id === 'audit' && !audit.editable" class="space-y-3 rounded-lg border p-3 text-sm text-muted-foreground" data-testid="audit-streaming-locked">
             <p>{{ audit.message }}</p>
+            <p v-if="audit.environment" data-testid="audit-streaming-environment">The destination is set by the environment; remove it there.</p>
             <Button v-if="audit.clear" size="sm" variant="outline" :disabled="saving === 'audit'" data-testid="audit-streaming-clear" @click="clearAudit(audit.clear)">Remove the saved destination</Button>
           </div>
           <form v-else novalidate @submit.prevent="save(g.id)">
