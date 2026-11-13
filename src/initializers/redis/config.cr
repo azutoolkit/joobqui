@@ -8,7 +8,7 @@ module JoobQUI
   #   REDIS_PASS        password; overrides the one in REDIS_URL
   #   REDIS_TLS         true to connect over TLS (also implied by rediss://)
   #   REDIS_TLS_VERIFY  verify the server certificate (default true)
-  #   REDIS_CA_FILE     PEM file with the certificate authorities to trust instead of the system's
+  #   REDIS_CA_FILE     PEM file with certificate authorities to trust, in addition to the system's
   #
   # A password with characters that mean something in a URL (`@ / : ? # %`) must be percent-encoded inside REDIS_URL;
   # REDIS_PASS takes it as it is.
@@ -137,7 +137,7 @@ module JoobQUI
 
       JoobQ::RedisEndpoint.new(@host, @port, tls: true, verify: @tls_verify, ca_file: @ca_file).ssl_context
     rescue ex : JoobQ::RedisEndpoint::Invalid
-      raise Invalid.new(ex.message)
+      raise Invalid.new(ex.message, cause: ex)
     end
 
     # One connection (not pooled), for blocking reads and for tools.

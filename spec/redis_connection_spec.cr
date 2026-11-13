@@ -2,7 +2,7 @@ require "spec"
 require "../src/services/api"
 
 # The connection code against a throwaway Redis (`JOOBQ_ENV=test`, see the spec script). TLS is not exercised here:
-# it is covered by the parsing specs only, because a TLS Redis is not part of this setup.
+# spec/redis_tls_spec.cr runs it against throwaway TLS servers.
 private def test_redis : JoobQUI::RedisConfig?
   return unless ENV["JOOBQ_ENV"]? == "test"
 

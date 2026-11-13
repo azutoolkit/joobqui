@@ -25,7 +25,14 @@ module TlsRedis
 
   def self.stop : Nil
     @@servers.each { |process| process.terminate rescue nil }
-    @@servers.each { |process| process.wait rescue nil }
+    deadline = Time.instant + 2.seconds
+    @@servers.each do |process|
+      until process.terminated? || Time.instant >= deadline
+        sleep 20.milliseconds
+      end
+      process.signal(Signal::KILL) rescue nil unless process.terminated?
+      process.wait rescue nil
+    end
     @@servers.clear
     @@dir.try { |dir| FileUtils.rm_rf(dir) }
     @@dir = @@fixture = nil
@@ -50,7 +57,8 @@ module TlsRedis
     Dir.mkdir(dir, 0o700)
     ca = File.join(dir, "ca.crt")
     openssl dir, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.crt",
-      "-days", "1", "-subj", "/CN=JoobQUI spec CA"
+      "-days", "1", "-subj", "/CN=JoobQUI spec CA",
+      "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign"
     right = certificate(dir, "right", "localhost", "DNS:localhost,IP:127.0.0.1")
     wrong = certificate(dir, "wrong", "redis.invalid", "DNS:redis.invalid")
     Fixture.new(ca, server(dir, right, ca), server(dir, wrong, ca))
@@ -95,7 +103,7 @@ module TlsRedis
       begin
         TCPSocket.new("127.0.0.1", port, connect_timeout: 0.2.seconds).close
         return
-      rescue Socket::Error
+      rescue Socket::Error | IO::TimeoutError
         sleep 50.milliseconds
       end
     end
