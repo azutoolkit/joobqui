@@ -141,7 +141,7 @@ call is covered by `spec/control_plane/licensing_spec.cr`.
    portal read it again.
 6. **Payment.** The portal licenses a subscription only when its latest invoice is paid with a positive amount, on a
    configured price, and carries a paid, un-refunded, un-disputed charge. Paid on the hosted invoice page by card (test:
-   `4242 4242 4242 4242`), there is a charge. Marked paid out of band ("Mark as paid"), there should be none, so it
+   `4242 4242 4242 4242`; in test mode finalize a draft invoice first if Stripe still shows it as a draft), there is a charge. Marked paid out of band ("Mark as paid"), there should be none, so it
    licenses nothing; section 6 tests both cases. [UNVERIFIED] whether Stripe attaches a charge to an invoice paid by
    bank transfer.
 7. **Licence.** Read the billing query. `state = active`, `tier = enterprise`, `paid_until` a year out: done, and Stripe
@@ -234,6 +234,7 @@ section 8.
    (`price_1UZd8ODYoUbEa0XrPswjLnRS`): sign-up, `billing:attach-customer`, a subscription set to Send invoice, the
    invoice paid. Run it twice, once paid on the hosted invoice page with `4242 4242 4242 4242` (expect a licence from
    the subscription alone) and once with "Mark as paid" (expect none, then `platform:grant-license`). Pass when the
-   billing query reads `tier = enterprise`, `state = active`, and a server connects. Write down which case licensed
+   billing query reads `tier = enterprise`, `state = active`, and a server connects (steps in item 1, and
+   `docs/how-to/get-a-licence-and-connect.md`). Write down which case licensed
    the organization without a grant.
 3. **Cleanup.** Run `platform:extra-deployments ORG 0` and `platform:clear-override ORG` on the test organizations.
