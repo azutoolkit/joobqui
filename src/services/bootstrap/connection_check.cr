@@ -41,14 +41,15 @@ module JoobQUI::Bootstrap
       Result.new(false, ex.message.to_s)
     end
 
-    # OpenSSL's text does not say whether the chain or the host name failed, so the message names both.
+    # OpenSSL's text does not say whether the chain, the validity dates or the host name failed, so the message names
+    # the causes. Only a failed connection or handshake counts, not a reply the server sent.
     def self.certificate_refused?(ex : Exception) : Bool
-      ex.message.to_s.includes?("certificate verify failed")
+      (ex.is_a?(Redis::CannotConnectError) || ex.is_a?(OpenSSL::SSL::Error)) && ex.message.to_s.includes?("certificate verify failed")
     end
 
     def self.certificate_refused(host : String) : String
-      "Redis: the server's certificate was refused: it is not trusted (check REDIS_CA_FILE), or it was not issued " \
-      "for the host name #{host} (check REDIS_HOST or the URL, or the server's certificate names)."
+      "Redis: the server's certificate was refused: it is not trusted (check REDIS_CA_FILE), has expired, or was not " \
+      "issued for the host name #{host.gsub(/[^[:print:]]/, "")} (check REDIS_HOST or the URL, or the server's certificate names)."
     end
 
     def self.postgres(url : String, cap : Int32? = nil) : Result

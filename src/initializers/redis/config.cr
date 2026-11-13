@@ -1,3 +1,5 @@
+require "joobq" # RedisEndpoint builds the TLS context
+
 module JoobQUI
   # How this process reaches Redis, read from the environment so that every connection the console makes itself
   # (the API's pool, the live stream's blocking readers, the JoobQ store it installs) uses the same settings.

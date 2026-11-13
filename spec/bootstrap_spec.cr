@@ -1,6 +1,5 @@
 require "spec"
 require "file_utils"
-require "joobq"
 require "./support/tls_redis"
 require "../src/services/bootstrap/setup_server"
 require "../src/services/bootstrap/enrollment"
