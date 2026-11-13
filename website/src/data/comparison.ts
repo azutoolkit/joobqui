@@ -57,7 +57,7 @@ export const comparison: ComparisonGroup[] = [
       { feature: 'Native sagas and signals', oss: false, pro: true, console: { text: 'Inspect, signal, cancel, re-drive', note: 1 } },
       { feature: 'Encrypted payloads (AES-256-GCM)', oss: '`encrypted_property`', pro: true, console: 'SDK `encrypted_fields`; shown as [encrypted]' },
       { feature: 'RBAC, SSO and audit log', oss: false, pro: false, console: { text: '3 roles · OIDC · TOTP · audit', note: 2 } },
-      { feature: 'Licensing', oss: 'MIT, free', pro: { text: 'Included with a paid licence', note: 1 }, console: 'Flat monthly tiers, cancel any time' },
+      { feature: 'Licensing', oss: 'MIT, free', pro: { text: 'Included with a paid licence', note: 1 }, console: 'Monthly or annual tiers, cancel any time' },
     ],
   },
   {

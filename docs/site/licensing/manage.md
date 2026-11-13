@@ -17,10 +17,10 @@ enrollment tokens and disabling need an organization **admin**.
 - **Instances** are running copies of one server that share its data volume: replicas, or the old and the new during
   a deploy. They take one slot together.
 
-Choose a tier and purchase it. Pro is $79 a month or $790 a year; Enterprise is $4,788 a year, billed annually. Pro is
+Choose a tier and purchase it. Pro is <!--price:pro.monthly-->$79<!--/price--> a month or <!--price:pro.yearly-->$790<!--/price--> a year; Enterprise is <!--price:enterprise.yearly-->$4,788<!--/price--> a year, billed annually. Pro is
 paid through a Stripe-hosted checkout; Enterprise is sold by contact (**Contact sales**) unless the page offers it. More
-production deployments are available: Pro adds up to 3 more (4 in all) for $49 a month or $490 a year each, set up by the JoobQ
-team on request; for more than 4, choose Enterprise (ten deployments, and beyond that a custom quote). The page shows **Paid license active** once the payment is confirmed.
+production deployments are available: Pro adds up to <!--price:pro.extraMax-->3<!--/price--> more (<!--price:pro.extraTotal-->4<!--/price--> in all) for <!--price:pro.extraMonthly-->$49<!--/price--> a month or <!--price:pro.extraYearly-->$490<!--/price--> a year each, set up by the JoobQ team
+on request; for more, choose Enterprise (ten deployments, and beyond that a custom quote). The page shows **Paid license active** once the payment is confirmed.
 
 ## Change or cancel
 

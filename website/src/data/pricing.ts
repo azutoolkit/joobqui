@@ -1,16 +1,20 @@
+import { pricingFacts } from '../lib/pricing-facts.mjs';
+import catalog from './catalog.generated.mjs';
 import { signUpUrl } from './site.config';
+
+// Amounts and limits come from catalog/pricing.json (edit it, then `node script/catalog.mjs generate`), never typed here.
+const facts = pricingFacts(catalog);
 
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
 // (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 10 / SSO).
-// Pro is a monthly or a yearly Stripe price the portal sells (JOOBQUI_STRIPE_PRO_MONTHLY_PRICE / _PRO_YEARLY_PRICE: keep
-// the amounts here equal to them); extra Pro deployments are added by hand, at most 3 (4 in all: `Tier#max_extra_deployments`,
-// enforced by `platform:extra-deployments`); more is Enterprise. Enterprise is billed annually and sold by
-// contact. Their buttons open the portal's sign-up with the plan and billing period chosen.
+// Pro is a monthly or a yearly Stripe price the portal sells (the catalog holds the amounts and the lookup keys);
+// extra Pro deployments are added by hand. Enterprise is billed annually and sold by contact (`self_serve: false` in the
+// catalog; its button writes to sales). Pro's buttons open the portal's sign-up with the plan and billing period chosen.
 // JoobQ Pro with a tier: every eligible deployment's heartbeat returns a paid Pro key (Licensing::Ledger, `mint_paid`,
 // `servers` = the tier's deployments), whatever the tier. Free is JoobQ Core only: the self-hosted server (and with it
 // the SDK gateway) serves only its setup page until an organization admin connects it (Sign in with JoobQ), and
 // registering a deployment needs a paid subscription (`Ledger#register` answers 402 paid_license_required). Prices: OPERATIONS.md "Stripe" (the Stripe products).
-// TODO: confirm what support each tier includes; the cards below only state what the code enforces.
+// TODO(#61): confirm what support each tier includes; the cards below only state what the code enforces.
 
 export interface PricingTier {
   id: string;
@@ -18,8 +22,6 @@ export interface PricingTier {
   /** Display price, e.g. "$0" or "Contact us". */
   price: string;
   period?: string;
-  /** Marks a placeholder price with a visible "placeholder" badge. Set false once real. */
-  placeholder: boolean;
   blurb: string;
   features: string[];
   cta: { label: string; href: string };
@@ -37,7 +39,6 @@ export const pricingHeading = {
   title: 'Free to start, licensed when you run the console',
   intro:
     'JoobQ is open source and free. A paid plan licenses the self-hosted JoobQUI server for your deployments, and every one of them includes JoobQ Pro: there is no separate Pro price.',
-  placeholderBadge: 'placeholder',
   // Shown on the highlighted tier. Not "Most popular": there are no sales figures to back that.
   popularBadge: 'Recommended',
 };
@@ -50,7 +51,6 @@ export const pricing: PricingTier[] = [
     id: 'free',
     name: 'Free Forever',
     price: '$0',
-    placeholder: false,
     blurb: 'JoobQ, the open-source core, in Crystal. MIT licensed, no key, no limits we enforce.',
     features: [
       'Typed jobs, queues, retries and dead letters',
@@ -65,47 +65,45 @@ export const pricing: PricingTier[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$79',
+    price: facts.pro.monthly,
     period: '/ month',
-    placeholder: false,
-    blurb: 'One self-hosted console, unlimited accounts. Or $790 a year.',
+    blurb: `One self-hosted console, unlimited accounts. Or ${facts.pro.yearly} a year.`,
     features: [
       'Everything in Free',
-      'Self-hosted JoobQUI: unlimited console accounts, 1 deployment',
-      'Up to 3 extra production deployments (4 in all): $49 / month or $490 / year each, added by our team; more is Enterprise',
+      `Self-hosted JoobQUI: unlimited console accounts, ${facts.pro.deploymentsLabel}`,
+      `Up to ${facts.pro.extraMax} extra production deployments (${facts.pro.extraTotal} in all): ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year each, added by our team; more is Enterprise`,
       'The SDK gateway: workers in 8 more languages',
       'A JoobQ Pro key, renewed with each licence check-in',
       'Live KPIs, workflows, alerts, dead-letter triage',
       'Roles, API tokens, audit log, TOTP (no single sign-on)',
     ],
     cta: { label: 'Get Pro monthly', href: signUpUrl('pro', 'monthly') },
-    secondaryCta: { label: 'Or pay $790 a year', href: signUpUrl('pro', 'yearly') },
+    secondaryCta: { label: `Or pay ${facts.pro.yearly} a year`, href: signUpUrl('pro', 'yearly') },
     highlighted: true,
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
-    scope: { seats: 'Unlimited', deployments: '1', sso: false },
+    scope: { seats: facts.pro.seats, deployments: facts.pro.deployments, sso: facts.pro.sso },
   },
   {
     id: 'enterprise',
     name: 'Enterprise',
-    price: '$399',
-    period: '/ month, billed annually ($4,788)',
-    placeholder: false,
-    blurb: 'Unlimited accounts for organisations with many operators.',
+    price: facts.enterprise.monthlyEquivalent,
+    period: `/ month, billed annually (${facts.enterprise.yearly})`,
+    blurb: `${facts.enterprise.deploymentsLabel} and single sign-on, for organisations with many operators.`,
     features: [
       'Everything in Pro',
-      'Unlimited accounts, 10 deployments',
+      `${facts.enterprise.deploymentsLabel}, against ${facts.pro.deploymentsLabel} in Pro`,
       'OpenID Connect single sign-on (PKCE) and SSO group-to-role mapping',
       'More deployments by custom quote',
     ],
     cta: { label: 'Contact sales', href: 'contact' },
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
-    scope: { seats: 'Unlimited', deployments: '10', sso: true },
+    scope: { seats: facts.enterprise.seats, deployments: facts.enterprise.deployments, sso: facts.enterprise.sso },
   },
 ];
 
 /** The licence terms, as bullets under the cards (from pricingNote, docs/site/operate/licence.md and terms.astro). */
 export const licenceTerms = [
-  'Pro monthly or yearly, Enterprise yearly; billed in advance through Stripe, taxes added at checkout where they apply.',
+  'Pro monthly or yearly through Stripe, Enterprise yearly by contract; billed in advance, taxes added where they apply.',
   'No key to paste: each server connects itself with Sign in with JoobQ and fetches its licence.',
   'Seats, deployments and SSO are the limits the licence enforces, nothing hidden.',
   'Cancel any time: the licence runs to the end of the paid period.',
@@ -120,7 +118,7 @@ export const sovereignty = {
   title: 'Runs in your network, answers to your auditors',
   items: [
     { title: 'Your network, your data', body: 'Jobs, workflow histories and payloads stay in your Redis; accounts and the audit trail in your PostgreSQL. Only the licence check-in leaves.' },
-    { title: 'Workers keep running', body: 'If a licence lapses, the console’s operations stop until you renew, but the SDK gateway keeps serving and workers already running go on running jobs and workflows. JoobQ Pro features need a valid key again when a process restarts.' },
+    { title: 'Workers keep running', body: 'If a licence lapses, the console’s operations stop until you renew, but the SDK gateway keeps serving: workers go on running jobs and workflows.' },
     { title: 'Keys you hold', body: 'Fields sealed with AES-256-GCM under `JOOBQUI_PAYLOAD_KEYS`; the console shows them as `[encrypted]`.' },
     { title: 'Least privilege', body: 'viewer, operator and admin on every route, OIDC single sign-on, TOTP two-factor, an audit row for every change.' },
   ],

@@ -53,8 +53,8 @@ Nothing in these Terms restricts rights the MIT License grants you in JoobQ OSS.
 | Tier | Price | Summary |
 |---|---|---|
 | **Free Forever** | $0 | JoobQ OSS under the MIT License. No account or key. |
-| **Pro** | $79 per month, or $790 per year | A licensed self-hosted JoobQUI console with unlimited console accounts, one deployment and JoobQ Pro included. No single sign-on. Extra deployments are $49 per month or $490 per year each, added by us on request (every registered deployment address counts, production or not). |
-| **Enterprise** | $399 per month, billed annually ($4,788 per year) | Unlimited console accounts, ten deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an order form. |
+| **Pro** | {{priceProMonthly}} per month, or {{priceProYearly}} per year | A licensed self-hosted JoobQUI console with unlimited console accounts, one deployment and JoobQ Pro included. No single sign-on. Extra deployments are {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each, added by us on request (every registered deployment address counts, production or not). |
+| **Enterprise** | {{priceEnterpriseMonthly}} per month, billed annually ({{priceEnterpriseYearly}} per year) | Unlimited console accounts, ten deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an order form. |
 
 The features, console-account limits and deployment limits of each tier are those shown on our pricing page when you subscribe, or in your Enterprise order form. A "**deployment**" is one logical installation of JoobQUI identified by a single public origin and instance credential; application replicas that share an origin and instance credential count as one deployment. Every paid tier includes the JoobQ Pro entitlement; there is no separate Pro charge. We may change tier contents for new subscriptions at any time, and for existing subscriptions as described in Section 4.5.
 

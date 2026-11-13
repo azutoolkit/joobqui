@@ -253,6 +253,8 @@ jobs:
         run: NUXT_CONTROL_PLANE=true pnpm typecheck
       - name: Unit tests
         run: pnpm test
+      - name: Prices (catalog, generated copies, no typed price)
+        run: node ../script/catalog.mjs check
       - name: Build
         run: pnpm build
       - name: Browsers (cached)
