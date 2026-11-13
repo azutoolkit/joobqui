@@ -436,6 +436,7 @@ Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQU
 The step-by-step test run (Pro monthly, Pro yearly, one extra deployment, with the expected results) is
 `docs/control-plane/stripe-test-runbook.md`. Support and billing cases (extra deployments, Enterprise licences, refunds,
 disputes, failed payments, cancellations): `docs/control-plane/support-and-billing-runbook.md`.
+Pre-cutover recovery drill on staging (restore, secret and key rotation, revocation, rollback, outages): `docs/runbooks/recovery-drill.md`.
 
 None of the five has a subscription yet. Live mode has its own ids: replace all five when going live.
 
