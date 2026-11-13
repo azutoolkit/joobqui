@@ -463,7 +463,10 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
   grandfathering. End it with `platform:extra-deployments ORG 0` once the customer has an add-on subscription item or has
   moved on.
 - Stop every old instance before the migration runs. Old code writes `tier='team'` or `'starter'` back on any Stripe
-  event; if that happened, run the same migration again (it is idempotent) after the deploy completes.
+  event; if that happened, run the migration's statements again after the deploy completes. They are NOT safe to repeat blindly: the
+  Team statement adds 2 to `extra_deployments` on every row whose tier is `team`, so a Team organization that old code rewrote
+  back to `team` gets the 2 again. Record each Team organization's `extra_deployments` first and correct it afterwards with
+  `platform:extra-deployments ORG N`.
 - The migration cannot be undone by `down`: the rows stay Pro.
 
 **Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:

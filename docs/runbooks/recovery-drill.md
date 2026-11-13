@@ -245,8 +245,11 @@ a dump from section 1 taken just before.
   4. `psql "$CP_RESTORE_URL" -c "SELECT tier, count(*) FROM billing_accounts GROUP BY 1"`: no `starter` or `team` rows;
      the Team organization has its `extra_deployments` plus 2 (capped at 100).
   5. Roll the control plane back to the previous image, trigger one Stripe test event, and look again: old code writes
-     `tier='team'` or `'starter'` back. Expected recovery per `OPERATIONS.md`: run the migration again after the deploy
-     completes (its statements are idempotent).
+     `tier='team'` or `'starter'` back. Expected recovery per `OPERATIONS.md`: run the migration's statements again after
+     the deploy completes. They are not idempotent: the Team statement adds 2 to `extra_deployments` on every row whose tier
+     is `team`, so a Team organization that old code rewrote back to `team` gets the 2 again (one that ended at 2 ends at
+     4). Record `extra_deployments` before and after the re-run and correct a double grant with
+     `platform:extra-deployments ORG N`.
   [GAP: OPERATIONS.md does not say how to run only that migration again: `migrate` applies pending versions only, and
   this one is already in `cql_schema_migrations`. Nor does it say how to roll back to the old image without the old code
   rewriting tiers.]
