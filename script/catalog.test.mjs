@@ -106,6 +106,7 @@ function scratchRoot(t, mutate = () => {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'catalog'));
   mkdirSync(join(root, 'website/src/data'), { recursive: true });
+  mkdirSync(join(root, 'frontend/console/utils'), { recursive: true });
   const catalog = real();
   mutate(catalog);
   writeFileSync(join(root, 'catalog/pricing.json'), JSON.stringify(catalog));

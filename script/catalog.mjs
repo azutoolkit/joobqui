@@ -73,6 +73,10 @@ const TARGETS = [
     path: 'website/src/data/catalog.generated.mjs',
     render: (catalog) => `// Generated from catalog/pricing.json by script/catalog.mjs generate. Do not edit.\nexport default ${JSON.stringify(catalog)};\n`,
   },
+  {
+    path: 'frontend/console/utils/catalog.generated.ts',
+    render: (catalog) => `// Generated from catalog/pricing.json by script/catalog.mjs generate. Do not edit.\nexport const CATALOG = ${JSON.stringify(catalog)} as const\n`,
+  },
 ];
 
 function stale(catalog) {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EnrollmentToken, EnrollmentTokenInput, LicenseStatus, ProKey } from '../composables/useLicensing'
-import { BILLING_INTERVALS, parseBilling, planPrice, type BillingInterval, type SoldTier } from '../utils/plan'
+import { BILLING_INTERVALS, TIER_OPTIONS, parseBilling, planPrice, type BillingInterval, type SoldTier } from '../utils/plan'
 const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; preferredBilling?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
 const emit = defineEmits<{ refresh: []; checkout: [choice: { tier: string; billing: string }]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: []; createToken: [input: EnrollmentTokenInput]; revokeToken: [id: string]; copyToken: [] }>()
 // Servers whose licence showed copy signals in the last day (more instances at once than the limit, several networks).
@@ -12,10 +12,7 @@ function createToken() {
 }
 const selectedTier = ref('pro')
 const selectedBilling = ref<BillingInterval>('monthly')
-const tierOptions = [
-  { id: 'pro', name: 'Pro', seats: 'Unlimited console accounts · 1 deployment', sso: 'Extra deployments: $49 / month or $490 / year each, added by our team' },
-  { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited accounts · 10 deployments', sso: 'SSO included · more deployments by quote' },
-]
+const tierOptions = TIER_OPTIONS
 // Only plans with a Stripe price can be bought here; the others (Enterprise by default) are sold by contact.
 const plans = computed(() => props.data?.self_serve_plans ?? [])
 const sold = computed(() => props.data?.self_serve_tiers ?? [])
