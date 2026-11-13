@@ -107,7 +107,7 @@ describe JoobQUI::Settings::Catalog do
     # The sender defaults to this server's own address, never the vendor's.
     entry("SMTP_FROM").default.should be_nil
     # The settings read for every request or message are the only live ones.
-    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
+    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
     %w[JOOBQUI_SECRETS_KEY SESSION_SECRET JOOBQUI_PAYLOAD_KEYS JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS].each { |name| Catalog[name]?.should be_nil }
     %w[DATABASE_URL REDIS_URL REDIS_PASS SMTP_PASSWORD JOOBQUI_OIDC_CLIENT_SECRET JOOBQUI_SDK_TOKEN].each { |name| entry(name).secret?.should be_true }
   end
@@ -139,6 +139,48 @@ describe JoobQUI::Settings::Catalog do
       error = expect_raises(JoobQUI::Settings::Invalid) { Catalog.normalize(entry(name), value) }
       error.message.should eq(message)
       error.message.to_s.should_not contain("secret-pw")
+    end
+  end
+
+  describe "audit streaming (the SIEM destination)" do
+    it "has its own critical group, Audit streaming" do
+      group = JoobQUI::Settings::Group.parse?("Audit")
+      group.should_not be_nil
+      group = group.not_nil!
+      {group.wire, group.label, group.critical?}.should eq({"audit", "Audit streaming", true})
+    end
+
+    it "catalogues the destination URL (https only) and its write-only token, live, in the database, each with help" do
+      url = Catalog["JOOBQUI_SIEM_URL"]?
+      token = Catalog["JOOBQUI_SIEM_TOKEN"]?
+      url.should_not be_nil
+      token.should_not be_nil
+      url = url.not_nil!
+      token = token.not_nil!
+      {url.group.wire, url.kind, url.store, url.apply}.should eq({"audit", JoobQUI::Settings::Kind::Url, JoobQUI::Settings::Storage::Database, JoobQUI::Settings::Apply::Live})
+      {token.group.wire, token.kind, token.store, token.apply}.should eq({"audit", JoobQUI::Settings::Kind::Secret, JoobQUI::Settings::Storage::Database, JoobQUI::Settings::Apply::Live})
+      url.secret?.should be_false
+      token.secret?.should be_true # a secret is sealed and never returned by the settings API
+      url.help.strip.should_not be_empty
+      token.help.strip.should_not be_empty
+      Catalog.normalize(url, " https://siem.example:8088/services/collector ").should eq("https://siem.example:8088/services/collector")
+      %w[http://siem.example/hec ftp://siem.example/hec file:///etc/passwd].each do |value|
+        error = expect_raises(JoobQUI::Settings::Invalid) { Catalog.normalize(url, value) }
+        error.message.should eq("must be a https:// address")
+      end
+    end
+
+    it "lists both settings in the documentation document, the token marked secret" do
+      document = JSON.parse(Catalog.document)
+      document["groups"].as_a.map(&.["id"].as_s).should contain("audit")
+      document["groups"].as_a.find { |group| group["id"].as_s == "audit" }.try(&.["label"].as_s).should eq("Audit streaming")
+      settings = document["settings"].as_a
+      url = settings.find { |setting| setting["name"].as_s == "JOOBQUI_SIEM_URL" }
+      token = settings.find { |setting| setting["name"].as_s == "JOOBQUI_SIEM_TOKEN" }
+      url.should_not be_nil
+      token.should_not be_nil
+      {url.not_nil!["group"].as_s, url.not_nil!["secret"].as_bool}.should eq({"audit", false})
+      {token.not_nil!["group"].as_s, token.not_nil!["secret"].as_bool}.should eq({"audit", true})
     end
   end
 end

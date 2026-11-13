@@ -566,6 +566,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_OIDC_AUTO_CREATE`, `JOOBQUI_OIDC_LINK_BY_EMAIL`, `JOOBQUI_OIDC_ONLY`, `JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS` | `true`, `false`, `false`, `false` | Make accounts on first sign-in; link by verified email (risky); passwords for admins only; plain http / internal provider (development) |
 | `JOOBQUI_ALERT_NOTIFICATIONS` | on | `off` (also `false`, `0`, `no`, `disabled`) stops this instance from sending alert notifications |
 | `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | `false` | `true`: webhook channels may use http and internal addresses (development) |
+| `JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN` | none | Enterprise only: the https address the audit log is streamed to (one JSON object per line) and the bearer token sent to it (write-only) |
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | `365` | Days to keep audit events (a whole number from 1) |
 | `JOOBQUI_DLQ_RETENTION_DAYS` | kept for ever | Days to keep dead letters (1 to 36500; `0` or unset keeps them) |
 | `JOOBQUI_WORKFLOW_RETENTION_DAYS` | kept for ever | Days to keep finished workflows (1 to 36500; `0` or unset keeps them). Deleting cannot be undone |

@@ -15,10 +15,15 @@ module JoobQUI::Settings
     Retention
     Workflows
     Alerts
+    Audit
     Runtime
 
     def label : String
-      self.sign_in? ? "Sign-in & SSO" : to_s
+      case self
+      when .sign_in? then "Sign-in & SSO"
+      when .audit?   then "Audit streaming"
+      else                to_s
+      end
     end
 
     def wire : String
@@ -206,6 +211,13 @@ module JoobQUI::Settings
       # --- Alerts -------------------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_ALERT_NOTIFICATIONS", Group::Alerts, "Send alert notifications", Kind::Enum, Storage::Database, Apply::Restart,
         "off stops the instances from sending alert notifications; rules are still evaluated.", default: "on", options: %w[on off]),
+
+      # --- Audit streaming ----------------------------------------------------------------------------------------
+      Entry.new("JOOBQUI_SIEM_URL", Group::Audit, "SIEM address", Kind::Url, Storage::Database, Apply::Live,
+        "The https address the audit log is streamed to, one JSON object per line. Enterprise only." + LIVE_WEB,
+        schemes: %w[https]),
+      Entry.new("JOOBQUI_SIEM_TOKEN", Group::Audit, "SIEM token", Kind::Secret, Storage::Database, Apply::Live,
+        "The bearer token sent to the SIEM address. Write-only: it is never shown again." + LIVE_WEB),
 
       # --- Runtime ------------------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_STREAM_PING_SECONDS", Group::Runtime, "Live stream check (seconds)", Kind::Int, Storage::Database, Apply::Restart,

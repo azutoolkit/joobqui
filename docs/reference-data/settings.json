@@ -35,6 +35,10 @@
       "label": "Alerts"
     },
     {
+      "id": "audit",
+      "label": "Audit streaming"
+    },
+    {
       "id": "runtime",
       "label": "Runtime"
     }
@@ -691,6 +695,30 @@
         "off"
       ],
       "help": "off stops the instances from sending alert notifications; rules are still evaluated."
+    },
+    {
+      "name": "JOOBQUI_SIEM_URL",
+      "group": "audit",
+      "label": "SIEM address",
+      "kind": "url",
+      "store": "database",
+      "apply": "live",
+      "secret": false,
+      "worker": false,
+      "default": null,
+      "help": "The https address the audit log is streamed to, one JSON object per line. Enterprise only. Applies within seconds on every web instance; --worker processes pick it up when they restart."
+    },
+    {
+      "name": "JOOBQUI_SIEM_TOKEN",
+      "group": "audit",
+      "label": "SIEM token",
+      "kind": "secret",
+      "store": "database",
+      "apply": "live",
+      "secret": true,
+      "worker": false,
+      "default": null,
+      "help": "The bearer token sent to the SIEM address. Write-only: it is never shown again. Applies within seconds on every web instance; --worker processes pick it up when they restart."
     },
     {
       "name": "JOOBQUI_STREAM_PING_SECONDS",
