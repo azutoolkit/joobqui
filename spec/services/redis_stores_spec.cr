@@ -77,6 +77,34 @@ describe JoobQUI::RedisAuditStore do
     wide.after(4_i64, 3, peek: 2, chunk: 3).map(&.id).should eq([5_i64, 6_i64, 7_i64])
     wide.after(0_i64, 20, peek: 2, chunk: 3).map(&.id).should eq((1_i64..12_i64).to_a)
   end
+
+  it "does not stop at a window shortened by an entry that is not an event" do
+    wide = JoobQUI::RedisAuditStore.new(max_entries: 20)
+    6.times { |i| wide.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", request_id: "req-#{i}") }
+    JoobQ::RedisStore.instance.redis.lpush(JoobQUI::RedisAuditStore::EVENTS_KEY, "not json")
+    wide.after(0_i64, 20, peek: 2, chunk: 3).map(&.id).should eq((1_i64..6_i64).to_a)
+  end
+
+  it "returns each event once when a write shifts the list between two windows" do
+    racing = RacingAuditStore.new(max_entries: 20)
+    8.times { |i| racing.record("alice@example.com", "admin", "127.0.0.1", "token.create", "ci", request_id: "req-#{i}") }
+    racing.after(0_i64, 20, peek: 2, chunk: 3).map(&.id).should eq((1_i64..8_i64).to_a)
+    racing.after(0_i64, 20, peek: 2, chunk: 3).map(&.id).should eq((1_i64..9_i64).to_a)
+  end
+end
+
+# Writes one event after the first window is read, as a racing writer would.
+class RacingAuditStore < JoobQUI::RedisAuditStore
+  @pushed = false
+
+  protected def window(r : ::Redis::PooledClient, start : Int32, size : Int32) : Array
+    raw = super
+    unless @pushed
+      @pushed = true
+      record("bob@example.com", "admin", "127.0.0.1", "token.create", "ci", request_id: "race")
+    end
+    raw
+  end
 end
 
 describe JoobQUI::RedisChannelStore do

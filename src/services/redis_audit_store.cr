@@ -48,15 +48,21 @@ module JoobQUI
       start = 0
       size = peek
       loop do
-        window = parse(r.lrange(EVENTS_KEY, start, start + size - 1))
-        newer = window.select { |ev| ev.id > cursor }
+        raw = window(r, start, size)
+        newer = parse(raw).select { |ev| ev.id > cursor }
         found.concat(newer)
-        break if newer.empty? || window.size < size
+        break if newer.empty? || raw.size < size
 
         start += size
         size = chunk
       end
-      found.sort_by!(&.id).first(limit)
+      # A push between two windows shifts the list, so the next window can re-read an entry.
+      found.uniq!(&.id).sort_by!(&.id).first(limit)
+    end
+
+    # The raw entries `start` to `start + size - 1` from the head (a seam for specs).
+    protected def window(r : ::Redis::PooledClient, start : Int32, size : Int32) : Array
+      r.lrange(EVENTS_KEY, start, start + size - 1)
     end
 
     # The greatest id among the PEEK most recently pushed events, 0 when there is none. Racing writers can push a
