@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { validate } from './catalog.mjs';
 
 const real = () => JSON.parse(readFileSync(new URL('../catalog/pricing.json', import.meta.url), 'utf8'));
@@ -76,8 +79,51 @@ test('a lookup key must start with its tier', () => {
   assert.match(errors((c) => (c.tiers.pro.prices.monthly.lookup_key = 'team_monthly')).join('\n'), /starting with pro_/);
 });
 
+test('the fields the consumers read are checked', () => {
+  assert.match(errors((c) => (c.currency = 'usd')).join('\n'), /currency/);
+  assert.match(errors((c) => (c.version = 2)).join('\n'), /version/);
+  assert.match(errors((c) => delete c.tiers.pro.name).join('\n'), /pro: name/);
+  assert.match(errors((c) => (c.tiers.pro.self_serve = 'yes')).join('\n'), /pro: self_serve/);
+  assert.match(errors((c) => (c.tiers.pro.prices.monthly.lookup_key = 'pro_ monthly')).join('\n'), /lookup_key/);
+});
+
+const run = (arg) => spawnSync(process.execPath, [new URL('./catalog.mjs', import.meta.url).pathname, arg], { encoding: 'utf8' });
+
 test('the command line exits 0 on the committed catalog, 2 on an unknown command', () => {
-  const run = (arg) => spawnSync(process.execPath, [new URL('./catalog.mjs', import.meta.url).pathname, arg], { encoding: 'utf8' });
   assert.equal(run('validate').status, 0);
   assert.equal(run('nope').status, 2);
+});
+
+test('check passes when the generated copies match the catalog', () => assert.equal(run('check').status, 0));
+
+test('a tier name with regular-expression characters is reported, never thrown', () => {
+  assert.doesNotThrow(() => errors((c) => (c.tiers['pro('] = c.tiers.pro)));
+});
+
+// A scratch repository root (CATALOG_ROOT) holding a copy of the catalog, changed by `mutate`.
+function scratchRoot(t, mutate = () => {}) {
+  const root = mkdtempSync(join(tmpdir(), 'catalog-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'catalog'));
+  mkdirSync(join(root, 'website/src/data'), { recursive: true });
+  const catalog = real();
+  mutate(catalog);
+  writeFileSync(join(root, 'catalog/pricing.json'), JSON.stringify(catalog));
+  return { root, generated: join(root, 'website/src/data/catalog.generated.mjs') };
+}
+const runIn = (root, arg) => spawnSync(process.execPath, [fileURLToPath(new URL('./catalog.mjs', import.meta.url)), arg], { encoding: 'utf8', env: { ...process.env, CATALOG_ROOT: root } });
+
+test('generate writes nothing for an invalid catalog', (t) => {
+  const { root, generated } = scratchRoot(t, (c) => (c.currency = 'usd'));
+  assert.equal(runIn(root, 'generate').status, 1);
+  assert.equal(existsSync(generated), false);
+});
+
+test('check fails when a generated copy is missing or stale, and passes after generate', (t) => {
+  const { root, generated } = scratchRoot(t);
+  assert.equal(runIn(root, 'check').status, 1);
+  assert.equal(runIn(root, 'generate').status, 0);
+  assert.equal(runIn(root, 'check').status, 0);
+  writeFileSync(generated, `${readFileSync(generated, 'utf8')}// edited\n`);
+  assert.equal(runIn(root, 'check').status, 1);
 });

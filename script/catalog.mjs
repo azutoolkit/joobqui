@@ -1,7 +1,7 @@
 // The pricing catalog's tool: `node script/catalog.mjs validate` checks catalog/pricing.json (the one place plans, prices,
 // Stripe lookup keys and limits are written; website, console and docs read it).
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const INTERVALS = ['monthly', 'yearly'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -15,7 +15,7 @@ function priceErrors(where, tier, prices, seen) {
     if (!INTERVALS.includes(interval)) errors.push(`${at}: interval must be monthly or yearly`);
     if (!positiveInt(price?.cents)) errors.push(`${at}: cents must be a positive integer`);
     const key = price?.lookup_key;
-    if (typeof key !== 'string' || !key.startsWith(`${tier}_`)) errors.push(`${at}: lookup_key must be a string starting with ${tier}_`);
+    if (typeof key !== 'string' || !key.startsWith(`${tier}_`) || !/^[a-z0-9_]+$/.test(key)) errors.push(`${at}: lookup_key must be lower-case letters, digits and _, starting with ${tier}_`);
     else if (seen.has(key)) errors.push(`${at}: lookup_key ${key} is used twice`);
     else seen.add(key);
   }
@@ -47,7 +47,10 @@ function extraErrors(tier, spec, seen) {
 
 function tierErrors(tier, spec, seen) {
   if (!isObject(spec)) return [`${tier}: must be an object`];
-  return [...priceErrors(tier, tier, spec.prices, seen), ...limitErrors(tier, spec.limits), ...extraErrors(tier, spec, seen)];
+  const own = [];
+  if (typeof spec.name !== 'string' || spec.name === '') own.push(`${tier}: name is required`);
+  if (typeof spec.self_serve !== 'boolean') own.push(`${tier}: self_serve must be true or false`);
+  return [...own, ...priceErrors(tier, tier, spec.prices, seen), ...limitErrors(tier, spec.limits), ...extraErrors(tier, spec, seen)];
 }
 
 /** Returns the list of problems (empty when valid), for any input. */
@@ -55,16 +58,51 @@ export function validate(catalog) {
   const tiers = isObject(catalog?.tiers) ? Object.entries(catalog.tiers) : [];
   if (tiers.length === 0) return ['tiers: at least one tier is required'];
   const seen = new Set();
-  return tiers.flatMap(([tier, spec]) => tierErrors(tier, spec, seen));
+  const own = [];
+  if (catalog.version !== 1) own.push('version: must be 1');
+  if (catalog.currency !== 'USD') own.push('currency: must be USD');
+  return [...own, ...tiers.flatMap(([tier, spec]) => tierErrors(tier, spec, seen))];
+}
+
+// CATALOG_ROOT points the tool at another checkout (the specs use a scratch directory).
+const ROOT = process.env.CATALOG_ROOT ? pathToFileURL(`${process.env.CATALOG_ROOT}/`) : new URL('../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+// Files derived from the catalog for consumers that cannot read the repository root (committed; `check` fails on drift).
+const TARGETS = [
+  {
+    path: 'website/src/data/catalog.generated.mjs',
+    render: (catalog) => `// Generated from catalog/pricing.json by script/catalog.mjs generate. Do not edit.\nexport default ${JSON.stringify(catalog)};\n`,
+  },
+];
+
+function stale(catalog) {
+  return TARGETS.filter(({ path, render }) => {
+    try {
+      return read(path) !== render(catalog);
+    } catch (error) {
+      if (error.code === 'ENOENT') return true;
+      throw error;
+    }
+  }).map(({ path }) => `${path} is out of date: run node script/catalog.mjs generate`);
+}
+
+function run(command, catalog) {
+  if (command === 'generate') {
+    TARGETS.forEach(({ path, render }) => writeFileSync(new URL(path, ROOT), render(catalog)));
+    return [];
+  }
+  return command === 'check' ? stale(catalog) : [];
 }
 
 function main(command) {
-  if (command !== 'validate') {
-    console.error('usage: node script/catalog.mjs validate');
+  if (!['validate', 'generate', 'check'].includes(command)) {
+    console.error('usage: node script/catalog.mjs validate|generate|check');
     return 2;
   }
   try {
-    const problems = validate(JSON.parse(readFileSync(new URL('../catalog/pricing.json', import.meta.url), 'utf8')));
+    const catalog = JSON.parse(read('catalog/pricing.json'));
+    const invalid = validate(catalog);
+    const problems = invalid.length > 0 ? invalid : run(command, catalog);
     problems.forEach((p) => console.error(`catalog: ${p}`));
     return problems.length === 0 ? 0 : 1;
   } catch (error) {
