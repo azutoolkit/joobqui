@@ -106,8 +106,8 @@ visitor can put a value of their own first. Run the probe again if Render change
 
 Do it in test mode first, then repeat in live mode.
 
-1. In Stripe, create the prices, with no trial: Pro monthly ($79) and yearly ($790), Enterprise yearly ($4,788), and
-   the extra Pro deployment add-on ($49 monthly and $490 yearly). Their lookup keys are `pro_monthly`,
+1. In Stripe, create the prices, with no trial: Pro monthly (<!--price:pro.monthly-->$79<!--/price-->) and yearly (<!--price:pro.yearly-->$790<!--/price-->), Enterprise yearly (<!--price:enterprise.yearly-->$4,788<!--/price-->), and
+   the extra Pro deployment add-on (<!--price:pro.extraMonthly-->$49<!--/price--> monthly and <!--price:pro.extraYearly-->$490<!--/price--> yearly). Their lookup keys are `pro_monthly`,
    `pro_yearly`, `enterprise_yearly`, `pro_extra_deployment_monthly` and `pro_extra_deployment_yearly`.
 2. Add a webhook endpoint `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, with the events
    `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,

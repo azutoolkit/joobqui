@@ -407,9 +407,9 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
 In the Stripe dashboard:
 
-- **Products and prices** (lookup keys in brackets), no trial (a $0 invoice is not paid evidence): Pro $79/month
-  (`pro_monthly`) and $790/year (`pro_yearly`); Enterprise $4,788/year, billed annually (`enterprise_yearly`); an extra
-  Pro deployment $49/month (`pro_extra_deployment_monthly`) and $490/year (`pro_extra_deployment_yearly`), because
+- **Products and prices** (lookup keys in brackets), no trial (a $0 invoice is not paid evidence): Pro <!--price:pro.monthly-->$79<!--/price-->/month
+  (`pro_monthly`) and <!--price:pro.yearly-->$790<!--/price-->/year (`pro_yearly`); Enterprise <!--price:enterprise.yearly-->$4,788<!--/price-->/year, billed annually (`enterprise_yearly`); an extra
+  Pro deployment <!--price:pro.extraMonthly-->$49<!--/price-->/month (`pro_extra_deployment_monthly`) and <!--price:pro.extraYearly-->$490<!--/price-->/year (`pro_extra_deployment_yearly`), because
   Stripe bills every item of a subscription on one interval. The extra-deployment prices are never sold in Checkout:
   an operator adds them by hand (below).
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
@@ -427,11 +427,11 @@ Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQU
 
 | Plan | Lookup key | Amount | Price id |
 |---|---|---|---|
-| Pro monthly | `pro_monthly` | $79 / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
-| Pro yearly | `pro_yearly` | $790 / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
-| Enterprise yearly | `enterprise_yearly` | $4,788 / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
-| Extra deployment monthly | `pro_extra_deployment_monthly` | $49 / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
-| Extra deployment yearly | `pro_extra_deployment_yearly` | $490 / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
+| Pro monthly | `pro_monthly` | <!--price:pro.monthly-->$79<!--/price--> / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
+| Pro yearly | `pro_yearly` | <!--price:pro.yearly-->$790<!--/price--> / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
+| Enterprise yearly | `enterprise_yearly` | <!--price:enterprise.yearly-->$4,788<!--/price--> / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
+| Extra deployment monthly | `pro_extra_deployment_monthly` | <!--price:pro.extraMonthly-->$49<!--/price--> / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
+| Extra deployment yearly | `pro_extra_deployment_yearly` | <!--price:pro.extraYearly-->$490<!--/price--> / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
 
 The step-by-step test run (Pro monthly, Pro yearly, one extra deployment, with the expected results) is
 `docs/control-plane/stripe-test-runbook.md`.

@@ -2,6 +2,7 @@
 // Stripe lookup keys and limits are written; website, console and docs read it).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pricingFacts } from '../website/src/lib/pricing-facts.mjs';
 
 const INTERVALS = ['monthly', 'yearly'];
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -79,20 +80,59 @@ const TARGETS = [
   },
 ];
 
+// Docs that quote prices: a quoted price is `<!--price:pro.monthly-->$79<!--/price-->` (a path into pricingFacts), invisible
+// when rendered; `generate` rewrites the text between the markers and `check` fails when one is stale.
+export const DOC_FILES = [
+  'OPERATIONS.md',
+  'docs/site/licensing/manage.md',
+  'docs/control-plane/portal/deployments.md',
+  'docs/control-plane/go-live.md',
+  'docs/control-plane/stripe-test-runbook.md',
+  'docs/runbooks/stripe-billing-test-mode.md',
+];
+export const MARKER = /<!--price:([\w.]+)-->.*?<!--\/price-->/g;
+const count = (pattern, text) => (text.match(pattern) ?? []).length;
+
+function fillMarkers(path, text, catalog) {
+  const pairs = count(MARKER, text);
+  if (count(/<!--price:/g, text) !== pairs || count(/<!--\/price-->/g, text) !== pairs) throw new Error(`${path}: a price marker is unpaired or malformed`);
+  const facts = pricingFacts(catalog);
+  return text.replace(MARKER, (_, name) => {
+    const price = name.split('.').reduce((node, key) => node?.[key], facts);
+    if (typeof price !== 'string') throw new Error(`${path}: unknown price marker ${name}`);
+    return `<!--price:${name}-->${price}<!--/price-->`;
+  });
+}
+
+const DOC_TARGETS = DOC_FILES.map((path) => ({
+  path,
+  render: (catalog, current) => {
+    if (current === null) throw new Error(`${path} is missing`);
+    return fillMarkers(path, current, catalog);
+  },
+}));
+
+function current(path) {
+  try {
+    return read(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+const allTargets = () => [...TARGETS, ...DOC_TARGETS];
+
 function stale(catalog) {
-  return TARGETS.filter(({ path, render }) => {
-    try {
-      return read(path) !== render(catalog);
-    } catch (error) {
-      if (error.code === 'ENOENT') return true;
-      throw error;
-    }
-  }).map(({ path }) => `${path} is out of date: run node script/catalog.mjs generate`);
+  return allTargets()
+    .filter(({ path, render }) => current(path) !== render(catalog, current(path)))
+    .map(({ path }) => `${path} is out of date: run node script/catalog.mjs generate`);
 }
 
 function run(command, catalog) {
   if (command === 'generate') {
-    TARGETS.forEach(({ path, render }) => writeFileSync(new URL(path, ROOT), render(catalog)));
+    const files = allTargets().map(({ path, render }) => [path, render(catalog, current(path))]);
+    files.forEach(([path, text]) => writeFileSync(new URL(path, ROOT), text));
     return [];
   }
   return command === 'check' ? stale(catalog) : [];
