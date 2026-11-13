@@ -136,7 +136,7 @@
       "secret": false,
       "worker": true,
       "default": "true",
-      "help": "Check the server certificate's chain. Turn it off only for a test server."
+      "help": "Check the server certificate's chain and that it was issued for the host name. Turn it off only for a test server."
     },
     {
       "name": "REDIS_CA_FILE",
@@ -148,7 +148,7 @@
       "secret": false,
       "worker": false,
       "default": null,
-      "help": "Path of a PEM file with the authorities to trust instead of the system's. Needs TLS on."
+      "help": "Path of a PEM file with authorities to trust in addition to the system's. Needs TLS on."
     },
     {
       "name": "JOOBQUI_PUBLIC_URL",

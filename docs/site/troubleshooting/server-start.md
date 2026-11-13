@@ -20,7 +20,7 @@ a name that does not resolve, a failed login, a database that does not exist.
 **What to do.**
 1. From the server's host or container, check the address and the port the error names.
 2. Check the database exists: the server creates tables, not the database.
-3. For Redis over TLS, check `REDIS_CA_FILE` when the certificate is from a CA of your own.
+3. For Redis over TLS, check `REDIS_CA_FILE` when the certificate is from a CA of your own, and that the host you connect to is a DNS name or IP address the certificate lists.
 4. If the databases are only slow to come up, raise `JOOBQUI_BOOT_WAIT_SECONDS` (up to 3600).
 
 ## "the settings saved in the console could not be read from PostgreSQL"

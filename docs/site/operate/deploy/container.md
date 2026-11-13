@@ -43,7 +43,7 @@ docker run -d --name joobqui --restart unless-stopped \
 | PostgreSQL | `DATABASE_URL=postgres://user:password@host:5432/database` |
 | Redis | `REDIS_URL=redis://[user:password@]host:6379[/db]`, `rediss://` for TLS, `unix:///path.sock`; or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS` |
 
-Over TLS the server checks Redis's certificate chain, not its name; `REDIS_CA_FILE` names a CA of your own. The
+Over TLS the server checks Redis's certificate chain and that it was issued for the host you connect to (a DNS or IP address in the certificate); `REDIS_CA_FILE` adds a CA of your own to the system's. The
 secrets the server would generate can be given too (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`):
 then keep them, since they are no longer in `/data`. See [Secrets](../secrets.md).
 

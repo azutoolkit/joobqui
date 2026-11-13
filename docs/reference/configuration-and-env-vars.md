@@ -54,8 +54,8 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Host, Port | Redis host and port when `REDIS_URL` is not used. |
 | `REDIS_USER`, `REDIS_PASS` | *none* | String | Redis ACL username and password (`REDIS_PASS` overrides YAML). |
 | `REDIS_TLS` | `false` | Boolean | Enable TLS when connecting via `REDIS_HOST` / `REDIS_PORT`. |
-| `REDIS_TLS_VERIFY` | `true` | Boolean | Verify Redis TLS certificate chain (`false` logs a startup warning). |
-| `REDIS_CA_FILE` | *none* | File path | Custom CA bundle for verifying Redis TLS certificates. |
+| `REDIS_TLS_VERIFY` | `true` | Boolean | Verify the Redis TLS certificate chain and that it was issued for the host (`false` turns both off and logs a startup warning). |
+| `REDIS_CA_FILE` | *none* | File path | CA bundle added to the system's authorities for verifying Redis TLS certificates. |
 | `REDIS_POOL_SIZE` | `200` (YAML) / `500` | Integer | Redis connection pool size. |
 | `REDIS_POOL_TIMEOUT` | `2.0` | Seconds | Redis connection pool checkout timeout. |
 

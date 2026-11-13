@@ -485,7 +485,7 @@ Queues come from `config/joobq.production.yml`, and each queue's `job_class` mus
 
 ### Redis Options
 
-`REDIS_URL` (`redis://[user:password@]host[:port][/db]`, `rediss://` for TLS, `unix:///path.sock[?db=N]`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` and `REDIS_CA_FILE` are supported. TLS checks the certificate chain, not the server name. Sentinel and Cluster are not supported. A bad value stops the start with a message that names the variable and never shows the value. Any `REDIS_URL` is applied to JoobQ's own store as well (JoobQUI installs a store for it and rebuilds JoobQ's delayed-job scheduler on it).
+`REDIS_URL` (`redis://[user:password@]host[:port][/db]`, `rediss://` for TLS, `unix:///path.sock[?db=N]`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` and `REDIS_CA_FILE` are supported. TLS checks the certificate chain and that the certificate was issued for the host you connect to (a DNS or IP address entry of its subject alternative names; an IP-literal host needs an IP entry). No server name (SNI) is sent, and TLS below 1.2 is refused. `REDIS_CA_FILE` adds authorities to the system's; `REDIS_TLS_VERIFY=false` turns both checks off. Sentinel and Cluster are not supported. A bad value stops the start with a message that names the variable and never shows the value. Any `REDIS_URL` is applied to JoobQ's own store as well (JoobQUI installs a store for it and rebuilds JoobQ's delayed-job scheduler on it).
 
 ---
 
@@ -523,7 +523,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `CRYSTAL_ENV` | `development` | `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults), adds HSTS, and turns on the `SESSION_SECRET` rules and the start-up checks |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis (override `config/joobq.production.yml`) |
 | `REDIS_PASS` | none | Redis password (not in the YAML file) |
-| `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, `false`, `true`, none | Redis URL, ACL user, TLS, certificate-chain check, CA file (see "Redis Options") |
+| `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, `false`, `true`, none | Redis URL, ACL user, TLS, certificate check (chain and host name), CA file (see "Redis Options") |
 | `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | the YAML file's values when it is loaded (`200`, `2.0` in `config/joobq.production.yml`); `500`, `2.0` otherwise | JoobQ's Redis pool (also when an extended Redis option installs JoobQUI's own store) |
 | `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `20` (2 to 500), `10` (or the pool size when smaller), `5.0` seconds | PostgreSQL pool, added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` unless its query string already sets them (a value in the URL wins) |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | `60` (0 to 3600) | How long start-up retries while PostgreSQL or Redis does not answer, before it prints one line naming what failed and exits with status 1 |
