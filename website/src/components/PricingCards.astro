@@ -2,6 +2,7 @@
 import { Check, ArrowRight, LogIn, ShieldCheck, Server, KeyRound, Users, FileCheck } from '@lucide/astro';
 import { pricing, pricingHeading, licenceTerms, sovereignty } from '../data/pricing';
 import { site } from '../data/site.config';
+import { pricingGrid } from '../lib/pricing-grid.mjs';
 import { url } from '../lib/url';
 import { inlineCode, withPeriod } from '../lib/text';
 
@@ -10,6 +11,7 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
 const title = withPeriod(pricingHeading.title);
 const strip = withPeriod(sovereignty.title);
 const stripIcons = [Server, ShieldCheck, KeyRound, Users];
+const cards = pricingGrid(pricing.length);
 ---
 
 <section id="pricing" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="pricing-title">
@@ -23,10 +25,10 @@ const stripIcons = [Server, ShieldCheck, KeyRound, Users];
       <p class="lede mt-4">{pricingHeading.intro}</p>
     </div>
 
-    <ul class="mt-12 grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <ul class:list={['mt-12 grid items-stretch gap-4', cards.grid]}>
       {
         pricing.map((tier) => (
-          <li class:list={['tier card flex min-w-0 flex-col p-6', tier.highlighted && 'tier-hl']}>
+          <li class:list={['tier card flex min-w-0 flex-col p-6', tier.highlighted && ['tier-hl', cards.lift]]}>
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-lg font-semibold tracking-tight">{tier.name}</h3>
               <span class="flex flex-wrap justify-end gap-1.5">
@@ -168,11 +170,6 @@ const stripIcons = [Server, ShieldCheck, KeyRound, Users];
     height: 2px;
     border-radius: 0.875rem 0.875rem 0 0;
     background: linear-gradient(90deg, var(--accent-2), var(--accent), var(--pro-solid));
-  }
-  @media (min-width: 1280px) {
-    .tier-hl {
-      transform: translateY(-0.75rem);
-    }
   }
   .scope {
     border: 1px solid var(--line);
