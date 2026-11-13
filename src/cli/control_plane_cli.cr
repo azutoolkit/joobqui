@@ -118,8 +118,11 @@ module JoobQUI::ControlPlane
   module CLI
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
-    CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
-    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:extra-deployments platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
+    # What `platform:extra-deployments` accepts, from the tier's own numbers (0..3 for Pro, 4 deployments in all).
+    PRO_EXTRAS_RANGE = "0..#{JoobQUI::Licensing::Tier::Pro.max_extra_deployments} for Pro " \
+                       "(#{JoobQUI::Licensing::Tier::Pro.default_max_deployments + JoobQUI::Licensing::Tier::Pro.max_extra_deployments} deployments in all); more is Enterprise"
+    CREDENTIAL_TABLES = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
+    COMMANDS          = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:extra-deployments platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       # A platform may run "joobqui-control-plane migrate" as arguments of the image's ENTRYPOINT, which is already this
@@ -172,8 +175,8 @@ module JoobQUI::ControlPlane
           JoobQUI::Licensing::Ledger.new(db).platform_set_instance_limit(UUID.new(args[1]), limit, "cli:platform")
           stdout.puts({organization_id: args[1], max_instances: limit}.to_json)
         when "platform:extra-deployments"
-          raise ArgumentError.new("platform:extra-deployments requires ORGANIZATION_UUID N (0..3 for Pro (4 deployments in all); more is Enterprise)") unless args.size == 3
-          extra = args[2].to_i? || raise ArgumentError.new("N must be 0..3 for Pro (4 deployments in all); more is Enterprise")
+          raise ArgumentError.new("platform:extra-deployments requires ORGANIZATION_UUID N (#{PRO_EXTRAS_RANGE})") unless args.size == 3
+          extra = args[2].to_i? || raise ArgumentError.new("N must be #{PRO_EXTRAS_RANGE}")
           granted = JoobQUI::Licensing::Ledger.new(db).platform_set_extra_deployments(UUID.new(args[1]), extra, "cli:platform")
           stdout.puts({organization_id: args[1], extra_deployments: granted[:extra_deployments], max_deployments: granted[:max_deployments]}.to_json)
         when "platform:revoke-pro"
