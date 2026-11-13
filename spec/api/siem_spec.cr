@@ -55,6 +55,16 @@ describe "SIEM NDJSON rendering and the settle cut" do
       first["detail"].as_s.should eq(detail)
     end
 
+    it "renders every line as one JSON object, starting with { and ending with }" do
+      out = Api::Siem::Ndjson.render([event(1_i64), event(2_i64, detail: "d"), event(3_i64, target: "}")])
+      lines = out.split('\n', remove_empty: true)
+      lines.size.should eq(3)
+      lines.each do |line|
+        line.should start_with("{")
+        line.should end_with("}")
+      end
+    end
+
     it "does not defuse a spreadsheet formula" do
       e = event(1_i64, target: "=SUM(1)", detail: "@cmd")
       obj = JSON.parse(Api::Siem::Ndjson.render([e]).chomp).as_h
@@ -68,37 +78,55 @@ describe "SIEM NDJSON rendering and the settle cut" do
 
     it "returns an empty array for no events" do
       none = [] of Api::AuditEvent
-      Api::Siem.cut(none, NOW).should eq(none)
+      Api::Siem.cut(none, 0_i64, NOW).should eq(none)
     end
 
     it "returns everything when there is no gap, however young the rows" do
       events = [event(4_i64, NOW - 1.second), event(5_i64, NOW - 1.second), event(6_i64, NOW)]
-      ids.call(Api::Siem.cut(events, NOW)).should eq([4_i64, 5_i64, 6_i64])
+      ids.call(Api::Siem.cut(events, 3_i64, NOW)).should eq([4_i64, 5_i64, 6_i64])
     end
 
     it "passes a gap before a row older than the settle time" do
       events = [event(4_i64, NOW - 1.minute), event(6_i64, NOW - 11.seconds), event(7_i64, NOW - 1.second)]
-      ids.call(Api::Siem.cut(events, NOW)).should eq([4_i64, 6_i64, 7_i64])
+      ids.call(Api::Siem.cut(events, 3_i64, NOW)).should eq([4_i64, 6_i64, 7_i64])
     end
 
     it "holds back the row after a gap, and everything later, while that row is younger than the settle time" do
       events = [event(4_i64, NOW - 1.minute), event(5_i64, NOW - 1.minute), event(7_i64, NOW - 9.seconds), event(8_i64, NOW - 1.minute)]
-      ids.call(Api::Siem.cut(events, NOW)).should eq([4_i64, 5_i64])
+      ids.call(Api::Siem.cut(events, 3_i64, NOW)).should eq([4_i64, 5_i64])
     end
 
     it "treats a row exactly as old as the settle time as old enough" do
       events = [event(4_i64, NOW - 1.minute), event(6_i64, NOW - 10.seconds)]
-      ids.call(Api::Siem.cut(events, NOW)).should eq([4_i64, 6_i64])
-      ids.call(Api::Siem.cut(events, NOW, 11.seconds)).should eq([4_i64])
+      ids.call(Api::Siem.cut(events, 3_i64, NOW)).should eq([4_i64, 6_i64])
+      ids.call(Api::Siem.cut(events, 3_i64, NOW, 11.seconds)).should eq([4_i64])
     end
 
     it "passes the first gap when old and cuts at the second when young" do
       events = [event(1_i64, NOW - 1.hour), event(3_i64, NOW - 1.minute), event(4_i64, NOW - 1.minute), event(6_i64, NOW - 2.seconds), event(7_i64, NOW - 1.second)]
-      ids.call(Api::Siem.cut(events, NOW)).should eq([1_i64, 3_i64, 4_i64])
+      ids.call(Api::Siem.cut(events, 0_i64, NOW)).should eq([1_i64, 3_i64, 4_i64])
     end
 
-    it "does not judge the first row, whatever its id" do
-      ids.call(Api::Siem.cut([event(42_i64, NOW)], NOW)).should eq([42_i64])
+    it "holds back a young first row that follows a gap after the cursor" do
+      ids.call(Api::Siem.cut([event(7_i64, NOW - 1.second)], 5_i64, NOW)).should eq([] of Int64)
+    end
+
+    it "passes an old first row that follows a gap after the cursor" do
+      ids.call(Api::Siem.cut([event(7_i64, NOW - 1.minute)], 5_i64, NOW)).should eq([7_i64])
+    end
+
+    it "keeps the rows before a young gap that opens after the cursor's successor" do
+      events = [event(6_i64, NOW - 1.second), event(8_i64, NOW - 1.second)]
+      ids.call(Api::Siem.cut(events, 5_i64, NOW)).should eq([6_i64])
+    end
+
+    it "passes young rows that continue the cursor without a gap" do
+      events = [event(6_i64, NOW - 1.second), event(7_i64, NOW)]
+      ids.call(Api::Siem.cut(events, 5_i64, NOW)).should eq([6_i64, 7_i64])
+    end
+
+    it "passes the first id of an empty log from cursor 0" do
+      ids.call(Api::Siem.cut([event(1_i64, NOW)], 0_i64, NOW)).should eq([1_i64])
     end
   end
 end
