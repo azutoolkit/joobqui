@@ -55,7 +55,7 @@ module JoobQUI::ControlPlane
         external = Sso::Protocol.new(provider.config, provider.remote, provider.egress).identity(params["code"], stored["verifier"].as_s, stored["nonce"].as_s)
         account = resolve(org, provider.config, external)
         if Records::Account.on(@db).where(id: account).first.try(&.mfa_enabled) == true
-          challenge = @mfa.challenge(account, org.to_s)
+          challenge = @mfa.challenge(account, org.to_s, locked: true)
           context.response.cookies << JoobQUI::SessionCookies.mfa_challenge(challenge)
           destination = URI.parse(stored["return_to"].as_s)
           query = destination.query_params
