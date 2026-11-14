@@ -242,8 +242,7 @@ enrollment token does it with nobody watching: [Register a server](/licensing/re
 
 The setup page now asks where Redis and PostgreSQL are, and offers the two that came with the Compose file:
 
-- **Redis**: choose **URL** and enter `redis://redis:6379`. Do not leave it as a host and a port: an address entered
-  that way is not used after the restart, and the server stops without reaching its console.
+- **Redis**: host `redis`, port `6379`.
 - **PostgreSQL**: `postgres://joobqui@postgres:5432/joobqui`. Type the password from `deploy/.env` in the password
   field.
 
@@ -363,7 +362,7 @@ No domain to hand? The same nine steps work on your own machine, with three diff
 | `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
 | The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
 | The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |
-| After **Save and start** the page stays on "The server is restarting", and the log says `reading the event stream failed` | Redis was saved as a host and a port. Start again with `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https down -v`, repeat from [step 4](#_4-start-it), and enter Redis as a URL in step 6. The portal offers **Approve and reconnect** for the same address |
+| After **Save and start** the page stays on "The server is restarting", and the log says `reading the event stream failed` | An image from before this was fixed ignored a Redis host and port saved by the setup page. Update it: `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https pull`, then the `up -d` of [step 4](#_4-start-it). What you saved is kept |
 | The container restarts, or `doctor` prints a `false` | [The server will not start](/troubleshooting/server-start) |
 | `503 sdk_token_not_configured` or `401 sdk_token_required` | [The SDK token](/troubleshooting/workers#_503-sdk-token-not-configured-401-sdk-token-required) |
 | The worker is not on the **Workers** page | [The worker does not show](/troubleshooting/workers#the-worker-does-not-show-on-the-workers-page) |
