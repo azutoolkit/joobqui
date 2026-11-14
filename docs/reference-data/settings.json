@@ -721,6 +721,20 @@
       "help": "The bearer token sent to the SIEM address. Write-only: it is never shown again. Applies within seconds on every web instance; --worker processes pick it up when they restart."
     },
     {
+      "name": "JOOBQUI_SIEM_MAX_BACKLOG",
+      "group": "audit",
+      "label": "SIEM backlog limit (events)",
+      "kind": "int",
+      "store": "database",
+      "apply": "restart",
+      "secret": false,
+      "worker": false,
+      "default": "100000",
+      "min": 1000,
+      "max": 10000000,
+      "help": "The most unsent events kept for the SIEM; above it the oldest unsent events are dropped and counted."
+    },
+    {
       "name": "JOOBQUI_STREAM_PING_SECONDS",
       "group": "runtime",
       "label": "Live stream check (seconds)",

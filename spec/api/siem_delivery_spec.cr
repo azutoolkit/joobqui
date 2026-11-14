@@ -18,18 +18,7 @@ private OTHER    = "https://other.example.org/in"
 private FP       = Digest::SHA256.hexdigest(URL)[0, 16]
 private FP_OTHER = Digest::SHA256.hexdigest("https://other.example.org/in")[0, 16]
 
-{% if JoobQUI::Api::Siem.has_constant?(:Streamer) %}
-  private alias Subject = Api::Siem::Streamer
-{% else %}
-  private class Subject
-    def initialize(*args)
-    end
-
-    macro method_missing(call)
-      raise "JoobQUI::Api::Siem::Streamer does not exist yet (slice 4)"
-    end
-  end
-{% end %}
+private alias Subject = Api::Siem::Streamer
 
 private class FakeEgress < Api::Notifications::Egress
   getter posts = [] of {url: String, body: String, headers: HTTP::Headers}

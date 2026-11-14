@@ -7,21 +7,26 @@ module JoobQUI::Api::Siem
     LOG        = ::Log.for("joobqui.siem")
     CURSOR_KEY = "joobqui:siem:cursor"
     LEASE_KEY  = "joobqui:lease:siem"
-    BATCH      = 500
+    DROPPED    = "joobqui:siem:dropped"
+    STATS      = "joobqui:siem:stats"
+    BATCH      =       500
+    MAX_BYTES  = 1_048_576
 
-    # KEYS: cursor, lease. ARGV: owner, fingerprint, id, "1" to prime. Moves only while the lease holds the owner,
-    # forward under the same fingerprint; priming sets the cursor when it is absent or names another destination.
+    # KEYS: cursor, lease, dropped. ARGV: owner, fingerprint, id, mode, dropped count. Moves only while the lease holds
+    # the owner: `move` forward under the same fingerprint, `prime` when the cursor is absent or names another
+    # destination, `force` always (a cursor that is ahead of the log or unreadable). A move adds the count to `dropped`.
     ADVANCE = <<-LUA
       if redis.call('GET', KEYS[2]) ~= ARGV[1] then return 0 end
       local current = redis.call('GET', KEYS[1])
       local fp, id = nil, nil
       if current then fp, id = string.match(current, '^(%x+):(%d+)$') end
-      if ARGV[4] == '1' then
+      if ARGV[4] == 'prime' then
         if fp == ARGV[2] then return 0 end
-      elseif fp ~= ARGV[2] or tonumber(ARGV[3]) <= tonumber(id) then
-        return 0
+      elseif ARGV[4] ~= 'force' then
+        if fp ~= ARGV[2] or tonumber(ARGV[3]) <= tonumber(id) then return 0 end
       end
       redis.call('SET', KEYS[1], ARGV[2] .. ':' .. ARGV[3])
+      if tonumber(ARGV[5]) > 0 then redis.call('INCRBY', KEYS[3], ARGV[5]) end
       return 1
       LUA
 
@@ -29,9 +34,13 @@ module JoobQUI::Api::Siem
 
     @config : Config
 
+    # Why the last pass failed: :retryable (5xx, 408, 429, network), :permanent (refused, other 4xx, untrusted TLS),
+    # nil when it did not fail.
+    getter last_failure : Symbol?
+
     # `config` gives the URL and token now (a setting can change between passes); either may be absent.
     def initialize(@audit : AuditLog, @redis : ::Redis::PooledClient, @egress : Notifications::Egress,
-                   config : -> T, @clock : -> Time, @owner : String) forall T
+                   config : -> T, @clock : -> Time, @owner : String, @max_backlog : -> Int32 = -> { 100_000 }) forall T
       @config = -> { c = config.call; {url: c[:url].as(String?), token: c[:token].as(String?)} }
     end
 
@@ -41,48 +50,86 @@ module JoobQUI::Api::Siem
 
     # :primed, :sent, :nothing or :failed. Never raises.
     def pass : Symbol
+      @last_failure = nil
       settings = @config.call
       url, token = settings[:url], settings[:token]
       return :nothing unless url && token && @redis.get(LEASE_KEY) == @owner
 
       fp = Streamer.fingerprint(url)
-      cursor = position(fp)
-      return (move(fp, @audit.newest_id, prime: true) ? :primed : :nothing) unless cursor
+      newest = @audit.newest_id
+      stored, _, digits = @redis.get(CURSOR_KEY).to_s.partition(':')
+      return primed(fp, newest, "prime") unless stored == fp
+      cursor = digits.to_i64? if digits.each_char.all?(&.ascii_number?) # strict: no sign, no spaces
+      unless cursor && cursor <= newest
+        LOG.warn { "SIEM cursor is unreadable or ahead of the audit log: starting again from the newest event" }
+        return primed(fp, newest, "force")
+      end
+      return :nothing unless (cursor = bound(fp, cursor, newest))
 
-      batch = Siem.cut(@audit.after(cursor, BATCH), cursor, @clock.call)
-      return :nothing if batch.empty?
-
-      deliver(url, token, batch) && advance(fp, batch.last.id) ? :sent : :failed
+      body, last = render(Siem.cut(@audit.after(cursor, BATCH), cursor, @clock.call))
+      return :nothing unless last
+      send(url, token, fp, body, last)
     rescue ex
       failed(ex)
     end
 
     # The lease-checked, forward-only cursor step.
     def advance(fingerprint : String, id : Int64) : Bool
-      move(fingerprint, id, prime: false)
+      move(fingerprint, id, "move")
     end
 
-    private def position(fp : String) : Int64?
-      value = @redis.get(CURSOR_KEY).try(&.to_s)
-      return unless value
-      stored, _, id = value.partition(':')
-      id.to_i64? if stored == fp
+    private def primed(fp : String, newest : Int64, mode : String) : Symbol
+      move(fp, newest, mode) ? :primed : :nothing
     end
 
-    private def move(fp : String, id : Int64, prime : Bool) : Bool
-      @redis.eval(ADVANCE, [CURSOR_KEY, LEASE_KEY], [@owner, fp, id.to_s, prime ? "1" : "0"]) == 1
+    # Drops the oldest unsent rows above the limit (counted in `dropped`); nil when the lease moved.
+    private def bound(fp : String, cursor : Int64, newest : Int64) : Int64?
+      floor = newest - @max_backlog.call
+      return cursor if floor <= cursor
+      return unless move(fp, floor, "move", floor - cursor)
+      LOG.warn { "SIEM backlog over the limit: dropped #{floor - cursor} events" }
+      floor
     end
 
-    private def deliver(url : String, token : String, batch : Array(AuditEvent)) : Bool
+    # The NDJSON of the rows that fit in MAX_BYTES (at least one) and the last id sent, nil when there is none.
+    private def render(batch : Array(AuditEvent)) : {String, Int64?}
+      size, last = 0, nil
+      body = String.build do |io|
+        batch.each do |event|
+          line = Ndjson.render([event])
+          break if last && size + line.bytesize > MAX_BYTES
+          io << line
+          size += line.bytesize
+          last = event.id
+        end
+      end
+      {body, last}
+    end
+
+    private def send(url : String, token : String, fp : String, body : String, last : Int64) : Symbol
       headers = HTTP::Headers{"Authorization" => "Bearer #{token}", "Content-Type" => "application/x-ndjson"}
-      status = @egress.post(url, Ndjson.render(batch), headers)
-      return true if 200 <= status < 300
-      LOG.warn { "SIEM delivery failed: the destination answered #{status}" }
-      false
+      @egress.post(url, body, headers) # raises unless the answer is 2xx
+      unless advance(fp, last)
+        LOG.warn { "SIEM batch delivered but the lease moved: the batch will be resent" }
+        @last_failure = :retryable
+        return :failed
+      end
+      @redis.hset(STATS, "last_success_at", @clock.call.to_rfc3339)
+      :sent
+    end
+
+    private def move(fp : String, id : Int64, mode : String, dropped : Int64 = 0_i64) : Bool
+      @redis.eval(ADVANCE, [CURSOR_KEY, LEASE_KEY, DROPPED], [@owner, fp, id.to_s, mode, dropped.to_s]) == 1
     end
 
     # One line, the exception class and an HTTP status only: messages from the egress can name the host.
     private def failed(ex : Exception) : Symbol
+      @last_failure = retryable?(ex) ? :retryable : :permanent
+      status = ex.as?(Notifications::DeliveryFailed).try(&.http_status)
+      begin
+        @redis.hset(STATS, "last_error", Api.clean("#{ex.class}#{status.try { |s| " #{s}" }}", 200))
+      rescue
+      end
       case ex
       when Notifications::Refused
         LOG.error { "SIEM delivery refused: the destination URL is not allowed (#{ex.class}); fix the setting" }
@@ -92,6 +139,12 @@ module JoobQUI::Api::Siem
         LOG.warn { Api.clean("SIEM delivery failed (#{ex.class})", 200) }
       end
       :failed
+    end
+
+    private def retryable?(ex : Exception) : Bool
+      return false if ex.is_a?(Notifications::Refused)
+      return true unless ex.is_a?(Notifications::DeliveryFailed)
+      ex.retry? || ex.http_status.in?(408, 429) || (ex.http_status || 0) >= 500
     end
   end
 end

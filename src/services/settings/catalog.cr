@@ -218,6 +218,8 @@ module JoobQUI::Settings
         schemes: %w[https]),
       Entry.new("JOOBQUI_SIEM_TOKEN", Group::Audit, "SIEM token", Kind::Secret, Storage::Database, Apply::Live,
         "The bearer token sent to the SIEM address. Write-only: it is never shown again." + LIVE_WEB),
+      Entry.new("JOOBQUI_SIEM_MAX_BACKLOG", Group::Audit, "SIEM backlog limit (events)", Kind::Int, Storage::Database, Apply::Restart,
+        "The most unsent events kept for the SIEM; above it the oldest unsent events are dropped and counted.", default: "100000", min: 1000_i64, max: 10_000_000_i64),
 
       # --- Runtime ------------------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_STREAM_PING_SECONDS", Group::Runtime, "Live stream check (seconds)", Kind::Int, Storage::Database, Apply::Restart,
