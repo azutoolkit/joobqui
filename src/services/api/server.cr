@@ -85,6 +85,11 @@ module JoobQUI::Api
       @siem_egress = siem_egress || Notifications::Egress.new
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
+      # The SDK gateway's listener holds a subscription, which reads nothing for as long as nothing is published: it
+      # gets a connection without a command timeout. With the stream's (`Server.connect`, whose timeout outlasts an
+      # XREAD BLOCK) the subscription ended after every 10 quiet seconds, and the gateway heard nothing while it
+      # subscribed again.
+      listen = connect || -> { Server.subscription }
       connect ||= -> { Server.connect }
       dead = JoobQ::DeadLetterQueue.new(redis)
       workers = -> { JoobQ::WorkerRegistry.all(redis) }
@@ -180,7 +185,7 @@ module JoobQUI::Api
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
       @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.1", blueprints,
-        SdkNotify.new(redis, connect), JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
+        SdkNotify.new(redis, listen), JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
         workflow_lifecycle: workflow_lifecycle)
       @sdk_gateway.routes(router)
 
@@ -353,6 +358,12 @@ module JoobQUI::Api
     # the reader's `XREAD BLOCK`, so a half-open connection fails and is replaced instead of hanging.
     def self.connect : ::Redis
       RedisConfig.current.client(connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
+    end
+
+    # A dedicated connection for a subscription (PSUBSCRIBE): no command timeout, because a subscription is silent
+    # until something is published, however long that takes.
+    def self.subscription : ::Redis
+      RedisConfig.current.client(connect_timeout: 5.seconds, command_timeout: nil)
     end
 
     # The `metrics.tick` event: headline numbers, the newest percentiles of all queues together and of each queue.
