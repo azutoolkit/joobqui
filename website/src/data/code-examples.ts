@@ -162,15 +162,15 @@ wf("signal").step("before", before).wait_for("approval", signal="approve", timeo
       {
         filename: 'deploy/.env',
         lang: 'text',
-        code: `JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:<your release tag>
-JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com`,
+        code: `POSTGRES_PASSWORD=<openssl rand -hex 24>
+JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com
+JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:<your release tag>`,
       },
       {
         filename: 'terminal',
         lang: 'bash',
-        code: `# From the Quickstart: run it from the folder that holds deploy/, after writing secrets/ and deploy/.env
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis run --rm migrate
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis --profile https up -d
+        code: `# From the Quickstart: run it from the folder that holds deploy/, after writing its three files
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
 
 # Until it has a licence the server serves its setup page: open it, enter this code, Sign in with JoobQ
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app | grep -A4 "not set up yet"

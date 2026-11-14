@@ -23,6 +23,7 @@ const LANG = env('CONF_LANG')
 const QUEUE = env('CONF_QUEUE')
 const WF_QUEUE = env('CONF_WF_QUEUE')
 const RESULTS = env('CONF_RESULTS_QUEUE')
+const WORKER_ID = env('CONF_WORKER_ID')
 
 // worker_middleware: task id -> what ran, in order. Module state, as an application keeps its own; one event loop, so
 // the append and the copy cannot interleave with another task.
@@ -342,15 +343,22 @@ const workflows = [
   // #endregion wf-change-gate
 ]
 
+// What the test suite sets on its worker; the harness chooses the lease TTL (CONF_LEASE_TTL_MS).
+const WORKER_OPTIONS = {
+  concurrency: 8, serviceName: `conformance-${LANG}`, leaseTtlMs: Number(process.env.CONF_LEASE_TTL_MS ?? 30000),
+}
+
+/** What only the test suite needs on its worker: the two middlewares of the worker_middleware scenario. */
+function suiteSettings(worker: JoobQWorker): void {
+  worker.use(m1).use(m2) // first registered = outermost
+}
+
 // #region worker
 const client = new JoobQClient(env('JOOBQ_GATEWAY_URL'), env('JOOBQ_SDK_TOKEN'))
-const worker = new JoobQWorker(client, {
-  workerId: env('CONF_WORKER_ID'), taskQueues: [QUEUE, WF_QUEUE],
-  concurrency: 8, serviceName: `conformance-${LANG}`, leaseTtlMs: Number(process.env.CONF_LEASE_TTL_MS ?? 30000),
-})
+const worker = new JoobQWorker(client, { workerId: WORKER_ID, taskQueues: [QUEUE, WF_QUEUE], ...WORKER_OPTIONS })
 for (const j of jobs) worker.registerJob(j)
 for (const w of workflows) worker.registerWorkflow(w)
-worker.use(m1).use(m2) // first registered = outermost
+suiteSettings(worker) // test suite only: its middleware
 await worker.start()
 // #endregion worker
 process.exit(0)

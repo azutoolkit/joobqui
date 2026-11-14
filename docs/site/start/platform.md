@@ -13,7 +13,7 @@ language reach it over HTTPS with one SDK token and never hold the Redis credent
 ## Stand it up
 
 <CardGrid>
-<Card title="Quickstart" link="/quickstart" icon="rocket">The Compose file: secrets, migrate, start, the first admin.</Card>
+<Card title="Quickstart" link="/quickstart" icon="rocket">The licence, the Compose file, the setup page, the first admin, a first job.</Card>
 <Card title="Self-hosted server" link="/operate/" icon="server">What it needs, how to start, check and stop it, health checks.</Card>
 <Card title="Configuration" link="/reference/configuration" icon="terminal">Every environment variable, from the example env file.</Card>
 <Card title="Licensing" link="/licensing/" icon="key">Register the server with the portal; manage licences, servers and Pro keys.</Card>

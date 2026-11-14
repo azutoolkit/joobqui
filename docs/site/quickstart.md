@@ -1,98 +1,373 @@
-# Quickstart
+# Quickstart: from purchase to your first job
 
-This runs a licensed self-hosted JoobQUI server with Docker Compose, with its own PostgreSQL and Redis, connects it to
-your organization and connects a worker. It uses the deployment bundle of your release: `selfhosted.compose.yml` and
-`Caddyfile.selfhosted`, in a `deploy/` folder. Nothing has to be configured by hand: the server asks for what it needs
-on a setup page and generates its own secrets.
+This page takes you the whole way: from an empty browser tab to a job that your own code has run, on a JoobQ server you
+host yourself. Follow it from top to bottom, in one sitting. Every step ends with what you should see, so you always
+know you are on track.
 
-You need Docker with Compose, a domain name that points at the host (ports 80 and 443 reachable, for the certificate),
-and an admin account of an organization with a paid self-hosted licence at [app.joobq.io](https://app.joobq.io/ui/).
-There is no licence key to copy: the server fetches its licence when you **Sign in with JoobQ** in step 3.
+When you finish you will have:
 
-::: tip Without Compose
-`docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest` starts a server with
-nothing configured; its setup page then asks for your own Redis and PostgreSQL. See
-[A single container](/operate/deploy/container).
+- an organization on the JoobQ portal, with a licence;
+- a JoobQ server on your own host, with its own PostgreSQL and Redis, served over HTTPS;
+- a worker in your own language that has run its first job.
+
+```mermaid
+flowchart LR
+  subgraph portal["On the portal · app.joobq.io"]
+    direction TB
+    s1["1 · Create your account"] --> s2["2 · Buy your licence"]
+  end
+  subgraph host["On your host"]
+    direction TB
+    s3["3 · Get JoobQ"] --> s4["4 · Start it"] --> s5["5 · Connect it to your licence"] --> s6["6 · Point it at its data"] --> s7["7 · Sign in"]
+  end
+  subgraph yours["In your application"]
+    direction TB
+    s8["8 · Run your first worker"] --> s9["9 · Watch a job complete"]
+  end
+  portal --> host --> yours
+```
+
+<p class="diagram-caption">The nine steps of this page. The portal only issues the licence: the server, its data and
+your jobs stay on your side.</p>
+
+## Before you begin
+
+You need three things:
+
+- **A host with Docker and Docker Compose.** One machine is enough: the server, PostgreSQL and Redis run on it together.
+- **A domain name that points at that host**, with ports 80 and 443 reachable. This guide calls it `jobs.example.com`.
+  The server gets its certificate from Let's Encrypt by itself. No domain yet? See
+  [Trying it on a laptop](#trying-it-on-a-laptop).
+- **An email address** for your account on the portal.
+
+::: info The licence comes first
+A self-hosted server needs a paid licence: until it is connected to one, it serves only its setup page. That is why
+this guide buys the licence in step 2, before anything is installed.
+
+The **14-day trial** on the portal is a trial of **JoobQ Pro**, the key that turns on workflows, rate limiting and the
+other [Pro features](/evaluate/licensing). It does not license a server. You will rarely need it: a paid licence
+already includes Pro, and the Pro key reaches your server by itself.
 :::
 
-## 1. Choose the database password
+## 1. Create your account
 
-From the folder that holds `deploy/`, write `deploy/.env` with the password of the bundled PostgreSQL and your domain:
+Everything about your licence lives on the JoobQ portal, so that is where you start.
+
+1. Open [app.joobq.io/ui/](https://app.joobq.io/ui/) and choose to sign up.
+2. Enter your email, a user name, a password of 12 characters or more, and the name of your organization.
+3. Open the verification mail and follow its link. The link is valid for 24 hours, and you cannot sign in before
+   you have followed it.
+
+**You should see:** the portal, signed in, with your new organization at the top of the sidebar. You are its admin.
+
+## 2. Buy your licence
+
+1. Open **Deployments & licensing**.
+2. Choose a tier. Pro licenses one server; Enterprise licenses ten and adds single sign-on.
+   [What each tier includes](/licensing/manage#buy-a-licence).
+3. Choose **Purchase Pro license** and pay in the Stripe checkout that opens. Enterprise is sold through
+   **Contact sales**.
+
+<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the Pro entitlement key; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers." caption="Deployments & licensing on the portal: your licence, and soon your server (local test data)." />
+
+**You should see:** **Paid license active** on the page, once the payment is confirmed.
+
+## 3. Get JoobQ
+
+JoobQ ships as one container image, `ghcr.io/azutoolkit/joobqui-selfhosted`. It is public: there is nothing to sign
+in to and nothing to unpack. Docker pulls it when you start the server. All you write are three small files that
+describe what runs beside it.
+
+On your host, make a folder for them:
+
+```sh
+mkdir -p joobq/deploy && cd joobq
+```
+
+**`deploy/selfhosted.compose.yml`** runs the server with its own PostgreSQL and Redis, and Caddy in front for HTTPS:
+
+```yaml
+name: joobqui-selfhosted
+x-hardened: &hardened
+  read_only: true
+  tmpfs: ['/tmp:size=16m,noexec,nosuid']
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+  stop_grace_period: 60s
+services:
+  postgres:
+    image: postgres:17.9-alpine
+    environment:
+      POSTGRES_DB: joobqui
+      POSTGRES_USER: joobqui
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env (openssl rand -hex 24)}
+    networks: [backend]
+    volumes: [selfhosted_postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U joobqui -d joobqui']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4.8-alpine
+    command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
+    networks: [backend]
+    volumes: [selfhosted_redis:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  app:
+    <<: *hardened
+    image: ${JOOBQUI_SELF_HOSTED_IMAGE:-ghcr.io/azutoolkit/joobqui-selfhosted:latest}
+    environment:
+      HOST: 0.0.0.0
+      PORT: '4000'
+      # What the setup page offers for Redis and PostgreSQL: the two services above.
+      JOOBQUI_SETUP_SUGGEST_REDIS_URL: redis://redis:6379
+      JOOBQUI_SETUP_SUGGEST_DATABASE_URL: postgres://joobqui@postgres:5432/joobqui
+      # Caddy sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
+      JOOBQUI_CLIENT_IP_HEADER: ${JOOBQUI_CLIENT_IP_HEADER-X-Real-IP}
+    # The licence, the connections and the secrets the server generates: back this volume up.
+    volumes: ['selfhosted_data:/data']
+    networks: [default, backend]
+    ports: ['127.0.0.1:${JOOBQUI_SELF_HOSTED_PORTS:-4100-4109}:4000']
+    deploy:
+      replicas: ${JOOBQUI_SELF_HOSTED_REPLICAS:-1}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    restart: unless-stopped
+  caddy:
+    image: caddy:2.11.2-alpine
+    profiles: [https]
+    environment:
+      JOOBQUI_DOMAIN: ${JOOBQUI_SELF_HOSTED_DOMAIN:-localhost}
+    ports: ['80:80', '443:443']
+    volumes: ['./Caddyfile.selfhosted:/etc/caddy/Caddyfile:ro', 'selfhosted_caddy_data:/data', 'selfhosted_caddy_config:/config']
+    depends_on: [app]
+    restart: unless-stopped
+networks:
+  # No route out and no published ports: only the server reaches PostgreSQL and Redis.
+  backend:
+    internal: true
+volumes:
+  selfhosted_data:
+  selfhosted_postgres:
+  selfhosted_redis:
+  selfhosted_caddy_data:
+  selfhosted_caddy_config:
+```
+
+**`deploy/Caddyfile.selfhosted`** tells Caddy to terminate TLS for your domain and pass requests on:
+
+```txt
+{$JOOBQUI_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy {
+    dynamic a app 4000 {
+      refresh 10s
+    }
+    lb_policy round_robin
+    health_uri /joobq/health/check
+    health_interval 10s
+    # Replaces whatever the client sent: the server trusts only this value.
+    header_up X-Real-IP {remote_host}
+  }
+}
+```
+
+**`deploy/.env`** holds the only two values you choose, the database password and your domain:
 
 ```sh
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/.env
 echo "JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com" >> deploy/.env
 ```
 
-The image is `ghcr.io/azutoolkit/joobqui-selfhosted:latest` unless you set `JOOBQUI_SELF_HOSTED_IMAGE` there. `:latest`
-follows the newest build, so pin a release tag in production (see [Upgrading](/operate/upgrading#image-tags)). Every other variable is optional: see [Configuration](/reference/configuration).
+::: tip Pin the version in production
+`:latest` follows the newest build. For a server you depend on, add
+`JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z` to `deploy/.env`: see
+[Image tags](/operate/upgrading#image-tags). Already have PostgreSQL and Redis of your own? Run
+[a single container](/operate/deploy/container) instead.
+:::
 
-## 2. Start
+**You should have:** a `deploy/` folder with those three files in it.
+
+## 4. Start it
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
 ```
 
-This starts PostgreSQL and Redis on a network of their own (not reachable from outside), the server, and Caddy in front
-of it with a certificate for your domain from Let's Encrypt (the `https` profile). The server applies its database
-migrations itself. Its settings are kept in the `selfhosted_data` volume (`/data`): back it up with the database.
+Docker pulls the images and starts PostgreSQL and Redis on a network of their own, unreachable from outside, then the
+server, then Caddy with a certificate for your domain.
 
-## 3. The setup page and Sign in with JoobQ
-
-Until it is set up the server serves only its setup page. Find the one-time setup code in its log:
+The server now waits for you. Until it is set up it serves only a setup page, guarded by a one-time code in its log:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app | grep -A4 "not set up yet"
 ```
 
-Open `https://jobs.example.com/`, enter the code (it changes every time the server starts) and the public address, and
-choose **Sign in with JoobQ**. The page shows a short code (also in the log). Choose **Open JoobQ**, sign in at
-app.joobq.io as an organization admin, check that the address is your server's and choose **Approve**. Only approve a
-code your own server shows you. The server saves its licence in `/data` and the page moves on.
+**You should see:** a few lines starting with "JoobQ is not set up yet", with the setup code. The code changes every
+time the server starts, until setup is finished.
 
-## 4. Connections
+## 5. Connect it to your licence
 
-The page offers the bundled services: Redis at host `redis`, port `6379`, and PostgreSQL at
-`postgres://joobqui@postgres:5432/joobqui`. Type the PostgreSQL password from `deploy/.env` in the password field,
-choose **Test connections**, then **Save and start**. The server saves the connections encrypted in `/data`, generates
-its secrets (session, secrets key, payload key) and restarts into the console. Then check it:
+There is no licence key to copy or paste. The server asks the portal, you say yes, and the server fetches its licence
+itself.
+
+1. Open `https://jobs.example.com/` and enter the setup code.
+2. Enter the public address, `https://jobs.example.com`, and choose **Sign in with JoobQ**. The page shows a short code,
+   such as `WDJB-MJHT`, and an **Open JoobQ** button.
+3. Choose **Open JoobQ**. On the portal's **Connect a server** page, signed in as the admin you are, check that the name
+   and the address are your server's, and choose **Approve**.
+
+<Screenshot name="portal-connect" alt="The portal's Connect a self-hosted server page: a warning to approve only a code your own server shows, the code field, and the server's details (name, declared address, where the request came from, software version, organization, when the code expires) above Approve and Deny buttons." caption="Connect a server on the portal: check the name and the address, then Approve (local test data)." />
+
+::: warning Only approve a code your own server is showing you
+Approving a code connects whichever server asked for it to your organization. Never approve a code someone sent you.
+:::
+
+**You should see:** within a few seconds, the setup page moves on to the connections. On the portal, your server is now
+listed under **Connected self-hosted servers**.
+
+No browser near the server? `./joobqui connect --url https://jobs.example.com` does the same from a terminal, and an
+enrollment token does it with nobody watching: [Register a server](/licensing/register).
+
+## 6. Point it at its data
+
+The setup page now asks where Redis and PostgreSQL are, and offers the two that came with the Compose file:
+
+- **Redis**: host `redis`, port `6379`.
+- **PostgreSQL**: `postgres://joobqui@postgres:5432/joobqui`. Type the password from `deploy/.env` in the password
+  field.
+
+Choose **Test connections**, then **Save and start**. The server saves the connections, encrypted, in its data volume,
+generates its own secrets, creates its tables and restarts into the console. Then check it:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 ```
 
-No browser near the server? `./joobqui connect --url https://jobs.example.com` connects it from a terminal instead;
-for installs with no setup page see [Unattended install](/operate/deploy/unattended).
+**You should see:** `{"status":"ok","database":true,"redis":true,"session":true,"license":true}`.
 
-## 5. Sign in
+## 7. Sign in
 
-Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**: members of your organization sign in with their
-JoobQ account, with their portal role (viewer, operator or admin).
+Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**. Members of your organization sign in with their
+portal account and get their portal role on the server, so you arrive as an admin.
 
-Local accounts work beside it. Sign-up is closed by default; the first account made from the command line is an admin:
+Make one local admin as well. It is the way in on a day the portal cannot be reached:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create admin@example.com admin
 ```
 
-It asks for the password twice (or reads `JOOBQUI_ACCOUNT_PASSWORD`).
+It asks for the password twice.
 
-## 6. Connect a worker
+**You should see:** the console, with you signed in. Your server is ready for work.
 
-SDK workers authenticate with the SDK token. As an admin, open **Settings → Security**, set **SDK gateway token** to a
-long random value (`openssl rand -hex 32`, at least 32 characters) and save: it applies within seconds. The `worker`
-profile runs an example Python worker with it:
+## 8. Run your first worker
+
+A worker is your own program. It runs inside your application, picks up jobs from the server over HTTPS and runs your
+code. It needs two values: the server's address, and a token.
+
+**Set the token.** In the console, open **Settings → Security**, set **SDK gateway token** to a long random value and
+save. It applies within seconds.
 
 ```sh
-echo "JOOBQUI_SDK_TOKEN=<the same token>" >> deploy/.env
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https --profile worker up -d
+openssl rand -hex 32
 ```
 
-For your own worker, give it `JOOBQ_GATEWAY_URL` (the deployment's origin) and the SDK token, and follow
-[SDKs: install and connect](/develop/). It shows on the console's **Workers** page once it has registered: see
-[Workers](/workers/).
+<Screenshot name="settings-security" alt="The console's Settings page on its Security tab, with the SDK gateway token field among the security settings and a Save button." caption="Settings → Security: the SDK gateway token every worker sends (mock data)." />
 
-::: tip What is Core and what is Pro
-Everything in this quickstart is Core. Workflows, rate limiting, the two unique-job release modes, workflow schedules and
-alerts need a JoobQ Pro key: see [Licensing: Core and Pro](/evaluate/licensing).
-:::
+**Install the SDK.** Python, TypeScript, Ruby, Go and Rust install from their package registries, for example
+`pip install joobq` or `npm install joobq`; Crystal, Java, PHP and .NET are covered in
+[SDKs: install and connect](/develop/).
+
+**Define a job.** A job is a named handler on a queue: a returned value completes it, an exception fails it. Pick your
+language in the tabs: the choice holds on every page of this site.
+
+<!--@include: ./snippets/job-define.md-->
+
+**Connect and start.** The worker reads the address and the token from its environment, registers its jobs and starts:
+
+```sh
+export JOOBQ_GATEWAY_URL=https://jobs.example.com
+export JOOBQ_SDK_TOKEN=<the SDK gateway token>
+```
+
+<!--@include: ./snippets/worker.md-->
+
+These samples are taken from the workers that are run against a real server in all nine languages, so they carry the
+names of that test suite. Give yours a job type, a queue and a worker id of your own, and leave out the line marked
+`test suite only`: this guide uses the job type `welcome.email` on the queue `default`. The Crystal tab takes neither
+variable: a Crystal application uses the JoobQ shards directly, not the SDK gateway.
+
+**You should see:** your worker on the console's **Workers** page within a few seconds, with its queues.
+
+<Screenshot name="workers" alt="The console's Workers page: one card per worker node with its team, service, process id, version, uptime, fibers in use, CPU, memory and queues." caption="The Workers page: every registered worker and what it serves (mock data)." />
+
+## 9. Watch a job complete
+
+Now give it something to do. Your application enqueues jobs with the same SDK; for a first one, a single request to
+the server is enough:
+
+```sh
+curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
+  -H "Authorization: Bearer $JOOBQ_SDK_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"queue":"default","job_type":"welcome.email","payload":{"to":"ada@example.com"}}'
+```
+
+The server answers `201` with the job's id, and hands the job to your worker.
+
+**You should see:** your handler run, in your worker's own output, and the job pass through its queue on the console's
+**Jobs** page.
+
+That is the whole journey. You have a licensed JoobQ server on your own host, and your code is running jobs on it.
+
+## Trying it on a laptop
+
+No domain to hand? The same nine steps work on your own machine, with three differences.
+
+1. **Start without Caddy.** Add two lines to `deploy/.env`, and leave `--profile https` out of every command. The server
+   is then at `http://localhost:4000`:
+
+   ```sh
+   echo "JOOBQUI_SELF_HOSTED_PORTS=4000" >> deploy/.env
+   echo "JOOBQUI_CLIENT_IP_HEADER=" >> deploy/.env
+   ```
+
+2. **Borrow an https address.** The server and the portal accept only an `https://` public address, and
+   `http://localhost` is refused. Run a tunnel that forwards an https address to `localhost:4000`, and enter the
+   tunnel's address as the public address in step 5. Open the console at that address too, since
+   **Sign in with JoobQ** returns to it. A worker on the same machine can use `http://localhost:4000` as its
+   `JOOBQ_GATEWAY_URL`.
+3. **Keep the address.** To the portal, a server is its address. A tunnel that hands out a new address each time it
+   starts makes a new server each time, and each one needs a free slot on your licence. Keep the tunnel running while
+   you test, and disable the servers you no longer use on **Deployments & licensing**.
+
+## If something is not right
+
+| What you see | Where to look |
+|---|---|
+| The portal will not approve the server: the organization needs a paid licence | [Step 2](#_2-buy-your-licence): the 14-day trial does not license a server |
+| `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
+| The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
+| The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |
+| The container restarts, or `doctor` prints a `false` | [The server will not start](/troubleshooting/server-start) |
+| `503 sdk_token_not_configured` or `401 sdk_token_required` | [The SDK token](/troubleshooting/workers#_503-sdk-token-not-configured-401-sdk-token-required) |
+| The worker is not on the **Workers** page | [The worker does not show](/troubleshooting/workers#the-worker-does-not-show-on-the-workers-page) |
+
+## Where next
+
+<CardGrid>
+<Card title="Write real jobs" link="/develop/jobs" icon="layers">Retries with backoff, delays, schedules, unique jobs, the dead letter queue.</Card>
+<Card title="Durable workflows" link="/develop/workflows/" icon="workflow" tag="Pro">Steps the engine conducts, with retries, sagas, signals and timers. Your licence includes them.</Card>
+<Card title="Scale your workers" link="/workers/scale" icon="scale">More throughput: concurrency, more workers, and what to expect.</Card>
+<Card title="Back it up" link="/operate/retention" icon="database">The data volume and the database, before the first job that matters.</Card>
+</CardGrid>

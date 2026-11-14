@@ -1,8 +1,8 @@
 # Docker Compose
 
-The deployment bundle of a release holds `selfhosted.compose.yml` and `Caddyfile.selfhosted`, in a `deploy/` folder.
-It runs the server with its own PostgreSQL and Redis on one host. The [Quickstart](/quickstart) walks through a first
-start; this page is what the file contains and how to run it in production.
+The Compose file, `deploy/selfhosted.compose.yml`, runs the server with its own PostgreSQL and Redis on one host, with
+`deploy/Caddyfile.selfhosted` beside it for HTTPS. The [Quickstart](/quickstart#_3-get-joobq) has both files in full and
+walks through a first start; this page is what the file contains and how to run it in production.
 
 ```mermaid
 flowchart TB

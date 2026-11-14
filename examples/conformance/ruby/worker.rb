@@ -8,6 +8,7 @@ LANG = ENV.fetch("CONF_LANG")
 QUEUE = ENV.fetch("CONF_QUEUE")
 WF_QUEUE = ENV.fetch("CONF_WF_QUEUE")
 RESULTS = ENV.fetch("CONF_RESULTS_QUEUE")
+WORKER_ID = ENV.fetch("CONF_WORKER_ID")
 
 # worker_middleware: task id -> what ran, in order. Module state, as an application keeps its own.
 module Traces
@@ -507,15 +508,25 @@ workflows = [
   # endregion wf-change-gate
 ]
 
+# What the test suite sets on its worker; the harness chooses the lease TTL (CONF_LEASE_TTL_MS).
+WORKER_OPTIONS = { concurrency: 8, service_name: "conformance-#{LANG}",
+                   lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i }.freeze
+
+JOBS = [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
+        OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
+        UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, BatchMemberJob, ProduceBatchJob, BatchDoneJob, SlowJob,
+        WfClientJob, WfUpdateJob, MwJob, MwSkipJob].freeze
+
+# What only the test suite needs on its worker: the two middlewares of the worker_middleware scenario.
+def suite_settings(worker)
+  worker.use(&M1).use(&M2) # first registered = outermost
+end
+
 # region worker
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))
-worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"), task_queues: [QUEUE, WF_QUEUE],
-                           concurrency: 8, service_name: "conformance-#{LANG}",
-                           lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
-[ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
- OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
- UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, BatchMemberJob, ProduceBatchJob, BatchDoneJob, SlowJob, WfClientJob, WfUpdateJob, MwJob, MwSkipJob].each { |j| worker.register_job(j) }
+worker = JoobQ::Worker.new(client: client, worker_id: WORKER_ID, task_queues: [QUEUE, WF_QUEUE], **WORKER_OPTIONS)
+JOBS.each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
-worker.use(&M1).use(&M2) # first registered = outermost
+suite_settings(worker) # test suite only: its middleware
 worker.start
 # endregion worker

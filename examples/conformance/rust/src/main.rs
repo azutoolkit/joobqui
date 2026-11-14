@@ -61,10 +61,18 @@ fn report(ctx: &Ctx, scenario: &str, p: &Value, values: Value) -> joobq::Result<
     Ok(Value::Null)
 }
 
+/// What only the test suite needs on its worker: the lease TTL the harness chooses (CONF_LEASE_TTL_MS) and the two
+/// middlewares of the worker_middleware scenario. The worker reads both when it runs.
+fn suite_settings(mut worker: Worker) -> Worker {
+    worker.lease_ttl_ms = var("CONF_LEASE_TTL_MS").parse().unwrap_or(30_000);
+    worker.use_middleware(m1).use_middleware(m2) // first added = outermost
+}
+
 fn main() {
     let lang = var("CONF_LANG");
     let queue = var("CONF_QUEUE");
     let wf_queue = var("CONF_WF_QUEUE");
+    let worker_id = var("CONF_WORKER_ID");
 
     // #region job-sealed
     let sealed = Arc::new(JobDef::new("conf.sealed", queue.clone(), |p: Value, ctx: &Ctx| {
@@ -446,16 +454,15 @@ fn main() {
     // #region worker
     let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
     client.service_name = Some(format!("conformance-{}", lang));
-    let mut worker = Worker::new(client, var("CONF_WORKER_ID"), vec![queue.clone(), wf_queue.clone()]);
+    let mut worker = Worker::new(client, worker_id, vec![queue.clone(), wf_queue.clone()]);
     worker.concurrency = 8;
-    worker.lease_ttl_ms = var("CONF_LEASE_TTL_MS").parse().unwrap_or(30_000);
     for j in jobs {
         worker = worker.register_job(j);
     }
     for w in workflows {
         worker = worker.register_workflow(w);
     }
-    worker = worker.use_middleware(m1).use_middleware(m2); // first added = outermost
+    worker = suite_settings(worker); // test suite only: lease TTL, middleware
     if let Err(e) = worker.run() {
         eprintln!("{}", e);
     }
