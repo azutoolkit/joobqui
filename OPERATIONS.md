@@ -463,11 +463,27 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
   grandfathering (two extras, below the Pro cap of 3). End it with `platform:extra-deployments ORG 0` once the customer
   has an add-on subscription item or has moved on.
 - Stop every old instance before the migration runs. Old code writes `tier='team'` or `'starter'` back on any Stripe
-  event. The statements are safe to run again: the Team grant is made once per organization, marked by an audit row
-  (`SELECT organization_id, created_at FROM control_audit WHERE action='migration.retire_team'`, actor `migration`), and
-  a Team row that already has one only becomes Pro again (no single sign-on, unlimited seats, `max_deployments` = 1 +
-  `extra_deployments`) without new extras. `migrate` applies pending versions only and never re-runs this applied one,
-  so after old code wrote tiers back, run its statements once more in `psql` (a manual Team row was only renamed):
+  event. `migrate` applies pending versions only and never re-runs this applied one, so after old code wrote tiers back
+  you fix the rows in `psql`. **First find out which body ran here:**
+  `SELECT count(*) FROM control_audit WHERE action='migration.retire_team'`.
+  - **Markers exist** (the migration ran with the current body): the Team grant is made once per organization, marked by
+    an audit row (actor `migration`; list them with `SELECT organization_id, created_at FROM control_audit WHERE
+    action='migration.retire_team'`), and a Team row that already has one only becomes Pro again without new extras. The
+    statements below are then safe to run again (a manual Team row was only renamed).
+  - **No markers although the migration is recorded as applied** (`SELECT version FROM cql_schema_migrations WHERE
+    version=20261112000002`): it ran with the earlier body, which wrote no markers. Do NOT run the statements below: a
+    Team organization that old code wrote back would get its two extras a second time. Run only this tier correction,
+    which grants nothing, and look at each organization's extras by hand (`platform:extra-deployments ORG N`):
+    ```sql
+    BEGIN;
+    UPDATE billing_accounts SET tier='pro', max_users=0, sso_allowed=false, max_deployments=1 + extra_deployments
+      WHERE lower(btrim(tier)) IN ('team','starter');
+    COMMIT;
+    ```
+    (Which organizations were Team can no longer be read once they are Pro. If you want the markers for them, insert one
+    row per organization you know was migrated, with the same action and actor as above, and then the statements below
+    become safe.)
+  - The statements, for a database with markers or one that has not run the migration yet:
   ```sql
   BEGIN;
   UPDATE billing_accounts SET max_instances=COALESCE(max_instances, 5) WHERE lower(btrim(tier))='team';

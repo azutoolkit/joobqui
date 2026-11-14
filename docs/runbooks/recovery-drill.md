@@ -246,8 +246,10 @@ a dump from section 1 taken just before.
      the Team organization has its `extra_deployments` plus 2 (capped at 100) and one `migration.retire_team` audit row.
   5. Roll the control plane back to the previous image, trigger one Stripe test event, and look again: old code writes
      `tier='team'` or `'starter'` back. Expected recovery per `OPERATIONS.md`: once the deploy completes, run the
-     migration's statements again with the `psql` snippet there (`migrate` does not re-run an applied version). They are
-     safe to repeat: the Team organization keeps the `extra_deployments` it had after step 4 (no second +2), is Pro again
+     migration's statements again with the `psql` snippet there (`migrate` does not re-run an applied version; this holds
+     only because step 3 ran the migration here with the current body, which writes the marker rows: on a copy whose ledger
+     already records this version from the old body there are no markers, so use the tier-only snippet in `OPERATIONS.md`
+     instead). They are safe to repeat: the Team organization keeps the `extra_deployments` it had after step 4 (no second +2), is Pro again
      with no single sign-on, and has exactly one `migration.retire_team` row:
      `SELECT count(*) FROM control_audit WHERE action = 'migration.retire_team' AND organization_id = '…'`.
   [GAP: OPERATIONS.md does not say how to roll back to the old image without the old code rewriting tiers.]
