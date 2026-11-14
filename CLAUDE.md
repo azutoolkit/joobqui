@@ -393,7 +393,8 @@ None for the self-hosted server: the setup page saves `DATABASE_URL` and the Red
 | `JOOBQUI_OIDC_NAME`, `_SCOPES`, `_GROUPS_CLAIM`, `_ROLE_MAP`, `_ALLOWED_DOMAINS` | "Single sign-on", "openid email profile", "groups", none, none | Button label, scopes, groups claim, `group=role,*=role`, allowed email domains |
 | `JOOBQUI_OIDC_AUTO_CREATE`, `_LINK_BY_EMAIL`, `_ONLY`, `_ALLOW_PRIVATE_HOSTS` | true, false, false, false | Make accounts on first sign-in; link by email (risky); passwords for admins only; development provider |
 | `JOOBQUI_ALERT_NOTIFICATIONS`, `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | on, false | Stop this instance sending alerts (`off`); allow http/internal webhooks (development) |
-| `JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN` | none | Enterprise only: https address the audit log is streamed to (JSON lines) and its bearer token; settings group Audit streaming |
+| `JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN` | none | Enterprise only: https address the audit log is streamed to (NDJSON, at least once) and its bearer token; settings group Audit streaming. Streamed by `Siem::Runner` (`src/services/api/siem*.cr`, started by `Server#start_siem`) in the instance that holds the Redis lease `siem`; cursor `joobqui:siem:cursor`, stats `joobqui:siem:stats`; see OPERATIONS.md |
+| `JOOBQUI_SIEM_MAX_BACKLOG` | 100000 | Most unsent events kept (1000 to 10 million, restart); the oldest above it are dropped and counted in `joobqui:siem:dropped` |
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | 365 | Audit events kept |
 | `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`, `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | kept for ever, kept for ever, 500, 60 | Dead-letter and finished-workflow expiry (workflow deletion cannot be undone) and their pacing |
 | `JOOBQUI_POLL_PEEK` | on | `off`: SDK long polls no longer peek the client socket (`ClientPresence`) before claiming after a wait |

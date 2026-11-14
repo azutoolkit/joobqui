@@ -191,6 +191,31 @@ The dead-letter task runs in every instance, every interval; each pass takes a l
 
 Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/erase` (admin) deactivates the account, ends its sessions, revokes the tokens it made and replaces its email and username with `erased-<id>@invalid`. The row and the audit trail stay; audit actor and target text equal to the old email or username is rewritten in the same transaction (the username only where the row is about an account or a sign-in; an address inside a row's free-text detail is not found). It cannot be undone, and it refuses the last active admin (and, over the API, your own account). `GET /api/v1/users/:id/export` (admin) returns the account row without the password hash and up to 5000 of the audit events that name it as JSON; reading it is audited as `user.export`. Neither covers copies in backups: restoring an old dump brings the person back, so erase again after a restore if the erasure matters.
 
+## Audit streaming to a SIEM (Enterprise)
+
+Set `JOOBQUI_SIEM_URL` (https, no query string or fragment) and `JOOBQUI_SIEM_TOKEN` (sent as `Authorization: Bearer`) under Settings → Audit streaming; both apply within seconds, and saving them needs an Enterprise licence (`403 enterprise_required`). Streaming stops by itself when the licence is no longer Enterprise.
+
+| Part | Behaviour |
+|---|---|
+| Who sends | One instance: the holder of `joobqui:lease:siem`. The others do nothing until it goes. |
+| Format | `POST` of NDJSON (`application/x-ndjson`), at most 500 lines and 1 MiB per request. A line is the audit event (`id`, `at`, `actor`, `role`, `client`, `action`, `target`, `detail`, `outcome`, `request_id`) plus `time` (RFC 3339) and `source: "joobqui"`. Only a 2xx moves the cursor. |
+| Cursor | `joobqui:siem:cursor` in Redis, `<destination fingerprint>:<event id>`. A first start, or a changed URL, begins at the newest event: history is not replayed. |
+| Delivery | At least once. A crash or a lease change after the destination accepted a batch resends it: dedupe by `id`. |
+| Settling | A row after an id gap is sent only once it is 10 s old (a lower id may still commit). Clock skew between instances can delay a row, not lose it. |
+| Failures | Waits 1 s, doubling to 300 s, +-10 %. A refused URL, an untrusted certificate or a 4xx other than 408 and 429 waits 300 s. A success resets it. 5xx, 408, 429 and network errors are retried. |
+| What is kept | `HGETALL joobqui:siem:stats`: `last_success_at`, `last_error` (exception class and HTTP status only), `last_error_at`. The log carries the same, never the URL, token or body. |
+| Egress | The same egress rules as webhooks: https only, the host is resolved first and private, loopback and link-local addresses are refused, no redirects, 15 s per call. `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true` (development) allows http and internal hosts. |
+
+**Backlog.** `JOOBQUI_SIEM_MAX_BACKLOG` (default 100000, 1000 to 10 million, applied at restart) caps the unsent events. Above it the oldest unsent events are skipped, counted in `joobqui:siem:dropped` and logged as `SIEM backlog over the limit`. Only rows still in the audit log are counted: events already purged by retention, or trimmed from the Redis-only audit store (10 000 rows), were never sent and are not counted.
+
+**Retention and erasure.** Retention wins: a row purged before it was sent is never sent. Erasing an account rewrites its rows in PostgreSQL only; events already sent are not recalled from the SIEM.
+
+| You see | Check |
+|---|---|
+| Nothing arrives | Licence is Enterprise; URL and token are both set; `GET /api/v1/capabilities` shows `siem_streaming`; `GET joobqui:lease:siem` has a holder; `joobqui:siem:stats` `last_error`. The first start sends only new events. |
+| Events arrive twice | Expected after a crash or a lease change. Dedupe by `id`. |
+| It stopped | `last_error` and `last_error_at`: `Refused` is a URL the server will not call (http, internal address), a 4xx is the destination's token or path; fix it, the next try is within 5 minutes. Check `joobqui:siem:dropped` for a backlog that overflowed. |
+
 ## Incident checklist: a suspected API token leak
 
 1. Find the token. Console: Access, tokens (or `GET /api/v1/tokens`): the name, who made it, when it was last used. A token from `JOOBQUI_API_TOKENS` is not listed there; see step 3.
@@ -311,6 +336,7 @@ Instances of the web process share what matters through PostgreSQL and Redis (th
 |---|---|
 | `joobqui:lease:alerts` | sends alert notifications (every instance evaluates the rules and raises its own alerts, but only the holder sends) |
 | `joobqui:lease:retention` | purges the audit log (once a day) |
+| `joobqui:lease:siem` | streams the audit log to the SIEM (Enterprise; see "Audit streaming to a SIEM") |
 | `joobqui:retention:lease` | purges dead letters and prunes finished workflows (taken for each pass, at most 5 minutes, released when the pass ends; every instance tries it each interval) |
 | `joobq_pro:wf:sched:leader` | fires workflow schedules (10 seconds, renewed by the scheduler every second; held by whichever process runs the engine's scheduler: a workflow `Worker`, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) |
 
