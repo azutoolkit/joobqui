@@ -57,8 +57,17 @@ private def warnings(entries : Array(Log::Entry)) : Array(String)
   entries.select(&.severity.warn?).map(&.message)
 end
 
+private class HookedAudit < Api::MemoryAuditLog
+  property on_newest : Proc(Nil)?
+
+  def newest_id : Int64
+    @on_newest.try &.call
+    super
+  end
+end
+
 private class Rig
-  getter audit = Api::MemoryAuditLog.new
+  getter audit = HookedAudit.new
   getter egress = FakeEgress.new
   getter redis : ::Redis::PooledClient = ApiSpec.store.redis
   property max = 100_000
@@ -73,8 +82,8 @@ private class Rig
     self
   end
 
-  def rows(count : Int32, target : String? = nil) : Nil
-    count.times { |i| @audit.write(Api::AuditEvent.new(0_i64, (NOW - 1.hour).to_unix_ms, "ada", "admin", "::1", "token.create", target || "t#{i}", nil, "success", "r")) }
+  def rows(count : Int32, target : String? = nil, at : Time = NOW - 1.hour) : Nil
+    count.times { |i| @audit.write(Api::AuditEvent.new(0_i64, at.to_unix_ms, "ada", "admin", "::1", "token.create", target || "t#{i}", nil, "success", "r")) }
   end
 end
 
@@ -185,5 +194,51 @@ describe "SIEM delivery under failure" do
     entries.count(&.message.matches?(/resen[dt]/i)).should eq(1)
     rig.streamer("other").pass.should eq(:sent)
     {rig.egress.posts.size, rig.egress.posts.uniq.size, rig.redis.get(CURSOR)}.should eq({2, 1, "#{FP}:2"})
+  end
+
+  it "counts nothing as dropped when retention emptied the log, and only the rows that exist when it purged the oldest" do
+    rig = Rig.new.hold
+    rig.rows(50)
+    rig.streamer.pass.should eq(:primed)
+    rig.rows(199_950)
+    rig.audit.purge(NOW).should eq(200_000_i64) # empty, ids keep counting
+    rig.streamer.pass.should eq(:primed)
+    rig.rows(1)
+    entries = logged { rig.streamer.pass.should eq(:sent) }
+    {ids(rig.egress.posts.last), rig.redis.get(DROPPED), warnings(entries).any?(&.includes?("dropped"))}.should eq({[200_001_i64], nil, false})
+
+    gaps = Rig.new
+    ApiSpec.reset
+    gaps.hold.max = 3
+    gaps.rows(5)
+    gaps.streamer.pass.should eq(:primed)
+    gaps.rows(4, at: NOW - 2.hours) # 6..9, purged below
+    gaps.rows(6)                    # 10..15
+    gaps.audit.purge(NOW - 90.minutes)
+    entries = logged { gaps.streamer.pass.should eq(:sent) }
+    {ids(gaps.egress.posts.last), gaps.redis.get(DROPPED), warnings(entries)}.should eq({[13_i64, 14_i64, 15_i64], "3", ["SIEM backlog over the limit: dropped 3 events"]})
+  end
+
+  it "leaves the cursor alone when a force re-prime runs after the lease passed to another owner" do
+    rig = Rig.new.hold
+    rig.rows(3)
+    rig.redis.set(CURSOR, "#{FP}:50")
+    rig.audit.on_newest = -> { rig.redis.set(LEASE, "someone-else"); nil }
+    rig.streamer.pass.should_not eq(:primed)
+    rig.redis.get(CURSOR).should eq("#{FP}:50")
+  end
+
+  it "does not count the same dropped rows twice when the pass fails after the drop and is retried" do
+    rig = Rig.new.hold
+    rig.max = 3
+    rig.rows(5)
+    rig.streamer.pass.should eq(:primed)
+    rig.rows(10)
+    rig.egress.failure = Api::Notifications::DeliveryFailed.new("x", retry: true, http_status: 503)
+    rig.streamer.pass.should eq(:failed)
+    {rig.redis.get(DROPPED), rig.redis.hget(STATS, "last_error_at")}.should eq({"7", NOW.to_rfc3339})
+    rig.egress.failure = nil
+    rig.streamer.pass.should eq(:sent)
+    {rig.redis.get(DROPPED), rig.redis.get(CURSOR)}.should eq({"7", "#{FP}:15"})
   end
 end

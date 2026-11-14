@@ -12,9 +12,11 @@ module JoobQUI::Api::Siem
     BATCH      =       500
     MAX_BYTES  = 1_048_576
 
-    # KEYS: cursor, lease, dropped. ARGV: owner, fingerprint, id, mode, dropped count. Moves only while the lease holds
-    # the owner: `move` forward under the same fingerprint, `prime` when the cursor is absent or names another
-    # destination, `force` always (a cursor that is ahead of the log or unreadable). A move adds the count to `dropped`.
+    # KEYS: cursor, lease, dropped. ARGV: owner, fingerprint, id, mode, oldest kept id (0: nothing dropped). Moves only
+    # while the lease holds the owner: `move` forward under the same fingerprint, `prime` when the cursor is absent or
+    # names another destination, `force` always (a cursor that is ahead of the log or unreadable). A move with an oldest
+    # id adds the rows it skips that still exist, `id - max(cursor, oldest - 1)`, to `dropped`. Returns 0 when it did
+    # not move, else 1 + the count added.
     ADVANCE = <<-LUA
       if redis.call('GET', KEYS[2]) ~= ARGV[1] then return 0 end
       local current = redis.call('GET', KEYS[1])
@@ -26,8 +28,12 @@ module JoobQUI::Api::Siem
         if fp ~= ARGV[2] or tonumber(ARGV[3]) <= tonumber(id) then return 0 end
       end
       redis.call('SET', KEYS[1], ARGV[2] .. ':' .. ARGV[3])
-      if tonumber(ARGV[5]) > 0 then redis.call('INCRBY', KEYS[3], ARGV[5]) end
-      return 1
+      local dropped = 0
+      if tonumber(ARGV[5]) > 0 then
+        dropped = tonumber(ARGV[3]) - math.max(tonumber(id), tonumber(ARGV[5]) - 1)
+        if dropped > 0 then redis.call('INCRBY', KEYS[3], dropped) else dropped = 0 end
+      end
+      return 1 + dropped
       LUA
 
     alias Config = -> NamedTuple(url: String?, token: String?)
@@ -82,12 +88,13 @@ module JoobQUI::Api::Siem
       move(fp, newest, mode) ? :primed : :nothing
     end
 
-    # Drops the oldest unsent rows above the limit (counted in `dropped`); nil when the lease moved.
+    # Drops the oldest unsent rows above the limit (the kept ones counted in `dropped`); nil when the lease moved.
     private def bound(fp : String, cursor : Int64, newest : Int64) : Int64?
       floor = newest - @max_backlog.call
       return cursor if floor <= cursor
-      return unless move(fp, floor, "move", floor - cursor)
-      LOG.warn { "SIEM backlog over the limit: dropped #{floor - cursor} events" }
+      oldest = @audit.after(cursor, 1).first?.try(&.id) || floor + 1
+      return unless (moved = step(fp, floor, "move", oldest)) > 0
+      LOG.warn { "SIEM backlog over the limit: dropped #{moved - 1} events" } if moved > 1
       floor
     end
 
@@ -114,12 +121,19 @@ module JoobQUI::Api::Siem
         @last_failure = :retryable
         return :failed
       end
-      @redis.hset(STATS, "last_success_at", @clock.call.to_rfc3339)
+      begin
+        @redis.hset(STATS, "last_success_at", @clock.call.to_rfc3339)
+      rescue # the batch is delivered and the cursor moved: a stats write must not fail the pass
+      end
       :sent
     end
 
-    private def move(fp : String, id : Int64, mode : String, dropped : Int64 = 0_i64) : Bool
-      @redis.eval(ADVANCE, [CURSOR_KEY, LEASE_KEY, DROPPED], [@owner, fp, id.to_s, mode, dropped.to_s]) == 1
+    private def move(fp : String, id : Int64, mode : String) : Bool
+      step(fp, id, mode, 0_i64) > 0
+    end
+
+    private def step(fp : String, id : Int64, mode : String, oldest : Int64) : Int64
+      @redis.eval(ADVANCE, [CURSOR_KEY, LEASE_KEY, DROPPED], [@owner, fp, id.to_s, mode, oldest.to_s]).as(Int64)
     end
 
     # One line, the exception class and an HTTP status only: messages from the egress can name the host.
@@ -127,7 +141,8 @@ module JoobQUI::Api::Siem
       @last_failure = retryable?(ex) ? :retryable : :permanent
       status = ex.as?(Notifications::DeliveryFailed).try(&.http_status)
       begin
-        @redis.hset(STATS, "last_error", Api.clean("#{ex.class}#{status.try { |s| " #{s}" }}", 200))
+        @redis.hset(STATS, {"last_error"    => Api.clean("#{ex.class}#{status.try { |s| " #{s}" }}", 200),
+                            "last_error_at" => @clock.call.to_rfc3339})
       rescue
       end
       case ex

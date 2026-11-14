@@ -732,7 +732,7 @@
       "default": "100000",
       "min": 1000,
       "max": 10000000,
-      "help": "The most unsent events kept for the SIEM; above it the oldest unsent events are dropped and counted."
+      "help": "The most unsent events kept for the SIEM; above it the oldest unsent events are dropped (lowering it drops the excess at the next start), counted in Redis under joobqui:siem:dropped."
     },
     {
       "name": "JOOBQUI_STREAM_PING_SECONDS",
