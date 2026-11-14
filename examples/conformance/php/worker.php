@@ -17,6 +17,7 @@ define('LANG', getenv('CONF_LANG'));
 define('QUEUE', getenv('CONF_QUEUE'));
 define('WF_QUEUE', getenv('CONF_WF_QUEUE'));
 define('RESULTS', getenv('CONF_RESULTS_QUEUE'));
+define('WORKER_ID', (string)getenv('CONF_WORKER_ID'));
 
 /** worker_middleware: task id -> what ran, in order. Static state, as an application keeps its own. */
 final class Traces
@@ -606,17 +607,37 @@ $workflows = [
     // #endregion wf-change-gate
 ];
 
+// What the test suite sets on its worker; the harness chooses the lease TTL (CONF_LEASE_TTL_MS).
+$workerOptions = [
+    'leaseTtlMs' => (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000),
+    'serviceName' => 'conformance-' . LANG,
+    'concurrency' => 4,
+    'onProcessStart' => fn () => Traces::started(),
+];
+
+const JOBS = [
+    ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class,
+    ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class,
+    SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class,
+    ReenqueueUniqueJob::class, BatchMemberJob::class, ProduceBatchJob::class, BatchDoneJob::class, SlowJob::class,
+    WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class,
+];
+
+/** What only the test suite needs on its worker: the two middlewares of the worker_middleware scenario. */
+function suite_settings(JoobQWorker $worker): void
+{
+    $worker->use('m1')->use('m2'); // first registered = outermost
+}
+
 // #region worker
 $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));
-$worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE],
-    leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
-    onProcessStart: fn () => Traces::started());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, BatchMemberJob::class, ProduceBatchJob::class, BatchDoneJob::class, SlowJob::class, WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class] as $job) {
+$worker = new JoobQWorker($client, WORKER_ID, [QUEUE, WF_QUEUE], ...$workerOptions);
+foreach (JOBS as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {
     $worker->registerWorkflow($w);
 }
-$worker->use('m1')->use('m2'); // first registered = outermost
+suite_settings($worker); // test suite only: its middleware
 $worker->run();
 // #endregion worker

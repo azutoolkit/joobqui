@@ -46,6 +46,7 @@ namespace Conformance
         static readonly string Queue = Env("CONF_QUEUE");
         static readonly string WfQueue = Env("CONF_WF_QUEUE");
         static readonly string Results = Env("CONF_RESULTS_QUEUE");
+        static readonly string WorkerId = Env("CONF_WORKER_ID");
 
         static string Env(string k) => Environment.GetEnvironmentVariable(k) ?? "";
         static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -83,6 +84,18 @@ namespace Conformance
         // #endregion middleware
 
         static WorkflowBlueprint Wf(string kind) => Dsl.Workflow($"conf-{kind}-{Lang}", taskQueue: WfQueue);
+
+        /// <summary>
+        /// What only the test suite needs on its worker: the service name the harness looks for, the lease TTL it
+        /// chooses (CONF_LEASE_TTL_MS) and the two middlewares of the worker_middleware scenario. The worker reads all
+        /// of them when it runs.
+        /// </summary>
+        static void SuiteSettings(JoobQClient client, JoobQWorker worker)
+        {
+            client.ServiceName = $"conformance-{Lang}";
+            worker.LeaseTtlMs = long.TryParse(Env("CONF_LEASE_TTL_MS"), out var ttl) ? ttl : 30000;
+            worker.Use(M1).Use(M2); // first added = outermost
+        }
 
         public static async Task Main()
         {
@@ -429,15 +442,11 @@ namespace Conformance
             };
 
             // #region worker
-            var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN")) { ServiceName = $"conformance-{Lang}" };
-            var worker = new JoobQWorker(client, Env("CONF_WORKER_ID"), new[] { Queue, WfQueue })
-            {
-                Concurrency = 8,
-                LeaseTtlMs = long.TryParse(Env("CONF_LEASE_TTL_MS"), out var ttl) ? ttl : 30000,
-            };
+            var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN"));
+            var worker = new JoobQWorker(client, WorkerId, new[] { Queue, WfQueue }) { Concurrency = 8 };
             foreach (var j in jobs) worker.Register(j);
             foreach (var w in workflows) worker.Register(w);
-            worker.Use(M1).Use(M2); // first added = outermost
+            SuiteSettings(client, worker); // test suite only: lease TTL, service name, middleware
             await worker.RunAsync();
             // #endregion worker
         }

@@ -98,7 +98,7 @@ module JoobQUI::Licensing
     end
 
     def update(evidence : Subscription, sql : DB::Connection) : Nil
-      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool}) || return
+      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override,extra_deployments FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool, Int32}) || return
       # Manual override protection: do not let Stripe overwrite manual grant
       return if row[4]
 
@@ -129,9 +129,11 @@ module JoobQUI::Licensing
       in_arrears = state == "active" && !evidence.eligible && !evidence.arrears_since.nil?
       tier = evidence.tier
       tier_limits = Tier.limits_for(tier)
+      # Extras ride only on a tier that sells them (Pro): a move to one that sells none clears them.
+      extras = Tier.parse(tier).max_extra_deployments > 0 ? row[5] : 0
 
       sql.exec(
-        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7 + extra_deployments,sso_allowed=$8,in_arrears=$9,verified_at=now() WHERE customer_id=$1",
+        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7::int + $10::int,sso_allowed=$8,in_arrears=$9,verified_at=now(),extra_deployments=$10 WHERE customer_id=$1",
         evidence.customer_id,
         evidence.subscription_id,
         state,
@@ -140,8 +142,10 @@ module JoobQUI::Licensing
         tier_limits[:max_users],
         tier_limits[:max_deployments],
         tier_limits[:sso_allowed],
-        in_arrears
+        in_arrears,
+        extras
       )
+      audit_extras(sql, row[0], "stripe", row[5], extras) if extras != row[5]
       if row[1] != evidence.subscription_id || row[2] != state || row[3] != paid_until
         outcome = state == "active" && !evidence.eligible ? (evidence.arrears_since ? "grace" : "renewing") : state
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
@@ -870,7 +874,7 @@ module JoobQUI::Licensing
     # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras, at most
     # `Tier#max_extra_deployments` of them (more is Enterprise: 409 `extra_deployments_enterprise_only`; a row already above the
     # cap may keep or lower its extras, never raise them). Enterprise beyond its ten is a custom quote, set with the platform override. The grant outlives a cancelled subscription: set
-    # 0 to remove it. Audited as `old->new`.
+    # 0 to remove it; `update` clears it when the tier becomes Enterprise. Audited as `old->new`.
     def platform_set_extra_deployments(org_id : UUID, extra : Int32, actor : String = "platform-admin") : NamedTuple(extra_deployments: Int32, max_deployments: Int32)
       raise Failure.new(422, "invalid_extra_deployments") unless (0..100).includes?(extra)
       limit = 0
@@ -887,7 +891,7 @@ module JoobQUI::Licensing
         raise Failure.new(409, "extra_deployments_enterprise_only") if extra > tier.max_extra_deployments && extra > row[1]
         limit = Tier.limits_for(row[0])[:max_deployments] + extra
         c.exec("UPDATE billing_accounts SET extra_deployments=$2, max_deployments=$3 WHERE organization_id=$1", org_id, extra, limit)
-        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.extra_deployments', $3)", org_id, actor, "#{row[1]}->#{extra}")
+        audit_extras(c, org_id, actor, row[1], extra)
       end
       {extra_deployments: extra, max_deployments: limit}
     end
@@ -1015,6 +1019,10 @@ module JoobQUI::Licensing
 
     private def audit(c, actor, action, resource)
       Records::ControlAudit.insert(c).values(organization_id: actor.organization_id.to_s, actor: "account:#{actor.account_id}", action: "#{action}:#{resource}", outcome: "success").commit
+    end
+
+    private def audit_extras(c, org_id : UUID, actor : String, from : Int32, to : Int32) : Nil
+      c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.extra_deployments', $3)", org_id, actor, "#{from}->#{to}")
     end
 
     private def sha(value)

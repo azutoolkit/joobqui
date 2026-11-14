@@ -85,7 +85,8 @@ quantity or move the customer to Enterprise (section 3).
 **Change or remove.** Rerun the command with the new total and change the Stripe quantity to match. To remove all:
 `platform:extra-deployments ORG 0`, then remove the item in Stripe. Tell the customer first: servers beyond the new
 limit stop renewing, newest first, and their consoles answer `402`. The grant survives renewals, plan switches within
-Pro and a cancelled subscription, so on a cancellation run `... ORG 0` too.
+Pro and a cancelled subscription, so on a cancellation run `... ORG 0` too. A move to Enterprise clears them by itself
+(`max_deployments` becomes 10, audit `platform.extra_deployments` by `stripe`, outcome `n->0`); remove the Stripe item.
 
 ## 3. Enterprise
 

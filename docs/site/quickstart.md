@@ -306,8 +306,9 @@ export JOOBQ_SDK_TOKEN=<the SDK gateway token>
 <!--@include: ./snippets/worker.md-->
 
 These samples are taken from the workers that are run against a real server in all nine languages, so they carry the
-names of that test suite. Give yours a job type, a queue and a worker id of your own: this guide uses the job type
-`welcome.email` on the queue `default`.
+names of that test suite. Give yours a job type, a queue and a worker id of your own, and leave out the line marked
+`test suite only`: this guide uses the job type `welcome.email` on the queue `default`. The Crystal tab takes neither
+variable: a Crystal application uses the JoobQ shards directly, not the SDK gateway.
 
 **You should see:** your worker on the console's **Workers** page within a few seconds, with its queues.
 

@@ -85,7 +85,7 @@ Sessions themselves are not stored on the server: they are encrypted, signed coo
     pg_dump --format=custom --file=joobqui-$(date +%F).dump "$DATABASE_URL"
     pg_restore --clean --if-exists --dbname="$DATABASE_URL" joobqui-2026-10-23.dump
 
-Take the dump with the application running; nothing needs to stop. After a restore, start the application: it creates missing tables and runs pending migrations at startup (`JoobQUI.migrate!`; see "Migrations"). Restoring an old dump brings back accounts, roles and tokens as they were then: re-check who is an admin, and revoke tokens that were revoked after the dump was taken.
+Take the dump with the application running; nothing needs to stop. After a restore, start the application: it creates missing tables and runs pending migrations at startup (`JoobQUI.migrate!`; see "Migrations"). Restoring an old dump brings back accounts, roles and tokens as they were then: re-check who is an admin, revoke tokens that were revoked after the dump was taken, and erase again (`accounts:erase`) the accounts erased after it.
 
 **Redis.** The application does not configure persistence; that is the Redis server's setting. For anything you do not want to lose, enable AOF (`appendonly yes`) or RDB snapshots, or use a managed Redis with persistence, and copy the `dump.rdb` / AOF files for backup. Restore by stopping Redis, putting the files back and starting it. Whether your Redis persists is something to check on your deployment; this repository does not show it.
 
@@ -190,6 +190,31 @@ The workflow pass uses the same task, interval, batch size and lease as the dead
 The dead-letter task runs in every instance, every interval; each pass takes a lease in Redis (`joobqui:retention:lease`, 5 minutes at most, given back when the pass ends), so two passes never overlap, and a pass that follows another finds nothing left to remove (it is idempotent). Every instance therefore does a pass per interval, not one instance in all. Each pass removes at most 20 batches (10,000 entries at the default size), oldest first, and records one `dlq.retention` audit event with the count when it removed anything. Entries are measured by the time they were dead-lettered.
 
 Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/erase` (admin) deactivates the account, ends its sessions, revokes the tokens it made and replaces its email and username with `erased-<id>@invalid`. The row and the audit trail stay; audit actor and target text equal to the old email or username is rewritten in the same transaction (the username only where the row is about an account or a sign-in; an address inside a row's free-text detail is not found). It cannot be undone, and it refuses the last active admin (and, over the API, your own account). `GET /api/v1/users/:id/export` (admin) returns the account row without the password hash and up to 5000 of the audit events that name it as JSON; reading it is audited as `user.export`. Neither covers copies in backups: restoring an old dump brings the person back, so erase again after a restore if the erasure matters.
+
+## Audit streaming to a SIEM (Enterprise)
+
+Set `JOOBQUI_SIEM_URL` (https, no query string or fragment) and `JOOBQUI_SIEM_TOKEN` (sent as `Authorization: Bearer`) under Settings → Audit streaming; both apply within seconds, and saving them needs an Enterprise licence (`403 enterprise_required`). Streaming stops by itself when the licence is no longer Enterprise.
+
+| Part | Behaviour |
+|---|---|
+| Who sends | One instance: the holder of `joobqui:lease:siem`. The others do nothing until it goes. |
+| Format | `POST` of NDJSON (`application/x-ndjson`), at most 500 lines and 1 MiB per request. A line is the audit event (`id`, `at`, `actor`, `role`, `client`, `action`, `target`, `detail`, `outcome`, `request_id`) plus `time` (RFC 3339) and `source: "joobqui"`. Only a 2xx moves the cursor. |
+| Cursor | `joobqui:siem:cursor` in Redis, `<destination fingerprint>:<event id>`. A first start, or a changed URL, begins at the newest event: history is not replayed. |
+| Delivery | At least once. A crash or a lease change after the destination accepted a batch resends it: dedupe by `id`. |
+| Settling | A row after an id gap is sent only once it is 10 s old (a lower id may still commit). Clock skew between instances can delay a row, not lose it. |
+| Failures | Waits 1 s, doubling to 300 s, +-10 %. A refused URL, an untrusted certificate or a 4xx other than 408 and 429 waits 300 s. A success resets it. 5xx, 408, 429 and network errors are retried. |
+| What is kept | `HGETALL joobqui:siem:stats`: `last_success_at`, `last_error` (exception class and HTTP status only), `last_error_at`. The log carries the same, never the URL, token or body. |
+| Egress | The same egress rules as webhooks: https only, the host is resolved first and private, loopback and link-local addresses are refused, no redirects, 15 s per call. `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true` (development) allows http and internal hosts. |
+
+**Backlog.** `JOOBQUI_SIEM_MAX_BACKLOG` (default 100000, 1000 to 10 million, applied at restart) caps the unsent events. Above it the oldest unsent events are skipped, counted in `joobqui:siem:dropped` and logged as `SIEM backlog over the limit`. Only rows still in the audit log are counted: events already purged by retention, or trimmed from the Redis-only audit store (10 000 rows), were never sent and are not counted.
+
+**Retention and erasure.** Retention wins: a row purged before it was sent is never sent. Erasing an account rewrites its rows in PostgreSQL only; events already sent are not recalled from the SIEM.
+
+| You see | Check |
+|---|---|
+| Nothing arrives | Licence is Enterprise; URL and token are both set; `GET /api/v1/capabilities` shows `siem_streaming`; `GET joobqui:lease:siem` has a holder; `joobqui:siem:stats` `last_error`. The first start sends only new events. |
+| Events arrive twice | Expected after a crash or a lease change. Dedupe by `id`. |
+| It stopped | `last_error` and `last_error_at`: `Refused` is a URL the server will not call (http, internal address), a 4xx is the destination's token or path; fix it, the next try is within 5 minutes. Check `joobqui:siem:dropped` for a backlog that overflowed. |
 
 ## Incident checklist: a suspected API token leak
 
@@ -311,6 +336,7 @@ Instances of the web process share what matters through PostgreSQL and Redis (th
 |---|---|
 | `joobqui:lease:alerts` | sends alert notifications (every instance evaluates the rules and raises its own alerts, but only the holder sends) |
 | `joobqui:lease:retention` | purges the audit log (once a day) |
+| `joobqui:lease:siem` | streams the audit log to the SIEM (Enterprise; see "Audit streaming to a SIEM") |
 | `joobqui:retention:lease` | purges dead letters and prunes finished workflows (taken for each pass, at most 5 minutes, released when the pass ends; every instance tries it each interval) |
 | `joobq_pro:wf:sched:leader` | fires workflow schedules (10 seconds, renewed by the scheduler every second; held by whichever process runs the engine's scheduler: a workflow `Worker`, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) |
 
@@ -463,10 +489,42 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
   grandfathering (two extras, below the Pro cap of 3). End it with `platform:extra-deployments ORG 0` once the customer
   has an add-on subscription item or has moved on.
 - Stop every old instance before the migration runs. Old code writes `tier='team'` or `'starter'` back on any Stripe
-  event; if that happened, run the migration's statements again after the deploy completes. They are NOT safe to repeat blindly: the
-  Team statement adds 2 to `extra_deployments` on every row whose tier is `team`, so a Team organization that old code rewrote
-  back to `team` gets the 2 again. Record each Team organization's `extra_deployments` first and correct it afterwards with
-  `platform:extra-deployments ORG N`.
+  event. `migrate` applies pending versions only and never re-runs this applied one, so after old code wrote tiers back
+  you fix the rows in `psql`. **First find out which body ran here:**
+  `SELECT count(*) FROM control_audit WHERE action='migration.retire_team'`.
+  - **Markers exist** (the migration ran with the current body): the Team grant is made once per organization, marked by
+    an audit row (actor `migration`; list them with `SELECT organization_id, created_at FROM control_audit WHERE
+    action='migration.retire_team'`), and a Team row that already has one only becomes Pro again without new extras. The
+    statements below are then safe to run again (a manual Team row was only renamed).
+  - **No markers although the migration is recorded as applied** (`SELECT version FROM cql_schema_migrations WHERE
+    version=20261112000002`): it ran with the earlier body, which wrote no markers. Do NOT run the statements below: a
+    Team organization that old code wrote back would get its two extras a second time. Run only this tier correction,
+    which grants nothing, and look at each organization's extras by hand (`platform:extra-deployments ORG N`):
+    ```sql
+    BEGIN;
+    UPDATE billing_accounts SET tier='pro', max_users=0, sso_allowed=false, max_deployments=1 + extra_deployments
+      WHERE lower(btrim(tier)) IN ('team','starter');
+    COMMIT;
+    ```
+    (Which organizations were Team can no longer be read once they are Pro. If you want the markers for them, insert one
+    row per organization you know was migrated, with the same action and actor as above, and then the statements below
+    become safe.)
+  - The statements, for a database with markers or one that has not run the migration yet:
+  ```sql
+  BEGIN;
+  UPDATE billing_accounts SET max_instances=COALESCE(max_instances, 5) WHERE lower(btrim(tier))='team';
+  UPDATE billing_accounts SET tier='pro' WHERE lower(btrim(tier)) IN ('starter','team') AND manual_override;
+  WITH granted AS (INSERT INTO control_audit(organization_id, actor, action, outcome)
+      SELECT b.organization_id, 'migration', 'migration.retire_team', 'success' FROM billing_accounts b
+      WHERE lower(btrim(b.tier))='team' AND NOT EXISTS (SELECT 1 FROM control_audit a
+        WHERE a.organization_id=b.organization_id AND a.action='migration.retire_team') RETURNING organization_id)
+  UPDATE billing_accounts SET tier='pro', max_users=0, sso_allowed=false,
+    extra_deployments=CASE WHEN organization_id IN (SELECT organization_id FROM granted) THEN LEAST(extra_deployments + 2, 100) ELSE extra_deployments END,
+    max_deployments=1 + CASE WHEN organization_id IN (SELECT organization_id FROM granted) THEN LEAST(extra_deployments + 2, 100) ELSE extra_deployments END
+    WHERE lower(btrim(tier))='team';
+  UPDATE billing_accounts SET tier='pro', max_users=0, max_deployments=1 + extra_deployments, sso_allowed=false WHERE lower(btrim(tier))='starter';
+  COMMIT;
+  ```
 - The migration cannot be undone by `down`: the rows stay Pro.
 
 **Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:
@@ -485,7 +543,11 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
    above 3 in Stripe stays licensed but leaves one `billing.extra_deployments_over_cap` audit row a day (outcome `quantity N
    > cap 3`): query `control_audit` for it, then fix the Stripe quantity or move the customer to Enterprise.
 3. The grant survives renewals, plan switches within Pro and a cancelled subscription; run the command with `0` to
-   remove it when the add-on ends.
+   remove it when the add-on ends. For a tier other than Pro the command accepts only `0`.
+4. Extras ride only on Pro. When a subscription moves to Enterprise, the next Stripe event or re-read clears them:
+   `extra_deployments` becomes 0, `max_deployments` exactly Enterprise's 10, and one `platform.extra_deployments` audit
+   row (actor `stripe`, outcome `n->0`) is written; nothing is written when there were none. An Enterprise customer
+   who needs more than 10 gets a custom quote, a deliberate separate arrangement (the platform override), not an extras grant.
 
 The failed-payment grace (`JOOBQUI_BILLING_GRACE_DAYS`, counted from the start of the unpaid period), refunds and
 disputes work the same for a yearly subscription and for one with an add-on item.
@@ -571,6 +633,213 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   a server of an older version that is not connected yet must be upgraded before it can connect. The table
   `licensed_enrollment_codes` is kept, unused, so replicas of the previous release keep working during a rolling deploy;
   a later migration drops it.
+
+## Monitoring and alerting for the portal
+
+This is the hosted portal on Render (`joobqui-control-plane`, its database `joobqui-control-db`, the website
+`joobq-website`; `render.yaml`). A customer's own server is watched with "Metrics and what to watch". Every licensed
+server checks in every 15 minutes (`DeploymentVerifier#start_background_heartbeat!`), so a portal outage nobody notices
+becomes a customer outage (below). `[OWNER: ...]` marks what only the owner can decide or measure; nothing in this
+section is a measured number.
+
+**What the portal exposes today** (read from the code, not from a running portal):
+- `GET /health/live`: `200 {"status":"alive"}` while the process answers (the image's `HEALTHCHECK` runs
+  `joobqui-control-plane healthcheck`, which calls it).
+- `GET /health/ready`: `200 {"status":"ready"}`, or `503 {"status":"unavailable"}` when PostgreSQL does not answer or the
+  schema is not current (`PostgresReadiness`: `Migrations.ready?`, any error counts as not ready). It is Render's health
+  check (`healthCheckPath`). The portal uses no Redis, so readiness has nothing else to check.
+- `GET /metrics` (`Authorization: Bearer <JOOBQUI_METRICS_TOKEN>`, or an Authly machine client with `metrics:read`): one
+  gauge, `joobqui_control_ready` (1 or 0, the same test as readiness). There are no request, check-in or webhook counters.
+- Logs, one JSON object per line. `serve` logs at `LOG_LEVEL` (default `warn`) as `{"time","level","event"}`; the request
+  log (`JOOBQUI_REQUEST_LOG`, default `warn`) writes `{"time","level","event":"http_request","request_id","status","duration_ms"}`
+  at `error` for every 5xx and at `warn` for 4xx other than 404 and for requests slower than `JOOBQUI_SLOW_REQUEST_MS`
+  (2000). It carries **no path** on purpose; Render's own HTTP request log has the path and the status.
+- `joobqui-control-plane doctor` (Render Shell): one JSON line `{"configuration":"valid","postgres":"reachable","schema":
+  "current"|"migration_required","identity":…,"issuer":…,"billing":"live"|"test"|"disabled","tiers":…,"signup":…}`, exit 0
+  only with a current schema. A missing or unreadable secret is one line on stderr, `{"event":"configuration_error",
+  "message":"Missing JOOBQUI_AUTH_SIGNING_KEY"}` (or `Cannot read JOOBQUI_AUTH_SIGNING_KEY_FILE`, `Missing
+  JOOBQUI_ENCRYPTION_KEYS or JOOBQUI_ENCRYPTION_KEYS_FILE`, `Active signing key is not in verification key ring`), exit 1;
+  a database it cannot reach is `{"event":"operation_failed",…}`, exit 1. It reads the identity key files, the encryption
+  key ring, the metrics token and the Stripe configuration. It does **not** read `JOOBQUI_SECRETS_KEY` or the Pro signing
+  key.
+
+**The alerts.** Each is tied to the signal that exists; a threshold is the owner's to set once a baseline has been seen.
+
+| Alert | Signal today | Fires when |
+|---|---|---|
+| Portal down | External uptime check on `https://app.joobq.io/health/ready` (expect `200` and `"ready"`) | `[OWNER: N failed checks in a row, every M minutes, from at least two regions]` |
+| Website down | External uptime check on `https://joobq.io` (follow the redirect to `https://www.joobq.io`) | `[OWNER: same rule or looser]` |
+| Readiness failing / database unreachable | `/health/ready` answers `503` while `/health/live` answers `200`; `joobqui_control_ready` is `0`; Render marks the health check failed | `[OWNER: duration]`. Redis: not applicable, the portal has none |
+| 5xx rate | Log lines `"event":"http_request"` with `"level":"error"` (status 500 to 599) in the portal's stdout; Render's HTTP request log and metrics by status | `[OWNER: rate or count per window]`, computed in the log store (no counter exists) |
+| Stripe webhook deliveries failing | Stripe dashboard, the webhook endpoint `https://app.joobq.io/billing/stripe/webhook`: failed deliveries. Portal side: Render's request log for `POST /billing/stripe/webhook` with a status other than 2xx (`503` when Stripe is not configured or did not answer; Stripe then sends the event again), and `control_audit` rows `action = 'billing.verification'`, `outcome = 'unavailable'` | Any failed delivery `[OWNER: or N in a window]`. `[OWNER: confirm the Stripe account notifies the on-call address about a failing endpoint]` |
+| Maintenance re-read not running | No log line on success (`Billing#reconcile_stale` returns a count nobody logs). Failures: `{"level":"warn","event":"billing_reconcile_unavailable"}` (for one subscription, Stripe did not answer, or its evidence named another customer) and, on stderr, `{"event":"maintenance_failed","error_type":…}`. The one positive check is a query (below) | The staleness query returns more than 0 for `[OWNER: duration]`, or `maintenance_failed` appears |
+| Check-in error rate | No counter or per-code log. Render's request log for `POST /v1/licensing/heartbeat` by status (`401 signature_*`, `402`, `429`, `5xx`); and the query on `licensed_deployments.last_heartbeat_at` (below) | `[OWNER: share of non-2xx check-ins]`, or the count of silent deployments jumps for many organizations at once (one silent server is a customer's own outage) |
+| Certificate expiry | Nothing in this repository (Render issues and renews the certificates) | The external check sees fewer than `[OWNER: days]` left on `app.joobq.io`, `joobq.io`, `www.joobq.io` |
+| Signing key or secret file missing at start | `serve` stops with the `configuration_error` line above (also `Missing JOOBQUI_SECRETS_KEY`), or with `{"event":"licensing_configuration_error","code":…}` on stderr (a licensing or billing setting it refuses); Render keeps the previous version and marks the deploy failed. The Pro key does not stop the start: `{"level":"error","event":"Pro signing key unusable (unreadable_pro_signing_key); Pro tokens will not be issued"}` (`pro_signing_key_required` when the variable is unset, `invalid_pro_signing_key` for a bad PEM) | Any deploy failure (`[OWNER: confirm Render's deploy-failure notification goes to the on-call address]`); any line containing `Pro tokens will not be issued` |
+| Backup failed or too old | Nothing in this repository (see "Backups and recovery for the portal") | `[OWNER: no successful backup for longer than the schedule plus margin]` |
+
+The two queries (run read-only against the portal database, on a schedule `[OWNER: where they run]`):
+
+```sql
+-- Subscriptions the maintenance pass should have re-read (it reads up to 20 a minute older than 6 hours): normally 0.
+SELECT count(*) FROM billing_accounts
+ WHERE subscription_id IS NOT NULL AND NOT manual_override
+   AND (verified_at IS NULL OR verified_at < now() - interval '7 hours');
+-- Enabled deployments that missed about three check-ins (15 minutes each), against all enabled ones.
+SELECT count(*) FILTER (WHERE last_heartbeat_at < now() - interval '45 minutes') AS silent, count(*) AS enabled
+  FROM licensed_deployments WHERE disabled_at IS NULL AND last_heartbeat_at IS NOT NULL;
+```
+
+**Logs that outlive a restart.** Render keeps the service's logs for `[OWNER: retention on the current plan]`. Stream them
+to `[OWNER: log provider]` (Render's log streams) and keep them `[OWNER: days]`; the alerts on log lines above run there.
+Scrape `/metrics` from `[OWNER: metrics provider]` with the token Render generated.
+
+**Who answers.** Paged: `[OWNER: primary, secondary]`, by `[OWNER: email and phone, through which tool]`. Response target:
+`[OWNER: time to acknowledge]` and `[OWNER: time to first status page post]`, around the clock or `[OWNER: hours]`. Set the
+targets from what the customer impact allows (below): a portal outage costs customers nothing for hours, so the target
+is about telling them, then restoring before a restarted server or the 7 days bite. Incidents follow
+`docs/runbooks/incident-template.md` (under the git-ignored `docs/`, force-added with `git add -f` like
+`recovery-drill.md` and `stripe-billing-test-mode.md`).
+
+**What a portal outage does to customers** (`src/services/licensing/client.cr`, `src/handlers/licensed_gate.cr`):
+- Workers keep running. The SDK gateway (`/api/v1/sdk/*`) never asks the licence, only `JOOBQUI_SDK_TOKEN`; `--worker`
+  processes do not check in; JoobQ Core needs no key.
+- The console keeps working for up to 7 days (`GRACE_WINDOW`) after the server's last successful check-in, while the
+  paid period lasts; after that console calls and `/metrics` answer `402 paid_license_required` until a check-in succeeds.
+- Pro features (workflows, batches, rate limits) run on the Pro key the server already has, which lasts
+  `JOOBQUI_PRO_KEY_TTL_DAYS` (8 by default) from its last renewal, capped at the paid period plus grace.
+- **A server restarted during the outage has no grace.** The time of the last successful check-in is kept in the
+  process's memory only, so a fresh process whose first check-in fails locks its console at once (its workers still
+  run). Tell customers not to restart their console servers during a portal outage.
+- "Sign in with JoobQ" and connecting a new server need the portal; a local session already signed in keeps working.
+
+### Gaps
+
+No signal exists today for these; each needs code or a scheduled job before its alert can be more than a proxy:
+- **Maintenance re-read:** no line or metric says a pass ran; only the staleness query, which nothing runs on a schedule.
+- **Check-in error rate:** no counter and no log by route or code; only Render's request log and the silent-deployments query.
+- **5xx rate:** no counter on `/metrics` (only `joobqui_control_ready`), and the app's request log has no path.
+- **Stripe webhooks:** nothing in the portal's own log names the webhook route; Stripe's dashboard is the primary signal.
+- **Missing secrets:** `doctor` does not check `JOOBQUI_SECRETS_KEY` or the Pro signing key, and nothing runs `doctor`
+  on a schedule; a failed deploy is visible only through Render.
+- **Certificate expiry** and **backup age**: nothing in this repository; external checks only.
+- **Grace across a restart:** a customer server restarted during an outage has no grace (it is held in memory), which
+  weakens the "7 days" promise.
+- **Status page:** none exists yet, and neither the website footer nor the Terms link to one.
+
+### Status page
+
+A public status page at `[OWNER: address, provider]`, linked from the website footer and the Terms (both a later website
+change), fed by `[OWNER: the uptime checks above, or by hand]`. Components:
+
+| Component | What it means for a customer | Checked by |
+|---|---|---|
+| Portal API | Check-ins, licence renewals, the portal console | `https://app.joobq.io/health/ready` |
+| Sign-in | Signing in to the portal and "Sign in with JoobQ" on customer servers | `https://app.joobq.io/auth/capabilities` answers `200`, or by hand |
+| Licence check-in | Servers renewing their licence and Pro key | The check-in query above, by hand |
+| Stripe webhooks | New purchases, renewals and cancellations reaching licences | The Stripe dashboard, by hand |
+| Website | `www.joobq.io` and the documentation | `https://joobq.io` |
+
+Wording, to adapt per incident:
+- **Investigating:** "The JoobQ portal is not answering for some customers. Your servers and workers keep running: jobs
+  are not affected, and a server that checked in before the outage keeps its console for up to 7 days. Do not restart
+  your console servers until this is resolved. Next update by `[time]`."
+- **Identified / Monitoring:** "We found the cause (`[one line]`) and are restoring the portal. `[What still does not
+  work: sign-in, new purchases, connecting new servers.]` Next update by `[time]`."
+- **Resolved:** "The portal is back since `[time UTC]`. Servers renew at their next check-in (within 15 minutes, or at
+  once with `./joobqui license:refresh`). `[If purchases or renewals were delayed: what happens to them.]`"
+
+## Backups and recovery for the portal
+
+The portal database (`joobqui-control-db`: Render PostgreSQL 17, plan `basic-256mb`, region `oregon`, `ipAllowList: []`
+so nothing outside Render's private network reaches it) holds every organization, member, deployment, licence and
+billing record. Without it no server renews its licence: consoles lock as described above. Self-hosted backups are
+"Backup and restore"; the generic control-plane commands are in `docs/control-plane/control-plane-operations.md`.
+
+**Render's backups.** `[OWNER: confirm on the database's Render page whether plan basic-256mb includes automated backups
+and point-in-time recovery; upgrade the plan if it does not.]` Record what Render states: backup frequency `[OWNER]`,
+point-in-time window `[OWNER]`, retention `[OWNER]`, and the date checked `[OWNER]`. A Render restore makes a new database:
+the service's `DATABASE_URL` must then point at it. It comes from `fromDatabase: joobqui-control-db` in `render.yaml`,
+so a value set by hand in the dashboard is put back at the next Blueprint sync: change the `fromDatabase` name in
+`render.yaml`, or keep the override and pause Blueprint syncs until that change is merged.
+
+**A second copy outside Render**, encrypted, every `[OWNER: schedule]`, kept `[OWNER: retention]` at `[OWNER: storage in a
+different provider and account]`. The database takes no outside connections, so the dump must run inside Render's
+network (`[OWNER: a Render cron job in oregon, or a fixed address added to ipAllowList]`), with a `pg_dump` of major
+version 17 or newer:
+
+```bash
+umask 077
+pg_dump --format=custom --file=portal-$(date -u +%Y%m%dT%H%MZ).dump "$DATABASE_URL"
+# encrypt to a public key so the job holds nothing that decrypts it, then upload and delete the plain file
+```
+
+The job's own exit status and the age of the newest object in storage are the "backup failed or too old" signal
+(nothing else checks them today).
+
+**Keys and secrets the database cannot be read without.** Keep each in two places outside Render and outside the
+repository, `[OWNER: place 1]` and `[OWNER: place 2]`, and note the date each copy was last checked against Render's value
+`[OWNER]`:
+
+| Secret | On Render | Lost means |
+|---|---|---|
+| Identity signing key (`secrets/authly-v2/signing_key.pem`, key id `identity-v2`) | Secret File `authly_signing_key.pem` | Every licence key sold is invalid; sign-ins and servers must start over under a new key. Its public half is compiled into the self-hosted server (`src/services/licensing/trusted_keys.cr`): a new key needs a new self-hosted image, and servers reconnect at their next renewal; tokens already issued verify until they expire |
+| Identity public key ring (`secrets/authly-v2/public_keys.json`) | Secret File `authly_public_keys.json` | Rebuildable from the signing key's public half, but `serve` stops without it |
+| JoobQ Pro signing key (`secrets/pro_signing_key.pem`, kid `joobq-pro-prod-1`) | Secret File `pro_signing_key.pem` | No Pro key can be issued; a new key needs its public half compiled into a new self-hosted image and joobq-pro |
+| `JOOBQUI_SECRETS_KEY` | Environment | Second-factor secrets in the database are unreadable (on the portal it seals only those; channel secrets are self-hosted) |
+| `JOOBQUI_ENCRYPTION_KEYS` (the whole ring, old keys included) | Environment | Sealed values in the database are unreadable |
+
+Render can make again what is not in this table: `JOOBQUI_METRICS_TOKEN` (generated), the SMTP credentials, the Stripe
+keys and webhook secret (from the provider's dashboards) and `GITHUB_TOKEN`.
+
+**Recovery point and recovery time.** Recovery point (data that may be lost): `[OWNER]`. Recovery time (from the decision
+to restore to `/health/ready` answering `200` on the restored database): `[OWNER]`. Neither may be guessed:
+- The recovery point is the gap between restorable points: Render's point-in-time granularity if the plan has it, else
+  Render's backup interval, else the off-Render schedule. Confirm it with a real restore: `script/portal-restore-check`
+  prints the newest `last_heartbeat_at`, `billing_events.created_at` and `control_audit.created_at` in a backup; compare
+  them with the time the backup was taken.
+- The recovery time is the restore (the script prints its seconds; Render's restore time is read from the Render
+  dashboard) plus pointing `DATABASE_URL` at the new database, the deploy, `migrate` and the first `ready`. The control
+  plane row of `docs/runbooks/recovery-drill.md` section 1 (#62) records dump, restore and app-up times on staging; scale
+  them by database size (`SELECT pg_size_pretty(pg_database_size(current_database()))` on both).
+
+**A restore from a real production backup, once and dated.** Make a scratch database (its name containing `scratch` or
+`restore`), on a staging server or locally, never the production one, then:
+
+```bash
+PROD_DATABASE_HOST="<production host>" PROD_DATABASE_NAME="<production database name>" PGPASSWORD=… \
+  script/portal-restore-check portal-<time>.dump "postgres://<user>@<host>/portal_restore_<date>"
+```
+
+The URL carries no password (the script refuses one, so it never shows in `ps`): give it in `PGPASSWORD` or
+`PGPASSFILE`. Never type a production URL or password on that machine. It refuses a database name without `scratch` or
+`restore` (also when `dbname=` or `service=` would override it, and again on `current_database()` once connected), a
+target whose host and database name both equal `PROD_DATABASE_HOST` and `PROD_DATABASE_NAME`, and a database that is
+not empty; it
+restores, runs `doctor` against the copy when `joobqui-control-plane` is on the PATH (with the portal's secrets in the
+environment), and prints the counts of `organizations`, `billing_accounts` and `licensed_deployments`. Then start the
+portal against the copy with Stripe **test** keys only (`doctor` prints `"billing":"test"`), so maintenance cannot touch
+live customers, and check `/health/ready`. The copy holds personal data, password hashes and the production secrets it
+is read with: use a trusted machine, unset `SMTP_*` (the copy's addresses are real), and when done drop the scratch
+database and delete the dump and the secrets, and record that you did. Record it:
+
+| Date | Who | Backup taken at | Restore (s) | App ready (s) | Counts as expected | Copy, dump and secrets deleted |
+|---|---|---|---|---|---|---|
+| `[OWNER]` | | | | | | |
+
+**After a production restore**, the self-hosted list in "Backup and restore" applies (re-check admins; revoke again what
+was revoked after the backup; erase again who was erased), and for the portal also:
+- Stripe is newer than the database: maintenance re-reads up to 20 subscriptions a minute whose evidence is older than
+  6 hours, and webhooks that failed during the outage are sent again by Stripe. Run the staleness query above until it
+  returns 0, then the billing query of `docs/runbooks/stripe-billing-test-mode.md` for a few paying organizations.
+- Servers connected or reconnected after the backup are unknown or hold credentials the backup does not have: their
+  check-ins answer `401`, which ends their licence and Pro key at once. Find them (deployments missing from
+  `licensed_deployments`, customer reports) and ask them to reconnect.
+- Portal sessions, access tokens and machine clients revoked after the backup are valid again. `sessions-revoke-all`
+  ends them all, with the cost listed in `docs/runbooks/recovery-drill.md` section 4 (every machine client must be made
+  again).
+- Platform commands run after the backup (`platform:extra-deployments`, `platform:grant-license`, overrides) are lost with
+  their `control_audit` rows: run them again from your own record of them.
 
 ## Commands
 

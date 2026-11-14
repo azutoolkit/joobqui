@@ -39,7 +39,7 @@ For the data in item 2, we remain the controller for what we do for our own purp
 
 ### 2.3 What is not Customer Personal Data
 
-The following is not Customer Personal Data, and we do not process it on your behalf: your jobs, queues, workflow histories and event logs, job arguments, payloads and results, connection strings, keys and tokens that stay in your infrastructure; the contents of your Redis and PostgreSQL instances; and your own end users' personal data inside them (Section 1.1 of the Privacy Policy). The license and usage metadata of the check-in (Section 1.2(c) of the Privacy Policy) and the payment and billing information held by Stripe (Section 1.2(b)) are also our own controller data, not Customer Personal Data. If you send us personal data of your own end users in support material, it becomes support material under item 1 of Section 2.2. Please remove secrets and personal data before you send such material (Section 3.6 of the Terms).
+The following is not Customer Personal Data, and we do not process it on your behalf: your jobs, queues, workflow histories and event logs, job arguments, payloads and results, connection strings, keys and tokens that stay in your infrastructure; the contents of your Redis and PostgreSQL instances; and your own end users' personal data inside them (Section 1.1 of the Privacy Policy). The license and usage metadata of the check-in (Section 1.2(c) of the Privacy Policy) and the payment and billing information held by Stripe (Section 1.2(b)) are also our own controller data, not Customer Personal Data. Data that your own server sends to destinations you configure, such as audit events streamed to your SIEM if you configure audit streaming under an Enterprise license, once that feature is available [OWNER: the streaming settings and the event format exist in the code on this date, but no part of the server that sends the events was found; confirm the feature ships before this paragraph is published.], or alert notifications to your webhooks and mail server, does not pass through us and is not Customer Personal Data either (Section 1.3 of the Privacy Policy). If you send us personal data of your own end users in support material, it becomes support material under item 1 of Section 2.2. Please remove secrets and personal data before you send such material (Section 3.6 of the Terms).
 
 ### 2.4 California
 
@@ -101,7 +101,7 @@ You give us general authorization to engage the Subprocessors in Section 6.2 to 
 
 ### 6.2 Providers and Subprocessors
 
-This table matches the providers listed in Section 3 of the [Privacy Policy](/privacy). The last column says whether the provider is involved in the Covered Processing of Section 2.2; only a provider marked "Yes" is a Subprocessor.
+This table matches the providers listed in Section 3 of the [Privacy Policy](/privacy) and on our [Subprocessor List](/subprocessors), which also gives each provider's location. The last column says whether the provider is involved in the Covered Processing of Section 2.2; only a provider marked "Yes" is a Subprocessor.
 
 | Provider | What they do | Data involved | In the Covered Processing? |
 |---|---|---|---|

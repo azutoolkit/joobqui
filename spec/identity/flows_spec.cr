@@ -19,7 +19,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "requires MFA, preserves challenge details, consumes recovery codes once and revokes pre-enrollment sessions" do
       DB.open(url) do |db|
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
-        old, _ = login.finish(account, org.id.to_s)
+        old, _ = login.finish(account, org.id.to_s, locked: false)
         secret = JSON.parse(mfa.setup(account))["secret"].as_s
         code = JoobQUI::Api::Mfa::Totp.code(JoobQUI::Api::Mfa::Base32.decode(secret).not_nil!, JoobQUI::Api::Mfa::Totp.step(Time.utc))
         codes = JSON.parse(mfa.enable(account, code))["recovery_codes"].as_a.map(&.as_s)
@@ -30,11 +30,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         failure.code.should eq "mfa_required"
         challenge = failure.details.not_nil!["challenge"].as_s
         expect_raises(CP::ApiFailure) { mfa.complete(challenge, "000000", "test") }
-        mfa.complete(challenge, codes.first, "test").should eq({account, org.id.to_s})
+        mfa.complete(challenge, codes.first, "test").should eq(CP::IdentityMfa::Completed.new(account, org.id.to_s, false))
         expect_raises(CP::ApiFailure) { mfa.complete(challenge, codes[1], "test") }
-        another = mfa.challenge(account, org.id.to_s)
+        another = mfa.challenge(account, org.id.to_s, locked: false)
         expect_raises(CP::ApiFailure) { mfa.complete(another, codes.first, "test") }
-        browser, _ = login.finish(account, org.id.to_s, true)
+        browser, _ = login.finish(account, org.id.to_s, true, locked: false)
         auth.authenticate(browser, org.id.to_s).not_nil!.mfa_verified.should be_true
         machine = CP::Principal.new(org.id, account, Tenancy::Role::Admin, kind: "machine", scopes: %w[console:read console:write])
         expect_raises(CP::ApiFailure) { machine.authorize!("POST", "/v1/console/session") }
@@ -52,7 +52,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         auth = CP::PostgresAuthenticator.new(db, runtime)
 
         # A password sign-in may work in any organization of the account.
-        open_session, _ = login.finish(account, org.id.to_s)
+        open_session, _ = login.finish(account, org.id.to_s, locked: false)
         auth.authenticate(open_session, other.id.to_s).not_nil!.organization_id.should eq(other.id)
 
         # A provider vouches for its own organization only.
@@ -66,7 +66,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "atomically resets the password and revokes both generations and owned clients without disabling MFA" do
       DB.open(url) do |db|
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
-        browser, _ = login.finish(account, org.id.to_s)
+        browser, _ = login.finish(account, org.id.to_s, locked: false)
         client, secret = runtime.clients.create("reset-owner", org.id, account, nil, "console:read")
         access = JSON.parse(IdentitySpec.machine_token(runtime, client.id.to_s, secret, "console:read"))["access_token"].as_s
         row = db.query_one("SELECT email,password_hash FROM accounts WHERE id=$1", account, as: {String, String})
@@ -101,7 +101,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "binds paid Authly codes to the deployment, S256 and browser, and bounds tokens by the paid period" do
       DB.open(url) do |db|
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
-        browser, _ = login.finish(account, org.id.to_s)
+        browser, _ = login.finish(account, org.id.to_s, locked: false)
         db.exec("INSERT INTO billing_accounts(organization_id,customer_id,state,paid_until,verified_at,max_deployments) VALUES($1,$2,'active',now()+interval '10 minutes',now(),2)", org.id, UUID.random.to_s)
         ledger = JoobQUI::Licensing::Ledger.new(db, 2, runtime)
         actor = JoobQUI::Licensing::Actor.new(org.id, account, "admin")

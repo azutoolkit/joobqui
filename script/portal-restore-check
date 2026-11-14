@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Restores a portal (control plane) PostgreSQL dump into a scratch database and checks what came back. It is the
+# measuring tool of OPERATIONS.md, "Backups and recovery for the portal": it prints how long the restore took (the
+# recovery time, minus the deploy) and the newest rows in the dump (the recovery point).
+#
+#   script/portal-restore-check DUMP_FILE SCRATCH_DATABASE_URL
+#
+# DUMP_FILE is a custom-format dump (`pg_dump --format=custom`). SCRATCH_DATABASE_URL names an EMPTY database whose
+# name contains `scratch` or `restore` (create it first, e.g. `CREATE DATABASE portal_restore_2026_11_14`). The URL
+# carries no password: psql and pg_restore get it from PGPASSWORD or PGPASSFILE, so it never shows in `ps` or
+# /proc/*/cmdline.
+#
+# Refuses, before connecting:
+#   - a URL with a password (`user:password@`) or with a `dbname=`, `service=`, `host=`, `hostaddr=` or `password=`
+#     parameter (libpq lets them override the URL's own parts);
+#   - a database name without `scratch` or `restore`;
+#   - a target whose host AND database name both equal PROD_DATABASE_HOST and PROD_DATABASE_NAME (when set), or those
+#     of DATABASE_URL (when set: in a Render Shell that is production);
+#   - a missing dump file.
+# Then, connected but before restoring, refuses a database whose `current_database()` has neither `scratch` nor
+# `restore` in its name, or that already has tables in the public schema.
+#
+# Then: pg_restore (--no-owner --no-privileges --exit-on-error), `joobqui-control-plane doctor` against the scratch
+# database if the binary is on PATH (it needs the portal's other variables, e.g. JOOBQUI_ENCRYPTION_KEYS, in the
+# environment; doctor only reads), and the row counts of organizations, billing_accounts and licensed_deployments.
+# Needs pg_restore and psql. Never run it with a production URL; it does not migrate or start the portal.
+set -euo pipefail
+
+usage() {
+  echo "usage: script/portal-restore-check DUMP_FILE SCRATCH_DATABASE_URL" >&2
+  exit 2
+}
+
+refuse() {
+  echo "refused: $1" >&2
+  exit 1
+}
+
+[ "$#" -eq 2 ] || usage
+dump="$1"
+target="$2"
+# A path starting with `-` would be read as an option.
+case "$dump" in -*) dump="./$dump" ;; esac
+
+scratch_name() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    *scratch* | *restore*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# host_of URL / dbname_of URL: the URL's host (lower case, no user, no port) and its path without the leading slash.
+host_of() {
+  local authority="${1#*://}"
+  authority="${authority%%[/?#]*}"
+  authority="${authority##*@}"
+  case "$authority" in
+    \[*) authority="${authority%%]*}]" ;;
+    *) authority="${authority%%:*}" ;;
+  esac
+  printf '%s' "$authority" | tr '[:upper:]' '[:lower:]'
+}
+dbname_of() {
+  local without_query="${1%%[?#]*}"
+  printf '%s' "${without_query##*/}"
+}
+
+without_query="${target%%[?#]*}"
+case "$without_query" in
+  postgres://*/* | postgresql://*/*) ;;
+  *) refuse "SCRATCH_DATABASE_URL must be a postgres:// or postgresql:// URL with a database name" ;;
+esac
+authority="${without_query#*://}"
+authority="${authority%%/*}"
+case "$authority" in
+  *:*@*) refuse "SCRATCH_DATABASE_URL carries a password: remove it and set PGPASSWORD or PGPASSFILE instead" ;;
+esac
+case "$target" in
+  *\?*)
+    query="${target#*\?}"
+    query="${query%%#*}"
+    case "&$query" in
+      *'&dbname='* | *'&service='* | *'&host='* | *'&hostaddr='* | *'&password='*)
+        refuse "SCRATCH_DATABASE_URL has a dbname, service, host, hostaddr or password parameter" ;;
+    esac
+    ;;
+esac
+dbname="$(dbname_of "$target")"
+[ -n "$dbname" ] || refuse "SCRATCH_DATABASE_URL names no database"
+scratch_name "$dbname" || refuse "database name '$dbname' contains neither 'scratch' nor 'restore'"
+
+host="$(host_of "$target")"
+if [ -n "${PROD_DATABASE_HOST:-}" ] && [ -n "${PROD_DATABASE_NAME:-}" ] &&
+  [ "$host" = "$(printf '%s' "$PROD_DATABASE_HOST" | tr '[:upper:]' '[:lower:]')" ] && [ "$dbname" = "$PROD_DATABASE_NAME" ]; then
+  refuse "the target is PROD_DATABASE_HOST/PROD_DATABASE_NAME"
+fi
+if [ -n "${DATABASE_URL:-}" ] && [ "$host" = "$(host_of "$DATABASE_URL")" ] && [ "$dbname" = "$(dbname_of "$DATABASE_URL")" ]; then
+  refuse "the target is DATABASE_URL (the database this environment runs on)"
+fi
+
+[ -f "$dump" ] || refuse "no such dump file: $dump"
+command -v pg_restore >/dev/null || refuse "pg_restore is not installed"
+command -v psql >/dev/null || refuse "psql is not installed"
+pg_restore --list "$dump" >/dev/null || refuse "$dump is not a custom-format dump pg_restore can read"
+
+current="$(psql "$target" -Atqc 'SELECT current_database()')"
+scratch_name "$current" || refuse "connected to database '$current', whose name contains neither 'scratch' nor 'restore'"
+tables="$(psql "$target" -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
+[ "$tables" = "0" ] || refuse "the target database is not empty ($tables tables in public)"
+echo "target: $current (empty)"
+
+started=$(date +%s)
+pg_restore --no-owner --no-privileges --exit-on-error --dbname="$target" "$dump"
+restored=$(date +%s)
+echo "restore: $((restored - started)) s"
+
+if command -v joobqui-control-plane >/dev/null; then
+  echo "doctor:"
+  # doctor exits 1 when the schema needs a migration; report it and go on to the counts.
+  DATABASE_URL="$target" joobqui-control-plane doctor || echo "doctor exited $? (schema older than this binary, or a missing secret: see its line above)"
+else
+  echo "doctor: skipped (joobqui-control-plane is not on PATH)"
+fi
+
+echo "rows:"
+psql "$target" -Atq -F ' ' -c "
+  SELECT 'organizations', count(*) FROM organizations
+  UNION ALL SELECT 'billing_accounts', count(*) FROM billing_accounts
+  UNION ALL SELECT 'licensed_deployments', count(*) FROM licensed_deployments"
+
+echo "newest rows in the dump (the recovery point is the dump time; these bound it from below):"
+psql "$target" -Atq -F ' ' -c "
+  SELECT 'licensed_deployments.last_heartbeat_at', coalesce(max(last_heartbeat_at)::text, '-') FROM licensed_deployments
+  UNION ALL SELECT 'billing_events.created_at', coalesce(max(created_at)::text, '-') FROM billing_events
+  UNION ALL SELECT 'control_audit.created_at', coalesce(max(created_at)::text, '-') FROM control_audit"

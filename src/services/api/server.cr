@@ -44,6 +44,8 @@ module JoobQUI::Api
     getter config : Azu::Configuration
     getter app : Azu::App
     getter sdk_gateway : Resources::SdkGateway
+    @siem : Siem::Runner?
+    @siem_stop = ::Channel(Nil).new
 
     # The engine conducting workflows in this process (with a Pro licence), started by `start`.
     def conductor : JoobQPro::Workflows::Worker?
@@ -78,8 +80,9 @@ module JoobQUI::Api
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
                    workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil,
                    settings : ::JoobQUI::Settings::Admin? = nil, worker_join : WorkerJoin::Setup? = nil,
-                   enterprise : -> Bool = -> { false })
+                   @enterprise : -> Bool = -> { false }, siem_egress : Notifications::Egress? = nil)
       @store = store
+      @siem_egress = siem_egress || Notifications::Egress.new
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
       connect ||= -> { Server.connect }
@@ -280,7 +283,32 @@ module JoobQUI::Api
       @workflow_scheduler.try(&.start)
       @conductor.try(&.start)
       @sdk_gateway.start
+      @siem ||= start_siem unless @audit.is_a?(NoAuditLog)
       self
+    end
+
+    # Streams the audit log from its own fiber: the request that writes a row never waits on the destination.
+    private def start_siem : Siem::Runner
+      @siem_stop = ::Channel(Nil).new
+      leader = Leaders.start("siem", @store.redis)
+      config = -> { {url: Server.live("JOOBQUI_SIEM_URL"), token: Server.live("JOOBQUI_SIEM_TOKEN")} }
+      backlog = -> { (::JoobQUI::Settings::Live.value("JOOBQUI_SIEM_MAX_BACKLOG").try(&.strip.to_i?) || 100_000).clamp(1000, 10_000_000) }
+      streamer = Siem::Streamer.new(@audit, @store.redis, @siem_egress, config, -> { Time.utc }, leader.owner, backlog)
+      Siem::Runner.new(streamer, Siem::Backoff.new(-> { Random.rand(-1.0..1.0) }), -> { leader.leader? }, @enterprise,
+        -> { !Server.live("JOOBQUI_SIEM_URL").nil? && !Server.live("JOOBQUI_SIEM_TOKEN").nil? }, ->siem_pause(Time::Span), stop_wait: 3.seconds).start
+    end
+
+    # The runner's wait, cut short by `stop`.
+    private def siem_pause(span : Time::Span) : Nil
+      select
+      when @siem_stop.receive?
+      when timeout(span)
+      end
+    end
+
+    # A live setting, nil when blank.
+    def self.live(name : String) : String?
+      ::JoobQUI::Settings::Live.value(name).presence
     end
 
     # Stops the retention fiber, waiting for a pass in progress. (The other fibers run until the process ends.)
@@ -289,6 +317,8 @@ module JoobQUI::Api
       @retention.try(&.stop)
       @workflow_scheduler.try(&.stop)
       @sdk_gateway.stop
+      @siem_stop.close unless @siem_stop.closed?
+      @siem.try(&.stop)
     end
 
     # Registers the search attribute names the deployment declared. Registering needs Redis: a failure is logged, and

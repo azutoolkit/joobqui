@@ -28,10 +28,11 @@ end
 # endregion wf-non-retryable-error
 
 module Conf
-  LANG    = ENV["CONF_LANG"]? || "crystal"
-  QUEUE   = ENV["CONF_QUEUE"]? || "conf-crystal"
-  SEALED  = "#{QUEUE}-sealed"
-  RESULTS = ENV["CONF_RESULTS_QUEUE"]? || "conf-results-crystal"
+  LANG      = ENV["CONF_LANG"]? || "crystal"
+  QUEUE     = ENV["CONF_QUEUE"]? || "conf-crystal"
+  SEALED    = "#{QUEUE}-sealed"
+  RESULTS   = ENV["CONF_RESULTS_QUEUE"]? || "conf-results-crystal"
+  WORKER_ID = ENV["CONF_WORKER_ID"]? || "conf-crystal"
 
   def self.now_ms : Int64
     Time.utc.to_unix_ms
@@ -498,12 +499,12 @@ when "produce"
     raw["card_number"]?.try(&.as_s?) || "", retries)
   JoobQ.add(job)
   puts job.jid
-  # region worker
 else
+  # region worker
   worker = JoobQPro::Workflows::Worker.new(activity_workers: 8)
   Conf.blueprints.each { |bp| worker.register(bp) }
   worker.start
-  registry = JoobQ::WorkerRegistry.new(id: ENV["CONF_WORKER_ID"]? || "conf-crystal")
+  registry = JoobQ::WorkerRegistry.new(id: Conf::WORKER_ID)
   registry.start
   spawn { JoobQ.forge(trap_signals: false) }
   stop = Channel(Nil).new

@@ -1,18 +1,22 @@
 module JoobQUI::ControlPlane
   class IdentityMfa
+    # What a completed challenge hands to `PasswordLogin#finish`: *locked* is the sign-in's own organization lock.
+    record Completed, account : Int64, organization : String?, locked : Bool
+
     def initialize(@db : DB::Database, @limits : RateLimiter, @box : Api::Notifications::SecretBox); end
 
     def self.required?(db : DB::Database, account : Int64) : Bool
       Identity::Runtime.mfa_required?(db, account)
     end
 
-    def challenge(account : Int64, organization : String?) : String
+    # *locked*: an SSO sign-in is locked to the organization whose provider vouched for it, a password one is not.
+    def challenge(account : Int64, organization : String?, *, locked : Bool) : String
       token = Random::Secure.hex(32)
-      @db.exec("INSERT INTO authly_states(key_hash,payload,expires_at) VALUES($1,$2::jsonb,now()+interval '5 minutes')", Digest::SHA256.hexdigest(token), {purpose: "mfa", account_id: account, organization_id: organization}.to_json)
+      @db.exec("INSERT INTO authly_states(key_hash,payload,expires_at) VALUES($1,$2::jsonb,now()+interval '5 minutes')", Digest::SHA256.hexdigest(token), {purpose: "mfa", account_id: account, organization_id: organization, locked: locked}.to_json)
       token
     end
 
-    def complete(challenge : String, code : String, peer : String) : {Int64, String?}
+    def complete(challenge : String, code : String, peer : String) : Completed
       raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("mfa:peer:#{Digest::SHA256.hexdigest(peer)}", 30, 300)
       raise ApiFailure.new(401, "mfa_challenge_invalid") unless /\A[0-9a-f]{64}\z/.matches?(challenge)
       hash = Digest::SHA256.hexdigest(challenge)
@@ -21,7 +25,8 @@ module JoobQUI::ControlPlane
       account = state["account_id"].as_i64
       verify(account, code)
       raise ApiFailure.new(401, "mfa_challenge_invalid") unless @db.exec("DELETE FROM authly_states WHERE key_hash=$1 AND expires_at>now()", hash).rows_affected == 1
-      {account, state["organization_id"]?.try(&.as_s?)}
+      # A challenge stored before `locked` existed is taken as locked, the stricter case.
+      Completed.new(account, state["organization_id"]?.try(&.as_s?), state["locked"]?.try(&.as_bool?) != false)
     end
 
     def status(account : Int64) : String

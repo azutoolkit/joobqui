@@ -26,6 +26,9 @@ language:
 
 <!--@include: ../snippets/worker.md-->
 
+The samples are the workers of the SDK test suite, so they carry its names: choose a worker id and queues of your own, and
+leave out the line marked `test suite only`.
+
 How to reference the SDK, and what a worker does on the wire, is in [SDKs: install and connect](/develop/).
 
 A worker that registers jobs is a **queue worker**; one that registers workflows is a **workflow worker** and needs a

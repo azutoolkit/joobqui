@@ -19,6 +19,7 @@ LANG = os.environ["CONF_LANG"]
 QUEUE = os.environ["CONF_QUEUE"]
 WF_QUEUE = os.environ["CONF_WF_QUEUE"]
 RESULTS = os.environ["CONF_RESULTS_QUEUE"]
+WORKER_ID = os.environ["CONF_WORKER_ID"]
 
 
 # worker_middleware: task id -> what ran, in order. Module state, as an application keeps its own.
@@ -492,23 +493,33 @@ def blueprints():
     ]
 
 
-# region worker
+# What the test suite sets on its worker; the harness chooses the lease TTL (CONF_LEASE_TTL_MS).
+WORKER_OPTIONS = {"concurrency": 8, "service_name": f"conformance-{LANG}"}
+if "lease_ttl_ms" in inspect.signature(JoobQWorker.__init__).parameters:
+    WORKER_OPTIONS["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
+
+JOBS = (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
+        produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
+        uniqueslow_job, produce_unique_job, reenqueue_unique_job, batchmember_job, produce_batch_job,
+        batchdone_job, wfclient_job, wfupdate_job, mw_job, mw_skip_job)
+
+
+def suite_settings(worker):
+    """What only the test suite needs on its worker: the two middlewares of the worker_middleware scenario."""
+    worker.use(m1).use(m2)  # first registered = outermost
+
+
 def main():
+    # region worker
     client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQ_SDK_TOKEN"])
-    options = {"concurrency": 8, "service_name": f"conformance-{LANG}"}
-    if "lease_ttl_ms" in inspect.signature(JoobQWorker.__init__).parameters:
-        options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
-    worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
-    for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
-              produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
-              uniqueslow_job, produce_unique_job, reenqueue_unique_job, batchmember_job, produce_batch_job,
-              batchdone_job, wfclient_job, wfupdate_job, mw_job, mw_skip_job):
+    worker = JoobQWorker(client, WORKER_ID, [QUEUE, WF_QUEUE], **WORKER_OPTIONS)
+    for j in JOBS:
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)
-    worker.use(m1).use(m2)  # first registered = outermost
+    suite_settings(worker)  # test suite only: its middleware
     worker.start()
-# endregion worker
+    # endregion worker
 
 
 if __name__ == "__main__":

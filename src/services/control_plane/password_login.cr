@@ -28,10 +28,10 @@ module JoobQUI::ControlPlane
       account = row.id!
       if row.mfa_enabled
         service = @mfa || raise ApiFailure.new(401, "invalid_credentials")
-        challenge = service.challenge(account, organization)
+        challenge = service.challenge(account, organization, locked: false)
         raise ApiFailure.new(401, "mfa_required", JSON.parse({challenge: challenge, expires_in: 300}.to_json))
       end
-      finish(account, organization)
+      finish(account, organization, locked: false)
     end
 
     def signup(
@@ -97,7 +97,8 @@ module JoobQUI::ControlPlane
       recovery.request_link(email, "verify")
     end
 
-    def finish(account : Int64, organization : String?, mfa_verified : Bool = false, locked : Bool = false) : {String, String}
+    # *locked* ties the session to the organization it opens in; *environment* keeps a session's environment scope.
+    def finish(account : Int64, organization : String?, mfa_verified : Bool = false, *, locked : Bool, environment : UUID? = nil) : {String, String}
       raise ApiFailure.new(401, "invalid_credentials") unless @db.query_one?("SELECT true FROM accounts WHERE id=$1 AND active=true AND email_verified=true", account, as: Bool)
       org = organization.presence.try { |id| UUID.new(id) }
       membership = if org
@@ -106,7 +107,7 @@ module JoobQUI::ControlPlane
                      @db.query_one?("SELECT organization_id,role FROM organization_memberships WHERE account_id=$1 ORDER BY organization_id LIMIT 1", account, as: {UUID, String})
                    end
       raise ApiFailure.new(401, "invalid_credentials") unless membership
-      principal = Principal.new(membership[0], account, JoobQPro::Tenancy::Role.parse(membership[1]), organization_locked: false, mfa_enrolling: !@mfa.nil? && IdentityMfa.required?(@db, account) && @db.query_one("SELECT NOT mfa_enabled FROM accounts WHERE id=$1", account, as: Bool), mfa_verified: mfa_verified)
+      principal = Principal.new(membership[0], account, JoobQPro::Tenancy::Role.parse(membership[1]), (environment if locked), organization_locked: false, mfa_enrolling: !@mfa.nil? && IdentityMfa.required?(@db, account) && @db.query_one("SELECT NOT mfa_enabled FROM accounts WHERE id=$1", account, as: Bool), mfa_verified: mfa_verified)
       source = PostgresSessions.new(@db).issue(account)
       browser = @sessions.issue(principal, source, locked ? membership[0] : nil)
       {browser, @directory.organizations(principal)}

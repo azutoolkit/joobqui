@@ -166,7 +166,7 @@ module JoobQUI::ControlPlane
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context, pre_read: @params.try(&.json))
       codes = service.enable(user.account_id, req.code)
-      cookie, _ = @login.not_nil!.finish(user.account_id, user.organization_id.to_s, mfa_verified: true)
+      cookie, _ = @login.not_nil!.finish(user.account_id, user.organization_id.to_s, mfa_verified: true, locked: user.organization_locked, environment: user.environment_id)
       cookies JoobQUI::SessionCookies.control_session(cookie)
       Json(Views::MfaRecoveryCodes).new(codes)
     end
@@ -394,18 +394,8 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
-      peer = ClientAddress.of(context)
-      login = @service.not_nil!
-      cookie, response = if context.request.path == "/auth/login/mfa"
-                           mfa_req = MfaLoginChallengeRequest.from_context(context, pre_read: @params.try(&.json))
-                           service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
-                           challenge = mfa_req.challenge == "browser" ? cookies[JoobQUI::SessionCookies::MFA_CHALLENGE_COOKIE]?.try(&.value).to_s : mfa_req.challenge
-                           account, organization = service.complete(challenge, mfa_req.code, peer)
-                           login.finish(account, organization, mfa_verified: true)
-                         else
-                           login_req = PasswordLoginRequest.from_context(context, pre_read: @params.try(&.json))
-                           login.call(login_req.email, login_req.password, login_req.organization_id, peer)
-                         end
+      login_req = PasswordLoginRequest.from_context(context, pre_read: @params.try(&.json))
+      cookie, response = @service.not_nil!.call(login_req.email, login_req.password, login_req.organization_id, ClientAddress.of(context))
       cookies JoobQUI::SessionCookies.control_session(cookie)
       Json(Views::OrganizationList).new(response)
     end
@@ -426,8 +416,8 @@ module JoobQUI::ControlPlane
       mfa_req = MfaLoginChallengeRequest.from_context(context, pre_read: @params.try(&.json))
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       challenge = mfa_req.challenge == "browser" ? cookies[JoobQUI::SessionCookies::MFA_CHALLENGE_COOKIE]?.try(&.value).to_s : mfa_req.challenge
-      account, organization = service.complete(challenge, mfa_req.code, peer)
-      cookie, response = @service.not_nil!.finish(account, organization, mfa_verified: true)
+      done = service.complete(challenge, mfa_req.code, peer)
+      cookie, response = @service.not_nil!.finish(done.account, done.organization, mfa_verified: true, locked: done.locked)
       cookies JoobQUI::SessionCookies.control_session(cookie)
       Json(Views::OrganizationList).new(response)
     end

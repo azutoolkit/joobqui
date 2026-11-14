@@ -16,6 +16,14 @@
     "footer": true
   },
   {
+    "slug": "refund",
+    "file": "refund-policy",
+    "title": "Refund Policy",
+    "short": "Refunds",
+    "description": "When JoobQ refunds fees for Pro and Enterprise, how cancellation at the end of a monthly or yearly period works, and what a refund or a payment dispute does to your license.",
+    "footer": true
+  },
+  {
     "slug": "license",
     "file": "license-agreement",
     "title": "License Agreement",
@@ -53,6 +61,22 @@
     "title": "Data Processing Addendum",
     "short": "DPA",
     "description": "A summary of the data-processing terms for GDPR, UK GDPR and CCPA: roles, what JoobQ processes on your behalf, subprocessors, security, transfers and how to get a signed copy.",
+    "footer": false
+  },
+  {
+    "slug": "subprocessors",
+    "file": "subprocessors",
+    "title": "Subprocessor List",
+    "short": "Subprocessors",
+    "description": "The providers JoobQ uses to run its websites, the licence portal and the license server, what personal data each processes, where, and whether it is a subprocessor under the DPA.",
+    "footer": false
+  },
+  {
+    "slug": "order-form",
+    "file": "enterprise-order-form",
+    "title": "Enterprise Order Form",
+    "short": "Order Form",
+    "description": "The template of the order form under which JoobQ sells Enterprise: parties, annual term, deployments, fees, support, the DPA, renewal and signatures.",
     "footer": false
   }
 ]

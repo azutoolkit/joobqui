@@ -131,6 +131,7 @@ export default defineConfig({
               { text: 'Backups and retention', link: '/operate/retention' },
               { text: 'Secrets', link: '/operate/secrets' },
               { text: 'Auditing', link: '/operate/auditing' },
+              { text: 'Audit streaming (SIEM)', link: '/operate/audit-streaming' },
               { text: 'Upgrading', link: '/operate/upgrading' },
             ],
           },

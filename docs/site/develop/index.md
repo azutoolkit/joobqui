@@ -35,6 +35,9 @@ An SDK needs the server's origin and the SDK token (`JOOBQUI_SDK_TOKEN` on the s
 
 <!--@include: ../snippets/worker.md-->
 
+The samples are the workers of the SDK test suite, so they carry its names: choose a worker id and queues of your own, and
+leave out the line marked `test suite only`. The Crystal tab is a worker on the JoobQ shards, which takes neither variable.
+
 Register each job and workflow before starting: `register_job` adds a job (its queue joins the worker's queues),
 `register_workflow` a workflow blueprint (its task queue joins them, and its steps' handlers are registered), and
 `handle_job(job_type, handler)` adds a bare job handler by name (Python names; the other SDKs have the same calls in their

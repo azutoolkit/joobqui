@@ -41,7 +41,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "verifies existing Authly JWTs when issuance is paused and retains retiring signing keys in JWKS" do
       DB.open(url) do |db|
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
-        browser, _ = login.finish(account, org.id.to_s)
+        browser, _ = login.finish(account, org.id.to_s, locked: false)
         original = runtime.settings
         reader_env = {
           "JOOBQUI_AUTH_MODE" => "authly", "JOOBQUI_AUTH_ISSUE" => "false",

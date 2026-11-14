@@ -39,10 +39,11 @@ func traceOf(taskID string) []string {
 type EC = joobq.ExecutionContext
 
 var (
-	lang    = os.Getenv("CONF_LANG")
-	queue   = os.Getenv("CONF_QUEUE")
-	wfQueue = os.Getenv("CONF_WF_QUEUE")
-	results = os.Getenv("CONF_RESULTS_QUEUE")
+	lang     = os.Getenv("CONF_LANG")
+	queue    = os.Getenv("CONF_QUEUE")
+	wfQueue  = os.Getenv("CONF_WF_QUEUE")
+	results  = os.Getenv("CONF_RESULTS_QUEUE")
+	workerID = os.Getenv("CONF_WORKER_ID")
 )
 
 func nowMs() int64 { return time.Now().UnixMilli() }
@@ -110,6 +111,17 @@ func m2(ec *EC, next func() (any, error)) (any, error) {
 }
 
 // #endregion middleware
+
+// suiteSettings sets what only the test suite needs on its worker: the service name the harness looks for, the lease
+// TTL it chooses (CONF_LEASE_TTL_MS) and the two middlewares of the worker_middleware scenario. The worker reads all of
+// them when it runs.
+func suiteSettings(worker *joobq.Worker) {
+	worker.Client.ServiceName = "conformance-" + lang
+	if ttl, err := strconv.ParseInt(os.Getenv("CONF_LEASE_TTL_MS"), 10, 64); err == nil {
+		worker.LeaseTTLMs = ttl
+	}
+	worker.Use(m1).Use(m2) // first registered = outermost
+}
 
 func main() {
 	opts := joobq.JobOptions{Queue: queue}
@@ -543,19 +555,15 @@ func main() {
 
 	// #region worker
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))
-	client.ServiceName = "conformance-" + lang
-	worker := joobq.NewWorker(client, os.Getenv("CONF_WORKER_ID"), []string{queue, wfQueue})
+	worker := joobq.NewWorker(client, workerID, []string{queue, wfQueue})
 	worker.Concurrency = 8
-	if ttl, err := strconv.ParseInt(os.Getenv("CONF_LEASE_TTL_MS"), 10, 64); err == nil {
-		worker.LeaseTTLMs = ttl
-	}
 	for _, j := range jobs {
 		worker.RegisterJob(j)
 	}
 	for _, w := range workflows {
 		worker.RegisterWorkflow(w)
 	}
-	worker.Use(m1).Use(m2) // first registered = outermost
+	suiteSettings(worker) // test suite only: lease TTL, service name, middleware
 	if err := worker.Run(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}

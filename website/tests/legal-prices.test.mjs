@@ -30,3 +30,33 @@ test('the terms type no catalog price, they use the tokens', () => {
     assert.ok(terms.includes(`{{${token}}}`), `{{${token}}} is not used`);
   }
 });
+
+const legal = (name) => readFileSync(new URL(`../src/legal/${name}.md`, import.meta.url), 'utf8');
+
+test('the legal config offers the catalog deployment limits as tokens', () => {
+  assert.deepEqual(
+    {
+      deploymentsPro: legalConfig.deploymentsPro,
+      extraDeploymentsMax: legalConfig.extraDeploymentsMax,
+      deploymentsProTotal: legalConfig.deploymentsProTotal,
+      deploymentsEnterprise: legalConfig.deploymentsEnterprise,
+    },
+    { deploymentsPro: pro.deployments, extraDeploymentsMax: pro.extraMax, deploymentsProTotal: pro.extraTotal, deploymentsEnterprise: enterprise.deployments },
+  );
+});
+
+test('the terms state the Pro extra-deployment cap from the catalog', () => {
+  for (const token of ['deploymentsPro', 'extraDeploymentsMax', 'deploymentsProTotal', 'deploymentsEnterprise']) {
+    assert.ok(terms.includes(`{{${token}}}`), `{{${token}}} is not used in terms-of-service.md`);
+  }
+});
+
+test('the refund policy and the order form type no catalog price, they use the tokens', () => {
+  for (const name of ['refund-policy', 'enterprise-order-form']) {
+    const text = legal(name);
+    for (const amount of [pro.monthly, pro.yearly, pro.extraMonthly, pro.extraYearly, enterprise.monthlyEquivalent, enterprise.yearly]) {
+      assert.ok(!text.includes(amount), `${amount} is typed in ${name}.md`);
+    }
+    assert.ok(text.includes('{{priceEnterpriseYearly}}'), `${name}.md does not quote the Enterprise price by token`);
+  }
+});

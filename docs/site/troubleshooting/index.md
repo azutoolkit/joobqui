@@ -16,6 +16,7 @@ Find what you see in the left column. Every entry on the pages behind it says wh
 | Single sign-on fails; reset mail never arrives | [Sign-in and access](./access.md#single-sign-on-fails-or-the-provider-is-down) |
 | Slow answers, `5xx` under load, backlogs | [Slow, or out of capacity](./capacity.md) |
 | `503 unavailable`; Redis is full; too many database connections | [Slow, or out of capacity](./capacity.md#_503-unavailable) |
+| Audit events do not reach the SIEM, arrive twice, or stopped | [Slow, or out of capacity](./capacity.md#audit-streaming-does-not-deliver) |
 | Redis, PostgreSQL or the `/data` volume was lost | [Recovery](./recovery.md) |
 | "cannot be opened with this key", "its key is missing" | [Recovery](./recovery.md#the-data-volume-or-its-key-is-lost) |
 

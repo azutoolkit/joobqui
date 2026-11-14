@@ -50,6 +50,7 @@ public final class Worker {
     static final String QUEUE = System.getenv("CONF_QUEUE");
     static final String WF_QUEUE = System.getenv("CONF_WF_QUEUE");
     static final String RESULTS = System.getenv("CONF_RESULTS_QUEUE");
+    static final String WORKER_ID = System.getenv("CONF_WORKER_ID");
 
     @SuppressWarnings("unchecked")
     static Map<String, Object> m(Object o) {
@@ -189,6 +190,18 @@ public final class Worker {
         return map("renamed", m(i).get("name"));
     }
     // #endregion wf-update-handler
+
+    /**
+     * What only the test suite needs on its worker: the service name the harness looks for, the lease TTL it chooses
+     * (CONF_LEASE_TTL_MS) and the two middlewares of the worker_middleware scenario. The worker reads all of them when
+     * it runs.
+     */
+    static void suiteSettings(JoobQClient client, JoobQWorker worker) {
+        client.serviceName = "conformance-" + LANG;
+        String ttl = System.getenv("CONF_LEASE_TTL_MS");
+        worker.leaseTtlMs(ttl == null ? 30_000 : Long.parseLong(ttl));
+        worker.use(M1).use(M2); // first registered = outermost
+    }
 
     public static void main(String[] args) throws Exception {
         // #region job-sealed
@@ -452,13 +465,10 @@ public final class Worker {
 
         // #region worker
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));
-        client.serviceName = "conformance-" + LANG;
-        String ttl = System.getenv("CONF_LEASE_TTL_MS");
-        JoobQWorker worker = new JoobQWorker(client, System.getenv("CONF_WORKER_ID"), List.of(QUEUE, WF_QUEUE))
-            .concurrency(8).leaseTtlMs(ttl == null ? 30_000 : Long.parseLong(ttl));
+        JoobQWorker worker = new JoobQWorker(client, WORKER_ID, List.of(QUEUE, WF_QUEUE)).concurrency(8);
         jobs.forEach(worker::register);
         workflows.forEach(worker::register);
-        worker.use(M1).use(M2); // first registered = outermost
+        suiteSettings(client, worker); // test suite only: lease TTL, service name, middleware
         worker.run();
         // #endregion worker
     }

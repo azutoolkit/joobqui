@@ -986,9 +986,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=-1 WHERE organization_id=$1", grown.id) }
       expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=101 WHERE organization_id=$1", grown.id) }
 
-      # The extra rides on whatever tier the subscription is on (Enterprise's 10 + 2), and a manual licence keeps its own number.
+      # Extras ride only on Pro: a move to Enterprise clears them (exactly its 10, audited 2->0), and a manual licence keeps its own number.
       ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "enterprise"))
-      limit.call.should eq(12)
+      limit.call.should eq(10)
+      db.query_one("SELECT extra_deployments FROM billing_accounts WHERE organization_id=$1", grown.id, as: Int32).should eq(0)
+      db.query_all("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments'", grown.id, as: String).should eq(["2->0"])
       db.exec("UPDATE billing_accounts SET manual_override=true, max_deployments=40 WHERE organization_id=$1", grown.id)
       ledger.update(evidence)
       limit.call.should eq(40)
