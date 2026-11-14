@@ -27,6 +27,22 @@ module JoobQUI::Bootstrap
     end
   end
 
+  # A server whose licence is saved but whose secrets were never generated: it connected on the setup page and was
+  # restarted before "Save and start", with its connections in the environment, so the page is not shown again and the
+  # start would stop on the missing SESSION_SECRET. Generates what the page would have, saves it beside what was saved
+  # before and fills *env*. Does nothing once SESSION_SECRET exists: a server that has run has one, and must get no new
+  # key that would stop opening what it sealed. Under the data directory's lock, reading the file again, so replicas
+  # starting together end with the same secrets. Returns the names it filled; raises `Invalid` when it cannot save.
+  def self.complete_secrets(store : Store, env : Hash(String, String) | ENV.class = ENV) : Array(String)
+    return [] of String if set?(env, "SESSION_SECRET")
+    document = store.locked do
+      current = store.load || return [] of String
+      next current if current.values.has_key?("SESSION_SECRET") # another instance made them a moment ago
+      store.save(current.values.merge(secrets_to_generate(env)), current.license)
+    end
+    apply(document, env).select { |name| GENERATED.includes?(name) }
+  end
+
   # A variable counts as set only with a value: `NAME=` (compose's `${NAME:-}`) is unset.
   def self.set?(env : Hash(String, String) | ENV.class, name : String) : Bool
     !env[name]?.try(&.strip.presence).nil?

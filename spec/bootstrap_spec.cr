@@ -163,6 +163,55 @@ describe JoobQUI::Bootstrap do
     secrets["JOOBQUI_PAYLOAD_KEYS"].should start_with("k1:")
     B.generated_secrets["SESSION_SECRET"].should_not eq(secrets["SESSION_SECRET"])
   end
+
+  # Connected on the setup page, then restarted before "Save and start" with the connections in the environment: the
+  # page is not shown again, and the start used to stop on the missing SESSION_SECRET.
+  it "generates the secrets of a server whose licence was saved without them, once, keeping what was saved" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      store.save({"JOOBQUI_PUBLIC_URL" => "https://q.example"}, "the-licence", "the-installation-key")
+      env = {"DATABASE_URL" => "postgres://from-env/q", "REDIS_HOST" => "redis"}
+      B.complete_secrets(store, env).sort.should eq(B::GENERATED.sort)
+      B::GENERATED.each { |name| env[name]?.should_not be_nil }
+      saved = store.load.not_nil!
+      saved.license.should eq("the-licence")
+      saved.installation_key.should eq("the-installation-key")
+      saved.values["JOOBQUI_PUBLIC_URL"].should eq("https://q.example")
+      saved.values.has_key?("DATABASE_URL").should be_false # the environment's connections stay the environment's
+      saved.values["SESSION_SECRET"].should eq(env["SESSION_SECRET"])
+
+      # The next start reads them from the file and makes no new ones.
+      again = {"DATABASE_URL" => "postgres://from-env/q"}
+      B.apply(saved, again)
+      B.complete_secrets(store, again).should be_empty
+      again["SESSION_SECRET"].should eq(env["SESSION_SECRET"])
+      store.load.not_nil!.config_version.should eq(saved.config_version)
+    end
+  end
+
+  it "takes the secrets another instance saved a moment ago instead of making its own" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      store.save({"SESSION_SECRET" => "made-by-the-first-instance", "JOOBQUI_SECRETS_KEY" => "k"}, "the-licence")
+      env = {} of String => String # this instance read the file before the first one saved
+      B.complete_secrets(store, env).sort.should eq(["JOOBQUI_SECRETS_KEY", "SESSION_SECRET"])
+      env["SESSION_SECRET"].should eq("made-by-the-first-instance")
+      store.load.not_nil!.config_version.should eq(1)
+    end
+  end
+
+  it "generates nothing for a server that has its SESSION_SECRET, or that saved nothing" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      B.complete_secrets(store, {} of String => String).should be_empty # nothing saved: the setup page's job
+      store.exists?.should be_false
+      store.save({"JOOBQUI_PUBLIC_URL" => "https://q.example"}, "the-licence")
+      env = {"SESSION_SECRET" => "the-operators-own"}
+      B.complete_secrets(store, env).should be_empty
+      env.has_key?("JOOBQUI_PAYLOAD_KEYS").should be_false # no new key that would stop opening what an existing one sealed
+      store.load.not_nil!.values.has_key?("SESSION_SECRET").should be_false
+    end
+  end
 end
 
 describe JoobQUI::Bootstrap::SetupCode do
