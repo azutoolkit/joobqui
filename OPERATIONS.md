@@ -517,7 +517,11 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
    above 3 in Stripe stays licensed but leaves one `billing.extra_deployments_over_cap` audit row a day (outcome `quantity N
    > cap 3`): query `control_audit` for it, then fix the Stripe quantity or move the customer to Enterprise.
 3. The grant survives renewals, plan switches within Pro and a cancelled subscription; run the command with `0` to
-   remove it when the add-on ends.
+   remove it when the add-on ends. For a tier other than Pro the command accepts only `0`.
+4. Extras ride only on Pro. When a subscription moves to Enterprise, the next Stripe event or re-read clears them:
+   `extra_deployments` becomes 0, `max_deployments` exactly Enterprise's 10, and one `platform.extra_deployments` audit
+   row (actor `stripe`, outcome `n->0`) is written; nothing is written when there were none. An Enterprise customer
+   who needs more than 10 gets a custom quote, a deliberate separate arrangement (the platform override), not an extras grant.
 
 The failed-payment grace (`JOOBQUI_BILLING_GRACE_DAYS`, counted from the start of the unpaid period), refunds and
 disputes work the same for a yearly subscription and for one with an add-on item.
