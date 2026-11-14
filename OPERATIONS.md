@@ -463,10 +463,26 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
   grandfathering (two extras, below the Pro cap of 3). End it with `platform:extra-deployments ORG 0` once the customer
   has an add-on subscription item or has moved on.
 - Stop every old instance before the migration runs. Old code writes `tier='team'` or `'starter'` back on any Stripe
-  event; if that happened, run the migration's statements again after the deploy completes. They are NOT safe to repeat blindly: the
-  Team statement adds 2 to `extra_deployments` on every row whose tier is `team`, so a Team organization that old code rewrote
-  back to `team` gets the 2 again. Record each Team organization's `extra_deployments` first and correct it afterwards with
-  `platform:extra-deployments ORG N`.
+  event. The statements are safe to run again: the Team grant is made once per organization, marked by an audit row
+  (`SELECT organization_id, created_at FROM control_audit WHERE action='migration.retire_team'`, actor `migration`), and
+  a Team row that already has one only becomes Pro again (no single sign-on, unlimited seats, `max_deployments` = 1 +
+  `extra_deployments`) without new extras. `migrate` applies pending versions only and never re-runs this applied one,
+  so after old code wrote tiers back, run its statements once more in `psql` (a manual Team row was only renamed):
+  ```sql
+  BEGIN;
+  UPDATE billing_accounts SET max_instances=COALESCE(max_instances, 5) WHERE lower(btrim(tier))='team';
+  UPDATE billing_accounts SET tier='pro' WHERE lower(btrim(tier)) IN ('starter','team') AND manual_override;
+  WITH granted AS (INSERT INTO control_audit(organization_id, actor, action, outcome)
+      SELECT b.organization_id, 'migration', 'migration.retire_team', 'success' FROM billing_accounts b
+      WHERE lower(btrim(b.tier))='team' AND NOT EXISTS (SELECT 1 FROM control_audit a
+        WHERE a.organization_id=b.organization_id AND a.action='migration.retire_team') RETURNING organization_id)
+  UPDATE billing_accounts SET tier='pro', max_users=0, sso_allowed=false,
+    extra_deployments=CASE WHEN organization_id IN (SELECT organization_id FROM granted) THEN LEAST(extra_deployments + 2, 100) ELSE extra_deployments END,
+    max_deployments=1 + CASE WHEN organization_id IN (SELECT organization_id FROM granted) THEN LEAST(extra_deployments + 2, 100) ELSE extra_deployments END
+    WHERE lower(btrim(tier))='team';
+  UPDATE billing_accounts SET tier='pro', max_users=0, max_deployments=1 + extra_deployments, sso_allowed=false WHERE lower(btrim(tier))='starter';
+  COMMIT;
+  ```
 - The migration cannot be undone by `down`: the rows stay Pro.
 
 **Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:

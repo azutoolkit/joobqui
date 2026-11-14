@@ -243,16 +243,14 @@ a dump from section 1 taken just before.
   3. Run the pre-check from `OPERATIONS.md` ("Retiring Starter and Team": no subscription on a Starter or Team price),
      stop every old instance, run `DATABASE_URL="$CP_RESTORE_URL" joobqui-control-plane migrate`.
   4. `psql "$CP_RESTORE_URL" -c "SELECT tier, count(*) FROM billing_accounts GROUP BY 1"`: no `starter` or `team` rows;
-     the Team organization has its `extra_deployments` plus 2 (capped at 100).
+     the Team organization has its `extra_deployments` plus 2 (capped at 100) and one `migration.retire_team` audit row.
   5. Roll the control plane back to the previous image, trigger one Stripe test event, and look again: old code writes
-     `tier='team'` or `'starter'` back. Expected recovery per `OPERATIONS.md`: run the migration's statements again after
-     the deploy completes. They are not idempotent: the Team statement adds 2 to `extra_deployments` on every row whose tier
-     is `team`, so a Team organization that old code rewrote back to `team` gets the 2 again (one that ended at 2 ends at
-     4). Record `extra_deployments` before and after the re-run and correct a double grant with
-     `platform:extra-deployments ORG N`.
-  [GAP: OPERATIONS.md does not say how to run only that migration again: `migrate` applies pending versions only, and
-  this one is already in `cql_schema_migrations`. Nor does it say how to roll back to the old image without the old code
-  rewriting tiers.]
+     `tier='team'` or `'starter'` back. Expected recovery per `OPERATIONS.md`: once the deploy completes, run the
+     migration's statements again with the `psql` snippet there (`migrate` does not re-run an applied version). They are
+     safe to repeat: the Team organization keeps the `extra_deployments` it had after step 4 (no second +2), is Pro again
+     with no single sign-on, and has exactly one `migration.retire_team` row:
+     `SELECT count(*) FROM control_audit WHERE action = 'migration.retire_team' AND organization_id = '…'`.
+  [GAP: OPERATIONS.md does not say how to roll back to the old image without the old code rewriting tiers.]
 
 | Date | Who | Outcome | Time taken (deploy / rollback) | Second person |
 |---|---|---|---|---|
