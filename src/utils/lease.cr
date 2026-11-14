@@ -77,6 +77,11 @@ module JoobQUI
       @announced = false
     end
 
+    # The lease's owner token (what the lease key holds while this process leads).
+    def owner : String
+      @lease.owner
+    end
+
     def leader? : Bool
       @lock.synchronize { !!@valid_until.try { |limit| @clock.call < limit } }
     end

@@ -71,6 +71,7 @@ module JoobQUI::Api::Siem
         return primed(fp, newest, "force")
       end
       return :nothing unless (cursor = bound(fp, cursor, newest))
+      return :nothing if cursor >= newest
 
       body, last = render(Siem.cut(@audit.after(cursor, BATCH), cursor, @clock.call))
       return :nothing unless last
@@ -147,7 +148,7 @@ module JoobQUI::Api::Siem
       end
       case ex
       when Notifications::Refused
-        LOG.error { "SIEM delivery refused: the destination URL is not allowed (#{ex.class}); fix the setting" }
+        LOG.warn { "SIEM delivery refused: the destination URL is not allowed (#{ex.class}); fix the setting" }
       when Notifications::DeliveryFailed
         LOG.warn { Api.clean("SIEM delivery failed (#{ex.class}#{ex.http_status.try { |s| ", #{s}" }})", 200) }
       else
