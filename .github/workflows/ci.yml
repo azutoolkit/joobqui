@@ -165,11 +165,13 @@ jobs:
         run: script/ci-specs ${{ matrix.group }}
 
   # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).
+  # spec/control_plane is compiled here too (the TLS step), and that program was killed for memory on the standard
+  # runner (7.7 GiB): it runs on the larger runner, ubuntu-latest-m, like the specs job above.
   foundation:
     name: control plane (migrations, OpenAPI, TLS, identity, binary)
     needs: plan
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest-m
     timeout-minutes: 45
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1
