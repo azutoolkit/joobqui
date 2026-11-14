@@ -221,8 +221,8 @@ There is no licence key to copy or paste. The server asks the portal, you say ye
 itself.
 
 1. Open `https://jobs.example.com/` and enter the setup code.
-2. Enter the public address, `https://jobs.example.com`, and choose **Sign in with JoobQ**. The page shows a short code,
-   such as `WDJB-MJHT`, and an **Open JoobQ** button.
+2. Check that the public address is `https://jobs.example.com` (the page fills it in from the address you opened) and
+   choose **Sign in with JoobQ**. The page shows a short code, such as `WDJB-MJHT`, and an **Open JoobQ** button.
 3. Choose **Open JoobQ**. On the portal's **Connect a server** page, signed in as the admin you are, check that the name
    and the address are your server's, and choose **Approve**.
 
@@ -242,12 +242,14 @@ enrollment token does it with nobody watching: [Register a server](/licensing/re
 
 The setup page now asks where Redis and PostgreSQL are, and offers the two that came with the Compose file:
 
-- **Redis**: host `redis`, port `6379`.
+- **Redis**: choose **URL** and enter `redis://redis:6379`. Do not leave it as a host and a port: an address entered
+  that way is not used after the restart, and the server stops without reaching its console.
 - **PostgreSQL**: `postgres://joobqui@postgres:5432/joobqui`. Type the password from `deploy/.env` in the password
   field.
 
-Choose **Test connections**, then **Save and start**. The server saves the connections, encrypted, in its data volume,
-generates its own secrets, creates its tables and restarts into the console. Then check it:
+Choose **Test connections**: both lines should say "Connected". Then choose **Save and start**. The server saves the
+connections, encrypted, in its data volume, generates its own secrets, creates its tables and restarts into the console.
+The page sends you to the sign-in page when it is back. Then check it:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
@@ -257,7 +259,8 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app 
 
 ## 7. Sign in
 
-Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**. Members of your organization sign in with their
+Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**. The portal asks you to confirm with
+**Continue to self-hosted console**, and brings you back signed in. Members of your organization sign in with their
 portal account and get their portal role on the server, so you arrive as an admin.
 
 Make one local admin as well. It is the way in on a day the portal cannot be reached:
@@ -275,8 +278,8 @@ It asks for the password twice.
 A worker is your own program. It runs inside your application, picks up jobs from the server over HTTPS and runs your
 code. It needs two values: the server's address, and a token.
 
-**Set the token.** In the console, open **Settings → Security**, set **SDK gateway token** to a long random value and
-save. It applies within seconds.
+**Set the token.** In the console, open **Settings → Security**. Next to **SDK gateway token** choose **Set**, enter a
+long random value and choose **Save**. It applies within seconds.
 
 ```sh
 openssl rand -hex 32
@@ -324,8 +327,9 @@ curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
 
 The server answers `201` with the job's id, and hands the job to your worker.
 
-**You should see:** your handler run, in your worker's own output, and the job pass through its queue on the console's
-**Jobs** page.
+**You should see:** your handler run, in your worker's own output. In the console, the queue `default` is now on the
+**Queues** page. The **Jobs** page lists jobs that are waiting, delayed, retrying or processing, so a job that finishes
+this quickly has already left it.
 
 That is the whole journey. You have a licensed JoobQ server on your own host, and your code is running jobs on it.
 
@@ -358,6 +362,7 @@ No domain to hand? The same nine steps work on your own machine, with three diff
 | `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
 | The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
 | The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |
+| After **Save and start** the page stays on "The server is restarting", and the log says `reading the event stream failed` | Redis was saved as a host and a port. Start again with `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https down -v`, repeat from [step 4](#_4-start-it), and enter Redis as a URL in step 6. The portal offers **Approve and reconnect** for the same address |
 | The container restarts, or `doctor` prints a `false` | [The server will not start](/troubleshooting/server-start) |
 | `503 sdk_token_not_configured` or `401 sdk_token_required` | [The SDK token](/troubleshooting/workers#_503-sdk-token-not-configured-401-sdk-token-required) |
 | The worker is not on the **Workers** page | [The worker does not show](/troubleshooting/workers#the-worker-does-not-show-on-the-workers-page) |
