@@ -8,7 +8,7 @@ import { pricingFacts } from '../lib/pricing-facts.mjs';
 
 /** @typedef {{ companyName: string, entityType: string, formationState: string, governingState: string, websiteUrl: string, portalUrl: string, contactEmail: string, privacyEmail: string, supportEmail: string, billingEmail: string, securityEmail: string, abuseEmail: string, dmcaEmail: string, dmcaAgent: string, mailingAddress: string, effectiveDate: string, lastUpdated: string, reviewed: boolean }} LegalConfig */
 
-// Prices the terms quote, from catalog/pricing.json: {{priceProMonthly}} ... in the Markdown, never typed there.
+// Prices and deployment limits the terms quote, from catalog/pricing.json: {{priceProMonthly}} ... in the Markdown, never typed there.
 const { pro, enterprise } = pricingFacts(catalog);
 
 /** @type {LegalConfig & Record<string, string | boolean>} */
@@ -19,6 +19,11 @@ export const legalConfig = {
   priceExtraYearly: pro.extraYearly,
   priceEnterpriseMonthly: enterprise.monthlyEquivalent,
   priceEnterpriseYearly: enterprise.yearly,
+  // Deployment limits, from the same catalog: Pro's own, the most extras Pro sells and the total, Enterprise's.
+  deploymentsPro: pro.deployments,
+  extraDeploymentsMax: pro.extraMax,
+  deploymentsProTotal: pro.extraTotal,
+  deploymentsEnterprise: enterprise.deployments,
   companyName: 'JoobQ, LLC',
   entityType: 'limited liability company',
   formationState: 'New Jersey',

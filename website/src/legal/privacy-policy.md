@@ -65,6 +65,15 @@ When you use the Sites or Portal, our servers and hosting provider automatically
 
 If you email us, use a contact form, or request support, we keep the message, your contact details and our replies.
 
+### 1.3 Data your server sends to destinations you choose
+
+Your self-hosted JoobQUI server can send data from your own infrastructure to destinations that **you** configure, without passing through us. We do not receive, see or store this data, and we are not a processor of it:
+
+- **Audit streaming to your SIEM (Enterprise).** With an Enterprise license, an administrator of your server can set a SIEM address and token on its Settings page. The server then sends the events of its own audit log (for each event: when it happened, the actor and role, the client address recorded with it, the action, its target, any detail, the outcome and the request identifier) as JSON lines over HTTPS to that address. You choose the destination and its provider, so that flow is between you and that provider (a controller-to-controller or controller-to-processor flow of your own), and your agreement with that provider governs it. [COUNSEL: confirm that the provider has no role in this flow, given that we only supply the software.] [OWNER: the streaming settings and the event format exist in the code on this date, but no part of the server that sends the events was found; confirm the feature ships before this paragraph is published.]
+- **Alert notifications.** Webhook and email notification channels that your administrators set up send alert messages to the addresses they choose: a webhook message goes straight to the webhook address, and an email goes through your own mail server.
+
+**Erasure does not reach events already sent.** When an account is erased on your server, the server rewrites the audit rows it holds that name the account. It cannot change or delete events that it has already sent to your SIEM or another destination: removing them there is for you and that destination's provider.
+
 ---
 
 ## 2. How We Use Your Information
@@ -94,7 +103,7 @@ We **do not sell** personal data, we **do not share** it for cross-context behav
 
 ## 3. Third-Party Processors and Recipients
 
-We share personal data only as needed with providers that process it for us under contracts that require them to protect it and use it only on our instructions:
+We share personal data only as needed with providers that process it for us under contracts that require them to protect it and use it only on our instructions. Our [Subprocessor List](/subprocessors) keeps the same list with each provider's location and role:
 
 | Provider | What they do | Data involved |
 |---|---|---|

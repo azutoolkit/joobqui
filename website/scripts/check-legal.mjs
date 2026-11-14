@@ -1,7 +1,7 @@
-// Checks the legal pages of the built site (dist/, after `astro build`): the seven documents exist and carry their
+// Checks the legal pages of the built site (dist/, after `astro build`): the ten documents exist and carry their
 // title, canonical URL, table of contents, last-updated badge and cross-navigation; no {{token}} is left unreplaced;
-// while legalConfig.reviewed is false every page shows the draft banner, and every [PLACEHOLDER] is listed; sitemap.xml
-// names the pages and robots.txt points at it; the footer links to the five public policies. `pnpm check:legal`;
+// while legalConfig.reviewed is false every page shows the draft banner, and every [PLACEHOLDER], [OWNER: ...] and [COUNSEL: ...] blank is listed; sitemap.xml
+// names the pages and robots.txt points at it; the footer links to the six public policies. `pnpm check:legal`;
 // exits 1 on a failure. LEGAL_ALLOW_PARTIAL=1 allows documents that are not written yet (they are reported).
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
-const REQUIRED = ['privacy', 'terms', 'license', 'cookies', 'acceptable-use', 'dmca', 'dpa'];
-const FOOTER_LINKS = ['privacy', 'terms', 'license', 'cookies', 'acceptable-use'];
+const REQUIRED = ['privacy', 'terms', 'refund', 'license', 'cookies', 'acceptable-use', 'dmca', 'dpa', 'subprocessors', 'order-form'];
+const FOOTER_LINKS = ['privacy', 'terms', 'refund', 'license', 'cookies', 'acceptable-use'];
 const partial = process.env.LEGAL_ALLOW_PARTIAL === '1';
 
 const failures = [];
@@ -59,7 +59,8 @@ for (const slug of REQUIRED) {
   if (!config.reviewed && !noindex) fail(`/${slug}: a draft must carry <meta name="robots" content="noindex">`);
   if (config.reviewed && noindex) fail(`/${slug}: reviewed, but the page is still noindex`);
   if (config.reviewed && banner) fail(`/${slug}: legalConfig.reviewed is true but the draft banner is still shown`);
-  const found = html.match(/\[[^\]\n]*PLACEHOLDER[^\]\n]*\]/g) ?? [];
+  // Blanks: [PLACEHOLDER: ...], and the [OWNER: ...] / [COUNSEL: ...] questions the drafts put to the owner and counsel.
+  const found = html.match(/\[[^\]\n]*(?:PLACEHOLDER|OWNER:|COUNSEL:)[^\]\n]*\]/g) ?? [];
   placeholders.set(slug, new Set(found));
   if (config.reviewed && found.length) fail(`/${slug}: reviewed, but ${found.length} [PLACEHOLDER] field(s) remain`);
 }

@@ -27,7 +27,7 @@ The Paid Services are for businesses and professional developers. You must be at
 
 ### 1.5 Order of precedence
 
-If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Privacy Policy](/privacy) and our [Cookie Policy](/cookies) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy and the Cookie Policy describe how we handle personal data and which items we set in your browser. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
+If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Refund Policy](/refund), our [Privacy Policy](/privacy) and our [Cookie Policy](/cookies) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy and the Cookie Policy describe how we handle personal data and which items we set in your browser. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
 
 ---
 
@@ -53,8 +53,10 @@ Nothing in these Terms restricts rights the MIT License grants you in JoobQ OSS.
 | Tier | Price | Summary |
 |---|---|---|
 | **Free Forever** | $0 | JoobQ OSS under the MIT License. No account or key. |
-| **Pro** | {{priceProMonthly}} per month, or {{priceProYearly}} per year | A licensed self-hosted JoobQUI console with unlimited console accounts, one deployment and JoobQ Pro included. No single sign-on. Extra deployments are {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each, added by us on request (every registered deployment address counts, production or not). |
-| **Enterprise** | {{priceEnterpriseMonthly}} per month, billed annually ({{priceEnterpriseYearly}} per year) | Unlimited console accounts, ten deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an order form. |
+| **Pro** | {{priceProMonthly}} per month, or {{priceProYearly}} per year, bought self-serve in the Portal | A licensed self-hosted JoobQUI console with unlimited console accounts, {{deploymentsPro}} deployment and JoobQ Pro included. No single sign-on. Up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) at {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each, added by us on request (every registered deployment address counts, production or not); more than that is Enterprise. |
+| **Enterprise** | {{priceEnterpriseMonthly}} per month, billed annually ({{priceEnterpriseYearly}} per year); how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal] | Unlimited console accounts, {{deploymentsEnterprise}} deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an [order form](/order-form). |
+
+[COUNSEL: the pricing cards on the website call the Pro add-ons "extra production deployments", but the license server counts every registered deployment address against the limit, whatever environment it serves (`licensed_deployments` has no environment field). This draft keeps "production or not"; the owner should align the pricing copy or the product.]
 
 The features, console-account limits and deployment limits of each tier are those shown on our pricing page when you subscribe, or in your Enterprise order form. A "**deployment**" is one logical installation of JoobQUI identified by a single public origin and instance credential; application replicas that share an origin and instance credential count as one deployment. Every paid tier includes the JoobQ Pro entitlement; there is no separate Pro charge. We may change tier contents for new subscriptions at any time, and for existing subscriptions as described in Section 4.5.
 
@@ -142,9 +144,9 @@ Paid subscriptions are billed through **Stripe**, our payment processor. By subs
 
 ### 4.2 Subscriptions renew automatically
 
-Pro is billed monthly or yearly in advance, as you choose at checkout; Enterprise is billed yearly in advance. A subscription **renews automatically** for the same period at the then-current price until cancelled. Fees are quoted in U.S. dollars unless stated otherwise.
+Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. Enterprise is an annual plan, billed yearly in advance; how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal] (Section 4.8). A subscription **renews automatically** for the same period at the then-current price until cancelled. Fees are quoted in U.S. dollars unless stated otherwise. [COUNSEL: some U.S. states (for example California and New York) require specific auto-renewal disclosures, a renewal reminder before a yearly term renews, and an online way to cancel; confirm that Stripe Checkout, the receipt emails and the Stripe customer portal meet them.]
 
-**Extra deployments.** Extra deployments are added by us on request as an additional item on your subscription, on the same billing period, at the price in Section 2.3. Removing one takes effect at the next renewal.
+**Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request we add up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) as an additional item on your Pro subscription, on the same billing period, at the price in Section 2.3; they are not bought in self-serve checkout. More deployments than that need Enterprise. Removing one takes effect at the next renewal. [OWNER: confirm how an extra deployment added mid-period is charged (prorated by Stripe, or from the next renewal), and that removing one is done by us on request.]
 
 ### 4.3 Taxes
 
@@ -152,7 +154,7 @@ Fees exclude sales, use, VAT, GST and similar taxes. We use Stripe Tax to calcul
 
 ### 4.4 Cancellation
 
-You can cancel at any time (for subscriptions billed through Stripe; invoiced Enterprise terms follow Section 4.8) through the Stripe customer portal linked from your Portal account, **before the next billing date**. Cancellation takes effect at the end of the current paid period. You keep access to the Paid Services until that date, and you will not be charged again. If you cancel a yearly subscription, it runs to the end of the paid year. We do not refund or prorate partial periods, unused time or downgrades, except where the law requires it or where we choose to as a goodwill gesture. [PLACEHOLDER: optional refund window, for example within 14 days of your first payment if you have not deployed the software; for counsel and the owner to decide.]
+You can cancel at any time (for subscriptions billed through Stripe; invoiced Enterprise terms follow Section 4.8) through the Stripe customer portal linked from your Portal account, **before the next billing date**. Cancellation takes effect at the end of the current paid period, for monthly and yearly plans alike. You keep access to the Paid Services until that date, and you will not be charged again. If you cancel a yearly subscription, it runs to the end of the paid year and does not renew; cancelling does not shorten it or refund the rest of it. The extra-deployment charge ends with the subscription it belongs to. [OWNER: when the extra deployment slots themselves are removed from an organization whose subscription has ended.] An Enterprise order form may set its own term and notice for non-renewal (Section 4.8). We do not refund or prorate partial periods, unused time or downgrades, except where the law requires it or where we choose to as a goodwill gesture. Our [Refund Policy](/refund) sets this out in one place. [PLACEHOLDER: optional refund window, for example within 14 days of your first payment if you have not deployed the software; for counsel and the owner to decide.]
 
 ### 4.5 Price and plan changes
 
@@ -170,11 +172,11 @@ A license lapses when your subscription ends or is cancelled and the paid period
 
 ### 4.7 Failed payments, refunds and disputes
 
-If a renewal payment fails, we will retry and notify you. Your access continues for up to **seven (7) days** from the start of the unpaid period; if the invoice is still unpaid after that, the license lapses under Section 4.6. If a payment is fully refunded, or you dispute or charge back a payment, the license ends immediately. You agree to contact us before filing a dispute so that we can try to resolve the problem. We may charge reasonable collection costs where permitted by law.
+If a renewal payment fails, we will retry and notify you. Your access continues for up to **seven (7) days** from the start of the unpaid period; if the invoice is still unpaid after that, the license lapses under Section 4.6. This failed-payment grace is separate from the offline grace period of Section 2.5: one does not extend the other. [COUNSEL: the seven days are a setting of our license server that can be set between 0 and 30 days; if it is ever changed, this Section must change with it.] If we give a full refund of your latest payment, or you dispute or charge back a payment, the license ends immediately. You agree to contact us before filing a dispute so that we can try to resolve the problem. We may charge reasonable collection costs where permitted by law.
 
 ### 4.8 Enterprise
 
-Enterprise fees, term, renewal, invoicing and payment terms are set out in your order form. We may grant Enterprise entitlements manually, and invoice outside Stripe.
+Enterprise is an annual plan; how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal]. Where an order form is used, Enterprise fees, term, renewal, invoicing and payment terms are set out in it; our [Enterprise order form template](/order-form) shows what it covers (an annual term, the number of deployments, support and, where you ask for it, the [Data Processing Addendum](/dpa)). We may grant Enterprise entitlements manually, and invoice outside Stripe.
 
 ---
 
@@ -293,7 +295,7 @@ We may update these Terms. If a change is material we will post the new version 
 - **Assignment.** You may not assign these Terms without our prior written consent, except to a successor in a merger or sale of substantially all your business that is not our competitor. We may assign these Terms to an affiliate or successor.
 - **Force majeure.** Neither party is liable for delay or failure caused by events beyond its reasonable control (other than payment obligations).
 - **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}).
-- **Entire agreement; severability; waiver.** These Terms, with the License Agreement, the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Cookie Policy](/cookies) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
+- **Entire agreement; severability; waiver.** These Terms, with the License Agreement, the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Cookie Policy](/cookies), the [Refund Policy](/refund) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
 - **Relationship.** The parties are independent contractors.
 - **Reporting security issues.** Please report vulnerabilities in JoobQ to [{{securityEmail}}](mailto:{{securityEmail}}). We ask you to give us reasonable time to fix them before disclosure.
 
