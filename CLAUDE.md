@@ -97,7 +97,7 @@ script/polyglot-demo
 # Regenerate the 8 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
 ./bin/joobqui-selfhosted sdk:generate [--lang LANG]
 # The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
-script/sdk-conformance [--languages python,go,...]
+script/sdk-conformance [--languages python,go,...]   # --first-worker: only the Quickstart's first worker (examples/quickstart), no Pro key needed
 # Every SDK built as its registry receives it, installed into an empty directory and loaded (CI: --require-all)
 script/sdk-package-check [--languages typescript,php,...]
 # CI runs in its own image (ghcr.io/azutoolkit/joobqui-ci, .github/ci-image/Dockerfile, built by ci-image.yml): a job needs
@@ -145,7 +145,7 @@ config/                 # JoobQ YAML configuration (joobq.production.yml)
 script/e2e              # End to end run against the real stack (also dev-console, polyglot-demo, sdk-conformance, docs-check)
 sdks/                   # The 8 generated SDKs (python, typescript, ruby, go, rust, java, php, dotnet): never edit by hand
 templates/sdks/         # Their Crinja templates and CONTRACT.md, the worker contract every SDK implements
-examples/               # conformance/<lang>/ (the workers script/sdk-conformance drives) and polyglot-demo/
+examples/               # conformance/<lang>/ (the workers script/sdk-conformance drives), quickstart/<lang>/ (the docs Quickstart's first worker, whole files shown as the `first-worker` sample) and polyglot-demo/
 openapi/                # joobq-sdk.openapi.json, written by `joobqui-selfhosted sdk:openapi`
 docs/site/              # The customer documentation site (VitePress), served at https://www.joobq.io/docs/
 website/                # The joobq.io website (Astro)

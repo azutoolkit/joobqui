@@ -6,8 +6,13 @@ the same scenarios through it. Every assertion asks the console API (`/api/v1/..
 step states and outputs, dead letters, queues, jobs and workers. Handlers report what they saw by enqueueing a result
 job onto a sink queue (`conf-results-<lang>`) that no worker drains, which the harness reads back through the API.
 
+After the scenarios it runs the first worker of the documentation's Quickstart in every SDK language
+(`examples/quickstart/<lang>/`): the program is built and started, the job the Quickstart sends is enqueued, and the line
+its handler prints must appear. `--first-worker` runs only that part, which needs no Pro key and no admin token.
+
 Usage:
   script/sdk-conformance [--languages python,go,...] [--json tmp/conformance.json] [--no-boot] [--skip-build]
+                         [--first-worker]
 
 Needs DATABASE_URL (an empty database) and Redis (REDIS_HOST, REDIS_PORT) unless --no-boot; then GATEWAY_URL,
 JOOBQUI_SDK_TOKEN and CONFORMANCE_ADMIN_TOKEN must name a running server. The server binary is $JOOBQUI_BIN
@@ -37,6 +42,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
+# The languages of the Quickstart's first worker: the SDKs. A Crystal application does not use the SDK gateway.
+FIRST_WORKER_LANGUAGES = [l for l in LANGUAGES if l != "crystal"]
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "job_batch", "worker_middleware",
@@ -1118,6 +1125,48 @@ def run_language(api: Api, lang: str, env: Dict[str, str], log_dir: str, skip_bu
     return cells
 
 
+def first_worker(api: Api, lang: str, env: Dict[str, str], log_dir: str, skip_build: bool) -> Dict[str, Any]:
+    """Runs the Quickstart's first worker of one language (examples/quickstart/<lang>/) as its reader does: start it,
+    enqueue the job step 9 of the Quickstart sends, see the line the handler prints, stop it with SIGTERM. Every
+    language's program has the same worker id and queue, so they run one after the other."""
+    directory = os.path.join(ROOT, "examples", "quickstart", lang)
+    run = os.path.join(directory, "run.sh")
+    build_log = os.path.join(log_dir, f"first-worker-{lang}-build.log")
+    out_log = os.path.join(log_dir, f"first-worker-{lang}.log")
+    proc: Optional[subprocess.Popen] = None
+    try:
+        if not skip_build:
+            with open(build_log, "wb") as out:
+                code = subprocess.call([run, "build"], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
+            check(code == 0, f"build failed (exit {code}), see {build_log}: {tail(build_log)}")
+        with open(out_log, "wb") as out:
+            proc = subprocess.Popen([run, "start"], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT,
+                                    start_new_session=True)
+        to = f"first-worker-{lang}-{secrets.token_hex(4)}@example.com"
+        # The body of the Quickstart's curl, with an address of this run.
+        api.call("POST", "/api/v1/sdk/jobs", {"queue": "default", "job_type": "welcome.email", "payload": {"to": to}},
+                 sdk=True)
+        expected = f"Welcome email sent to {to}"
+
+        def ran() -> bool:
+            check(proc.poll() is None, f"the worker exited ({proc.returncode}), see {out_log}: {tail(out_log)}")
+            with open(out_log, "r", errors="replace") as f:
+                return expected in f.read()
+        wait_for(f"the line {expected!r} in {out_log}", ran, 60, 0.25)
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            code = proc.wait(45)
+        except subprocess.TimeoutExpired:
+            raise Fail("the worker did not stop within 45 s of SIGTERM") from None
+        return {"pass": True, "exit": code}
+    except Fail as err:
+        return {"pass": False, "error": str(err)}
+    finally:
+        if proc and proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(10)
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1170,6 +1219,8 @@ def main() -> int:
     parser.add_argument("--serial", action="store_true", help="run one language at a time")
     parser.add_argument("--jobs", type=int, default=0,
                         help="languages run at the same time (default: processors + 1, at least 3)")
+    parser.add_argument("--first-worker", action="store_true",
+                        help="run only the Quickstart's first worker (examples/quickstart) in each language")
     args = parser.parse_args()
     languages = [l.strip() for l in args.languages.split(",") if l.strip()]
     unknown = set(languages) - set(LANGUAGES)
@@ -1195,7 +1246,7 @@ def main() -> int:
         env.setdefault("JOOBQUI_WORKFLOW_ATTRIBUTES", "conf_tag:keyword")  # wf_client_read upserts it
         # The Pro scenarios need a Pro key. The server here is a development build, which trusts the public keys it is
         # given: a key pair made for this run, so no secret is needed and no real key is ever in CI.
-        if not env.get("JOOBQ_PRO_PUBLIC_KEYS"):
+        if not args.first_worker and not env.get("JOOBQ_PRO_PUBLIC_KEYS"):
             minted = subprocess.run(["crystal", "run", os.path.join(ROOT, "script", "fixtures", "mint_pro_key.cr")],
                                     cwd=ROOT, capture_output=True, text=True)
             if minted.returncode != 0:
@@ -1208,15 +1259,16 @@ def main() -> int:
             if not env.get(name):
                 print(f"{name} is required (an empty database)", file=sys.stderr)
                 return 2
-    for name in ("GATEWAY_URL", "JOOBQUI_SDK_TOKEN", "CONFORMANCE_ADMIN_TOKEN"):
+    for name in ("GATEWAY_URL", "JOOBQUI_SDK_TOKEN") + (() if args.first_worker else ("CONFORMANCE_ADMIN_TOKEN",)):
         if not env.get(name):
             print(f"{name} is required with --no-boot", file=sys.stderr)
             return 2
     env.update({"JOOBQ_GATEWAY_URL": env["GATEWAY_URL"], "JOOBQ_SDK_TOKEN": env["JOOBQUI_SDK_TOKEN"],
                 "CONF_LEASE_TTL_MS": str(LEASE_TTL_MS)})
 
-    api = Api(env["GATEWAY_URL"], env["CONFORMANCE_ADMIN_TOKEN"], env["JOOBQUI_SDK_TOKEN"])
+    api = Api(env["GATEWAY_URL"], env.get("CONFORMANCE_ADMIN_TOKEN", ""), env["JOOBQUI_SDK_TOKEN"])
     results: Dict[str, Dict[str, Any]] = {}
+    first: Dict[str, Dict[str, Any]] = {}
     try:
         if not args.no_boot:
             server = boot_server(env, log_dir)
@@ -1228,7 +1280,9 @@ def main() -> int:
             passed = sum(1 for c in results[lang].values() if c["pass"])
             print(f"[{lang}] {passed}/{len(SCENARIOS)} passed", flush=True)
 
-        if args.serial:
+        if args.first_worker:
+            pass
+        elif args.serial:
             for lang in languages:
                 one(lang)
         else:
@@ -1237,6 +1291,12 @@ def main() -> int:
             jobs = args.jobs if args.jobs > 0 else max(3, len(os.sched_getaffinity(0)) + 1)
             with futures.ThreadPoolExecutor(max_workers=min(jobs, len(languages))) as pool:
                 list(pool.map(one, languages))
+
+        for lang in languages:
+            if lang in FIRST_WORKER_LANGUAGES:
+                first[lang] = first_worker(api, lang, env, log_dir, args.skip_build)
+                print(f"[{lang}] first worker: " + ("PASS" if first[lang]["pass"] else f"FAIL: {first[lang]['error']}"),
+                      flush=True)
     finally:
         if server and server.poll() is None:
             os.killpg(server.pid, signal.SIGTERM)
@@ -1245,16 +1305,21 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 os.killpg(server.pid, signal.SIGKILL)
 
+    first_failed = sorted(l for l, r in first.items() if not r["pass"])
+    if args.first_worker:
+        return 0 if first and not first_failed else 1
     print_matrix(results, languages)
     os.makedirs(os.path.dirname(args.json), exist_ok=True)
     with open(args.json, "w") as f:
-        json.dump({"scenarios": SCENARIOS, "languages": languages, "results": results}, f, indent=2)
+        json.dump({"scenarios": SCENARIOS, "languages": languages, "results": results, "first_worker": first}, f, indent=2)
     print(f"matrix written to {args.json}")
+    if first_failed:
+        print(f"the Quickstart's first worker failed in: {', '.join(first_failed)}")
     unexpected = [f"{l}/{s}" for l, r in results.items() for s, c in r.items() if not c["pass"] and f"{l}/{s}" not in KNOWN_GAPS]
     fixed = [f"{l}/{s}" for l, r in results.items() for s, c in r.items() if c["pass"] and f"{l}/{s}" in KNOWN_GAPS]
     for cell in fixed:
         print(f"{cell} passes now: remove it from examples/conformance/known-gaps.json")
-    return 0 if not unexpected and not fixed and len(results) == len(languages) else 1
+    return 0 if not unexpected and not fixed and not first_failed and len(results) == len(languages) else 1
 
 
 if __name__ == "__main__":

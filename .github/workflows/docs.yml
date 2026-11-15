@@ -5,7 +5,7 @@ name: Docs
 on:
   push:
     branches: [master]
-    paths: ["docs/**", "examples/conformance/**", "templates/sdks/**", "spec/golden/openapi.json", "deploy/selfhosted.env.example",
+    paths: ["docs/**", "examples/conformance/**", "examples/quickstart/**", "templates/sdks/**", "spec/golden/openapi.json", "deploy/selfhosted.env.example",
       ".env.example", "README.md", "OPERATIONS.md", "deploy/**", "catalog/**", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance",
       "script/docs-*", "script/catalog*", ".github/workflows/docs.yml"]
   workflow_dispatch:

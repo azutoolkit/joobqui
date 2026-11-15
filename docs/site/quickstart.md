@@ -296,28 +296,78 @@ openssl rand -hex 32
 
 <Screenshot name="settings-security" alt="The console's Settings page on its Security tab, with the SDK gateway token field among the security settings and a Save button." caption="Settings → Security: the SDK gateway token every worker sends (mock data)." />
 
-**Install the SDK.** Python, TypeScript, Ruby, Go and Rust install from their package registries, for example
-`pip install joobq` or `npm install joobq`; Crystal, Java, PHP and .NET are covered in
-[SDKs: install and connect](/develop/).
+**Write the worker.** This one does a single thing: it handles the job type `welcome.email` on the queue `default`.
+A job is a named handler: a returned value completes it, an exception fails it. Pick your language in the tabs (the
+choice holds on every page of this site) and save the program as it is: it is complete.
 
-**Define a job.** A job is a named handler on a queue: a returned value completes it, an exception fails it. Pick your
-language in the tabs: the choice holds on every page of this site.
+<!--@include: ./snippets/first-worker.md-->
 
-<!--@include: ./snippets/job-define.md-->
-
-**Connect and start.** The worker reads the address and the token from its environment, registers its jobs and starts:
+**Run it.** The worker reads the server's address and the token from its environment:
 
 ```sh
 export JOOBQ_GATEWAY_URL=https://jobs.example.com
 export JOOBQ_SDK_TOKEN=<the SDK gateway token>
 ```
 
-<!--@include: ./snippets/worker.md-->
+Then install the SDK and start the program:
 
-These samples are taken from the workers that are run against a real server in all nine languages, so they carry the
-names of that test suite. Give yours a job type, a queue and a worker id of your own, and leave out the line marked
-`test suite only`: this guide uses the job type `welcome.email` on the queue `default`. The Crystal tab takes neither
-variable: a Crystal application uses the JoobQ shards directly, not the SDK gateway.
+::: code-group
+
+```sh [Python]
+# the program above, saved as worker.py
+pip install joobq
+python worker.py
+```
+
+```sh [TypeScript]
+# the program above, saved as worker.ts; Node 22.18 or later runs TypeScript as it is
+npm install joobq
+node worker.ts
+```
+
+```sh [Ruby]
+# the program above, saved as worker.rb
+gem install joobq
+ruby worker.rb
+```
+
+```sh [Go]
+# the program above, saved as main.go in a directory of its own
+go mod init welcome
+go get github.com/azutoolkit/joobq-sdk-go
+go run .
+```
+
+```sh [Rust]
+cargo new welcome && cd welcome   # then put the program above in src/main.rs
+cargo add joobq
+cargo run
+```
+
+```sh [Java]
+# the program above, saved as WelcomeWorker.java, with the SDK's JoobQClient.java beside it
+javac -d classes JoobQClient.java WelcomeWorker.java
+java -cp classes WelcomeWorker
+```
+
+```sh [PHP]
+# the program above, saved as worker.php, with the SDK's JoobQClient.php beside it
+php worker.php
+```
+
+```sh [.NET]
+dotnet new console -o welcome && cd welcome   # then put the program above in Program.cs,
+                                              # and the SDK's JoobQClient.cs beside it
+dotnet run
+```
+
+:::
+
+Python, TypeScript, Ruby, Go and Rust install from their package registries. The Java, PHP and .NET SDKs are one source
+file each and are not on their registries yet: [SDKs: install and connect](/develop/) covers them, and Crystal.
+
+The worker keeps running and prints nothing until it has a job. Every worker process needs a worker id of its own:
+`welcome-worker-1` is this one's.
 
 **You should see:** your worker on the console's **Workers** page within a few seconds, with its queues.
 
@@ -337,7 +387,7 @@ curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
 
 The server answers `201` with the job's id, and hands the job to your worker.
 
-**You should see:** your handler run, in your worker's own output. In the console, the queue `default` is now on the
+**You should see:** `Welcome email sent to ada@example.com` in your worker's output. In the console, the queue `default` is now on the
 **Queues** page. The **Jobs** page lists jobs that are waiting, delayed, retrying or processing, so a job that finishes
 this quickly has already left it.
 

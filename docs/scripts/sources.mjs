@@ -63,7 +63,8 @@ export function regions(file) {
 
 export const snippets = () => yaml('docs/snippets.yml');
 
-/** Where a language's region of a group is: the language's worker file, or the file `sources` names for the group. */
+/** Where a language's region of a group is: the language's worker file, or the file `sources` names for the group
+ *  (with `whole: true`, that file from its first line to its last, not a region of it). */
 export const snippetSource = (cfg, language, group) => ({ file: language.file, lang: language.lang, ...cfg.sources?.[group]?.[language.id] });
 
 // ---------------------------------------------------------------------------------------------------------------------

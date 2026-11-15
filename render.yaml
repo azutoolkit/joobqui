@@ -162,6 +162,7 @@ services:
         # (docs/scripts/generate.mjs, sources.mjs) reads these files: a change to one redeploys the site.
         - docs/**
         - examples/conformance/**
+        - examples/quickstart/**
         - spec/golden/openapi.json
         - src/**
         - deploy/selfhosted.env.example

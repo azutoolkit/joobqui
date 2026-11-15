@@ -6,7 +6,7 @@ name: Website
 on:
   push:
     branches: [master]
-    paths: ["website/**", "docs/**", "examples/conformance/**", "spec/golden/openapi.json", "templates/sdks/**", ".env.example", "deploy/selfhosted.env.example", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance", "catalog/**", "script/catalog*", "OPERATIONS.md", ".github/workflows/website.yml"]
+    paths: ["website/**", "docs/**", "examples/conformance/**", "examples/quickstart/**", "spec/golden/openapi.json", "templates/sdks/**", ".env.example", "deploy/selfhosted.env.example", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance", "catalog/**", "script/catalog*", "OPERATIONS.md", ".github/workflows/website.yml"]
   workflow_dispatch:
 
 permissions:

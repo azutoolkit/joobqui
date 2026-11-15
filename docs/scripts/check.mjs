@@ -71,13 +71,18 @@ for (const l of cfg.languages) {
     continue;
   }
   for (const g of cfg.groups) {
-    const { file } = S.snippetSource(cfg, l, g);
+    const { file, whole } = S.snippetSource(cfg, l, g);
     if (!S.exists(file)) {
       fail('snippets', `${file} (docs/snippets.yml sources, ${g}) does not exist`);
       continue;
     }
-    const found = S.regions(file);
     const missing = cfg.missing?.[l.id]?.[g];
+    if (whole) {
+      // The sample is the whole file: nothing to find in it, and a reason for its absence would contradict it.
+      if (missing) fail('snippets', `${file} is the ${g} sample of ${l.id}, but docs/snippets.yml says it is missing`);
+      continue;
+    }
+    const found = S.regions(file);
     if (!missing && !found[g]) fail('snippets', `${file} has no region ${g}`);
     if (missing && found[g]) fail('snippets', `${file} has region ${g}, but docs/snippets.yml says it is missing`);
   }

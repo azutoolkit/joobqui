@@ -74,9 +74,10 @@ jobs:
           path: |
             ~/.cargo/registry
             examples/conformance/rust/target
+            examples/quickstart/rust/target
             ~/.nuget/packages
             lib
-          key: conformance-${{ hashFiles('shard.lock', 'examples/conformance/rust/Cargo.lock', 'sdks/rust/Cargo.toml') }}
+          key: conformance-${{ hashFiles('shard.lock', 'examples/conformance/rust/Cargo.lock', 'examples/quickstart/rust/Cargo.lock', 'sdks/rust/Cargo.toml') }}
       - name: Access to the private joobq-pro repository
         env:
           TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}

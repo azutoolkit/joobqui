@@ -1,5 +1,5 @@
 // Writes the generated pages of the documentation site from the repository's own sources:
-//   site/snippets/*.md            tabbed code samples, one per group of docs/snippets.yml (regions of the conformance workers)
+//   site/snippets/*.md            tabbed code samples, one per group of docs/snippets.yml (regions of the conformance workers; whole files of examples/quickstart)
 //   site/reference/configuration.md   from docs/reference-data/settings.json, deploy/selfhosted.env.example and docs/reference-data.yml
 //   site/reference/rest-api.md         from spec/golden/openapi.json
 //   site/reference/cli.md              from src/cli/self_hosted_cli.cr and docs/reference-data.yml
@@ -38,6 +38,10 @@ function writeSnippets() {
         continue;
       }
       const src = S.snippetSource(cfg, l, group);
+      if (src.whole) {
+        tabs.push(`<<< @/../../${src.file}{${src.lang}} [${l.label}]`);
+        continue;
+      }
       if (!regionsIn(src.file)[group]) throw new Error(`${src.file}: no region ${group} (docs/snippets.yml)`);
       tabs.push(`<<< @/../../${src.file}#${group}{${src.lang}} [${l.label}]`);
     }
@@ -79,7 +83,7 @@ function writeConfiguration() {
     }
     text += '\n';
   }
-  text += `## Environment only\n\nThese are read from the environment only: the console does not offer them. The descriptions are the comments of \`deploy/selfhosted.env.example\` in the JoobQUI repository; each line shows the default or an example.\n\n`;
+  text += `## Environment only\n\nThese are read from the environment only: the console does not offer them. The descriptions are those of the server's own example environment file; each line shows the default or an example.\n\n`;
   for (const section of sections) {
     text += `### ${S.md(section)}\n\n| Variable | In the example file | What it does |\n|---|---|---|\n`;
     for (const r of rows.filter((x) => x.section === section)) {
