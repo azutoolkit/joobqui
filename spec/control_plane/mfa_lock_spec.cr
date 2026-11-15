@@ -188,5 +188,23 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         end
       end
     end
+
+    it "ends the token and the session it came from when MFA is enabled, and the replacement stays locked" do
+      DB.open(url) do |db|
+        w = build(db)
+        begin
+          api_token = w[:auth].issue(w[:a].id, w[:account], w[:environment].id)
+          locked = cookie(w[:http].post("/v1/console/session", headers: ControlPlaneSpec.headers(api_token), body: "{}"), JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE)
+          secret = JSON.parse(w[:http].post("/auth/mfa/setup", headers: browser(locked), body: "{}").body)["secret"].as_s
+          replaced = cookie(w[:http].post("/auth/mfa/enable", headers: browser(locked), body: {code: totp(secret)}.to_json), JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE)
+          db.query_one("SELECT revoked_at IS NOT NULL FROM control_tokens WHERE token_hash=$1", Digest::SHA256.hexdigest(api_token), as: Bool).should be_true
+          w[:http].get("/v1/console/session", headers: browser(locked)).status_code.should eq 401
+          w[:http].get("/v1/console/session", headers: browser(replaced)).status_code.should eq 200
+          session_row(db, replaced).should eq({w[:a].id, w[:environment].id})
+        ensure
+          w[:idp].stop; w[:http].close
+        end
+      end
+    end
   end
 end
