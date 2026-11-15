@@ -10,22 +10,32 @@ When you finish you will have:
 - a JoobQ server on your own host, with its own PostgreSQL and Redis, served over HTTPS;
 - a worker in your own language that has run its first job.
 
-```mermaid
-flowchart LR
-  subgraph portal["On the portal · app.joobq.io"]
-    direction TB
-    s1["1 · Create your account"] --> s2["2 · Buy your licence"]
-  end
-  subgraph host["On your host"]
-    direction TB
-    s3["3 · Get JoobQ"] --> s4["4 · Start it"] --> s5["5 · Connect it to your licence"] --> s6["6 · Point it at its data"] --> s7["7 · Sign in"]
-  end
-  subgraph yours["In your application"]
-    direction TB
-    s8["8 · Run your first worker"] --> s9["9 · Watch a job complete"]
-  end
-  portal --> host --> yours
-```
+<div class="jq-journey">
+  <div class="jq-journey-group">
+    <p class="jq-journey-where"><strong>On the portal</strong><span>app.joobq.io</span></p>
+    <ol aria-label="On the portal">
+      <li><a href="#_1-create-your-account"><span class="jq-journey-n" aria-hidden="true">1</span>Create your account</a></li>
+      <li><a href="#_2-buy-your-licence"><span class="jq-journey-n" aria-hidden="true">2</span>Buy your licence</a></li>
+    </ol>
+  </div>
+  <div class="jq-journey-group">
+    <p class="jq-journey-where"><strong>On your host</strong><span>Docker Compose</span></p>
+    <ol start="3" aria-label="On your host">
+      <li><a href="#_3-get-joobq"><span class="jq-journey-n" aria-hidden="true">3</span>Get JoobQ</a></li>
+      <li><a href="#_4-start-it"><span class="jq-journey-n" aria-hidden="true">4</span>Start it</a></li>
+      <li><a href="#_5-connect-it-to-your-licence"><span class="jq-journey-n" aria-hidden="true">5</span>Connect it to your licence</a></li>
+      <li><a href="#_6-point-it-at-its-data"><span class="jq-journey-n" aria-hidden="true">6</span>Point it at its data</a></li>
+      <li><a href="#_7-sign-in"><span class="jq-journey-n" aria-hidden="true">7</span>Sign in</a></li>
+    </ol>
+  </div>
+  <div class="jq-journey-group">
+    <p class="jq-journey-where"><strong>In your application</strong><span>your own code</span></p>
+    <ol start="8" aria-label="In your application">
+      <li><a href="#_8-run-your-first-worker"><span class="jq-journey-n" aria-hidden="true">8</span>Run your first worker</a></li>
+      <li><a href="#_9-watch-a-job-complete"><span class="jq-journey-n" aria-hidden="true">9</span>Watch a job complete</a></li>
+    </ol>
+  </div>
+</div>
 
 <p class="diagram-caption">The nine steps of this page. The portal only issues the licence: the server, its data and
 your jobs stay on your side.</p>
