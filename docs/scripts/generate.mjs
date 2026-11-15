@@ -79,7 +79,7 @@ function writeConfiguration() {
     }
     text += '\n';
   }
-  text += `## Environment only\n\nThese are read from the environment only: the console does not offer them. The descriptions are the comments of \`selfhosted.env.example\`, the file of the deployment bundle; each line shows the default or an example.\n\n`;
+  text += `## Environment only\n\nThese are read from the environment only: the console does not offer them. The descriptions are the comments of \`deploy/selfhosted.env.example\` in the JoobQUI repository; each line shows the default or an example.\n\n`;
   for (const section of sections) {
     text += `### ${S.md(section)}\n\n| Variable | In the example file | What it does |\n|---|---|---|\n`;
     for (const r of rows.filter((x) => x.section === section)) {
