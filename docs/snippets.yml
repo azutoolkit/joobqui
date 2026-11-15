@@ -6,6 +6,8 @@
 # A group's region is in each language's `file`, unless `sources` names another file of that language for the group.
 # The generator turns each group into a tabbed partial (docs/site/snippets/NAME.md) that pages include with
 # <!--@include: ../snippets/NAME.md-->. script/docs-check fails when a file or a region is missing.
+# One group is not cut from the conformance workers: `first-worker`, the Quickstart's complete first program, is the whole
+# of each examples/quickstart/<language>/ file (`whole: true`), which `script/sdk-conformance --first-worker` runs.
 
 languages:
   - { id: crystal, label: Crystal, file: examples/conformance/crystal/worker.cr, lang: crystal }
@@ -56,6 +58,7 @@ groups:
   - wf-update-client
   - wf-change-gate
   - worker
+  - first-worker
 
 # Groups whose region is in another file of the worker than `file` (its manifest or build script).
 sources:
@@ -64,6 +67,15 @@ sources:
     rust: { file: examples/conformance/rust/Cargo.toml, lang: toml }
     java: { file: examples/conformance/java/run.sh, lang: sh }
     dotnet: { file: examples/conformance/dotnet/Conformance.csproj, lang: xml }
+  first-worker:
+    python: { file: examples/quickstart/python/worker.py, lang: python, whole: true }
+    typescript: { file: examples/quickstart/typescript/worker.ts, lang: ts, whole: true }
+    ruby: { file: examples/quickstart/ruby/worker.rb, lang: ruby, whole: true }
+    go: { file: examples/quickstart/go/main.go, lang: go, whole: true }
+    rust: { file: examples/quickstart/rust/src/main.rs, lang: rust, whole: true }
+    java: { file: examples/quickstart/java/WelcomeWorker.java, lang: java, whole: true }
+    php: { file: examples/quickstart/php/worker.php, lang: php, whole: true }
+    dotnet: { file: examples/quickstart/dotnet/Program.cs, lang: csharp, whole: true }
 
 # Regions a language does not have, with the reason shown in place of its tab. The Crystal reasons are the ones
 # script/sdk-conformance gives for its n/a cells.
@@ -78,5 +90,6 @@ missing:
     client-reads: "Gateway-mediated workflow client reads: Crystal uses `JoobQPro::Workflows::Client` directly."
     wf-update-client: "Gateway-mediated update_workflow: Crystal sends updates with `JoobQPro::Workflows::Client#update` directly."
     middleware: "SDK worker middleware: JoobQ Core's middleware is a different contract (it wraps each job and returns no output)."
+    first-worker: "A Crystal application runs its jobs on the JoobQ shards, straight from Redis, not through the server's SDK gateway: see [SDKs: install and connect](/develop/)."
   go:
     wf-heartbeat-activity: "The Go worker writes this handler inline, in the blueprint shown above."

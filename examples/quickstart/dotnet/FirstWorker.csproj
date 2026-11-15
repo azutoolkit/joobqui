@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>first-worker</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../sdks/dotnet/JoobQClient.cs" Link="JoobQClient.cs" />
+  </ItemGroup>
+</Project>

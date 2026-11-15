@@ -1,13 +1,19 @@
 <script setup lang="ts">
 // A ```mermaid fence (see config.mts, markdown.config) becomes <Mermaid code="..."/>. Mermaid is loaded in the browser
 // only, rendered with the site's brand colours and fonts, and rendered again when the reader switches light/dark.
-import { onMounted, ref, watch } from 'vue'
+// On a narrow screen a wide diagram is not shrunk to fit (its labels would be a few pixels high): it keeps most of its
+// size and scrolls sideways in its frame, which then says so (style.css, "Diagrams").
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useData } from 'vitepress'
 
 const props = defineProps<{ code: string }>()
 const { isDark } = useData()
 const svg = ref('')
 const failed = ref('')
+const figure = ref<HTMLElement | null>(null)
+// The width the diagram was drawn at, where its labels are 15px, and whether the frame has to scroll to show it.
+const natural = ref(0)
+const scrolls = ref(false)
 const source = decodeURIComponent(props.code)
 const id = `mermaid-${Math.random().toString(36).slice(2, 10)}`
 let renders = 0
@@ -96,23 +102,42 @@ async function render(): Promise<void> {
     })
     const out = await mermaid.render(`${id}-${renders++}`, source)
     svg.value = out.svg
+    natural.value = Number(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+) /.exec(out.svg)?.[1] ?? 0)
     failed.value = ''
+    await nextTick()
+    measure()
   } catch (error) {
     failed.value = String((error as Error)?.message ?? error)
   }
 }
 
-onMounted(render)
+function measure(): void {
+  const el = figure.value
+  scrolls.value = !!el && el.scrollWidth > el.clientWidth + 1
+}
+
+onMounted(() => {
+  render()
+  window.addEventListener('resize', measure, { passive: true })
+})
+onBeforeUnmount(() => window.removeEventListener('resize', measure))
 watch(isDark, render)
 </script>
 
 <template>
-  <figure class="mermaid-figure" :aria-busy="!svg && !failed">
-    <div v-if="svg" class="mermaid-svg" role="img" v-html="svg" />
+  <figure ref="figure" class="mermaid-figure" :aria-busy="!svg && !failed" :tabindex="scrolls ? 0 : undefined">
+    <div
+      v-if="svg"
+      class="mermaid-svg"
+      role="img"
+      :style="natural ? { '--mermaid-natural': `${natural}px` } : undefined"
+      v-html="svg"
+    />
     <div v-else-if="failed" class="mermaid-failed">
       <p>The diagram could not be drawn: {{ failed }}</p>
       <pre><code>{{ source }}</code></pre>
     </div>
     <div v-else class="mermaid-loading">Drawing the diagram…</div>
+    <p v-if="scrolls" class="mermaid-scrolls" aria-hidden="true">Scroll sideways for the whole diagram →</p>
   </figure>
 </template>

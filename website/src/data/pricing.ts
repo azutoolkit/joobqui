@@ -59,7 +59,8 @@ export const pricing: PricingTier[] = [
       'A REST management API (off by default)',
       'Community support on GitHub',
     ],
-    cta: { label: 'Get Started', href: '/docs/quickstart.html' },
+    // The library itself: the docs' Quickstart begins with buying a licence, which this tier does not need.
+    cta: { label: 'Get it on GitHub', href: 'https://github.com/azutoolkit/joobq' },
     product: 'JoobQ Open Source · MIT',
   },
   {

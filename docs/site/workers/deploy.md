@@ -41,18 +41,42 @@ Package it like any other long-running process of yours. Three rules:
 
 - **Pass the token as a secret**, not in the image and not in a command line.
 - **Stop it with SIGTERM and wait.** It finishes what it holds within 30 seconds by default (`drain_timeout`); give
-  the platform a stop timeout above that (the Compose example allows 40).
+  the platform a stop timeout above that (the Compose file below allows 40).
 - **Let the platform restart it.** While the server cannot be reached the worker waits and retries by itself (250 ms,
   doubling up to 5 seconds); it does not exit.
 
 A worker has no HTTP listener, so it has no HTTP health check: watch the process, and the console's **Workers** page.
 
-The Compose file's `worker` profile is a working example, a Python worker in a hardened container:
+With Docker Compose, that is one short file of your own, on any host that reaches the server. Save it as
+`worker.compose.yml` and name your image in it:
+
+```yaml
+services:
+  worker:
+    image: registry.example.com/acme/worker:1.0.0   # your image: your program with the SDK in it
+    environment:
+      JOOBQ_GATEWAY_URL: https://jobs.example.com    # the server's public address
+      JOOBQ_SDK_TOKEN: ${JOOBQ_SDK_TOKEN:?set it in worker.env}
+    read_only: true
+    tmpfs: ['/tmp:size=16m,noexec,nosuid']
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    stop_grace_period: 40s
+    restart: unless-stopped
+```
+
+The token goes in a file beside it that only you can read, and Compose hands it to the container:
 
 ```sh
-echo "JOOBQUI_SDK_TOKEN=<the same token>" >> deploy/.env
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https --profile worker up -d
+(umask 077 && echo "JOOBQ_SDK_TOKEN=<the token saved in Settings → Security>" > worker.env)
+docker compose -f worker.compose.yml --env-file worker.env up -d
 ```
+
+The container runs with a read-only file system, no Linux capabilities and a small `/tmp`; if your program writes
+anywhere else, mount a volume there. It publishes no port, because nothing connects to a worker. To run more of them,
+add `--scale worker=3` and give each process a worker id of its own, for example one that ends in the container's host
+name.
 
 ## Check it worked
 

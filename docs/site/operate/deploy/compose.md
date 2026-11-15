@@ -10,7 +10,7 @@ flowchart TB
   caddy -- ":4000" --> app["app × JOOBQUI_SELF_HOSTED_REPLICAS<br/>./joobqui · read-only, no capabilities<br/>migrates at start"]
   app --> postgres[("postgres 17<br/>volume selfhosted_postgres")]
   app --> redis[("redis 7.4<br/>appendonly, noeviction")]
-  worker["worker · profile worker<br/>example Python SDK worker"] -- "http://app:4000 · SDK token" --> app
+  worker["your SDK workers<br/>their own containers, any host"] -- "HTTPS :443 · SDK token" --> caddy
   data[("volume selfhosted_data at /data<br/>licence, connections, generated secrets")] -.-> app
 ```
 
@@ -36,7 +36,9 @@ PostgreSQL password from `deploy/.env`.
 | Profile | Adds | Needs |
 |---|---|---|
 | `https` | Caddy on ports 80 and 443, with a certificate from Let's Encrypt | `JOOBQUI_SELF_HOSTED_DOMAIN` pointing at the host |
-| `worker` | An example Python SDK worker, as a template for your own | `JOOBQUI_SDK_TOKEN` in `deploy/.env`, the token saved in **Settings → Security** |
+
+Your own workers do not go in this file: [Deploy a worker](/workers/deploy#_3-run-it-as-a-service) has a Compose file
+for them.
 
 Without `https`, the server instances listen on loopback ports 4100 to 4109 (`JOOBQUI_SELF_HOSTED_PORTS`): put your
 own TLS proxy in front, and read [TLS and proxies](./proxy.md) for the header setting that goes with it.

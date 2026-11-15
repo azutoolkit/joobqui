@@ -10,22 +10,32 @@ When you finish you will have:
 - a JoobQ server on your own host, with its own PostgreSQL and Redis, served over HTTPS;
 - a worker in your own language that has run its first job.
 
-```mermaid
-flowchart LR
-  subgraph portal["On the portal · app.joobq.io"]
-    direction TB
-    s1["1 · Create your account"] --> s2["2 · Buy your licence"]
-  end
-  subgraph host["On your host"]
-    direction TB
-    s3["3 · Get JoobQ"] --> s4["4 · Start it"] --> s5["5 · Connect it to your licence"] --> s6["6 · Point it at its data"] --> s7["7 · Sign in"]
-  end
-  subgraph yours["In your application"]
-    direction TB
-    s8["8 · Run your first worker"] --> s9["9 · Watch a job complete"]
-  end
-  portal --> host --> yours
-```
+<div class="jq-journey">
+  <div class="jq-journey-group">
+    <p class="jq-journey-where"><strong>On the portal</strong><span>app.joobq.io</span></p>
+    <ol aria-label="On the portal">
+      <li><a href="#_1-create-your-account"><span class="jq-journey-n" aria-hidden="true">1</span>Create your account</a></li>
+      <li><a href="#_2-buy-your-licence"><span class="jq-journey-n" aria-hidden="true">2</span>Buy your licence</a></li>
+    </ol>
+  </div>
+  <div class="jq-journey-group">
+    <p class="jq-journey-where"><strong>On your host</strong><span>Docker Compose</span></p>
+    <ol start="3" aria-label="On your host">
+      <li><a href="#_3-get-joobq"><span class="jq-journey-n" aria-hidden="true">3</span>Get JoobQ</a></li>
+      <li><a href="#_4-start-it"><span class="jq-journey-n" aria-hidden="true">4</span>Start it</a></li>
+      <li><a href="#_5-connect-it-to-your-licence"><span class="jq-journey-n" aria-hidden="true">5</span>Connect it to your licence</a></li>
+      <li><a href="#_6-point-it-at-its-data"><span class="jq-journey-n" aria-hidden="true">6</span>Point it at its data</a></li>
+      <li><a href="#_7-sign-in"><span class="jq-journey-n" aria-hidden="true">7</span>Sign in</a></li>
+    </ol>
+  </div>
+  <div class="jq-journey-group">
+    <p class="jq-journey-where"><strong>In your application</strong><span>your own code</span></p>
+    <ol start="8" aria-label="In your application">
+      <li><a href="#_8-run-your-first-worker"><span class="jq-journey-n" aria-hidden="true">8</span>Run your first worker</a></li>
+      <li><a href="#_9-watch-a-job-complete"><span class="jq-journey-n" aria-hidden="true">9</span>Watch a job complete</a></li>
+    </ol>
+  </div>
+</div>
 
 <p class="diagram-caption">The nine steps of this page. The portal only issues the licence: the server, its data and
 your jobs stay on your side.</p>
@@ -221,8 +231,8 @@ There is no licence key to copy or paste. The server asks the portal, you say ye
 itself.
 
 1. Open `https://jobs.example.com/` and enter the setup code.
-2. Enter the public address, `https://jobs.example.com`, and choose **Sign in with JoobQ**. The page shows a short code,
-   such as `WDJB-MJHT`, and an **Open JoobQ** button.
+2. Check that the public address is `https://jobs.example.com` (the page fills it in from the address you opened) and
+   choose **Sign in with JoobQ**. The page shows a short code, such as `WDJB-MJHT`, and an **Open JoobQ** button.
 3. Choose **Open JoobQ**. On the portal's **Connect a server** page, signed in as the admin you are, check that the name
    and the address are your server's, and choose **Approve**.
 
@@ -246,8 +256,9 @@ The setup page now asks where Redis and PostgreSQL are, and offers the two that 
 - **PostgreSQL**: `postgres://joobqui@postgres:5432/joobqui`. Type the password from `deploy/.env` in the password
   field.
 
-Choose **Test connections**, then **Save and start**. The server saves the connections, encrypted, in its data volume,
-generates its own secrets, creates its tables and restarts into the console. Then check it:
+Choose **Test connections**: both lines should say "Connected". Then choose **Save and start**. The server saves the
+connections, encrypted, in its data volume, generates its own secrets, creates its tables and restarts into the console.
+The page sends you to the sign-in page when it is back. Then check it:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
@@ -257,7 +268,8 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app 
 
 ## 7. Sign in
 
-Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**. Members of your organization sign in with their
+Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**. The portal asks you to confirm with
+**Continue to self-hosted console**, and brings you back signed in. Members of your organization sign in with their
 portal account and get their portal role on the server, so you arrive as an admin.
 
 Make one local admin as well. It is the way in on a day the portal cannot be reached:
@@ -275,8 +287,8 @@ It asks for the password twice.
 A worker is your own program. It runs inside your application, picks up jobs from the server over HTTPS and runs your
 code. It needs two values: the server's address, and a token.
 
-**Set the token.** In the console, open **Settings → Security**, set **SDK gateway token** to a long random value and
-save. It applies within seconds.
+**Set the token.** In the console, open **Settings → Security**. Next to **SDK gateway token** choose **Set**, enter a
+long random value and choose **Save**. It applies within seconds.
 
 ```sh
 openssl rand -hex 32
@@ -284,28 +296,78 @@ openssl rand -hex 32
 
 <Screenshot name="settings-security" alt="The console's Settings page on its Security tab, with the SDK gateway token field among the security settings and a Save button." caption="Settings → Security: the SDK gateway token every worker sends (mock data)." />
 
-**Install the SDK.** Python, TypeScript, Ruby, Go and Rust install from their package registries, for example
-`pip install joobq` or `npm install joobq`; Crystal, Java, PHP and .NET are covered in
-[SDKs: install and connect](/develop/).
+**Write the worker.** This one does a single thing: it handles the job type `welcome.email` on the queue `default`.
+A job is a named handler: a returned value completes it, an exception fails it. Pick your language in the tabs (the
+choice holds on every page of this site) and save the program as it is: it is complete.
 
-**Define a job.** A job is a named handler on a queue: a returned value completes it, an exception fails it. Pick your
-language in the tabs: the choice holds on every page of this site.
+<!--@include: ./snippets/first-worker.md-->
 
-<!--@include: ./snippets/job-define.md-->
-
-**Connect and start.** The worker reads the address and the token from its environment, registers its jobs and starts:
+**Run it.** The worker reads the server's address and the token from its environment:
 
 ```sh
 export JOOBQ_GATEWAY_URL=https://jobs.example.com
 export JOOBQ_SDK_TOKEN=<the SDK gateway token>
 ```
 
-<!--@include: ./snippets/worker.md-->
+Then install the SDK and start the program:
 
-These samples are taken from the workers that are run against a real server in all nine languages, so they carry the
-names of that test suite. Give yours a job type, a queue and a worker id of your own, and leave out the line marked
-`test suite only`: this guide uses the job type `welcome.email` on the queue `default`. The Crystal tab takes neither
-variable: a Crystal application uses the JoobQ shards directly, not the SDK gateway.
+::: code-group
+
+```sh [Python]
+# the program above, saved as worker.py
+pip install joobq
+python worker.py
+```
+
+```sh [TypeScript]
+# the program above, saved as worker.ts; Node 22.18 or later runs TypeScript as it is
+npm install joobq
+node worker.ts
+```
+
+```sh [Ruby]
+# the program above, saved as worker.rb
+gem install joobq
+ruby worker.rb
+```
+
+```sh [Go]
+# the program above, saved as main.go in a directory of its own
+go mod init welcome
+go get github.com/azutoolkit/joobq-sdk-go
+go run .
+```
+
+```sh [Rust]
+cargo new welcome && cd welcome   # then put the program above in src/main.rs
+cargo add joobq
+cargo run
+```
+
+```sh [Java]
+# the program above, saved as WelcomeWorker.java, with the SDK's JoobQClient.java beside it
+javac -d classes JoobQClient.java WelcomeWorker.java
+java -cp classes WelcomeWorker
+```
+
+```sh [PHP]
+# the program above, saved as worker.php, with the SDK's JoobQClient.php beside it
+php worker.php
+```
+
+```sh [.NET]
+dotnet new console -o welcome && cd welcome   # then put the program above in Program.cs,
+                                              # and the SDK's JoobQClient.cs beside it
+dotnet run
+```
+
+:::
+
+Python, TypeScript, Ruby, Go and Rust install from their package registries. The Java, PHP and .NET SDKs are one source
+file each and are not on their registries yet: [SDKs: install and connect](/develop/) covers them, and Crystal.
+
+The worker keeps running and prints nothing until it has a job. Every worker process needs a worker id of its own:
+`welcome-worker-1` is this one's.
 
 **You should see:** your worker on the console's **Workers** page within a few seconds, with its queues.
 
@@ -325,8 +387,9 @@ curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
 
 The server answers `201` with the job's id, and hands the job to your worker.
 
-**You should see:** your handler run, in your worker's own output, and the job pass through its queue on the console's
-**Jobs** page.
+**You should see:** `Welcome email sent to ada@example.com` in your worker's output. In the console, the queue `default` is now on the
+**Queues** page. The **Jobs** page lists jobs that are waiting, delayed, retrying or processing, so a job that finishes
+this quickly has already left it.
 
 That is the whole journey. You have a licensed JoobQ server on your own host, and your code is running jobs on it.
 
@@ -359,6 +422,7 @@ No domain to hand? The same nine steps work on your own machine, with three diff
 | `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
 | The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
 | The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |
+| After **Save and start** the page stays on "The server is restarting", and the log says `reading the event stream failed` | An image from before this was fixed ignored a Redis host and port saved by the setup page. Update it: `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https pull`, then the `up -d` of [step 4](#_4-start-it). What you saved is kept |
 | The container restarts, or `doctor` prints a `false` | [The server will not start](/troubleshooting/server-start) |
 | `503 sdk_token_not_configured` or `401 sdk_token_required` | [The SDK token](/troubleshooting/workers#_503-sdk-token-not-configured-401-sdk-token-required) |
 | The worker is not on the **Workers** page | [The worker does not show](/troubleshooting/workers#the-worker-does-not-show-on-the-workers-page) |

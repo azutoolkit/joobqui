@@ -149,6 +149,16 @@ if JoobQUI::Bootstrap.setup_required?(wizard_document, ARGV, license_required: l
     license_required: license_required, enrollment_problem: enrollment_problem).run
   exit 0
 end
+# A licence saved without the secrets the setup page generates (connected there, then restarted before "Save and start"
+# with the connections in the environment, so the page is not shown again): generate them now, as the page would.
+if ARGV.empty? && !joined && bootstrap_document
+  begin
+    made = JoobQUI::Bootstrap.complete_secrets(bootstrap_store)
+    STDOUT.puts "Generated #{made.join(", ")}; saved in #{bootstrap_store.path}." unless made.empty?
+  rescue ex : JoobQUI::Bootstrap::Invalid
+    abort "ERROR: SESSION_SECRET is not set and could not be generated: #{ex.message}"
+  end
+end
 # The file's key is read; nothing this process starts needs it in its environment. The Settings page writes the file
 # again (connections, the public address, a reconnected licence), so it keeps its own copy of the key.
 JoobQUI::Settings::Boot.bootstrap_store = JoobQUI::Bootstrap::Store.new(bootstrap_store.dir,

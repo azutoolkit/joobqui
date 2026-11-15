@@ -12,8 +12,13 @@ JoobQUI::Schedules::JobTypes.register(FailJob)
 JoobQUI::Schedules::JobTypes.register(TestJob)
 JoobQUI::Schedules::JobTypes.register(SealedEmailJob)
 
-# Reset configuration and load from YAML file
-JoobQ.initialize_config_with(:file, "config/joobq.production.yml")
+# JoobQ's configuration, read again. A class variable of the shard reads `JoobQ.config` as soon as the shard is
+# required, which src/self_hosted.cr does before it reads the bootstrap file: that first configuration was built
+# without the Redis host and port the setup page saved, and the server would talk to the YAML file's Redis
+# (spec/support/redis_boot_smoke.cr). JoobQ finds its file as before: JOOBQ_CONFIG_FILE, else
+# config/joobq.<JOOBQ_ENV or CRYSTAL_ENV>.yml (config/joobq.production.yml in production), else its defaults.
+JoobQ.reset_config
+JoobQ.initialize_config
 # TLS, an ACL user, a database or a unix socket (REDIS_URL, REDIS_TLS, REDIS_USER ...): JoobQ's own store knows none of
 # them, so install one that does. Without them JoobQ keeps its store, and its YAML file. A bad value stops the start here.
 JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
