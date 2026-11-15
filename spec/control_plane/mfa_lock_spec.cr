@@ -66,7 +66,7 @@ private def build(db : DB::Database)
   LockCP.register_console(app, directory, sessions)
   LockCP.register_identity(app, db, runtime, limits, mfa, login, federation)
   app.routes do
-    endpoint LockCP::PasswordLoginEndpoint.new(login, mfa)
+    endpoint LockCP::PasswordLoginEndpoint.new(login)
     endpoint LockCP::PasswordLoginMfaEndpoint.new(login, mfa)
   end
   http = Azu::Testing::Client.new(app, LockCP.api_handlers(LockCP::PostgresReadiness.new(db), "m" * 32, auth))
@@ -130,6 +130,59 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
           done = w[:http].post("/auth/login/mfa", headers: JSON_H, body: {challenge: challenge, code: totp(secret)}.to_json)
           done.status_code.should eq 200
           session_row(db, cookie(done, JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE))[0].should be_nil
+        ensure
+          w[:idp].stop; w[:http].close
+        end
+      end
+    end
+
+    it "keeps the lock when the challenge is finished with a recovery code" do
+      DB.open(url) do |db|
+        w = build(db)
+        begin
+          secret = JSON.parse(w[:mfa].setup(w[:account]))["secret"].as_s
+          codes = JSON.parse(w[:mfa].enable(w[:account], totp(secret)))["recovery_codes"].as_a.map(&.as_s)
+          challenge = w[:mfa].challenge(w[:account], w[:a].id.to_s, locked: true)
+          done = w[:http].post("/auth/login/mfa", headers: JSON_H, body: {challenge: challenge, code: codes.first}.to_json)
+          done.status_code.should eq 200
+          token = cookie(done, JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE)
+          session_row(db, token)[0].should eq w[:a].id
+          [401, 403].should contain(w[:http].get("/v1/console/session", headers: browser(token, w[:b].id)).status_code)
+        ensure
+          w[:idp].stop; w[:http].close
+        end
+      end
+    end
+
+    it "takes a challenge stored without a lock flag as locked to its organization" do
+      DB.open(url) do |db|
+        w = build(db)
+        begin
+          secret = enable_mfa(db, w[:mfa], w[:account])
+          token = Random::Secure.hex(32)
+          payload = {purpose: "mfa", account_id: w[:account], organization_id: w[:a].id.to_s}.to_json # as stored before the flag existed
+          db.exec("INSERT INTO authly_states(key_hash,payload,expires_at) VALUES($1,$2::jsonb,now()+interval '5 minutes')", Digest::SHA256.hexdigest(token), payload)
+          done = w[:mfa].complete(token, totp(secret), "lock-spec")
+          done.locked.should be_true
+          done.organization.should eq w[:a].id.to_s
+        ensure
+          w[:idp].stop; w[:http].close
+        end
+      end
+    end
+
+    it "locks an SSO challenge without an organization to the account's first one" do
+      DB.open(url) do |db|
+        w = build(db)
+        begin
+          secret = enable_mfa(db, w[:mfa], w[:account])
+          challenge = w[:mfa].challenge(w[:account], nil, locked: true)
+          done = w[:mfa].complete(challenge, totp(secret), "lock-spec")
+          done.organization.should be_nil
+          done.locked.should be_true
+          cookie, _ = w[:login].finish(done.account, done.organization, mfa_verified: true, locked: done.locked)
+          first = db.query_one("SELECT organization_id FROM organization_memberships WHERE account_id=$1 ORDER BY organization_id LIMIT 1", w[:account], as: UUID)
+          session_row(db, cookie)[0].should eq first
         ensure
           w[:idp].stop; w[:http].close
         end

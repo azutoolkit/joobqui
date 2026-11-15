@@ -40,7 +40,7 @@ module JoobQUI::ControlPlane
       endpoint IdentityClientRotateEndpoint.new(nil, nil)
       endpoint IdentityClientRevokeEndpoint.new(nil, nil)
       endpoint CustomerSignUpEndpoint.new(nil)
-      endpoint PasswordLoginEndpoint.new(nil, nil)
+      endpoint PasswordLoginEndpoint.new(nil)
       endpoint PasswordLoginMfaEndpoint.new(nil, nil)
       endpoint LicensingSubscriptionEndpoint.new(nil, nil, nil)
       endpoint LicensingCheckoutEndpoint.new(nil, nil, nil)

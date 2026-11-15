@@ -390,7 +390,7 @@ module JoobQUI::ControlPlane
     public!
     summary "Authenticate with email and password"
 
-    def initialize(@service : PasswordLogin?, @mfa : IdentityMfa? = nil); end
+    def initialize(@service : PasswordLogin?); end
 
     def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
