@@ -36,7 +36,6 @@ PostgreSQL password from `deploy/.env`.
 | Profile | Adds | Needs |
 |---|---|---|
 | `https` | Caddy on ports 80 and 443, with a certificate from Let's Encrypt | `JOOBQUI_SELF_HOSTED_DOMAIN` pointing at the host |
-| `worker` | The repository's example Python worker. It mounts `examples/` and `sdks/` from a checkout of the JoobQUI repository, so it starts only there | A repository checkout, and `JOOBQUI_SDK_TOKEN` in `deploy/.env` |
 
 Your own workers do not go in this file: [Deploy a worker](/workers/deploy#_3-run-it-as-a-service) has a Compose file
 for them.
