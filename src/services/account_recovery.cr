@@ -46,10 +46,12 @@ module JoobQUI
     def initialize(@tokens : AccountTokens = AccountTokens.new(JoobQ::RedisStore.instance.redis), @mailer : EmailService = EmailService.new)
     end
 
-    # Mails a reset link to the active account with this email. Returns nothing whether or not there is one.
+    # Mails a reset link to the account with this email that can use one: an active account, or one still waiting for
+    # its address to be confirmed (the link proves the inbox, so using it confirms the address too). An account an
+    # administrator switched off gets none. Returns nothing whether or not there is one.
     def request_reset(email : String) : Nil
       account = AccountRecord.find_by(email: email.strip.downcase)
-      return unless account && account.active
+      return unless account && resettable?(account)
 
       token = @tokens.issue(RESET, "#{account.id}:#{fingerprint(account)}", RESET_TTL)
       deliver("password reset", account, "reset", token) { |link| @mailer.deliver_password_reset(account.email, account.username, link) }
@@ -69,10 +71,12 @@ module JoobQUI
         text, _, print = claim.value.partition(':')
         account = AccountRecord.find_by(id: text.to_i64?) || raise InvalidToken.new
         # A password changed since the link was mailed (or an account switched off) makes the link worthless.
-        raise InvalidToken.new unless account.active && print == fingerprint(account)
+        raise InvalidToken.new unless resettable?(account) && print == fingerprint(account)
 
         id = account.id.not_nil!
+        pending = !account.email_verified
         AccountService.new.update(id, {:password => password}, revoke_sessions: false)
+        confirm_address(id) if pending
       rescue ex : InvalidToken
         raise ex
       rescue ex
@@ -100,13 +104,13 @@ module JoobQUI
     # confirmed already, or that an administrator switched off at any moment before this one, stays as it is.
     # The link only completes with the password the account was made with: an address someone else signed up with has a
     # password its owner does not know, so following the mailed link hands that person nothing (a wrong password gives
-    # the link back; a forgotten one is replaced through a reset).
+    # the link back; a forgotten one is replaced through a reset, which also confirms the address).
     def verify_email(token : String, password : String) : Nil
       claim = @tokens.claim(VERIFY, token) || raise InvalidToken.new
       begin
         id = claim.value.to_i64? || raise InvalidToken.new
         account = AccountRecord.find_by(id: id) || raise InvalidToken.new
-        raise WrongPassword.new unless account.authenticate(password)
+        raise WrongPassword.new unless password_matches?(account, password)
         changed = AccountRecord.update_by(
           {:id => id, :email_verified => false, :active => false} of Symbol => DB::Any,
           {:active => true, :email_verified => true, :updated_at => Time.utc} of Symbol => DB::Any).rows_affected
@@ -119,6 +123,26 @@ module JoobQUI
         @tokens.restore(VERIFY, token, claim)
         raise ex
       end
+    end
+
+    # Active, or never confirmed (and so not yet active); not one an administrator switched off.
+    private def resettable?(account : AccountRecord) : Bool
+      account.active || !account.email_verified
+    end
+
+    # bcrypt refuses a password over 72 bytes (and a hash it cannot read): neither is the account's password.
+    private def password_matches?(account : AccountRecord, password : String) : Bool
+      account.authenticate(password)
+    rescue Crypto::Bcrypt::Error
+      false
+    end
+
+    # A reset link was mailed to the address, so using it confirms the address and lets the account in.
+    private def confirm_address(id : Int64) : Nil
+      AccountRecord.update_by(
+        {:id => id, :email_verified => false, :active => false} of Symbol => DB::Any,
+        {:active => true, :email_verified => true, :updated_at => Time.utc} of Symbol => DB::Any)
+      AccountStanding.forget(id)
     end
 
     # The common security reset: the account's tokens revoked and its sessions ended (retried once). `SessionsNotEnded`

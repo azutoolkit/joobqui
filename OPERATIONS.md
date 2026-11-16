@@ -859,7 +859,7 @@ These run instead of the server, need `DATABASE_URL` and `SESSION_SECRET` (the a
 
 ## Mail on Fly
 
-Password reset, email verification and invites by mail need three things: the console's public address, a mail server, and (to make verification mandatory) `JOOBQUI_REQUIRE_EMAIL_VERIFICATION`. `fly.toml` carries a commented `JOOBQUI_PUBLIC_URL`; the mail server's credentials are secrets and never go in the file: The self-hosted verification link asks for the password chosen at sign-up (a wrong one leaves the link usable), so an account made with someone else's address cannot be activated by that person following the link.
+Password reset, email verification and invites by mail need three things: the console's public address, a mail server, and (to make verification mandatory) `JOOBQUI_REQUIRE_EMAIL_VERIFICATION`. `fly.toml` carries a commented `JOOBQUI_PUBLIC_URL`; the mail server's credentials are secrets and never go in the file:
 
 ```bash
 fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_PASSWORD=... \
@@ -868,6 +868,8 @@ fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_
 ```
 
 `SMTP_USERNAME` must not be empty and `SMTP_HOST` must not be `smtp.example.com`, or the mailer treats mail as not configured (anonymous relays are not supported). Without them the console starts, logs a warning, and the reset and verification pages say that mail cannot be sent.
+
+The self-hosted verification link asks for the password chosen at sign-up (a wrong one leaves the link usable), so an account made with someone else's address cannot be activated by that person following the link. Its owner uses **Forgot password** instead: a reset link also reaches an account still waiting for confirmation, confirms the address and replaces the squatter's password (an account an administrator switched off gets none). An administrator who activates a waiting account keeps the sign-up password: reset it first if the address may have been taken.
 
 Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. `SMTP_FROM` and `SMTP_FROM_NAME` default to `noreply@joobq.io` and `JoobQ`.
 

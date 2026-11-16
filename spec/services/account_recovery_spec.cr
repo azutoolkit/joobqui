@@ -78,10 +78,26 @@ describe JoobQUI::AccountRecovery do
       mailer.sent.should be_empty
       token_keys.call.should be_empty
 
-      make.call(false) # not active until confirmed
+      switched_off = make.call(true)
+      JoobQUI::AccountService.new.update(switched_off.id.not_nil!, {:active => "false"})
       recovery.call.request_reset(email)
       mailer.sent.should be_empty
       token_keys.call.should be_empty
+    end
+
+    it "lets the owner of an address still waiting for confirmation reset its password, which activates the account and ends the old password" do
+      # Someone else signed up with this address and a password of their own; its owner cannot verify with that password
+      # (the link asks for it), so the way in is a reset: the link proves the inbox and the password becomes theirs.
+      make.call(false)
+      recovery.call.request_reset(email)
+      token = token_of.call(mailer.sent.first[2])
+
+      recovery.call.reset_password(token, "Owner-N3w!pass")
+
+      account = JoobQUI::AccountRecord.find_by!(email: email)
+      {account.active, account.email_verified}.should eq({true, true})
+      account.authenticate("Owner-N3w!pass").should be_true
+      account.authenticate("Passw0rd!old1").should be_false
     end
 
     it "says in the log that no email was sent when SMTP is not configured, and never logs the token" do
@@ -246,6 +262,16 @@ describe JoobQUI::AccountRecovery do
       recovery.call.verify_email(token, "Passw0rd!old1")
       confirmed = JoobQUI::AccountRecord.find_by!(email: email)
       {confirmed.active, confirmed.email_verified}.should eq({true, true})
+    end
+
+    it "answers a password too long for bcrypt like a wrong one, and keeps the link usable" do
+      account = make.call(false)
+      recovery.call.send_verification(account)
+      token = token_of.call(mailer.sent.first[2])
+
+      expect_raises(JoobQUI::AccountRecovery::WrongPassword) { recovery.call.verify_email(token, "x" * 73) }
+      recovery.call.verify_email(token, "Passw0rd!old1")
+      JoobQUI::AccountRecord.find_by!(email: email).active.should be_true
     end
 
     it "lets only one of many simultaneous tries use the link" do
