@@ -24,19 +24,38 @@ input[type=radio] { accent-color: var(--primary); }
 .kpis span { display: block; color: var(--muted); font-size: .85rem; }
 .kpis strong { font-size: 1.5rem; color: var(--primary); }
 .chart { margin: 16px 0; }
-.chart svg { width: 100%; height: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.chart svg { display: block; width: 100%; max-width: 640px; height: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
 .chart .bar { fill: var(--primary); }
 .chart .bar.neg { fill: var(--danger); }
 .chart .bar.total { fill: var(--success); }
-.chart .label, .chart .legend { fill: var(--muted); font-size: 11px; }
+.chart .label, .chart .legend { fill: var(--muted); font-size: 18px; }
+.chart .value, .chart .end { fill: var(--text); font-size: 18px; }
+.chart .end { paint-order: stroke; stroke: var(--card); stroke-width: 6px; }
+.chart .end.mrr { fill: var(--primary); }
+.chart .end.cash { fill: var(--success); }
+.chart .zero { stroke: var(--muted); stroke-width: 1; opacity: .5; }
 .chart polyline { stroke-width: 2; }
 .chart polyline.mrr { stroke: var(--primary); }
 .chart polyline.cash { stroke: var(--success); }
 .chart .limit { stroke: var(--danger); stroke-width: 1.5px; stroke-dasharray: 4 4; }
 .chart .legend.mrr { fill: var(--primary); }
 .chart .legend.cash { fill: var(--success); }
+button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; margin: 0 8px 16px 0; cursor: pointer; }
+button:hover { border-color: var(--primary); color: var(--primary); }
+button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.table-scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.table-scroll table { width: 100%; border-collapse: collapse; }
+/* the caption is as wide as the table: keep it to the visible width so it wraps instead of scrolling away */
+.table-scroll caption { caption-side: top; text-align: left; padding: 8px 12px; color: var(--muted); position: sticky; left: 0; max-width: calc(100vw - 34px); }
+.table-scroll th, .table-scroll td { white-space: nowrap; padding: 6px 12px; border-top: 1px solid var(--border); text-align: right; }
+.table-scroll th { color: var(--muted); font-weight: 600; }
+.table-scroll td.current { color: var(--bg); background: var(--primary); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-@media (max-width: 719px) { .kpis { grid-template-columns: 1fr; } }
+@media (max-width: 719px) {
+  .kpis { grid-template-columns: 1fr; }
+  /* the charts scale down to about half on a phone: larger type in SVG units keeps them readable */
+  .chart .label, .chart .legend, .chart .value, .chart .end { font-size: 24px; }
+}
 </style>
 </head>
 <body>

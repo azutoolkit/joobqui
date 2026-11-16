@@ -37,7 +37,7 @@
       ["Monthly price", usd(snap.state.inputs.monthlyPrice)], ["ARPU", usd(r.arpu)], ["Fee", usd(r.blendedFee)],
       ["Net contribution", usd(r.net)], ["Margin", (r.margin * 100).toFixed(2) + "%"],
       ["Break-even logos", count(r.breakEvenLogos)], ["Logos for target", count(r.logosForTarget)],
-      ["MRR at target", usd(r.mrr)], ["Owner draw", usd(r.ownerDraw)],
+      ["MRR at target", usd(r.mrr)], ["Owner draw (pre-tax)", usd(r.ownerDraw)],
     ];
     if (after) rows.push(["After-tax personal cash", usd(r.takeHome)]);
     const lines = ["# " + snap.generatedFor, "", "| Metric | Value |", "| --- | --- |"];

@@ -177,10 +177,20 @@
     return element;
   }
 
-  function matrixRow(churn, cells) {
+  function nearestIndex(values, target) {
+    return values.reduce((best, value, index) => (Math.abs(value - target) < Math.abs(values[best] - target) ? index : best), 0);
+  }
+
+  function matrixRow(churn, cells, currentColumn) {
     const row = document.createElement("tr");
     row.appendChild(cell("th", Number((churn * 100).toFixed(1)) + "%", "row"));
-    cells.forEach((months) => row.appendChild(cell("td", months === null ? "never" : months + " mo")));
+    cells.forEach((months, index) => {
+      const td = row.appendChild(cell("td", months === null ? "never" : months + " mo"));
+      if (index === currentColumn) {
+        td.className = "current";
+        td.setAttribute("aria-current", "true");
+      }
+    });
     return row;
   }
 
@@ -193,8 +203,12 @@
     matrix.prices.forEach((price) => head.appendChild(cell("th", "$" + price, "col")));
     table.appendChild(document.createElement("thead")).appendChild(head);
     const body = table.appendChild(document.createElement("tbody"));
-    matrix.churns.forEach((churn, index) => body.appendChild(matrixRow(churn, matrix.cells[index])));
-    document.getElementById("matrix").replaceChildren(table);
+    const column = nearestIndex(matrix.prices, i.monthlyPrice), currentRow = nearestIndex(matrix.churns, i.churn);
+    matrix.churns.forEach((churn, index) => body.appendChild(matrixRow(churn, matrix.cells[index], index === currentRow ? column : -1)));
+    const scroller = document.createElement("div");
+    scroller.className = "table-scroll";
+    scroller.appendChild(table);
+    document.getElementById("matrix").replaceChildren(scroller);
   }
 
   function renderSupport(i, logos) {
@@ -202,9 +216,9 @@
       fill("support", Charts.supportBars([]), "The target is not reachable with these assumptions.");
       return;
     }
-    const counts = [logos].concat(SUPPORT_SCALE);
+    const counts = [...new Set([logos].concat(SUPPORT_SCALE))].sort((a, b) => a - b);
     const points = counts.map((count) => ({ logos: count, hours: Simulator.supportHoursPerWeek(count, i) }));
-    const summary = `At ${logos} logos: ${points[0].hours.toFixed(2)} h/week of support (assumes ${i.ticketsPerLogoPerMonth} tickets per logo per month, ${i.minutesPerTicket} minutes each).`;
+    const summary = `At ${logos} logos: ${Simulator.supportHoursPerWeek(logos, i).toFixed(2)} h/week of support (assumes ${i.ticketsPerLogoPerMonth} tickets per logo per month, ${i.minutesPerTicket} minutes each).`;
     fill("support", Charts.supportBars(points), summary);
   }
 
@@ -220,9 +234,10 @@
     setKpi("net", money.format(u.net));
     setKpi("margin", (u.margin * 100).toFixed(2) + "%");
     setKpi("breakEven", String(Simulator.breakEvenLogos(i)));
-    setKpi("logos", String(logos));
-    setKpi("mrr", money.format(Simulator.mrr(logos, i)));
-    setKpi("draw", money.format(after ? takeHome(draw) : draw));
+    const reachable = Number.isFinite(logos), NOT_REACHABLE = "not reachable";
+    setKpi("logos", reachable ? String(logos) : NOT_REACHABLE);
+    setKpi("mrr", reachable ? money.format(Simulator.mrr(logos, i)) : NOT_REACHABLE);
+    setKpi("draw", reachable ? money.format(after ? takeHome(draw) : draw) : NOT_REACHABLE);
     setKpi("day1", money.format(Simulator.day1Cash(10, i)));
     renderWaterfall(i, u, logos, after, draw, takeHome);
     renderTrajectory(i);
@@ -260,7 +275,8 @@
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    // Revoking at once can cancel the download in some browsers: give it a moment to start.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   document.getElementById("export-json").addEventListener("click", () => {
     download("joobq-breakeven.json", "application/json", Exporter.toJson(Exporter.snapshot(state, Simulator, Tax)));
