@@ -52,7 +52,9 @@ module JoobQUI::Licensing
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
       raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
-      @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
+      url = @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
+      @ledger.record_billing(actor, "billing.checkout", plan.key)
+      url
     end
 
     # Enterprise is sold yearly only; every other tier defaults to monthly.
@@ -63,7 +65,9 @@ module JoobQUI::Licensing
     def portal(actor : Actor) : String
       @ledger.admin(actor)
       customer = @ledger.customer(actor.organization_id) || raise Failure.new(404, "billing_account_not_found")
-      @gateway.portal(customer)
+      url = @gateway.portal(customer)
+      @ledger.record_billing(actor, "billing.portal", "opened")
+      url
     end
 
     def event(event : JSON::Any) : Nil

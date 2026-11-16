@@ -162,34 +162,34 @@ module JoobQUI::ControlPlane
           platform_grant_license(db, args, stdout)
         when "platform:clear-override"
           raise ArgumentError.new("platform:clear-override requires ORGANIZATION_UUID") unless args.size == 2
-          cleared = JoobQUI::Licensing::Ledger.new(db).platform_clear_override(UUID.new(args[1]), "cli:platform")
+          cleared = JoobQUI::Licensing::Ledger.new(db).platform_clear_override(UUID.new(args[1]), platform_actor)
           stdout.puts(cleared ? "Manual licence removed; Stripe evidence decides from now on." : "No manual licence on that organization.")
         when "platform:pro-key-ttl"
           raise ArgumentError.new("platform:pro-key-ttl requires ORGANIZATION_UUID DAYS (or 'default' to clear)") unless args.size == 3
           days = args[2].downcase.in?("default", "clear", "none") ? nil : args[2].to_i? || raise ArgumentError.new("DAYS must be 1..3650 or 'default'")
-          JoobQUI::Licensing::Ledger.new(db).platform_set_pro_key_ttl(UUID.new(args[1]), days, "cli:platform")
+          JoobQUI::Licensing::Ledger.new(db).platform_set_pro_key_ttl(UUID.new(args[1]), days, platform_actor)
           stdout.puts({organization_id: args[1], pro_key_ttl_days: days}.to_json)
         when "platform:instance-limit"
           raise ArgumentError.new("platform:instance-limit requires ORGANIZATION_UUID N (0 = unlimited, or 'default' for the tier's)") unless args.size == 3
           limit = args[2].downcase.in?("default", "clear", "none") ? nil : args[2].to_i? || raise ArgumentError.new("N must be 0..1000 or 'default'")
-          JoobQUI::Licensing::Ledger.new(db).platform_set_instance_limit(UUID.new(args[1]), limit, "cli:platform")
+          JoobQUI::Licensing::Ledger.new(db).platform_set_instance_limit(UUID.new(args[1]), limit, platform_actor)
           stdout.puts({organization_id: args[1], max_instances: limit}.to_json)
         when "platform:extra-deployments"
           raise ArgumentError.new("platform:extra-deployments requires ORGANIZATION_UUID N (#{PRO_EXTRAS_RANGE})") unless args.size == 3
           extra = args[2].to_i? || raise ArgumentError.new("N must be #{PRO_EXTRAS_RANGE}")
-          granted = JoobQUI::Licensing::Ledger.new(db).platform_set_extra_deployments(UUID.new(args[1]), extra, "cli:platform")
+          granted = JoobQUI::Licensing::Ledger.new(db).platform_set_extra_deployments(UUID.new(args[1]), extra, platform_actor)
           stdout.puts({organization_id: args[1], extra_deployments: granted[:extra_deployments], max_deployments: granted[:max_deployments]}.to_json)
         when "platform:revoke-pro"
           raise ArgumentError.new("platform:revoke-pro requires DEPLOYMENT_UUID") unless args.size == 2
-          JoobQUI::Licensing::Ledger.new(db).platform_set_pro_revoked(UUID.new(args[1]), true, "cli:platform")
+          JoobQUI::Licensing::Ledger.new(db).platform_set_pro_revoked(UUID.new(args[1]), true, platform_actor)
           stdout.puts({deployment_id: args[1], pro_revoked: true}.to_json)
         when "platform:restore-pro"
           raise ArgumentError.new("platform:restore-pro requires DEPLOYMENT_UUID") unless args.size == 2
-          JoobQUI::Licensing::Ledger.new(db).platform_set_pro_revoked(UUID.new(args[1]), false, "cli:platform")
+          JoobQUI::Licensing::Ledger.new(db).platform_set_pro_revoked(UUID.new(args[1]), false, platform_actor)
           stdout.puts({deployment_id: args[1], pro_revoked: false}.to_json)
         when "billing:attach-customer"
           raise ArgumentError.new("billing:attach-customer requires ORGANIZATION_UUID CUSTOMER_ID (cus_...)") unless args.size == 3
-          JoobQUI::Licensing::Ledger.new(db).platform_attach_customer(UUID.new(args[1]), args[2], "cli:platform")
+          JoobQUI::Licensing::Ledger.new(db).platform_attach_customer(UUID.new(args[1]), args[2], platform_actor)
           stdout.puts "Stripe customer attached. The next licensing read or webhook verifies its subscription."
         when "member-add"
           member_add(db, args, stdout)
@@ -274,6 +274,13 @@ module JoobQUI::ControlPlane
       end
     end
 
+    # Platform commands run on the machine with no sign-in: the audit row names the operating system user who ran them,
+    # as the self-hosted tasks do (`cli:platform:alice`), so a shared shell is not one anonymous actor.
+    def self.platform_actor : String
+      user = (ENV["USER"]?.presence || ENV["LOGNAME"]?.presence || "unknown").gsub(/[^A-Za-z0-9_.-]/, "_")[0, 32]
+      "cli:platform:#{user}"
+    end
+
     private def self.platform_grant_license(db : DB::Database, args : Array(String), stdout : IO) : Nil
       raise ArgumentError.new("platform:grant-license requires ORGANIZATION_UUID TIER [DAYS]") unless (3..4).includes?(args.size)
       org = UUID.new(args[1])
@@ -296,11 +303,12 @@ module JoobQUI::ControlPlane
           "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at) " \
           "VALUES ($1, $2, 'active', $3, $4, $5, $6, true, $7, now()) " \
           "ON CONFLICT(organization_id) DO UPDATE SET " \
-          "state='active', tier=EXCLUDED.tier, max_users=EXCLUDED.max_users, max_deployments=EXCLUDED.max_deployments, " \
+          "state='active', tier=EXCLUDED.tier, max_users=EXCLUDED.max_users, " \
+          "max_deployments=EXCLUDED.max_deployments + CASE WHEN EXCLUDED.tier='pro' THEN billing_accounts.extra_deployments ELSE 0 END, " \
           "sso_allowed=EXCLUDED.sso_allowed, manual_override=true, paid_until=EXCLUDED.paid_until, verified_at=now()",
           org, JoobQUI::Licensing::Ledger.manual_customer(org), tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until
         )
-        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, 'cli:platform', 'license.override', $2)", org, tier.to_s.downcase)
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'license.override', $3)", org, platform_actor, tier.to_s.downcase)
       end
 
       stdout.puts({

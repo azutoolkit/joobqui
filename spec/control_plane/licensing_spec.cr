@@ -872,6 +872,45 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "team", "180"], stdout: IO::Memory.new, err: IO::Memory.new).should eq(1)
     end
 
+    it "audits a checkout and a billing-portal call by the administrator who made it, and nothing for a refused one" do
+      sold = state.organizations.create("audited-#{UUID.random}", "Audited")
+      state.organizations.grant(sold.id, account, PL::T::Role::Admin)
+      shop = PL::Gateway.new
+      shop.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      shop.eligible = false
+      sales = PL::L::Billing.new(ledger, shop)
+      buyer = actor.copy_with(organization_id: sold.id)
+      audit = -> { db.query_all("SELECT actor, action, outcome FROM control_audit WHERE organization_id=$1 AND action LIKE 'billing.%' AND actor LIKE 'account:%' ORDER BY id", sold.id, as: {String, String, String}) }
+
+      expect_raises(PL::L::Failure, "admin_required") { sales.checkout(buyer.copy_with(role: "viewer"), "key-viewer", "pro", "monthly") }
+      audit.call.should be_empty
+      sales.checkout(buyer, "key-audited", "pro", "monthly")
+      sales.portal(buyer)
+      audit.call.should eq([{"account:#{account}", "billing.checkout", "pro_monthly"}, {"account:#{account}", "billing.portal", "opened"}])
+    end
+
+    it "keeps granted extra deployments when a Pro licence is granted again, and audits the command-line user" do
+      grown = state.organizations.create("regrant-#{UUID.random}", "Regrant")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(grown.id, customer)
+      sub = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro"))
+      ledger.platform_set_extra_deployments(grown.id, 2, "cli:platform:spec")
+
+      previous = ENV["USER"]?
+      ENV["USER"] = "ops.alice"
+      begin
+        PL::CP::CLI.run(["platform:grant-license", grown.id.to_s, "pro", "30"], stdout: IO::Memory.new).should eq(0)
+        PL::CP::CLI.run(["platform:pro-key-ttl", grown.id.to_s, "9"], stdout: IO::Memory.new).should eq(0)
+      ensure
+        previous ? (ENV["USER"] = previous) : ENV.delete("USER")
+      end
+
+      db.query_one("SELECT max_deployments FROM billing_accounts WHERE organization_id=$1", grown.id, as: Int32).should eq(PL::L::Tier::Pro.default_max_deployments + 2)
+      actors = db.query_all("SELECT DISTINCT actor FROM control_audit WHERE organization_id=$1 AND action IN ('license.override', 'platform.pro_key_ttl')", grown.id, as: String)
+      actors.should eq(["cli:platform:ops.alice"])
+    end
+
     it "refuses customer self-service sign-up unless JOOBQUI_SIGNUP_POLICY is open" do
       closed = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db))
       closed.signup_open?.should be_false

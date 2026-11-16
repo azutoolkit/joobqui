@@ -395,6 +395,11 @@ module JoobQUI::Licensing
     def admin(actor : Actor) : Nil
       raise Failure.new(403, "admin_required") unless actor.role == "admin" && !actor.restricted
     end
+
+    # A row of the audit log for a money-moving call an administrator made (checkout, billing portal). Stores that keep no
+    # audit log do nothing.
+    def record_billing(actor : Actor, action : String, detail : String) : Nil
+    end
   end
 
   module DeploymentStore
