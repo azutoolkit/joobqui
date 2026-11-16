@@ -35,9 +35,9 @@ test("scorp tiles and caveat text", async () => {
   const { context, page } = await open();
   await modeB(page); await page.locator("#entity").selectOption("scorp");
   assert.equal(await page.locator("#salaryShare").inputValue(), "40");
-  assert.equal(await kpi(page, "logos"), "184");
+  assert.equal(await kpi(page, "logos"), "307");
   await set(page, "salaryShare", 60);
-  assert.equal(await kpi(page, "logos"), "186");
+  assert.equal(await kpi(page, "logos"), "311");
   const text = await page.locator("[data-testid=tax-caveat]").innerText();
   for (const w of ["not tax advice", "2025", "QBI", "reasonable"]) assert.match(text, new RegExp(w, "i"), w);
   await context.close();
@@ -53,7 +53,7 @@ test("reload restores state; reset restores defaults and persists", async () => 
   assert.deepEqual([await kpi(page, "logos"), await kpi(page, "draw")], [logos, draw]);
   assert.equal(JSON.parse(await page.evaluate((k) => localStorage.getItem(k), KEY)).inputs.monthlyPrice, 199);
   const check = async () => assert.deepEqual([await page.locator("#monthlyPrice").inputValue(), await kpi(page, "logos"),
-    await page.locator("input[name=mode][value=pretax]").isChecked()], ["249", "114", true]);
+    await page.locator("input[name=mode][value=pretax]").isChecked()], ["149", "191", true]);
   await page.locator("#reset").click(); await check();
   await page.reload(); await check();
   await context.close();
@@ -61,7 +61,7 @@ test("reload restores state; reset restores defaults and persists", async () => 
 for (const [name, stored] of [["invalid JSON", "{not json"], ["bad values", '{"inputs":{"monthlyPrice":"abc","churn":99}}']]) {
   test(`stored ${name}: loads cleanly with defaults`, async () => {
     const { context, page, errors } = await open(stored);
-    assert.equal(await page.locator("#monthlyPrice").inputValue(), "249");
+    assert.equal(await page.locator("#monthlyPrice").inputValue(), "149");
     if (name === "bad values") assert.equal(await out(page, "churn"), "5%");
     assert.deepEqual(errors, []);
     await context.close();

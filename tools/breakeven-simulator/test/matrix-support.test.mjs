@@ -41,6 +41,8 @@ test("matrix on the page", async () => {
   const c = await cells(page);
   assert.equal(c.length, 30); for (const t of c) assert.match(t, /^(\d+ mo|never)$/);
   assert.equal(c[2 * 5 + 2], "30 mo");
+  assert.equal(c[2 * 5], "60 mo"); // the 149 column, 1.5% row: the default, highlighted
+  assert.equal((await page.locator("#matrix td.current").innerText()).trim(), "60 mo");
   const m = Sim.sensitivityMatrix(Sim.DEFAULTS, [149, 199, 249, 299, 399], [0.005, 0.01, 0.015, 0.02, 0.03, 0.05]);
   assert.deepEqual(c, m.cells.flat().map((x) => (x === null ? "never" : `${x} mo`)));
   await set(page, "visitors", 500);
@@ -52,9 +54,9 @@ test("support summary and caveats", async () => {
   const { context, page, errors, reqs } = await open();
   assert.equal(await page.locator("#support svg[role=img]").count(), 1);
   const s = () => page.locator("#support p.summary").innerText().then((t) => t.trim());
-  assert.equal(await s(), "At 114 logos: 0.66 h/week of support (assumes 0.15 tickets per logo per month, 10 minutes each).");
+  assert.equal(await s(), "At 191 logos: 1.10 h/week of support (assumes 0.15 tickets per logo per month, 10 minutes each).");
   await page.locator("input[name=mode][value=aftertax]").check();
-  assert.ok((await s()).startsWith("At 190 logos: 1.10 h/week"));
+  assert.ok((await s()).startsWith("At 318 logos: 1.83 h/week"));
   const cav = await page.locator("[data-testid=model-caveats]").innerText();
   for (const w of ["prepay", "constant", "assumption"]) assert.ok(cav.includes(w), w);
   assert.deepEqual([errors, reqs], [[], []]);

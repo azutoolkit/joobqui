@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const URL_ = pathToFileURL(fileURLToPath(new URL("../index.html", import.meta.url))).href;
 const KPIS = {
-  arpu: "$232.40", fee: "$11.94", net: "$220.46", margin: "94.86%", breakEven: "1",
-  logos: "114", mrr: "$26,493.60", draw: "$25,007.82", day1: "$10,876.30",
+  arpu: "$139.07", fee: "$7.27", net: "$131.80", margin: "94.77%", breakEven: "1",
+  logos: "191", mrr: "$26,561.73", draw: "$25,048.16", day1: "$6,506.30",
 };
 
 let browser, page, errors, outside;
@@ -36,12 +36,12 @@ test("header and default tiles", async () => {
 
 test("mode B changes logos and draw tile, and back", async () => {
   await page.locator('input[name=mode][value=aftertax]').check();
-  assert.equal((await kpi("logos")).trim(), "190");
+  assert.equal((await kpi("logos")).trim(), "318");
   assert.equal((await page.locator("[data-kpi=draw]").innerText()).includes("After-tax personal cash / month"), true);
-  assert.equal((await kpi("draw")).trim(), "$25,036.34");
+  assert.equal((await kpi("draw")).trim(), "$25,048.69");
   await page.locator('input[name=mode][value=pretax]').check();
-  assert.equal((await kpi("logos")).trim(), "114");
-  assert.equal((await kpi("draw")).trim(), "$25,007.82");
+  assert.equal((await kpi("logos")).trim(), "191");
+  assert.equal((await kpi("draw")).trim(), "$25,048.16");
 });
 
 test("tabular numerals and keyboard-switchable radios", async () => {
@@ -49,7 +49,7 @@ test("tabular numerals and keyboard-switchable radios", async () => {
   assert.match(fvn, /tabular-nums/);
   await page.locator('input[name=mode][value=pretax]').focus();
   await page.keyboard.press("ArrowDown");
-  assert.equal((await kpi("logos")).trim(), "190");
+  assert.equal((await kpi("logos")).trim(), "318");
 });
 
 test("no console errors and no network requests", () => {

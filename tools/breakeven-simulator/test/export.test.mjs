@@ -12,18 +12,18 @@ const snap = (o) => snapshot(base(o), S, T);
 test("snapshot: defaults (Mode A)", () => {
   const s = snap(), r = s.results;
   assert.deepEqual([s.version, s.generatedFor, s.taxYear], [1, "JoobQ break-even simulator", 2025]);
-  assert.deepEqual([r.breakEvenLogos, r.logosForTarget, r.takeHome, r.mrr, r.ownerDraw], [r.breakEvenLogos, 114, null, 26493.6, 25007.82]);
-  assert.deepEqual([r.arpu, r.blendedFee, r.net], [232.4, 11.94, 220.46]);
+  assert.deepEqual([r.breakEvenLogos, r.logosForTarget, r.takeHome, r.mrr, r.ownerDraw], [r.breakEvenLogos, 191, null, 26561.73, 25048.16]);
+  assert.deepEqual([r.arpu, r.blendedFee, r.net], [139.07, 7.27, 131.8]);
   assert.deepEqual(s.state, base());
 });
 test("snapshot: Mode B LLC", () => {
   const s = snap({ rest: { mode: "aftertax" } });
-  assert.equal(s.results.takeHome, 25036.34); assert.equal(s.results.logosForTarget, 190);
+  assert.equal(s.results.takeHome, 25048.69); assert.equal(s.results.logosForTarget, 318);
 });
 test("snapshot: price follows inputs", () => {
   const s = snap({ inputs: { monthlyPrice: 199 } });
   assert.equal(s.results.arpu, S.round2(S.unitEconomics({ monthlyPrice: 199 }).arpu));
-  assert.notEqual(s.results.logosForTarget, 114);
+  assert.notEqual(s.results.logosForTarget, 191);
 });
 test("toJson round-trips", () => {
   const s = snap(), parsed = JSON.parse(toJson(s));
@@ -34,12 +34,12 @@ test("toMarkdown: table, assumptions, disclaimer", () => {
   const md = toMarkdown(snap());
   assert.match(md, /^# .+/m);
   for (const row of ["Monthly price", "ARPU", "Fee", "Net contribution", "Margin", "Break-even logos", "Logos for target", "MRR at target", "Owner draw"]) assert.match(md, new RegExp(`^\\|.*${row}.*\\|`, "mi"), row);
-  for (const v of ["$232.40", "$11.94", "$220.46", "94.86%", "114", "$26,493.60", "$25,007.82"]) assert.ok(md.includes(v), v);
+  for (const v of ["$139.07", "$7.27", "$131.80", "94.77%", "191", "$26,561.73", "$25,048.16"]) assert.ok(md.includes(v), v);
   assert.match(md, /^#+ Assumptions/m);
   for (const k of Object.keys(S.DEFAULTS)) assert.ok(md.includes(k), k);
   assert.ok(!md.includes("Estimate, not tax advice."));
   const b = toMarkdown(snap({ rest: { mode: "aftertax" } }));
-  assert.ok(b.includes("Estimate, not tax advice.") && b.includes("$25,036.34") && b.includes("190"));
+  assert.ok(b.includes("Estimate, not tax advice.") && b.includes("$25,048.69") && b.includes("318"));
 });
 let browser; before(async () => { browser = await chromium.launch(); }); after(() => browser?.close());
 async function download(id) {
@@ -51,9 +51,9 @@ async function download(id) {
 }
 test("page: JSON download", async () => {
   const [name, text, errors] = await download("#export-json");
-  assert.equal(name, "joobq-breakeven.json"); assert.equal(JSON.parse(text).results.logosForTarget, 114); assert.deepEqual(errors, []);
+  assert.equal(name, "joobq-breakeven.json"); assert.equal(JSON.parse(text).results.logosForTarget, 191); assert.deepEqual(errors, []);
 });
 test("page: Markdown download", async () => {
   const [name, text, errors] = await download("#export-md");
-  assert.equal(name, "joobq-breakeven.md"); assert.ok(text.includes("$25,007.82")); assert.deepEqual(errors, []);
+  assert.equal(name, "joobq-breakeven.md"); assert.ok(text.includes("$25,048.16")); assert.deepEqual(errors, []);
 });

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const M = require("../model.js");
 const { DEFAULTS, projection, ownerDraw, round2 } = M;
+const PLAN_249 = { monthlyPrice: 249 };
 const slow = (m) => (m === null ? Infinity : m);
 
 test("new DEFAULTS are the support assumptions", () => {
@@ -12,25 +13,25 @@ test("new DEFAULTS are the support assumptions", () => {
   assert.equal(DEFAULTS.minutesPerTicket, 10);
 });
 
-test("monthsToTarget(defaults) is the first month meeting the target", () => {
-  const m = M.monthsToTarget({});
-  const { rows } = projection({}, 120);
+test("monthsToTarget(249 scenario) is the first month meeting the target", () => {
+  const m = M.monthsToTarget(PLAN_249);
+  const { rows } = projection(PLAN_249, 120);
   assert.equal(m, 30);
-  assert.ok(ownerDraw(rows[m - 1].logos, {}) >= 25000);
-  assert.ok(ownerDraw(rows[m - 2].logos, {}) < 25000);
+  assert.ok(ownerDraw(rows[m - 1].logos, PLAN_249) >= 25000);
+  assert.ok(ownerDraw(rows[m - 2].logos, PLAN_249) < 25000);
 });
 
 test("monthsToTarget is null when churn caps logos below the target", () => {
-  assert.equal(M.monthsToTarget({ churn: 0.05, visitors: 1000 }), null);
+  assert.equal(M.monthsToTarget({ ...PLAN_249, churn: 0.05, visitors: 1000 }), null);
 });
 
 test("monthsToTarget is null when maxMonths is too small", () => {
-  assert.equal(M.monthsToTarget({}, 29), null);
-  assert.equal(M.monthsToTarget({}, 30), 30);
+  assert.equal(M.monthsToTarget(PLAN_249, 29), null);
+  assert.equal(M.monthsToTarget(PLAN_249, 30), 30);
 });
 
 test("target met in month 1 with a huge funnel", () => {
-  assert.equal(M.monthsToTarget({ visitors: 1e6 }), 1);
+  assert.equal(M.monthsToTarget({ ...PLAN_249, visitors: 1e6 }), 1);
 });
 
 test("sensitivityMatrix shape and echo", () => {

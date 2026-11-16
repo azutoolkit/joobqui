@@ -2,7 +2,7 @@
  * Computed unrounded; round2 is for display and assertions only. */
 (function () {
   const DEFAULTS = {
-    monthlyPrice: 249, annualMultiple: 10, annualShare: 0.4, feePct: 0.05,
+    monthlyPrice: 149, annualMultiple: 10, annualShare: 0.4, feePct: 0.05,
     feeFixed: 0.5, fixedOpex: 125, reservePct: 0, target: 25000, setupCost: 125,
     visitors: 4000, visitorToOss: 0.04, ossToPro: 0.03, churn: 0.015,
     ticketsPerLogoPerMonth: 0.15, minutesPerTicket: 10,

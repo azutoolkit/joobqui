@@ -22,7 +22,7 @@ test("waterfall on the page", async () => {
   const { context, page, errors, reqs } = await open();
   assert.equal(await bars(page), 5);
   const s = await sum(page, "waterfall");
-  assert.equal(s, "Of $26,493.60 monthly revenue at 114 logos, $25,007.82 reaches the owner.");
+  assert.equal(s, "Of $26,561.73 monthly revenue at 191 logos, $25,048.16 reaches the owner.");
   assert.equal(await page.locator("#waterfall svg[role=img]").getAttribute("aria-label"), s);
   await set(page, "reservePct", 20);
   assert.equal(await bars(page), 5); assert.notEqual(await sum(page, "waterfall"), s);
@@ -35,7 +35,7 @@ test("waterfall on the page", async () => {
 test("trajectory on the page", async () => {
   const { context, page, errors, reqs } = await open();
   const s = await sum(page, "trajectory");
-  assert.equal(s, "Month 24: 97 logos, $22,624.52 MRR, $333,617.89 cumulative cash.");
+  assert.equal(s, "Month 24: 97 logos, $13,538.37 MRR, $198,211.58 cumulative cash.");
   await set(page, "churn", 5);
   assert.notEqual(await sum(page, "trajectory"), s);
   assert.deepEqual([errors, reqs], [[], []]);
