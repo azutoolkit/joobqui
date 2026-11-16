@@ -443,7 +443,9 @@ In the Stripe dashboard:
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
-- **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices, no
+- **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices (the
+  licence follows the plan the paid invoice covers, so a subscription switched to another plan, such as Enterprise, is not licensed
+  for it until an invoice for that plan is paid; keep Enterprise out of the portal's switch list), no
   quantity change (an add-on is never changed by the customer). A subscription that carries an add-on is switched
   between monthly and yearly by an operator, with its add-on, in one step: the portal reads mixed intervals as unlicensed; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (drafts
   pending legal review).

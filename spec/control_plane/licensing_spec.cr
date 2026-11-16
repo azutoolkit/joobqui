@@ -115,7 +115,7 @@ module PaidLicenseSpec
   end
 
   def self.subscription
-    JSON.parse({id: "sub_paid", customer: "cus_paid", status: "active", livemode: false, current_period_end: (Time.utc + 30.days).to_unix, items: {data: [{price: {id: "price_selfhost"}, quantity: 1}]}, latest_invoice: {paid: true, status: "paid", amount_paid: 2000, charge: {paid: true, refunded: false, disputed: false}, lines: {data: [{period: {end: (Time.utc + 30.days).to_unix}}]}}}.to_json)
+    JSON.parse({id: "sub_paid", customer: "cus_paid", status: "active", livemode: false, current_period_end: (Time.utc + 30.days).to_unix, items: {data: [{price: {id: "price_selfhost"}, quantity: 1}]}, latest_invoice: {paid: true, status: "paid", amount_paid: 2000, charge: {paid: true, refunded: false, disputed: false}, lines: {data: [{price: {id: "price_selfhost"}, period: {end: (Time.utc + 30.days).to_unix}}]}}}.to_json)
   end
 end
 
@@ -449,8 +449,11 @@ describe "Stripe paid evidence and webhook authenticity" do
   describe "subscriptions with yearly plans and extra-deployment items" do
     prices = {"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1", "enterprise_yearly" => "price_entyearly1", "pro_extra_deployment_monthly" => "price_extramonthly1", "pro_extra_deployment_yearly" => "price_extrayearly1"}
     item = ->(price : String, quantity : Int32) { JSON.parse({price: {id: price}, quantity: quantity}.to_json) }
+    # The paid invoice covers the same prices the subscription's items name, for the whole period.
     with_items = ->(value : JSON::Any, items : Array(JSON::Any)) do
       value.as_h["items"] = JSON::Any.new({"data" => JSON::Any.new(items)})
+      lines = items.compact_map { |entry| entry["price"]?.try { |price| JSON.parse({price: price, period: {end: value["current_period_end"]}}.to_json) } }
+      value["latest_invoice"].as_h["lines"] = JSON::Any.new({"data" => JSON::Any.new(lines)})
       value
     end
     evidence = ->(value : JSON::Any) { PL::L::StripeGateway.new(PL::HTTP.new(value), prices, "https://console.example", false).subscription("sub_paid") }
@@ -460,6 +463,24 @@ describe "Stripe paid evidence and webhook authenticity" do
         paid = evidence.call(with_items.call(PL.subscription, [item.call(price, 1)]))
         {paid.eligible, paid.tier}.should eq({true, "pro"})
       end
+    end
+
+    it "does not license a plan the paid invoice did not cover" do
+      # Pro yearly was paid; a portal plan switch left the subscription on Enterprise yearly (same interval, so the period and
+      # the paid invoice stayed): no Enterprise limits for a Pro payment.
+      switched = with_items.call(PL.subscription, [item.call("price_entyearly1", 1)])
+      switched["latest_invoice"]["lines"]["data"].as_a.first.as_h["price"] = JSON.parse({id: "price_proyearly1"}.to_json)
+      paid = evidence.call(switched)
+      {paid.eligible, paid.tier}.should eq({false, "pro"})
+
+      # The same when the paid line names no price at all.
+      unnamed = with_items.call(PL.subscription, [item.call("price_entyearly1", 1)])
+      unnamed["latest_invoice"]["lines"]["data"].as_a.first.as_h.delete("price")
+      evidence.call(unnamed).eligible.should be_false
+
+      # An invoice that covers the plan the subscription is on still licenses it, with that tier.
+      covered = evidence.call(with_items.call(PL.subscription, [item.call("price_entyearly1", 1)]))
+      {covered.eligible, covered.tier}.should eq({true, "enterprise"})
     end
 
     it "keeps a subscription licensed when extra-deployment items ride on it, in either order" do
