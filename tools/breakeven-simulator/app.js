@@ -47,6 +47,32 @@
   }
   function update() { sync(); render(); save(); }
 
+  function fill(id, svg, summary) {
+    const holder = document.getElementById(id);
+    holder.innerHTML = svg + '<p class="summary"></p>';
+    holder.querySelector("svg").setAttribute("aria-label", summary);
+    holder.querySelector("p.summary").textContent = summary;
+  }
+  function renderCharts(i, u, logos, after, draw, takeHome) {
+    if (!Number.isFinite(logos)) {
+      fill("waterfall", Charts.waterfall([]), "The target is not reachable with these assumptions.");
+    } else {
+      const gross = Simulator.mrr(logos, i);
+      const owner = after ? takeHome(draw) : draw;
+      const steps = [
+        { label: "Gross MRR", value: gross },
+        { label: "Payment fees", value: -logos * u.blendedFee },
+        { label: "Fixed opex", value: -i.fixedOpex },
+        { label: "Cash reserve", value: -(logos * u.net - i.fixedOpex) * i.reservePct },
+      ];
+      if (after) steps.push({ label: "Taxes", value: -(draw - owner) });
+      steps.push({ label: "Owner pay", value: owner });
+      fill("waterfall", Charts.waterfall(steps), `Of ${money.format(gross)} monthly revenue at ${logos} logos, ${money.format(owner)} reaches the owner.`);
+    }
+    const rows = Simulator.projection(i).rows, last = rows[rows.length - 1];
+    fill("trajectory", Charts.trajectory(rows), `Month ${last.month}: ${Math.round(last.logos)} logos, ${money.format(last.mrr)} MRR, ${money.format(last.cumulativeCash)} cumulative cash.`);
+  }
+
   function render() {
     const i = state.inputs, u = Simulator.unitEconomics(i);
     const takeHome = (d) => Tax.afterTax(12 * d, { entity: state.entity, salaryShare: state.salaryShare }).net / 12;
@@ -62,6 +88,7 @@
     set("mrr", money.format(Simulator.mrr(logos, i)));
     set("draw", money.format(after ? takeHome(draw) : draw));
     set("day1", money.format(Simulator.day1Cash(10, i)));
+    renderCharts(i, u, logos, after, draw, takeHome);
     document.querySelector("[data-kpi=draw] span").textContent = after ? "After-tax personal cash / month" : "Owner draw / month";
   }
 
