@@ -80,7 +80,8 @@ module JoobQUI::Licensing
       elsif type == "charge.dispute.created"
         customer = @gateway.customer_for_charge(object["charge"].as_s)
       elsif type == "charge.refunded" && object["refunded"]?.try(&.as_bool?) == true
-        customer = object["customer"].as_s
+        # A guest payment has no customer: nothing to reconcile, and an error would make Stripe retry it for ever.
+        customer = object["customer"]?.try(&.as_s?)
       end
       # The store serializes canonical reads with other events and reconciliation
       # for the same customer. An older in-flight read cannot overwrite a newer one.

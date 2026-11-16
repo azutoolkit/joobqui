@@ -646,6 +646,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     directory = PL::CP::ConsoleDirectory.new(PL::CP::PostgresOrganizationsReader.new(db))
     Spec.after_suite { db.close }
 
+    it "acknowledges a refund event that names no customer, so Stripe stops retrying it" do
+      # A guest payment has no customer: failing it (400) makes Stripe retry for days and finally disable the endpoint.
+      event = JSON.parse({id: "evt_#{UUID.random.to_s.delete('-')}", type: "charge.refunded", data: {object: {refunded: true, customer: nil}}}.to_json)
+      billing.event(event)
+      ledger.event_seen?(event["id"].as_s).should be_true
+    end
+
     it "denies unpaid organizations and viewers, and binds client credentials to one organization" do
       expect_raises(PL::L::Failure, "paid_license_required") { ledger.register(actor, "https://queues.example") }
       expect_raises(PL::L::Failure, "admin_required") { ledger.register(viewer, "https://queues.example") }
