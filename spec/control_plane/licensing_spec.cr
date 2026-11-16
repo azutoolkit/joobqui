@@ -902,10 +902,14 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       html.should contain("/ui/?recovery=verify#token=")
       html.should contain("Verify email address")
       mailer.texts.first.not_nil!.should contain("/ui/?recovery=verify#token=#{PL.token_in(html)}")
-      recovery.verify(PL.token_in(html))
+      # The link only completes with the password the account was made with: someone who followed it for an address a
+      # stranger signed up with does not hold that password, so nothing is activated, and the link stays usable.
+      expect_raises(PL::CP::ApiFailure, "verification_password_invalid") { recovery.verify(PL.token_in(html), "Not-the-password-9876!") }
+      expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(new_email, new_password, nil, "127.0.0.1") }
+      recovery.verify(PL.token_in(html), new_password)
       cookie, body = login.call(new_email, new_password, nil, "127.0.0.1")
       JSON.parse(body)["organization_id"].as_s.should eq(new_org.to_s)
-      expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.verify(PL.token_in(html)) }
+      expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.verify(PL.token_in(html), new_password) }
 
       # An address that already has an account answers as a new one does (nothing tells the caller), makes nothing, and the
       # owner is told by mail.

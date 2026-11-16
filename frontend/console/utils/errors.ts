@@ -1,4 +1,5 @@
 const messages: Record<string, string> = {
+  verification_password_invalid: 'That is not the password this account was created with. Try again, or request a password reset link, which also verifies your email.',
   mfa_code_invalid: 'That code is invalid or has already been used. Try your next authenticator code or a recovery code.',
   mfa_challenge_invalid: 'This sign-in challenge expired or was used. Sign in again.',
   mfa_enrollment_required: 'Set up two-factor authentication before continuing.',

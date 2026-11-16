@@ -37,10 +37,10 @@ module JoobQUI::ControlPlane
         preheader: "Confirm your email to finish setting up JoobQ.",
         eyebrow: "Email verification",
         title: "Confirm your email address",
-        intro: "Welcome to JoobQ. Confirm that {email} is your address to activate your account and continue to your organization.",
+        intro: "Welcome to JoobQ. Confirm that {email} is your address to activate your account and continue to your organization. You will be asked for the password you chose when you signed up.",
         button: "Verify email address", button_width: 220,
         expiry: "This link expires in 24 hours and can be used once.", bold: "24 hours",
-        security: "You can ignore this email. No account is activated without this link."),
+        security: "You can ignore this email. No account is activated without this link and its password."),
       "reset" => Copy.new(
         subject: "Reset your JoobQ password",
         preheader: "Reset your JoobQ password. The link is valid for 30 minutes.",

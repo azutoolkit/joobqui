@@ -53,7 +53,7 @@ module JoobQUI::ControlPlane
       when "/auth/password/reset", "/reset"
         reset(body["token"].as_s, body["password"].as_s)
       when "/auth/email/verify", "/verify"
-        verify(body["token"].as_s)
+        verify(body["token"].as_s, body["password"].as_s)
       else
         raise ApiFailure.new(404, "not_found")
       end
@@ -107,11 +107,24 @@ module JoobQUI::ControlPlane
       end
     end
 
-    def verify(token : String) : Nil
+    # The link only completes with the password the account was made with. An address someone else signed up with has a
+    # password its owner does not know, so following the mailed link hands that person nothing; a wrong password
+    # leaves the link usable (the transaction rolls back), and a forgotten one is replaced through `reset`, which also
+    # verifies the address.
+    def verify(token : String, password : String) : Nil
       complete(token, "verify") do |c, state|
+        hash = c.query_one?("SELECT password_hash FROM accounts WHERE id=$1 AND active=true", state["account_id"].as_i64, as: String)
+        raise ApiFailure.new(422, "invalid_recovery_token") unless hash
+        raise ApiFailure.new(422, "verification_password_invalid") unless password_matches?(hash, password)
         changed = Records::Account.update(c).set(email_verified: true).where(id: state["account_id"].as_i64, active: true, email_verified: false).where { CQL.raw("lower(email) = ?", state["email"].as_s) }.commit
         raise ApiFailure.new(422, "invalid_recovery_token") unless changed.rows_affected == 1
       end
+    end
+
+    private def password_matches?(hash : String, password : String) : Bool
+      Crypto::Bcrypt::Password.new(hash).verify(password)
+    rescue
+      false
     end
 
     private def complete(token : String, purpose : String, &) : Nil

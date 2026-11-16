@@ -15,7 +15,6 @@ onMounted(() => {
   if ((action === 'reset' || action === 'verify') && found) {
     link.value = action; token.value = found
     history.replaceState(null, '', url.pathname)
-    if (action === 'verify') void verify()
   }
 })
 
@@ -44,8 +43,8 @@ function request() {
 
 function verify() {
   return run(async () => {
-    await post('/auth/email/verify', { token: token.value })
-    token.value = ''; link.value = null
+    await post('/auth/email/verify', { token: token.value, password: password.value })
+    token.value = ''; password.value = ''; link.value = null
     emit('verified')
   })
 }
@@ -72,11 +71,13 @@ function requestAnother() { link.value = null; token.value = ''; error.value = '
       <button class="btn btn-primary" :disabled="busy">Set new password</button>
       <button v-if="error" type="button" class="btn btn-ghost" @click="requestAnother">Request a new link</button>
     </form>
-    <div v-else-if="link === 'verify'" class="mt-4 space-y-3">
-      <p v-if="busy" role="status">Verifying your email address…</p>
+    <form v-else-if="link === 'verify'" class="mt-4 space-y-3" @submit.prevent="verify">
+      <p class="text-sm">Enter the password you chose when you signed up to verify your email address. Did not sign up? Ignore the email; nothing is activated without that password.</p>
+      <input v-model="password" aria-label="Your password" type="password" autocomplete="current-password" class="input w-full" required maxlength="72" />
       <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
-      <button v-if="error" type="button" class="btn btn-ghost" @click="requestAnother">Request a new link</button>
-    </div>
+      <button class="btn btn-primary" :disabled="busy">Verify email address</button>
+      <button v-if="error" type="button" class="btn btn-ghost" @click="requestAnother">Forgot the password? Request a reset link</button>
+    </form>
     <form v-else class="mt-4 space-y-3" @submit.prevent="request">
       <select v-model="mode" aria-label="Recovery action" class="select">
         <option value="forgot">Forgot password</option>

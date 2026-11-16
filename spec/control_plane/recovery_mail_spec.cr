@@ -19,7 +19,8 @@ describe JoobQUI::ControlPlane::RecoveryMail do
     mail.html.should contain("Verify email address")
     mail.html.should contain("<strong>24 hours</strong>")
     mail.html.should contain("Confirm your email to finish setting up JoobQ.")
-    mail.html.should contain("No account is activated without this link.")
+    mail.html.should contain("No account is activated without this link and its password.")
+    mail.html.should contain("You will be asked for the password you chose when you signed up.")
     mail.text.should contain("This link expires in 24 hours and can be used once.")
   end
 
