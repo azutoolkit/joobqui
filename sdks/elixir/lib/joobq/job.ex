@@ -10,9 +10,23 @@ defmodule JoobQ.Job do
     * `:delay_ms`: run the job after this many milliseconds, 0 to 86 400 000.
     * `:run_at_ms` (unix epoch milliseconds) or `:scheduled_at` (a `DateTime`): run the job at that time; it wins over
       `:delay_ms`, a time at or before now runs at once.
+    * `:expires_ms`: the job's lifetime from when it is due; a job still waiting then goes to the dead letter queue
+      as `JobExpired` (the gateway's default is JoobQ's configured lifetime).
+    * `:timeout_ms`: how long one run may take from when a worker claims it; it then fails as `JobTimeout`.
+
+  The gateway clamps both deadlines to its limits.
   """
 
-  @options [:jid, :context, :max_retries, :delay_ms, :run_at_ms, :scheduled_at]
+  @options [
+    :jid,
+    :context,
+    :max_retries,
+    :delay_ms,
+    :run_at_ms,
+    :scheduled_at,
+    :expires_ms,
+    :timeout_ms
+  ]
 
   @doc "The body for a job of `job_type` on `queue`; raises `ArgumentError` naming a wrong option."
   @spec body(String.t(), String.t(), term(), keyword()) :: map()
@@ -53,6 +67,7 @@ defmodule JoobQ.Job do
   defp field!(:max_retries, value), do: integer!(:max_retries, value, 0..100)
   defp field!(:delay_ms, value), do: integer!(:delay_ms, value, 0..86_400_000)
   defp field!(:run_at_ms, value), do: integer!(:run_at_ms, value, 0..253_402_300_799_999)
+  defp field!(key, value) when key in [:expires_ms, :timeout_ms], do: positive!(key, value)
   defp field!(key, value), do: invalid!(key, value, "a map")
 
   defp text!(key, value) do
@@ -65,6 +80,12 @@ defmodule JoobQ.Job do
     if is_integer(value) and value in range,
       do: value,
       else: invalid!(key, value, "an integer in #{inspect(range)}")
+  end
+
+  defp positive!(key, value) do
+    if is_integer(value) and value > 0,
+      do: value,
+      else: invalid!(key, value, "a positive integer")
   end
 
   defp invalid!(key, value, expected) do

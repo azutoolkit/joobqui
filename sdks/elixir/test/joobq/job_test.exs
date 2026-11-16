@@ -60,4 +60,14 @@ defmodule JoobQ.JobTest do
 
     assert_raise ArgumentError, fn -> Job.body("q", "t", %{}, snooze: 1) end
   end
+
+  test "sends the deadlines, which must be positive" do
+    body = Job.body("q", "t", %{}, expires_ms: 60_000, timeout_ms: 5_000)
+    assert {body["expires_ms"], body["timeout_ms"]} == {60_000, 5_000}
+    assert_raise ArgumentError, ~r/:expires_ms/, fn -> Job.body("q", "t", %{}, expires_ms: 0) end
+
+    assert_raise ArgumentError, ~r/:timeout_ms/, fn ->
+      Job.body("q", "t", %{}, timeout_ms: 1.5)
+    end
+  end
 end
