@@ -4,39 +4,39 @@ Planning document for JoobQ, LLC (New Jersey, formation pending). Every number h
 `tools/breakeven-simulator/` (open `index.html` in a browser; no build, no network). Change an assumption there,
 export the scenario, and paste the result here when the plan changes.
 
-**Status of the inputs.** The list price is <!--price:pro.monthly-->$149<!--/price--> a month (decided 2026-11-17). The
-unit-economics tables below still show the 249 scenario the target was first set against and are being rebased; the
-table in "Price scenarios" shows what each price needs. Taxes are an estimate, not tax advice.
+**Status of the inputs.** The list price is <!--price:pro.monthly-->$149<!--/price--> a month or <!--price:pro.yearly-->$1,490<!--/price--> a year (decided 2026-11-17) for one production
+application. Funnel rates, churn and support load are assumptions until launch produces real numbers. Taxes are an
+estimate, not tax advice.
 
-## Unit economics (baseline scenario)
+## Unit economics at the list price
 
 | Item | Value | How |
 |---|---|---|
-| Monthly plan | $249.00 | |
-| Annual plan | $2,490.00 ($207.50/month) | 10 x monthly |
+| Monthly plan | <!--price:pro.monthly-->$149<!--/price--> | |
+| Annual plan | <!--price:pro.yearly-->$1,490<!--/price--> ($124.17/month) | 10 x monthly |
 | Mix | 40% annual, 60% monthly | assumption |
-| Blended revenue per customer | $232.40/month | 0.6 x 249 + 0.4 x 207.50 |
-| Payment fee | $11.94/month | 5% + $0.50 per charge: 0.6 x 12.95 + 0.4 x 125.00 / 12 |
+| Blended revenue per customer | $139.07/month | 60% monthly + 40% of annual / 12 |
+| Payment fee | $7.27/month | 5% + $0.50 per charge, blended over the mix |
 | Marginal hosting cost | $0.00 | customers host everything |
-| Net contribution per customer | $220.46/month (94.86%) | |
+| Net contribution per customer | $131.80/month (94.77%) | |
 | Fixed costs | $125.00/month | demo cluster, licence service, mail and DNS, registered agent |
-| Break-even | 1 customer | $232.40 covers $125.00 |
-| $25,000/month before tax | 114 customers | $26,493.60 MRR, $25,007.82 owner draw |
-| Cash on day 1 per 10 sign-ups | $10,876.30 | 4 annual x $2,365.00 + 6 monthly x $236.05 |
+| Break-even | 1 customer | $139.07 covers $125.00 |
+| $25,000/month before tax | 191 customers | $26,561.73 MRR, $25,048.16 owner draw |
+| Cash on day 1 per 10 sign-ups | $6,506.30 | 4 annual prepayments + 6 first months, net of fees |
 | One-time setup | $125 NJ filing | recovered by the first sale |
 
 The 5% + $0.50 fee is what a merchant of record charges. Billing stays on Stripe, which costs less (2.9% + $0.30 gives
-$225.47 net per customer and 112 customers), but Stripe does not file sales tax or VAT for you. Keep the higher fee in
+$134.84 net per customer and 187 customers), but Stripe does not file sales tax or VAT for you. Keep the higher fee in
 the plan as the budget for tax compliance.
 
 ## What $25,000 means: before and after tax
 
 | Target | Customers | MRR | Notes |
 |---|---|---|---|
-| Break-even | 1 | $232.40 | |
-| $25,000/month LLC profit before tax (Mode A) | 114 | $26,493.60 | |
-| $25,000/month personal cash after tax, LLC (Mode B) | 190 | $44,156.00 | self-employment tax on all profit |
-| $25,000/month personal cash after tax, S-corp, 40% salary (Mode B) | 184 | $42,761.60 | payroll tax on the salary only |
+| Break-even | 1 | $139.07 | |
+| $25,000/month LLC profit before tax (Mode A) | 191 | $26,561.73 | |
+| $25,000/month personal cash after tax, LLC (Mode B) | 318 | $44,223.20 | self-employment tax on all profit |
+| $25,000/month personal cash after tax, S-corp, 40% salary (Mode B) | 307 | $42,693.47 | payroll tax on the salary only |
 
 Mode B uses 2025 federal and New Jersey rates for a single filer and leaves out the QBI deduction, itemizing, the NJ
 BAIT election and retirement or health deductions, so real tax is probably lower. The S-corp salary share must be a
@@ -45,7 +45,8 @@ election costs payroll software and a second tax return, which the model does no
 
 ## Price scenarios
 
-Same assumptions, different list price (annual = 10 x monthly):
+Same assumptions, different price (annual = 10 x monthly). The 249 row is the plan the target was first set against;
+its figures stay pinned in the simulator's tests.
 
 | Monthly price (USD) | Net per customer | Customers for Mode A | Customers for Mode B (S-corp 40%) | Months to Mode A at 4.8 sign-ups/month |
 |---|---|---|---|---|
@@ -54,28 +55,31 @@ Same assumptions, different list price (annual = 10 x monthly):
 | 199 | $176.13 | 143 | 230 | 40 |
 | 249 | $220.46 | 114 | 184 | 30 |
 
-The old price of 79 could not reach the target with this funnel. A higher price only helps if conversion holds: against
-79, a price of 149 needs 53% of the buyers, 199 needs 40% and 249 needs 32% to earn the same revenue. The competitor price survey
-(2026-11-16, from search summaries, not yet confirmed on vendor pages) put the closest self-hosted products at $99 to
-$139 a month and the "enterprise entry" tier at $269 to $299.
+The price was set for adoption and a simple self-serve sale, not for the shortest path to the target: at this price
+the default funnel takes five years. The two levers are the funnel (next section) and a price rise for new customers
+once there are public production references. Extra production applications (half price each) and Enterprise (from
+<!--price:enterprise.yearly-->$9,000<!--/price--> a year, by invoice) add revenue the model does not count.
 
 ## Funnel
 
 Sign-ups per month = visitors x visitor-to-open-source rate x open-source-to-Pro rate. The defaults (4,000 x 4% x 3%)
 give 4.8 paying sign-ups a month. With 1.5% monthly churn:
 
-| Technical visitors / month | Sign-ups / month | Months to 114 customers |
+| Technical visitors / month | Sign-ups / month | Months to 191 customers |
 |---|---|---|
-| 4,000 | 4.8 | 30 |
-| 8,000 | 9.6 | 13 |
-| 12,000 | 14.4 | 9 |
+| 4,000 | 4.8 | 60 |
+| 8,000 | 9.6 | 24 |
+| 12,000 | 14.4 | 15 |
+| 16,000 | 19.2 | 11 |
 
-None of these rates is measured yet. The first job after launch is to replace them with real numbers: visitors from
-the site analytics, installs from registry downloads, sign-ups from the billing ledger. Churn at 1.5% a month caps the
-customer base at sign-ups / churn (320 at the defaults); at 5% the cap is 96 and the target is out of reach.
+Reaching the target in 24 months needs about 9.4 paying sign-ups a month: double the default funnel. None of these
+rates is measured yet. The first job after launch is to replace them with real numbers: visitors from the site
+analytics, installs from registry downloads, sign-ups from the billing ledger. Churn at 1.5% a month caps the customer
+base at sign-ups / churn (320 at the defaults); at 5% the cap is 96 and the target is out of reach.
 
-Annual plans are paid up front, so cash runs ahead of recurring revenue in the first year. Do not spend it as income:
-the simulator's reserve slider holds a share back.
+Annual plans are paid up front, so cash runs ahead of recurring revenue in the first year (about $198,000 cumulative
+after 24 months at the defaults, against $13,538 of MRR). Do not spend it as income: the simulator's reserve slider
+holds a share back.
 
 ## Calendar
 
@@ -86,7 +90,7 @@ the simulator's reserve slider holds a share back.
 3. **Search and the polyglot wedge.** Migration guides (Oban, Sidekiq, BullMQ, Celery), the Elixir SDK, `llms.txt`,
    the error-code reference. Goal: the visitor count in the funnel table.
 4. **Annual cash.** Default the toggle to annual, offer the annual plan at renewal time, raise the price for new
-   customers once there are public references. Goal: 114 customers, then the after-tax count.
+   customers once there are public references. Goal: 191 customers, then the after-tax count.
 
 ## Six hours a week
 
@@ -96,8 +100,8 @@ the simulator's reserve slider holds a share back.
 | Thursday | 3 h | Remove one point of friction between landing page and first paid job |
 | Saturday | 1 h | Pro support queue, asynchronous |
 
-Support load in the model is customers x 0.15 tickets a month x 10 minutes: 0.66 hours a week at 114 customers, 0.87
-at 150, 1.10 at 190. Both rates are assumptions. Track real tickets per customer from the first month; if it passes
+Support load in the model is customers x 0.15 tickets a month x 10 minutes: 1.10 hours a week at 191 customers and
+1.77 at 307, so the Saturday hour is enough only up to about 170 customers. Both rates are assumptions. Track real tickets per customer from the first month; if it passes
 0.2, spend the Thursday block on the top ticket cause until it drops.
 
 ## Launch-day switches
