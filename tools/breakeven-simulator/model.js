@@ -102,16 +102,16 @@
     return { rows, paybackMonth };
   }
 
-  /** First month (1..maxMonths) whose owner draw meets the target, else null. */
-  function monthsToTarget(inputs, maxMonths = 120) {
+  /** First month (1..maxMonths) whose monthly personal cash (takeHome of the owner draw; the draw itself when absent) meets the target, else null. */
+  function monthsToTarget(inputs, maxMonths = 120, takeHome = (d) => d) {
     const i = withDefaults(inputs);
-    const hit = projection(i, maxMonths).rows.find((r) => ownerDraw(r.logos, i) >= i.target);
+    const hit = projection(i, maxMonths).rows.find((r) => takeHome(ownerDraw(r.logos, i)) >= i.target);
     return hit ? hit.month : null;
   }
 
   /** Grid of monthsToTarget: cells[churnIndex][priceIndex] for monthly USD prices and monthly churn fractions. */
-  function sensitivityMatrix(inputs, prices, churns) {
-    const cells = churns.map((churn) => prices.map((monthlyPrice) => monthsToTarget({ ...inputs, monthlyPrice, churn })));
+  function sensitivityMatrix(inputs, prices, churns, takeHome) {
+    const cells = churns.map((churn) => prices.map((monthlyPrice) => monthsToTarget({ ...inputs, monthlyPrice, churn }, 120, takeHome)));
     return { prices, churns, cells };
   }
 

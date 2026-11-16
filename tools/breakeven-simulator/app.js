@@ -184,15 +184,16 @@
     return row;
   }
 
-  function renderMatrix(i) {
-    const matrix = Simulator.sensitivityMatrix(i, MATRIX_PRICES, MATRIX_CHURNS);
+  function renderMatrix(i, takeHome) {
+    const matrix = Simulator.sensitivityMatrix(i, MATRIX_PRICES, MATRIX_CHURNS, takeHome);
     const table = document.createElement("table");
     table.appendChild(cell("caption", "Months until recurring income reaches the target (never = not within 10 years)"));
     const head = document.createElement("tr");
     head.appendChild(cell("th", "Churn / price"));
     matrix.prices.forEach((price) => head.appendChild(cell("th", "$" + price, "col")));
-    table.appendChild(head);
-    matrix.churns.forEach((churn, index) => table.appendChild(matrixRow(churn, matrix.cells[index])));
+    table.appendChild(document.createElement("thead")).appendChild(head);
+    const body = table.appendChild(document.createElement("tbody"));
+    matrix.churns.forEach((churn, index) => body.appendChild(matrixRow(churn, matrix.cells[index])));
     document.getElementById("matrix").replaceChildren(table);
   }
 
@@ -225,7 +226,7 @@
     setKpi("day1", money.format(Simulator.day1Cash(10, i)));
     renderWaterfall(i, u, logos, after, draw, takeHome);
     renderTrajectory(i);
-    renderMatrix(i);
+    renderMatrix(i, after ? takeHome : undefined);
     renderSupport(i, logos);
     const drawLabel = after ? "After-tax personal cash / month" : "Owner draw / month";
     document.querySelector('[data-kpi="draw"] span').textContent = drawLabel;
