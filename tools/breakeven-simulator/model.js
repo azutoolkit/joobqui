@@ -56,13 +56,28 @@
     return settle(Math.ceil(i.fixedOpex / net), (n) => n * net >= i.fixedOpex);
   }
 
-  /** Fewest logos whose owner draw reaches the target (Infinity when net <= 0 or the reserve takes everything). */
-  function logosForTarget(inputs) {
+  /** Fewest logos whose monthly personal cash (takeHome of the owner draw, USD) reaches the target; Infinity if none up to 1e7. */
+  function logosForTarget(inputs, takeHome) {
     const i = withDefaults(inputs);
     const net = unitEconomics(i).net;
     if (net <= 0 || i.reservePct >= 1) return Infinity;
-    const n = Math.ceil((i.target / (1 - i.reservePct) + i.fixedOpex) / net);
-    return settle(Math.max(n, 0), (k) => ownerDraw(k, i) >= i.target);
+    if (!takeHome) {
+      const n = Math.ceil((i.target / (1 - i.reservePct) + i.fixedOpex) / net);
+      return settle(Math.max(n, 0), (k) => ownerDraw(k, i) >= i.target);
+    }
+    const ok = (k) => takeHome(ownerDraw(k, i)) >= i.target;
+    if (ok(0)) return 0;
+    let lo = 0, hi = 1;
+    while (!ok(hi)) {
+      lo = hi;
+      hi *= 2;
+      if (hi > 1e7) return Infinity;
+    }
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (ok(mid)) hi = mid; else lo = mid;
+    }
+    return hi;
   }
 
   const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash, breakEvenLogos, logosForTarget };
