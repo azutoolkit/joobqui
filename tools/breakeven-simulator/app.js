@@ -4,6 +4,18 @@
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const set = (key, text) => { document.querySelector(`[data-kpi=${key}] strong`).textContent = text; };
 
+  const SLIDERS = [
+    { key: "monthlyPrice", kind: "money" }, { key: "annualShare", kind: "percent" },
+    { key: "visitors", kind: "count" }, { key: "visitorToOss", kind: "percent" },
+    { key: "ossToPro", kind: "percent" }, { key: "churn", kind: "percent" },
+    { key: "fixedOpex", kind: "money" }, { key: "reservePct", kind: "percent" },
+  ];
+  const FORMAT = {
+    money: (v) => "$" + v.toLocaleString("en-US"),
+    percent: (v) => Number(v.toFixed(1)) + "%",
+    count: (v) => v.toLocaleString("en-US"),
+  };
+
   function render() {
     const i = state.inputs, u = Simulator.unitEconomics(i);
     const takeHome = (d) => Tax.afterTax(12 * d, { entity: state.entity, salaryShare: state.salaryShare }).net / 12;
@@ -26,5 +38,20 @@
     state.mode = r.value;
     render();
   }));
+  SLIDERS.forEach(({ key, kind }) => {
+    const input = document.getElementById(key), output = document.querySelector(`output[for=${key}]`);
+    const scale = kind === "percent" ? 100 : 1;
+    const show = (v) => { output.textContent = FORMAT[kind](v); };
+    input.value = state.inputs[key] * scale;
+    show(Number(input.value));
+    input.addEventListener("input", () => {
+      const v = Number(input.value);
+      if (!Number.isFinite(v)) return;
+      const clamped = Math.min(Number(input.max), Math.max(Number(input.min), v));
+      state.inputs[key] = clamped / scale;
+      show(clamped);
+      render();
+    });
+  });
   render();
 })();

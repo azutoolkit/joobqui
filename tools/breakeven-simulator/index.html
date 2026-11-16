@@ -12,7 +12,10 @@ main { max-width: 960px; margin: 0 auto; }
 h1 { margin: 0 0 16px; font-size: 1.6rem; }
 fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 16px; padding: 8px 16px; }
 legend { color: var(--muted); padding: 0 8px; }
-fieldset label { display: block; padding: 4px 0; }
+fieldset label:not([for]) { display: block; padding: 4px 0; }
+.slider { display: grid; grid-template-columns: 1fr 2fr 5rem; align-items: center; gap: 12px; padding: 4px 0; }
+.slider output { text-align: right; color: var(--primary); }
+input[type=range] { width: 100%; accent-color: var(--primary); }
 input[type=radio] { accent-color: var(--primary); }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .kpis div { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
@@ -29,6 +32,17 @@ input[type=radio] { accent-color: var(--primary); }
 <legend>Target</legend>
 <label><input type="radio" name="mode" value="pretax" checked> Mode A: $25,000/mo pre-tax LLC profit</label>
 <label><input type="radio" name="mode" value="aftertax"> Mode B: $25,000/mo after-tax personal cash</label>
+</fieldset>
+<fieldset id="assumptions">
+<legend>Assumptions</legend>
+<div class="slider"><label for="monthlyPrice">Monthly price</label><input type="range" id="monthlyPrice" min="149" max="399" step="1" value="249"><output for="monthlyPrice"></output></div>
+<div class="slider"><label for="annualShare">Annual plan share</label><input type="range" id="annualShare" min="0" max="80" step="5" value="40"><output for="annualShare"></output></div>
+<div class="slider"><label for="visitors">Visitors / month</label><input type="range" id="visitors" min="500" max="50000" step="500" value="4000"><output for="visitors"></output></div>
+<div class="slider"><label for="visitorToOss">Visitor to OSS</label><input type="range" id="visitorToOss" min="0.5" max="15" step="0.5" value="4"><output for="visitorToOss"></output></div>
+<div class="slider"><label for="ossToPro">OSS to Pro</label><input type="range" id="ossToPro" min="0.5" max="10" step="0.5" value="3"><output for="ossToPro"></output></div>
+<div class="slider"><label for="churn">Monthly churn</label><input type="range" id="churn" min="0.5" max="5" step="0.1" value="1.5"><output for="churn"></output></div>
+<div class="slider"><label for="fixedOpex">Fixed opex / month</label><input type="range" id="fixedOpex" min="0" max="2000" step="25" value="125"><output for="fixedOpex"></output></div>
+<div class="slider"><label for="reservePct">Reserve</label><input type="range" id="reservePct" min="0" max="50" step="5" value="0"><output for="reservePct"></output></div>
 </fieldset>
 <section class="kpis">
 <div data-kpi="arpu"><span>ARPU / month</span><strong></strong></div>
