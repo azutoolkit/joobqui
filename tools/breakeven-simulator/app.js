@@ -251,6 +251,22 @@
     Object.assign(state, JSON.parse(BASELINE));
     update();
   });
+  function download(filename, type, text) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+  document.getElementById("export-json").addEventListener("click", () => {
+    download("joobq-breakeven.json", "application/json", Exporter.toJson(Exporter.snapshot(state, Simulator, Tax)));
+  });
+  document.getElementById("export-md").addEventListener("click", () => {
+    download("joobq-breakeven.md", "text/markdown", Exporter.toMarkdown(Exporter.snapshot(state, Simulator, Tax)));
+  });
   SLIDERS.forEach(({ key, kind }) => {
     const input = document.getElementById(key);
     input.addEventListener("input", () => {

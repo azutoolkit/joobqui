@@ -63,6 +63,8 @@ input[type=radio] { accent-color: var(--primary); }
 <div class="slider"><label for="reservePct">Reserve</label><input type="range" id="reservePct" min="0" max="50" step="5" value="0"><output for="reservePct"></output></div>
 </fieldset>
 <button id="reset" type="button">Reset to baseline</button>
+<button id="export-json" type="button">Export JSON</button>
+<button id="export-md" type="button">Export Markdown</button>
 <section class="kpis" aria-live="polite">
 <div data-kpi="arpu"><span>ARPU / month</span><strong></strong></div>
 <div data-kpi="fee"><span>Blended fee / logo</span><strong></strong></div>
@@ -85,6 +87,7 @@ input[type=radio] { accent-color: var(--primary); }
 <script src="model.js"></script>
 <script src="tax.js"></script>
 <script src="charts.js"></script>
+<script src="export.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
