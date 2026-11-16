@@ -349,7 +349,9 @@ module JoobQUI::Licensing
                 when Hash(String, String)
                   decoded = JWT.decode(jwt_token, algorithm: JWT::Algorithm::RS256, verify: true, validate: false) do |header, _payload|
                     kid = header["kid"]?.try(&.as_s)
-                    key = (kid && public_keys[kid]?) || public_keys.values.first? || raise Failure.new(422, "unknown_signing_key")
+                    # A licence that names a key the ring does not hold is refused; one with no key id (the first
+                    # licences) is read with the first key.
+                    key = (kid ? public_keys[kid]? : public_keys.values.first?) || raise Failure.new(422, "unknown_signing_key")
                     key
                   end
                   decoded[0]

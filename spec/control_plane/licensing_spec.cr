@@ -214,6 +214,25 @@ describe "Smart Token specification and offline verification" do
   end
 end
 
+describe "Licence verification keys" do
+  it "refuses a licence whose key id is not in the ring, but still reads one with no key id" do
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    claims = JoobQUI::Licensing::EntitlementClaims.new(
+      iss: "https://control.example.com", org: UUID.random.to_s, cid: UUID.random.to_s, origin: "https://queues.example",
+      tier: "enterprise", max_users: 0, max_deployments: 10, sso_allowed: true,
+      iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix
+    )
+    secret = Random::Secure.hex(32)
+    ring = {"current" => rsa.public_key.to_pem}
+
+    JoobQUI::Licensing::SmartToken.parse(JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem, "current"), ring).secret.should eq(secret)
+    JoobQUI::Licensing::SmartToken.parse(JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem), ring).secret.should eq(secret)
+    expect_raises(JoobQUI::Licensing::Failure, "invalid_license_token") do
+      JoobQUI::Licensing::SmartToken.parse(JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem, "retired"), ring)
+    end
+  end
+end
+
 describe "Multi-tier Stripe pricing and checkout" do
   it "accepts the console's checkout body (the chosen tier) instead of refusing it as an unknown field" do
     # The console posts {"tier": "..."}; a field-less strict contract made Azu answer 422 bad_request.
