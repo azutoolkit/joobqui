@@ -67,3 +67,17 @@ for (const [name, stored] of [["invalid JSON", "{not json"], ["bad values", '{"i
     await context.close();
   });
 }
+test("stored off-step or non-number values: what is shown is what is computed", async () => {
+  const stored = JSON.stringify({ inputs: { monthlyPrice: 200.5, visitors: 1234, annualShare: "0.8" }, mode: "aftertax", entity: "scorp", salaryShare: 0.47 });
+  const { context, page, errors } = await open(stored);
+  const price = Number((await out(page, "monthlyPrice")).replace("$", ""));
+  assert.equal(await out(page, "annualShare"), "40%"); // a string is not a stored number: default
+  assert.equal(await kpi(page, "arpu"), "$" + (0.6 * price + (0.4 * price * 10) / 12).toFixed(2));
+  const saved = await page.evaluate((k) => { document.querySelector("#reservePct").dispatchEvent(new Event("input")); return JSON.parse(localStorage.getItem(k)); }, KEY);
+  assert.equal(saved.inputs.monthlyPrice, price);
+  assert.equal(saved.inputs.visitors, Number((await out(page, "visitors")).replace(",", "")));
+  assert.equal(Math.round(saved.salaryShare * 100), Number((await out(page, "salaryShare")).replace("%", "")));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -5,15 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JoobQ break-even simulator</title>
 <style>
-:root { --bg: #020308; --card: #09090a; --border: #252a34; --text: #fff; --muted: #a0a0a0; --primary: #9fb3fe; --success: #8fc990; --danger: #fb9890; }
+:root { color-scheme: dark; --bg: #020308; --card: #09090a; --border: #252a34; --text: #fff; --muted: #a0a0a0; --primary: #9fb3fe; --success: #8fc990; --danger: #fb9890; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 main { max-width: 960px; margin: 0 auto; }
 h1 { margin: 0 0 16px; font-size: 1.6rem; }
-fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 16px; padding: 8px 16px; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 16px; padding: 8px 16px; min-width: 0; }
 legend { color: var(--muted); padding: 0 8px; }
 fieldset label:not([for]) { display: block; padding: 4px 0; }
 .slider { display: grid; grid-template-columns: 1fr 2fr 5rem; align-items: center; gap: 12px; padding: 4px 0; }
+/* display: grid would otherwise override the hidden attribute */
+.slider[hidden] { display: none; }
 .slider output { text-align: right; color: var(--primary); }
 input[type=range] { width: 100%; accent-color: var(--primary); }
 input[type=radio] { accent-color: var(--primary); }
@@ -45,7 +47,7 @@ input[type=radio] { accent-color: var(--primary); }
 <label><input type="radio" name="mode" value="aftertax"> Mode B: $25,000/mo after-tax personal cash</label>
 <div id="modeB" hidden>
 <div class="slider"><label for="entity">Entity</label><select id="entity"><option value="llc">LLC (self-employment tax)</option><option value="scorp">S-corp (W-2 + K-1)</option></select><span></span></div>
-<div class="slider"><label for="salaryShare" hidden>S-corp salary share</label><input type="range" id="salaryShare" min="20" max="100" step="5" value="40" hidden><output for="salaryShare" hidden></output></div>
+<div class="slider" hidden><label for="salaryShare">S-corp salary share</label><input type="range" id="salaryShare" min="20" max="100" step="5" value="40"><output for="salaryShare"></output></div>
 <p data-testid="tax-caveat">Estimate, not tax advice: single filer, 2025 law; no QBI deduction (real federal tax is likely lower, notably for the S-corp); the salary share is your assumption and must meet the reasonable-compensation rule; no itemizing or SALT; no NJ exemptions, BAIT election or NJ payroll items; no health or retirement deductions; S-corp payroll service and accountant cost are not modelled.</p>
 </div>
 </fieldset>
@@ -61,7 +63,7 @@ input[type=radio] { accent-color: var(--primary); }
 <div class="slider"><label for="reservePct">Reserve</label><input type="range" id="reservePct" min="0" max="50" step="5" value="0"><output for="reservePct"></output></div>
 </fieldset>
 <button id="reset" type="button">Reset to baseline</button>
-<section class="kpis">
+<section class="kpis" aria-live="polite">
 <div data-kpi="arpu"><span>ARPU / month</span><strong></strong></div>
 <div data-kpi="fee"><span>Blended fee / logo</span><strong></strong></div>
 <div data-kpi="net"><span>Net / logo / month</span><strong></strong></div>
