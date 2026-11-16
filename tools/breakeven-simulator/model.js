@@ -1,0 +1,49 @@
+/* Break-even simulator model. Money in USD, rates as fractions, time in months.
+ * Computed unrounded; round2 is for display and assertions only. */
+(function () {
+  const DEFAULTS = {
+    monthlyPrice: 249, annualMultiple: 10, annualShare: 0.4, feePct: 0.05,
+    feeFixed: 0.5, fixedOpex: 125, reservePct: 0, target: 25000, setupCost: 125,
+    visitors: 4000, visitorToOss: 0.04, ossToPro: 0.03, churn: 0.015,
+  };
+
+  const withDefaults = (inputs) => Object.assign({}, DEFAULTS, inputs);
+
+  /** Round USD to cents (display only). */
+  const round2 = (value) => Math.round(value * 100) / 100;
+
+  /** Per-logo USD: annual price, fees per payment, monthly ARPU, blended fee, net and margin (fraction). */
+  function unitEconomics(inputs) {
+    const i = withDefaults(inputs);
+    const annualPrice = i.monthlyPrice * i.annualMultiple;
+    const feeMonthly = i.feePct * i.monthlyPrice + i.feeFixed;
+    const feeAnnual = i.feePct * annualPrice + i.feeFixed;
+    const monthlyShare = 1 - i.annualShare;
+    const arpu = monthlyShare * i.monthlyPrice + (i.annualShare * annualPrice) / 12;
+    const blendedFee = monthlyShare * feeMonthly + (i.annualShare * feeAnnual) / 12;
+    const net = arpu - blendedFee;
+    return { annualPrice, feeMonthly, feeAnnual, arpu, blendedFee, net, margin: net / arpu };
+  }
+
+  /** Monthly recurring revenue in USD for n paying logos. */
+  function mrr(n, inputs) {
+    return n * unitEconomics(inputs).arpu;
+  }
+
+  /** Monthly owner draw in USD for n logos, after fixed opex and the reserve. */
+  function ownerDraw(n, inputs) {
+    const i = withDefaults(inputs);
+    return (n * unitEconomics(i).net - i.fixedOpex) * (1 - i.reservePct);
+  }
+
+  /** USD collected on day 1 from n new logos, net of fees (annual plans prepay the year). */
+  function day1Cash(n, inputs) {
+    const i = withDefaults(inputs);
+    const u = unitEconomics(i);
+    return n * i.annualShare * (u.annualPrice - u.feeAnnual) +
+      n * (1 - i.annualShare) * (i.monthlyPrice - u.feeMonthly);
+  }
+
+  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash };
+  if (typeof module !== "undefined") module.exports = api; else globalThis.Simulator = api;
+})();
