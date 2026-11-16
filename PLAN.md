@@ -1,15 +1,18 @@
 # JoobQ pre-launch plan
 
 Tracks the six-phase pre-launch buildout across `joobq`, `joobq-pro` and `joobqui`. A box is ticked only when the work
-is merged-ready and its tests pass. Last updated 2026-11-16.
+is merged-ready and its tests pass. Last updated 2026-11-17.
 
 ## Decisions
 
 - **Billing and licence: keep the current system.** Stripe stays; the existing Ed25519-signed Pro key (verified offline
   by joobq-pro, renewed by the portal) stays. No merchant-of-record webhook and no second key format.
-- **Price: open.** The catalog sells Pro at $79/month, $790/year and Enterprise at $4,788/year. Research
-  (2026-11-16) says $79 is low; candidates are $149, $199 and $249. See
-  `docs/strategy/25k-owner-draw-master-plan.md`, "Price scenarios".
+- **Price (decided 2026-11-17).** Pro is <!--price:pro.monthly-->$149<!--/price--> a month or
+  <!--price:pro.yearly-->$1,490<!--/price--> a year for one production application, fully self-serve. Extra production
+  applications cost half (<!--price:pro.extraMonthly-->$75<!--/price--> a month), with no cap, granted by hand for now.
+  Enterprise is published from <!--price:enterprise.yearly-->$9,000<!--/price--> a year, by invoice, with what exists
+  today (unlimited applications, OIDC single sign-on, audit streaming). The ROI calculator uses the visitor's own costs
+  and names no competitor price. Stripe prices are created at launch.
 - **Nothing unmeasured is published.** Competitor prices, compute savings and benchmark results go on the site only
   after they are confirmed or measured.
 
@@ -39,7 +42,7 @@ is merged-ready and its tests pass. Last updated 2026-11-16.
 
 ## Phase 1: pricing and checkout
 
-- [ ] Decide the price (owner)
+- [x] Decide the price (owner)
 - [ ] Update `catalog/pricing.json`, the pricing cards, FAQ and the prices quoted in the legal pages
 - [ ] ROI calculator above `#pricing`, using confirmed competitor prices only
 - [ ] Checkout mode switch: waitlist with a 14-day trial key before launch, Stripe checkout after

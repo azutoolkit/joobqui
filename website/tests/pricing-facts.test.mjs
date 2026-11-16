@@ -22,8 +22,8 @@ test('usd refuses what is not a whole, non-negative number of cents', () => {
 
 test('the facts are the amounts the cards show today', () => {
   assert.deepEqual(pricingFacts(catalog), {
-    pro: { monthly: '$79', yearly: '$790', extraMonthly: '$49', extraYearly: '$490', extraMax: '3', extraTotal: '4', deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
-    enterprise: { monthlyEquivalent: '$399', yearly: '$4,788', deployments: '10', deploymentsLabel: '10 deployments', seats: 'Unlimited', sso: true },
+    pro: { monthly: '$149', yearly: '$1,490', extraMonthly: '$75', extraYearly: '$750', extraMax: '3', extraTotal: '4', deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
+    enterprise: { monthlyEquivalent: '$750', yearly: '$9,000', deployments: '10', deploymentsLabel: '10 deployments', seats: 'Unlimited', sso: true },
   });
 });
 

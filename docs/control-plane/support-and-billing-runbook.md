@@ -48,7 +48,7 @@ Do not quote a response time to a customer until the owner has filled the rows a
 
 ## 2. Extra deployments, Pro (manual)
 
-A Pro licence has 1 deployment (server slot). Each extra one is <!--price:pro.extraMonthly-->$49<!--/price--> a month, or <!--price:pro.extraYearly-->$490<!--/price--> a year on a yearly plan. The
+A Pro licence has 1 deployment (server slot). Each extra one is <!--price:pro.extraMonthly-->$75<!--/price--> a month, or <!--price:pro.extraYearly-->$750<!--/price--> a year on a yearly plan. The
 customer asks by mail; nothing is self-serve (the add-on price is never sold in Checkout).
 
 **Cap.** At most 3 extras (4 deployments in all), decided in azutoolkit/joobqui#81 (comment) and built in
@@ -90,7 +90,7 @@ Pro and a cancelled subscription, so on a cancellation run `... ORG 0` too. A mo
 
 ## 3. Enterprise
 
-Enterprise is <!--price:enterprise.yearly-->$4,788<!--/price--> a year, billed annually: unlimited seats, 10 deployments, single sign-on, no instance limit.
+Enterprise is <!--price:enterprise.yearly-->$9,000<!--/price--> a year, billed annually: unlimited seats, 10 deployments, single sign-on, no instance limit.
 Beyond 10 deployments it is a custom quote.
 
 ### 3.1 Commands
@@ -120,7 +120,7 @@ call is covered by `spec/control_plane/licensing_spec.cr`.
 
 ### 3.3 From "Talk to us" to a licence
 
-1. **Quote.** Agree users (unlimited), deployments (10, or more), term and price. The standard price is <!--price:enterprise.yearly-->$4,788<!--/price--> a year.
+1. **Quote.** Agree users (unlimited), deployments (10, or more), term and price. The standard price is <!--price:enterprise.yearly-->$9,000<!--/price--> a year.
 2. **Order form.** Send it for signature; keep the signed copy with the Stripe customer.
 3. **Organization.** The only commands that create an organization are the portal's sign-up and `bootstrap`. Never use
    `bootstrap` for a customer: it makes the account a platform admin and gives a 100-deployment manual Enterprise

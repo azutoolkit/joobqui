@@ -20,7 +20,7 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
 
   await page.goto(`${base}?signup=1&plan=pro&billing=yearly`)
   await expect(page.getByRole('heading', { name: 'Create your customer account' })).toBeVisible()
-  await expect(page.getByText('Plan: Pro, yearly ($790 / year)')).toBeVisible()
+  await expect(page.getByText('Plan: Pro, yearly ($1,490 / year)')).toBeVisible()
   await page.getByLabel('Organization name').fill('Acme')
   await page.getByLabel('Username').fill('ada_admin')
   await page.getByLabel('Work email').fill('ada@example.test')

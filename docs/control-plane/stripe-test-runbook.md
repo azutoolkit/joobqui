@@ -62,7 +62,7 @@ SELECT created_at, actor, action, outcome FROM control_audit
 
 1. Open `https://app.joobq.io/ui/?signup=1&plan=pro&billing=monthly` in a private window. Sign up with a fresh email
    and organization name, follow the verification mail, and sign in.
-2. Open **Deployments & licensing**. Expect the plan picker with **Pro** selected and **Monthly · <!--price:pro.monthly-->$79<!--/price--> / month** chosen
+2. Open **Deployments & licensing**. Expect the plan picker with **Pro** selected and **Monthly · <!--price:pro.monthly-->$149<!--/price--> / month** chosen
    (the link's plan and period).
 3. Click **Purchase Pro license**. In Stripe Checkout pay with `4242 4242 4242 4242`.
 4. Back on the portal, expect **Paid license active** within a minute (the page confirms with Stripe while it waits).
@@ -79,7 +79,7 @@ secret), then the Render log for `billing_reconcile_unavailable`.
 ## 2. Pro yearly
 
 Repeat section 1 with **another** new organization (an organization cannot hold two subscriptions) and the link
-`...?signup=1&plan=pro&billing=yearly`. Expect **Yearly · <!--price:pro.yearly-->$790<!--/price--> / year** preselected, and the same results with
+`...?signup=1&plan=pro&billing=yearly`. Expect **Yearly · <!--price:pro.yearly-->$1,490<!--/price--> / year** preselected, and the same results with
 `paid_until` about one year ahead.
 
 ## 3. One extra deployment

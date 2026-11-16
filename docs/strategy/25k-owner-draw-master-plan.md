@@ -4,9 +4,9 @@ Planning document for JoobQ, LLC (New Jersey, formation pending). Every number h
 `tools/breakeven-simulator/` (open `index.html` in a browser; no build, no network). Change an assumption there,
 export the scenario, and paste the result here when the plan changes.
 
-**Status of the inputs.** The list price is not decided: the catalog still sells Pro at $79/month. The figures below use
-the $249 scenario because the target was set against it; the table in "Price scenarios" shows what each candidate price
-needs. Taxes are an estimate, not tax advice.
+**Status of the inputs.** The list price is <!--price:pro.monthly-->$149<!--/price--> a month (decided 2026-11-17). The
+unit-economics tables below still show the 249 scenario the target was first set against and are being rebased; the
+table in "Price scenarios" shows what each price needs. Taxes are an estimate, not tax advice.
 
 ## Unit economics (baseline scenario)
 
@@ -47,15 +47,15 @@ election costs payroll software and a second tax return, which the model does no
 
 Same assumptions, different list price (annual = 10 x monthly):
 
-| Monthly price | Net per customer | Customers for Mode A | Customers for Mode B (S-corp 40%) | Months to Mode A at 4.8 sign-ups/month |
+| Monthly price (USD) | Net per customer | Customers for Mode A | Customers for Mode B (S-corp 40%) | Months to Mode A at 4.8 sign-ups/month |
 |---|---|---|---|---|
-| $79 (today) | $69.73 | 361 | 581 | not within 10 years (churn caps the base at 320) |
-| $149 | $131.80 | 191 | 307 | 60 |
-| $199 | $176.13 | 143 | 230 | 40 |
-| $249 | $220.46 | 114 | 184 | 30 |
+| 79 (old price) | $69.73 | 361 | 581 | not within 10 years (churn caps the base at 320) |
+| 149 (list price) | $131.80 | 191 | 307 | 60 |
+| 199 | $176.13 | 143 | 230 | 40 |
+| 249 | $220.46 | 114 | 184 | 30 |
 
-Today's price cannot reach the target with this funnel. A higher price only helps if conversion holds: against $79,
-$149 needs 53% of the buyers, $199 needs 40% and $249 needs 32% to earn the same revenue. The competitor price survey
+The old price of 79 could not reach the target with this funnel. A higher price only helps if conversion holds: against
+79, a price of 149 needs 53% of the buyers, 199 needs 40% and 249 needs 32% to earn the same revenue. The competitor price survey
 (2026-11-16, from search summaries, not yet confirmed on vendor pages) put the closest self-hosted products at $99 to
 $139 a month and the "enterprise entry" tier at $269 to $299.
 
