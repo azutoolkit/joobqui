@@ -28,11 +28,13 @@ module JoobQUI
 
     def self.generate_all(templates_dir : String = "templates/sdks", output_dir : String = "sdks",
                           only_lang : String? = nil) : Array(String)
+      targets = only_lang ? [only_lang.strip.downcase] : LANGUAGES
+      unknown = targets - LANGUAGES
+      raise ArgumentError.new("Unknown SDK language #{unknown.first.inspect} (one of #{LANGUAGES.join(", ")})") unless unknown.empty?
+
       spec = JSON.parse(openapi_json)
       operations = extract_operations(spec)
       env = Crinja.new
-
-      targets = only_lang ? [only_lang.strip.downcase] : LANGUAGES
       written = [] of String
 
       targets.each do |lang|
