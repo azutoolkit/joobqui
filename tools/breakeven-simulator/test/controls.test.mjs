@@ -19,7 +19,7 @@ before(async () => {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("request", (r) => !r.url().startsWith("file://") && outside.push(r.url()));
 });
-beforeEach(async () => { await page.goto(URL_); });
+beforeEach(async () => { await page.goto(URL_); await page.evaluate(() => localStorage.clear()); await page.reload(); });
 after(async () => { await browser?.close(); });
 const kpi = async (k) => (await page.locator(`[data-kpi=${k}] strong`).innerText()).trim();
 const out = async (k) => (await page.locator(`output[for=${k}]`).innerText()).trim();

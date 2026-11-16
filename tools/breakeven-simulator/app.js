@@ -16,6 +16,37 @@
     count: (v) => v.toLocaleString("en-US"),
   };
 
+  const KEY = "joobq-breakeven-v1", BASE = JSON.stringify(state);
+  const SL = document.getElementById("salaryShare");
+  const clamp = (v, lo, hi, d) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  function sanitize(raw) {
+    const r = raw && typeof raw === "object" ? raw : {}, d = JSON.parse(BASE), src = r.inputs && typeof r.inputs === "object" ? r.inputs : {};
+    SLIDERS.forEach(({ key, kind }) => {
+      const el = document.getElementById(key), s = kind === "percent" ? 100 : 1;
+      d.inputs[key] = clamp(src[key] * s, Number(el.min), Number(el.max), d.inputs[key] * s) / s;
+    });
+    if (r.mode === "pretax" || r.mode === "aftertax") d.mode = r.mode;
+    if (r.entity === "llc" || r.entity === "scorp") d.entity = r.entity;
+    d.salaryShare = clamp(r.salaryShare, 0.2, 1, d.salaryShare);
+    return d;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function load() { try { return sanitize(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return sanitize(null); } }
+  function sync() {
+    SLIDERS.forEach(({ key, kind }) => {
+      const input = document.getElementById(key), v = state.inputs[key] * (kind === "percent" ? 100 : 1);
+      input.value = v;
+      document.querySelector(`output[for=${key}]`).textContent = FORMAT[kind](Number(input.value));
+    });
+    document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
+    document.getElementById("entity").value = state.entity;
+    SL.value = state.salaryShare * 100;
+    document.querySelector("output[for=salaryShare]").textContent = Number(SL.value) + "%";
+    document.getElementById("modeB").hidden = state.mode !== "aftertax";
+    [SL, document.querySelector("label[for=salaryShare]"), document.querySelector("output[for=salaryShare]")].forEach((e) => { e.hidden = state.entity !== "scorp"; });
+  }
+  function update() { sync(); render(); save(); }
+
   function render() {
     const i = state.inputs, u = Simulator.unitEconomics(i);
     const takeHome = (d) => Tax.afterTax(12 * d, { entity: state.entity, salaryShare: state.salaryShare }).net / 12;
@@ -34,24 +65,19 @@
     document.querySelector("[data-kpi=draw] span").textContent = after ? "After-tax personal cash / month" : "Owner draw / month";
   }
 
-  document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => {
-    state.mode = r.value;
-    render();
-  }));
+  document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { state.mode = r.value; update(); }));
+  document.getElementById("entity").addEventListener("change", (e) => { state.entity = e.target.value; update(); });
+  SL.addEventListener("input", () => { state.salaryShare = sanitize({ salaryShare: Number(SL.value) / 100 }).salaryShare; update(); });
+  document.getElementById("reset").addEventListener("click", () => { Object.assign(state, JSON.parse(BASE)); update(); });
   SLIDERS.forEach(({ key, kind }) => {
-    const input = document.getElementById(key), output = document.querySelector(`output[for=${key}]`);
-    const scale = kind === "percent" ? 100 : 1;
-    const show = (v) => { output.textContent = FORMAT[kind](v); };
-    input.value = state.inputs[key] * scale;
-    show(Number(input.value));
+    const input = document.getElementById(key);
     input.addEventListener("input", () => {
       const v = Number(input.value);
       if (!Number.isFinite(v)) return;
-      const clamped = Math.min(Number(input.max), Math.max(Number(input.min), v));
-      state.inputs[key] = clamped / scale;
-      show(clamped);
-      render();
+      state.inputs[key] = Math.min(Number(input.max), Math.max(Number(input.min), v)) / (kind === "percent" ? 100 : 1);
+      update();
     });
   });
-  render();
+  Object.assign(state, load());
+  update();
 })();
