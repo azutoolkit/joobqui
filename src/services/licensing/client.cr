@@ -1,4 +1,6 @@
+require "sync/mutex"
 require "../bootstrap"
+require "../../utils/bounded_ttl_cache"
 
 module JoobQUI::Licensing
   class Settings
@@ -256,6 +258,9 @@ module JoobQUI::Licensing
     # returned after a provider failure, and the cache has a fixed capacity.
     @cache = {} of String => {Identity, Time::Instant}
     @lock = Sync::Mutex.new
+    # A credential the portal answered "not active" for: anyone can put one in a cookie, so it is remembered briefly and
+    # the portal is not asked again for each request (it would starve real sign-ins of the portal's rate limit).
+    @inactive = BoundedTtlCache(String, Bool).new(30.seconds, 1_024)
 
     def initialize(@settings : Settings, @http : LicenseHTTP, @clock : -> Time::Instant = -> { Time.instant }, @public_keys : Hash(String, String) | String? = TrustedKeys.resolve); end
 
@@ -306,6 +311,7 @@ module JoobQUI::Licensing
     def identity(token : String) : Identity?
       return nil unless credential?(token)
       hash = Digest::SHA256.hexdigest(token)
+      return nil if @inactive.get?(hash)
       cached = @lock.synchronize { @cache[hash]? }
       if cached && @clock.call - cached[1] < 5.seconds && cached[0].expires_at > Time.utc.to_unix
         return cached[0]
@@ -315,6 +321,7 @@ module JoobQUI::Licensing
       unless result["active"].as_bool
         @lock.synchronize { @cache.delete(hash) }
         raise Failure.new(402, "paid_license_required") if result["reason"]?.try(&.as_s?) == "paid_license_required"
+        @inactive.set(hash, true)
         return nil
       end
       identity = Identity.from_json(result["identity"].to_json)

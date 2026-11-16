@@ -122,6 +122,24 @@ describe "Mandatory shared login and license enforcement" do
     expect_raises(LS::L::Failure) { LS::L::LoginState.new(other).finish(cookie, params["state"]) }
   end
 
+  it "asks the portal once about a credential it says is not active, however often it is presented" do
+    remote = LS::Remote.new
+    settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
+    http = LS::HTTP.new(remote.identity(remote.token).not_nil!)
+    http.active = false
+    reader = LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys)
+    stranger = Random::Secure.hex(32) # well formed, unknown to the portal: what anyone can put in a joobqui.saas cookie
+    5.times { reader.identity(stranger).should be_nil }
+    http.calls.should eq(1)
+    reader.identity(Random::Secure.hex(32)).should be_nil
+    http.calls.should eq(2)
+    # A refusal that is not a verdict (the portal unreachable) is not remembered.
+    http.failed = true
+    other = Random::Secure.hex(32)
+    2.times { expect_raises(LS::L::Failure) { reader.identity(other) } }
+    http.calls.should eq(4)
+  end
+
   it "verifies Authly RS256 JWTs against JWKS and binds paid assertions to issuer, deployment, subject and expiry" do
     remote = LS::Remote.new
     identity = remote.identity(remote.token).not_nil!
