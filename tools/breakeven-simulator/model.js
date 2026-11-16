@@ -44,6 +44,27 @@
       n * (1 - i.annualShare) * (i.monthlyPrice - u.feeMonthly);
   }
 
-  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash };
+  /** Nudge a closed-form estimate by one so ok(n) holds and ok(n - 1) does not (floating-point guard). */
+  const settle = (n, ok) => (!ok(n) ? n + 1 : n > 0 && ok(n - 1) ? n - 1 : n);
+
+  /** Fewest logos whose net covers the fixed opex (0 when there is none, Infinity when net <= 0). */
+  function breakEvenLogos(inputs) {
+    const i = withDefaults(inputs);
+    const net = unitEconomics(i).net;
+    if (i.fixedOpex <= 0) return 0;
+    if (net <= 0) return Infinity;
+    return settle(Math.ceil(i.fixedOpex / net), (n) => n * net >= i.fixedOpex);
+  }
+
+  /** Fewest logos whose owner draw reaches the target (Infinity when net <= 0 or the reserve takes everything). */
+  function logosForTarget(inputs) {
+    const i = withDefaults(inputs);
+    const net = unitEconomics(i).net;
+    if (net <= 0 || i.reservePct >= 1) return Infinity;
+    const n = Math.ceil((i.target / (1 - i.reservePct) + i.fixedOpex) / net);
+    return settle(Math.max(n, 0), (k) => ownerDraw(k, i) >= i.target);
+  }
+
+  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash, breakEvenLogos, logosForTarget };
   if (typeof module !== "undefined") module.exports = api; else globalThis.Simulator = api;
 })();
