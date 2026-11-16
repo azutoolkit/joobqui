@@ -490,13 +490,13 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       client.post("/api/v1/accounts", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
       client.get("/api/v1/queues").status_code.should eq(200)
 
-      # License endpoint returns shared_login: false and tier entitlements
+      # The licence endpoint is public: it says how sign-in works and nothing about the entitlements (tier, seats, live
+      # user count, expiry), which would also cost a database count per anonymous call.
       lic_resp = client.get("/api/v1/license")
       lic_resp.status_code.should eq(200)
       lic_body = JSON.parse(lic_resp.body)
       lic_body["shared_login"].as_bool.should be_false
-      lic_body["tier"].as_s.should eq("starter")
-      lic_body["max_users"].as_i.should eq(5)
+      lic_body.as_h.keys.sort.should eq(%w[configured issuer joobq_sign_in shared_login])
 
       # Starter tier blocks OIDC SSO with 402 sso_upgrade_required
       sso_resp = client.get("/api/v1/auth/oidc/start")

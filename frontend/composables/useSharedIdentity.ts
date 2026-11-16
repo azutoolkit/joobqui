@@ -2,14 +2,7 @@ export interface SelfHostedLicenseInfo {
   shared_login: boolean
   issuer: string
   configured: boolean
-  eligible?: boolean
-  status?: string
-  tier?: string
-  max_users?: number
-  active_users?: number
-  sso_allowed?: boolean
-  paid_until?: string | null
-  source?: string
+  joobq_sign_in?: boolean
 }
 
 export function useSharedIdentity() {
