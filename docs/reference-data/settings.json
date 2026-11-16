@@ -264,6 +264,20 @@
       "help": "The header your reverse proxy sets to the caller's address (such as X-Real-IP). Every rate limit counts clients by it. Set it only when clients cannot reach the server without the proxy. Applies within seconds on every web instance; --worker processes pick it up when they restart."
     },
     {
+      "name": "JOOBQUI_TRUSTED_PROXIES",
+      "group": "access",
+      "label": "Proxies before the server",
+      "kind": "int",
+      "store": "database",
+      "apply": "live",
+      "secret": false,
+      "worker": false,
+      "default": "1",
+      "min": 1,
+      "max": 10,
+      "help": "How many reverse proxies append to X-Forwarded-For, when that is the client address header: the caller is the entry that many places from the right. Ignored for a header that holds one address (Fly-Client-IP, X-Real-IP). Applies within seconds on every web instance; --worker processes pick it up when they restart."
+    },
+    {
       "name": "JOOBQUI_API_TOKENS",
       "group": "access",
       "label": "Environment API tokens",

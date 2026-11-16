@@ -10,6 +10,8 @@ module JoobQUI
       warnings << "JOOBQUI_CLIENT_IP_HEADER is not set. Behind a reverse proxy every visitor then counts as one client for rate limiting (sign-in, sign-up, password reset, worker join tokens): one attacker can lock everyone out, or the limits protect nothing. A proxy's X-Forwarded-Proto is not trusted either, so workers cannot join by token through a TLS proxy. Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
     end
 
+    ClientIp.count_warning(env["JOOBQUI_TRUSTED_PROXIES"]?).try { |message| warnings << message }
+
     mail_ready = EmailService.ready?(env["SMTP_HOST"]?, env["SMTP_USERNAME"]?) && !env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence).nil?
     if verification && !mail_ready
       refusals << "JOOBQUI_REQUIRE_EMAIL_VERIFICATION is on, but SMTP_HOST, SMTP_USERNAME and JOOBQUI_PUBLIC_URL are not all set, so no confirmation email can be sent and nobody could ever sign up. Configure them, or turn verification off."

@@ -1,3 +1,5 @@
+require "../utils/client_ip"
+
 module JoobQUI::Api
   # A JSON boolean; any other type is a 422 naming the field (`false` is accepted).
   def self.bool_value(value : JSON::Any, name : String) : Bool
@@ -67,16 +69,7 @@ module JoobQUI::Api
     # Only an address is taken from the header, so a caller that reaches the app without the proxy cannot fill the
     # throttle with arbitrary keys; anything else falls back to the socket's peer.
     def client : String
-      forwarded = Request.client_ip_header.try { |name| context.request.headers[name]?.try(&.split(',').first.strip.presence) }
-      forwarded = nil unless forwarded && ip_address?(forwarded)
-      forwarded || context.request.remote_address.try(&.as?(Socket::IPAddress)).try(&.address) || "unknown"
-    end
-
-    private def ip_address?(value : String) : Bool
-      Socket::IPAddress.new(value, 0)
-      true
-    rescue Socket::Error
-      false
+      ClientIp.from(context.request.headers, Request.client_ip_header) || context.request.remote_address.try(&.as?(Socket::IPAddress)).try(&.address) || "unknown"
     end
 
     # A positive integer query parameter, clamped to `1..max`.

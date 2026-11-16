@@ -34,7 +34,8 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `PORT` | `4000` | `1..65535` | HTTP port (`fly.toml` sets `8080`). |
 | `CRYSTAL_ENV` | `development` | `development` \| `production` | `production` loads `config/joobq.production.yml`, enables HSTS, and enforces startup secret checks. |
 | `JOOBQUI_PUBLIC_URL` | *none* | `https://...` | Base URL for password-reset/verification links and OIDC callback (`JOOBQUI_PUBLIC_URL/api/v1/auth/oidc/callback`). |
-| `JOOBQUI_CLIENT_IP_HEADER` | *none* | Header name | The header a trusted reverse proxy sets to the caller's address, for rate limits: `CF-Connecting-IP` behind Cloudflare (or Render), `X-Real-IP` behind nginx, `Fly-Client-IP` on Fly. Leave it unset when clients connect directly. Only an IP-shaped value is used (the first entry of a list); otherwise the socket's peer address is. |
+| `JOOBQUI_CLIENT_IP_HEADER` | *none* | Header name | The header a trusted reverse proxy sets to the caller's address, for rate limits: `CF-Connecting-IP` behind Cloudflare (or Render), `X-Real-IP` behind nginx, `Fly-Client-IP` on Fly. Leave it unset when clients connect directly. Only an IP-shaped value is used, and a list only for `X-Forwarded-For` (see `JOOBQUI_TRUSTED_PROXIES`); otherwise the socket's peer address is. |
+| `JOOBQUI_TRUSTED_PROXIES` | `1` | Integer 1 to 10 | How many reverse proxies append to `X-Forwarded-For`, when that is the client address header: the caller is the entry that many places from the right (never the first, which the caller writes). Not used for a header that holds one address. |
 | `JOOBQUI_UI_DIR` | `public/ui` | Directory path | Directory from which the static Nuxt console is served under `/ui/`. |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | `60` | `0..3600` | Seconds to retry PostgreSQL/Redis connections at startup before exiting with status `1`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` \| `INFO` \| `WARN` \| `ERROR` | Standard Crystal log level. |

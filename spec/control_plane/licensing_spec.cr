@@ -316,6 +316,25 @@ describe "Control-plane billing configuration" do
     PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_PRO_MONTHLY_PRICE" => "price_x"}).should be_true
   end
 
+  it "counts a caller that rotates the first X-Forwarded-For entry as one client" do
+    context = ->(value : String) do
+      request = HTTP::Request.new("POST", "/auth/login")
+      request.headers["X-Forwarded-For"] = value
+      request.remote_address = Socket::IPAddress.new("10.0.0.9", 443)
+      HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+    end
+    saved = PL::CP::ClientAddress.header
+    begin
+      PL::CP::ClientAddress.header = "X-Forwarded-For"
+      PL::CP::ClientAddress.of(context.call("1.2.3.4, 203.0.113.50")).should eq("203.0.113.50")
+      buckets = Hash(String, Int32).new(0)
+      301.times { |i| buckets[PL::CP::ClientAddress.of(context.call("198.51.#{i // 200}.#{i % 200 + 1}, 203.0.113.50"))] += 1 }
+      buckets.should eq({"203.0.113.50" => 301}) # one bucket: the sign-in limit of 300 per 5 minutes stops the 301st
+    ensure
+      PL::CP::ClientAddress.header = saved
+    end
+  end
+
   it "keys rate limits on the proxy's client header only when it holds an address" do
     context = ->(value : String?) do
       request = HTTP::Request.new("POST", "/auth/signup")
@@ -328,7 +347,8 @@ describe "Control-plane billing configuration" do
       PL::CP::ClientAddress.header = nil
       PL::CP::ClientAddress.of(context.call("203.0.113.7")).should eq("10.0.0.9")
       PL::CP::ClientAddress.header = "True-Client-IP"
-      PL::CP::ClientAddress.of(context.call("203.0.113.7, 10.1.1.1")).should eq("203.0.113.7")
+      PL::CP::ClientAddress.of(context.call("203.0.113.7")).should eq("203.0.113.7")
+      PL::CP::ClientAddress.of(context.call("203.0.113.7, 10.1.1.1")).should eq("10.0.0.9") # a list in a one-address header is not believed
       PL::CP::ClientAddress.of(context.call("not-an-address")).should eq("10.0.0.9")
       PL::CP::ClientAddress.of(context.call(nil)).should eq("10.0.0.9")
     ensure

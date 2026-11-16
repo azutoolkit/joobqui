@@ -99,8 +99,9 @@ Sign-up cannot be opened without it: new accounts confirm their address by mail.
 
 `JOOBQUI_CLIENT_IP_HEADER` is `CF-Connecting-IP` on Render, proven with `script/probe-client-address` on
 10 November: Render's edge refuses (403) a request that carries its own `CF-Connecting-IP`, and the eleventh ordinary
-request in a minute got `429`, so the portal sees each visitor's real address. `X-Forwarded-For` must not be used: a
-visitor can put a value of their own first. Run the probe again if Render changes its proxy.
+request in a minute got `429`, so the portal sees each visitor's real address. `X-Forwarded-For` is not used here: Render
+appends to what a visitor sends, so only the right-most entry is Render's (`JOOBQUI_TRUSTED_PROXIES`, default 1), and
+`CF-Connecting-IP` is a single address Render sets. Run the probe again if Render changes its proxy.
 
 ### 4.4 Stripe
 

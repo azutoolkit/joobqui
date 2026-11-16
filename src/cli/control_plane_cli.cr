@@ -435,6 +435,7 @@ module JoobQUI::ControlPlane
     # the per-address rate limits (sign-in, the connect flows, the OAuth back channel) then put everyone in one bucket.
     def self.client_ip_warning(env) : String?
       return nil unless JoobQUI::Licensing::ProSigningKey.production?(env)
+      return JoobQUI::ClientIp.count_warning(env["JOOBQUI_TRUSTED_PROXIES"]?) if env["JOOBQUI_CLIENT_IP_HEADER"]?.try(&.strip.presence)
       return nil if env["JOOBQUI_CLIENT_IP_HEADER"]?.try(&.strip.presence)
       "JOOBQUI_CLIENT_IP_HEADER is not set: behind a reverse proxy every caller then counts as one address for rate limiting (sign-in, connecting servers, enrollment tokens, OAuth). Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
     end
