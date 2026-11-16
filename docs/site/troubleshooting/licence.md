@@ -138,6 +138,6 @@ enrollment token you do not recognise, and check the **Audit** page for who appr
 
 ## The portal sign-in is refused
 
-- `429 rate_limited`: five failed sign-ins for one email within five minutes. Wait, then try again.
+- `429 rate_limited`: five sign-in attempts for one email from your address within five minutes. Wait, then try again.
 - You never got the verification mail: check the spam folder. The link lasts 24 hours.
 - A lost authenticator: use one of the 10 recovery codes shown when two-factor was set up.

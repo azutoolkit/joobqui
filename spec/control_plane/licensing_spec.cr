@@ -1428,6 +1428,19 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       limiter.enabled = true
     end
 
+    it "does not let one address lock the owner of an account out of signing in from another" do
+      real = PL::CP::PostgresRateLimits.new(db)
+      login = PL::CP::PasswordLogin.new(db, real, directory, PL::CP::PostgresBrowserSessions.new(db))
+      email = db.query_one("SELECT email FROM accounts WHERE id=$1", account, as: String)
+      stranger = "198.51.100.#{Random.rand(1..250)}-#{UUID.random}"
+      5.times { expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(email, "wrong-guess", org.id.to_s, stranger) } }
+      expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, "wrong-guess", org.id.to_s, stranger) }
+      expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, password, org.id.to_s, stranger) }
+
+      _, body = login.call(email, password, org.id.to_s, "203.0.113.#{Random.rand(1..250)}-#{UUID.random}")
+      JSON.parse(body)["account_id"].as_i64.should eq(account)
+    end
+
     it "connects a self-hosted server by device code: licence once, reconnect rotates, self-disable" do
       ledger.attach_customer(org.id, gateway.customer_id)
       ledger.update(gateway.subscription(gateway.subscription_id))

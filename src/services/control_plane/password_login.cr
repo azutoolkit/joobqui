@@ -15,7 +15,7 @@ module JoobQUI::ControlPlane
     def call(email : String, password : String, organization : String?, peer : String) : {String, String}
       email = email.strip.downcase
       raise ApiFailure.new(401, "invalid_credentials") unless (1..254).includes?(email.bytesize) && (1..72).includes?(password.bytesize)
-      raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("login:peer:#{Digest::SHA256.hexdigest(peer)}", 300, 300) && @limiter.allow?("login:email:#{Digest::SHA256.hexdigest(email)}", 5, 300)
+      raise ApiFailure.new(429, "rate_limited") unless allowed?(email, peer)
       row = Records::Account.on(@db).where { CQL.raw("lower(email) = ?", email) }.first
       hash = row ? row.password_hash : DUMMY
       verified = begin
@@ -32,6 +32,17 @@ module JoobQUI::ControlPlane
         raise ApiFailure.new(401, "mfa_required", JSON.parse({challenge: challenge, expires_in: 300}.to_json))
       end
       finish(account, organization, locked: false)
+    end
+
+    # A caller may try an address 5 times in 5 minutes. The count is per caller and address, so a stranger who guesses at
+    # an address only locks out their own address; the limit on the address as a whole is higher, and caps what many
+    # callers together can guess (the same address from anywhere: 40 tries in 5 minutes, about 11,500 a day).
+    private def allowed?(email : String, peer : String) : Bool
+      caller = Digest::SHA256.hexdigest(peer)
+      address = Digest::SHA256.hexdigest(email)
+      @limiter.allow?("login:peer:#{caller}", 300, 300) &&
+        @limiter.allow?("login:pair:#{Digest::SHA256.hexdigest("#{peer}|#{email}")}", 5, 300) &&
+        @limiter.allow?("login:email:#{address}", 40, 300)
     end
 
     def signup(
