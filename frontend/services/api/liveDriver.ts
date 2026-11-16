@@ -55,7 +55,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
     recovery: {
       requestReset: (email) => post('/password/forgot', { email }),
       resetPassword: (token, password) => post('/password/reset', { token, password }),
-      verifyEmail: (token) => post('/email/verify', { token }),
+      verifyEmail: (token, password) => post('/email/verify', { token, password }),
       resendVerification: (email) => post('/email/resend', { email }),
     },
     setup: {

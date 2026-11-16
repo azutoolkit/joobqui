@@ -4,7 +4,7 @@ require "./support"
 class RecoveryFake < ApiSpec::Fake
   getter reset_requests = [] of String
   getter resets = [] of {String, String}
-  getter verified = [] of String
+  getter verified = [] of {String, String}
   getter resends = [] of String
   getter unverified = [] of String
 
@@ -22,10 +22,11 @@ class RecoveryFake < ApiSpec::Fake
     resends << email
   end
 
-  def verify_email(token : String) : Nil
+  def verify_email(token : String, password : String) : Nil
     raise JoobQUI::Api::Invalid.new("This link is not valid or has expired. Ask for a new one.") unless token == "good-token"
+    raise JoobQUI::Api::Invalid.new("That is not the password this account was created with.") unless password == "Passw0rd!old1"
 
-    verified << token
+    verified << {token, password}
   end
 
   def sign_up_unverified(email : String, username : String, password : String, role : JoobQUI::Api::Role = JoobQUI::Api::Role::Viewer) : Nil
@@ -105,7 +106,7 @@ describe "password reset and email verification routes" do
     reply.status.should eq(429)
     reply.headers["Retry-After"].to_i.should be > 0
     ApiSpec.post("/api/v1/password/reset", {token: "good-token", password: "Passw0rd!new1"}, headers: anonymous, on: server.not_nil!).status.should eq(429)
-    ApiSpec.post("/api/v1/email/verify", {token: "good-token"}, headers: anonymous, on: server.not_nil!).status.should eq(429)
+    ApiSpec.post("/api/v1/email/verify", {token: "good-token", password: "Passw0rd!old1"}, headers: anonymous, on: server.not_nil!).status.should eq(429)
   end
 
   it "resets with a good token, and refuses an unknown one in the usual error envelope" do
@@ -121,9 +122,12 @@ describe "password reset and email verification routes" do
   end
 
   it "confirms an email with a good token" do
-    ApiSpec.post("/api/v1/email/verify", {token: "nope"}, headers: anonymous, on: server.not_nil!).status.should eq(422)
-    ApiSpec.post("/api/v1/email/verify", {token: "good-token"}, headers: anonymous, on: server.not_nil!).status.should eq(204)
-    fake.verified.should eq(["good-token"])
+    ApiSpec.post("/api/v1/email/verify", {token: "nope", password: "Passw0rd!old1"}, headers: anonymous, on: server.not_nil!).status.should eq(422)
+    ApiSpec.post("/api/v1/email/verify", {token: "good-token", password: "wrong"}, headers: anonymous, on: server.not_nil!).status.should eq(422) # not the sign-up password
+    ApiSpec.post("/api/v1/email/verify", {token: "good-token"}, headers: anonymous, on: server.not_nil!).status.should eq(422)                    # no password
+    fake.verified.should be_empty
+    ApiSpec.post("/api/v1/email/verify", {token: "good-token", password: "Passw0rd!old1"}, headers: anonymous, on: server.not_nil!).status.should eq(204)
+    fake.verified.should eq([{"good-token", "Passw0rd!old1"}])
   end
 
   it "resends a confirmation the same way for every address, three an hour per address" do
@@ -144,7 +148,7 @@ describe "password reset and email verification routes" do
     ApiSpec.browser.role = JoobQUI::Api::Role::Viewer
 
     forgot.call("ada@example.com", anonymous).status.should eq(202)
-    ApiSpec.post("/api/v1/email/verify", {token: "good-token"}, headers: anonymous, on: server.not_nil!).status.should eq(204)
+    ApiSpec.post("/api/v1/email/verify", {token: "good-token", password: "Passw0rd!old1"}, headers: anonymous, on: server.not_nil!).status.should eq(204)
   end
 
   it "makes an account that must confirm its email, unless an invite vouched for it" do

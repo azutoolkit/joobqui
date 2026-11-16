@@ -859,7 +859,7 @@ These run instead of the server, need `DATABASE_URL` and `SESSION_SECRET` (the a
 
 ## Mail on Fly
 
-Password reset, email verification and invites by mail need three things: the console's public address, a mail server, and (to make verification mandatory) `JOOBQUI_REQUIRE_EMAIL_VERIFICATION`. `fly.toml` carries a commented `JOOBQUI_PUBLIC_URL`; the mail server's credentials are secrets and never go in the file:
+Password reset, email verification and invites by mail need three things: the console's public address, a mail server, and (to make verification mandatory) `JOOBQUI_REQUIRE_EMAIL_VERIFICATION`. `fly.toml` carries a commented `JOOBQUI_PUBLIC_URL`; the mail server's credentials are secrets and never go in the file: The self-hosted verification link asks for the password chosen at sign-up (a wrong one leaves the link usable), so an account made with someone else's address cannot be activated by that person following the link.
 
 ```bash
 fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_PASSWORD=... \

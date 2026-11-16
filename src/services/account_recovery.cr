@@ -7,6 +7,9 @@ module JoobQUI
     # The token is unknown, used, expired, or no longer fits the account.
     class InvalidToken < Exception; end
 
+    # The password given with a verification link is not the one the account was made with.
+    class WrongPassword < Exception; end
+
     # The password was changed, but Redis could not be told to end the account's sessions, even after a retry: whoever
     # held a session opened with the old password may still be signed in. The person must ask for another reset.
     class SessionsNotEnded < Exception
@@ -95,10 +98,15 @@ module JoobQUI
 
     # Activates the account whose address the token confirms, in one conditional statement: an account that was
     # confirmed already, or that an administrator switched off at any moment before this one, stays as it is.
-    def verify_email(token : String) : Nil
+    # The link only completes with the password the account was made with: an address someone else signed up with has a
+    # password its owner does not know, so following the mailed link hands that person nothing (a wrong password gives
+    # the link back; a forgotten one is replaced through a reset).
+    def verify_email(token : String, password : String) : Nil
       claim = @tokens.claim(VERIFY, token) || raise InvalidToken.new
       begin
         id = claim.value.to_i64? || raise InvalidToken.new
+        account = AccountRecord.find_by(id: id) || raise InvalidToken.new
+        raise WrongPassword.new unless account.authenticate(password)
         changed = AccountRecord.update_by(
           {:id => id, :email_verified => false, :active => false} of Symbol => DB::Any,
           {:active => true, :email_verified => true, :updated_at => Time.utc} of Symbol => DB::Any).rows_affected

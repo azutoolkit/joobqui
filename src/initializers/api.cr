@@ -101,8 +101,10 @@ module JoobQUI
       raise Api::Invalid.new(AccountRecovery::INVALID_LINK)
     end
 
-    def verify_email(token : String) : Nil
-      AccountRecovery.new.verify_email(token)
+    def verify_email(token : String, password : String) : Nil
+      AccountRecovery.new.verify_email(token, password)
+    rescue AccountRecovery::WrongPassword
+      raise Api::Invalid.new("That is not the password this account was created with. Use the password you chose when you signed up, or reset it.")
     rescue AccountRecovery::InvalidToken
       raise Api::Invalid.new(AccountRecovery::INVALID_LINK)
     end

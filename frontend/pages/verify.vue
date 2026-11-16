@@ -6,6 +6,7 @@ useHead({ title: 'Confirm email · JoobQ Console' })
 
 const token = ref<string | null | 'loading'>('loading')
 const state = ref<'ready' | 'busy' | 'done'>('ready')
+const password = ref('')
 const error = ref<string | null>(null)
 
 onMounted(() => {
@@ -19,7 +20,8 @@ async function confirm() {
   state.value = 'busy'
   error.value = null
   try {
-    await useJoobqApi().recovery.verifyEmail(token.value)
+    await useJoobqApi().recovery.verifyEmail(token.value, password.value)
+    password.value = ''
     state.value = 'done'
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not confirm the address'
@@ -48,10 +50,12 @@ async function confirm() {
           <p class="text-sm text-muted-foreground" role="status">This link is incomplete. Open the link in the email as it was sent.</p>
           <NuxtLink to="/login" class="text-center text-sm text-foreground hover:underline">Back to sign in</NuxtLink>
         </div>
-        <div v-else class="grid gap-4">
+        <form v-else class="grid gap-4" @submit.prevent="confirm">
+          <p class="text-sm text-muted-foreground">Enter the password you chose when you signed up. Did not sign up? Ignore the email: nothing is activated without that password.</p>
+          <input v-model="password" aria-label="Your password" type="password" autocomplete="current-password" class="input w-full" required maxlength="72" />
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
-          <Button :disabled="state === 'busy'" @click="confirm">Confirm email address</Button>
-        </div>
+          <Button type="submit" :disabled="state === 'busy'">Confirm email address</Button>
+        </form>
       </CardContent>
     </Card>
     <Toaster />

@@ -270,7 +270,7 @@ export interface JoobqApi {
     /** Sets a new password with the token from the link; it works once. Rejects (422) when the link is stale or the password is too weak. */
     resetPassword(token: string, password: string): Promise<void>
     /** Activates an account made while email verification is required. */
-    verifyEmail(token: string): Promise<void>
+    verifyEmail(token: string, password: string): Promise<void>
     /** Mails a new confirmation link to an account that still waits for one; answers the same whether or not one does. */
     resendVerification(email: string): Promise<void>
   }

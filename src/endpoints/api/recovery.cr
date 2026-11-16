@@ -87,7 +87,7 @@ module JoobQUI::Api::Endpoints::Recovery
     end
 
     def call : Azu::Response::Empty
-      @recovery.verify(AdminBody.string(verify_request.token, "token"))
+      @recovery.verify(AdminBody.string(verify_request.token, "token"), AdminBody.string(verify_request.password, "password"))
       status 204
       Azu::Response::Empty.new
     end

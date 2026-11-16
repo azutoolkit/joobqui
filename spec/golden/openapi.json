@@ -4845,6 +4845,7 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "password": {},
                   "token": {}
                 },
                 "type": "object"
