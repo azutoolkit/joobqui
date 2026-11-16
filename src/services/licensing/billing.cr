@@ -53,7 +53,7 @@ module JoobQUI::Licensing
       raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
       url = @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
-      @ledger.record_billing(actor, "billing.checkout", plan.key)
+      audit(actor, "billing.checkout", plan.key)
       url
     end
 
@@ -62,11 +62,19 @@ module JoobQUI::Licensing
       tier.strip.downcase == "enterprise" ? "yearly" : "monthly"
     end
 
+    # The row is written after the gateway answered, so a database error is logged and the administrator still gets the
+    # address Stripe made (a retry of a checkout returns the same session through its idempotency key).
+    private def audit(actor : Actor, action : String, detail : String) : Nil
+      @ledger.record_billing(actor, action, detail)
+    rescue ex : DB::Error
+      Log.error(exception: ex) { "billing_audit_lost #{action}" }
+    end
+
     def portal(actor : Actor) : String
       @ledger.admin(actor)
       customer = @ledger.customer(actor.organization_id) || raise Failure.new(404, "billing_account_not_found")
       url = @gateway.portal(customer)
-      @ledger.record_billing(actor, "billing.portal", "opened")
+      audit(actor, "billing.portal", "opened")
       url
     end
 

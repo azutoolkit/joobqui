@@ -7,6 +7,12 @@ module PaidLicenseSpec
   alias CP = JoobQUI::ControlPlane
   alias T = JoobQPro::Tenancy
 
+  class LostAuditLedger < L::Ledger
+    def record_billing(actor : L::Actor, action : String, detail : String) : Nil
+      raise DB::Error.new("audit table gone")
+    end
+  end
+
   class FakeLimiter < CP::RateLimiter
     property enabled = true
 
@@ -1458,6 +1464,30 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       _, body = login.call(email, password, org.id.to_s, "203.0.113.#{Random.rand(1..250)}-#{UUID.random}")
       JSON.parse(body)["account_id"].as_i64.should eq(account)
+    end
+
+    it "counts an IPv6 caller by its /64 network, so a fresh address from the same network does not reset the limit" do
+      PL::CP::PasswordLogin.network("203.0.113.9").should eq("203.0.113.9")
+      PL::CP::PasswordLogin.network("2001:db8:1:2:aaaa:bbbb:cccc:dddd").should eq(PL::CP::PasswordLogin.network("2001:db8:1:2::7"))
+      PL::CP::PasswordLogin.network("2001:db8:1:2::7").should_not eq(PL::CP::PasswordLogin.network("2001:db8:1:3::7"))
+      PL::CP::PasswordLogin.network("not-an-address").should eq("not-an-address")
+
+      real = PL::CP::PostgresRateLimits.new(db)
+      login = PL::CP::PasswordLogin.new(db, real, directory, PL::CP::PostgresBrowserSessions.new(db))
+      email = db.query_one("SELECT email FROM accounts WHERE id=$1", account, as: String)
+      net = "2001:db8:#{Random.rand(1..60000).to_s(16)}:#{Random.rand(1..60000).to_s(16)}"
+      5.times { |i| expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(email, "wrong-guess", org.id.to_s, "#{net}::#{i + 1}") } }
+      expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, "wrong-guess", org.id.to_s, "#{net}:9::9") }
+    end
+
+    it "still hands the administrator the Stripe address when the audit row cannot be written" do
+      sold = state.organizations.create("lost-audit-#{UUID.random}", "Lost audit")
+      state.organizations.grant(sold.id, account, PL::T::Role::Admin)
+      shop = PL::Gateway.new
+      shop.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      shop.eligible = false
+      sales = PL::L::Billing.new(PL::LostAuditLedger.new(db), shop)
+      sales.checkout(actor.copy_with(organization_id: sold.id), "key-lost", "pro", "monthly").should start_with("https://")
     end
 
     it "connects a self-hosted server by device code: licence once, reconnect rotates, self-disable" do

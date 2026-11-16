@@ -27,7 +27,7 @@ Signing up with an email that already has an account answers exactly as a new ad
 Sign in with your email and password. With two-factor authentication on, the portal then asks for a code from your
 authenticator app, or a recovery code.
 
-- Five sign-in attempts for one email from one address within five minutes are refused (`429 rate_limited`). Another address is not affected by them; the same email from all addresses together is limited to 40 attempts in five minutes.
+- Five sign-in attempts for one email from one address within five minutes are refused (`429 rate_limited`). Another address is not affected by them; the same email from all addresses together is limited to 20 attempts in five minutes.
 - A forgotten password: use the reset link on the sign-in form. The mailed link lasts 30 minutes.
 - When your organization has its own single sign-on, a session opened through it works in that organization only.
 

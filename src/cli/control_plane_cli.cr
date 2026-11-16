@@ -304,9 +304,9 @@ module JoobQUI::ControlPlane
           "VALUES ($1, $2, 'active', $3, $4, $5, $6, true, $7, now()) " \
           "ON CONFLICT(organization_id) DO UPDATE SET " \
           "state='active', tier=EXCLUDED.tier, max_users=EXCLUDED.max_users, " \
-          "max_deployments=EXCLUDED.max_deployments + CASE WHEN EXCLUDED.tier='pro' THEN billing_accounts.extra_deployments ELSE 0 END, " \
+          "max_deployments=EXCLUDED.max_deployments + CASE WHEN $8 THEN billing_accounts.extra_deployments ELSE 0 END, " \
           "sso_allowed=EXCLUDED.sso_allowed, manual_override=true, paid_until=EXCLUDED.paid_until, verified_at=now()",
-          org, JoobQUI::Licensing::Ledger.manual_customer(org), tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until
+          org, JoobQUI::Licensing::Ledger.manual_customer(org), tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until, tier.max_extra_deployments > 0
         )
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'license.override', $3)", org, platform_actor, tier.to_s.downcase)
       end

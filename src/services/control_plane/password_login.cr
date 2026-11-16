@@ -34,15 +34,25 @@ module JoobQUI::ControlPlane
       finish(account, organization, locked: false)
     end
 
-    # A caller may try an address 5 times in 5 minutes. The count is per caller and address, so a stranger who guesses at
-    # an address only locks out their own address; the limit on the address as a whole is higher, and caps what many
-    # callers together can guess (the same address from anywhere: 40 tries in 5 minutes, about 11,500 a day).
+    # A caller may try an address 5 times in 5 minutes. The count is per caller (an IPv6 caller is its /64 network, which
+    # one subscriber controls whole) and address, so a stranger who guesses at an address locks out only their own network;
+    # the limit on the address as a whole is higher and caps what many callers together can guess: 20 tries in 5 minutes,
+    # about 5,700 a day. The worst case: a stranger with five networks uses that up and the owner waits out the window.
     private def allowed?(email : String, peer : String) : Bool
-      caller = Digest::SHA256.hexdigest(peer)
-      address = Digest::SHA256.hexdigest(email)
-      @limiter.allow?("login:peer:#{caller}", 300, 300) &&
-        @limiter.allow?("login:pair:#{Digest::SHA256.hexdigest("#{peer}|#{email}")}", 5, 300) &&
-        @limiter.allow?("login:email:#{address}", 40, 300)
+      @limiter.allow?("login:peer:#{Digest::SHA256.hexdigest(peer)}", 300, 300) &&
+        @limiter.allow?("login:pair:#{Digest::SHA256.hexdigest("#{PasswordLogin.network(peer)}|#{email}")}", 5, 300) &&
+        @limiter.allow?("login:email:#{Digest::SHA256.hexdigest(email)}", 20, 300)
+    end
+
+    # The caller's network: an IPv4 address as it is, an IPv6 one cut to its first 64 bits.
+    def self.network(peer : String) : String
+      return peer unless peer.includes?(':')
+      halves = peer.split("::", 2)
+      left = halves[0].split(':').reject(&.empty?)
+      right = halves.size == 2 ? halves[1].split(':').reject(&.empty?) : [] of String
+      groups = left + Array.new({8 - left.size - right.size, 0}.max, "0") + right
+      return peer unless groups.size == 8 && groups.all? { |group| group.to_i?(16) }
+      groups[0, 4].map { |group| group.to_i(16).to_s(16) }.join(':') + "::/64"
     end
 
     def signup(
