@@ -90,6 +90,7 @@ export const DOC_FILES = [
   'docs/control-plane/stripe-test-runbook.md',
   'docs/runbooks/stripe-billing-test-mode.md',
   'docs/control-plane/support-and-billing-runbook.md',
+  'docs/strategy/25k-owner-draw-roadmap.md',
 ];
 export const MARKER = /<!--price:([\w.]+)-->.*?<!--\/price-->/g;
 const count = (pattern, text) => (text.match(pattern) ?? []).length;
