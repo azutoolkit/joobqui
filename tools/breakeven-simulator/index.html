@@ -76,6 +76,11 @@ input[type=radio] { accent-color: var(--primary); }
 </section>
 <section class="chart"><h2>Where the money goes</h2><div id="waterfall"></div></section>
 <section class="chart"><h2>First 24 months</h2><div id="trajectory"></div></section>
+<h2>Months to target by price and churn</h2>
+<section class="chart" id="matrix"></section>
+<h2>Support load</h2>
+<section class="chart" id="support"></section>
+<p data-testid="model-caveats">Cash is not MRR: annual plans prepay, so early cash exceeds recurring income, and months to target count steady-state recurring income, not bank cash. In the table, never means not within 10 years. The model assumes a constant funnel from month 1, a fixed annual share, and churn applied monthly to all logos; it leaves out refunds, failed payments, sales tax, expansion and price changes. Support minutes and tickets per logo are assumptions. The page clamps inputs to the slider ranges and ignores values that are not finite numbers.</p>
 </main>
 <script src="model.js"></script>
 <script src="tax.js"></script>

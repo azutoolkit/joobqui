@@ -166,6 +166,47 @@
     fill("trajectory", Charts.trajectory(rows), summary);
   }
 
+  const MATRIX_PRICES = [149, 199, 249, 299, 399];
+  const MATRIX_CHURNS = [0.005, 0.01, 0.015, 0.02, 0.03, 0.05];
+  const SUPPORT_SCALE = [150, 300, 500];
+
+  function cell(tag, text, scope) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    if (scope) element.setAttribute("scope", scope);
+    return element;
+  }
+
+  function matrixRow(churn, cells) {
+    const row = document.createElement("tr");
+    row.appendChild(cell("th", Number((churn * 100).toFixed(1)) + "%", "row"));
+    cells.forEach((months) => row.appendChild(cell("td", months === null ? "never" : months + " mo")));
+    return row;
+  }
+
+  function renderMatrix(i) {
+    const matrix = Simulator.sensitivityMatrix(i, MATRIX_PRICES, MATRIX_CHURNS);
+    const table = document.createElement("table");
+    table.appendChild(cell("caption", "Months until recurring income reaches the target (never = not within 10 years)"));
+    const head = document.createElement("tr");
+    head.appendChild(cell("th", "Churn / price"));
+    matrix.prices.forEach((price) => head.appendChild(cell("th", "$" + price, "col")));
+    table.appendChild(head);
+    matrix.churns.forEach((churn, index) => table.appendChild(matrixRow(churn, matrix.cells[index])));
+    document.getElementById("matrix").replaceChildren(table);
+  }
+
+  function renderSupport(i, logos) {
+    if (!Number.isFinite(logos)) {
+      fill("support", Charts.supportBars([]), "The target is not reachable with these assumptions.");
+      return;
+    }
+    const counts = [logos].concat(SUPPORT_SCALE);
+    const points = counts.map((count) => ({ logos: count, hours: Simulator.supportHoursPerWeek(count, i) }));
+    const summary = `At ${logos} logos: ${points[0].hours.toFixed(2)} h/week of support (assumes ${i.ticketsPerLogoPerMonth} tickets per logo per month, ${i.minutesPerTicket} minutes each).`;
+    fill("support", Charts.supportBars(points), summary);
+  }
+
   function render() {
     const i = state.inputs;
     const u = Simulator.unitEconomics(i);
@@ -184,6 +225,8 @@
     setKpi("day1", money.format(Simulator.day1Cash(10, i)));
     renderWaterfall(i, u, logos, after, draw, takeHome);
     renderTrajectory(i);
+    renderMatrix(i);
+    renderSupport(i, logos);
     const drawLabel = after ? "After-tax personal cash / month" : "Owner draw / month";
     document.querySelector('[data-kpi="draw"] span').textContent = drawLabel;
   }

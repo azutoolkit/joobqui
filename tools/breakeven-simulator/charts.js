@@ -47,6 +47,23 @@
     );
   }
 
-  const api = { waterfall, trajectory };
+  const LIMIT_HOURS = 1; // the playbook budgets one hour a week for support
+
+  /** One bar per { logos, hours }, with a dashed line at the weekly support hours one person can spare. */
+  function supportBars(points) {
+    const max = Math.max(LIMIT_HOURS, ...points.map((point) => point.hours));
+    const y = (hours) => 200 - (hours / max) * 180;
+    const slot = W / Math.max(points.length, 1);
+    const bars = points.map((point, index) => {
+      const x = index * slot + slot * 0.15;
+      return `<rect class="bar" x="${x.toFixed(1)}" y="${y(point.hours).toFixed(1)}" width="${(slot * 0.7).toFixed(1)}" height="${(200 - y(point.hours)).toFixed(1)}"><title>${esc(point.logos)} logos: ${point.hours.toFixed(2)} h/week</title></rect>` +
+        `<text class="label" x="${(x + slot * 0.35).toFixed(1)}" y="224" text-anchor="middle">${esc(point.logos)} logos</text>`;
+    });
+    const limit = `<line class="limit" x1="0" x2="${W}" y1="${y(LIMIT_HOURS).toFixed(1)}" y2="${y(LIMIT_HOURS).toFixed(1)}" stroke-dasharray="4 4"/>` +
+      `<text class="legend" x="4" y="${(y(LIMIT_HOURS) - 4).toFixed(1)}">${LIMIT_HOURS} h/week</text>`;
+    return svg(bars.join("") + limit);
+  }
+
+  const api = { waterfall, trajectory, supportBars };
   if (typeof module !== "undefined") module.exports = api; else globalThis.Charts = api;
 })();
