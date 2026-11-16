@@ -38,6 +38,13 @@ defmodule JoobQ.ConfigTest do
     assert inspect(config) =~ "https://x"
   end
 
+  test "an Erlang crash report (~p) leaves the token out, and the header still gets it" do
+    config = Config.new!(url: "https://x", token: "s3cr3t-token")
+    refute IO.iodata_to_binary(:io_lib.format(~c"~p", [config])) =~ "s3cr3t-token"
+    refute IO.iodata_to_binary(:io_lib.format(~c"~p", [{:start, [config]}])) =~ "s3cr3t-token"
+    assert Config.token(config) == "s3cr3t-token"
+  end
+
   test "takes http only for a loopback host or with allow_insecure" do
     for url <- [
           "http://localhost:4000",

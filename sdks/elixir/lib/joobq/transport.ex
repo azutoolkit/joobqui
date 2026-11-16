@@ -91,7 +91,7 @@ defmodule JoobQ.Transport do
 
   defp headers(config, encoded) do
     base = [
-      {"authorization", "Bearer " <> config.token},
+      {"authorization", "Bearer " <> JoobQ.Config.token(config)},
       {"user-agent", "joobq_ex/" <> JoobQ.sdk_version()}
     ]
 

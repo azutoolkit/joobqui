@@ -20,7 +20,7 @@ defmodule JoobQ.Config do
   @type t :: %__MODULE__{
           name: atom(),
           url: String.t(),
-          token: String.t(),
+          token: (() -> String.t()),
           request_timeout: pos_integer(),
           pool_size: pos_integer()
         }
@@ -38,11 +38,19 @@ defmodule JoobQ.Config do
     %__MODULE__{
       name: option(opts, :name, JoobQ, &name?/1, "an atom other than nil, true or false"),
       url: opts |> option(:url, nil, &url?(&1, insecure), @url_rule) |> String.trim_trailing("/"),
-      token: option(opts, :token, nil, &text?/1, "a non-empty string"),
+      token: opts |> option(:token, nil, &text?/1, "a non-empty string") |> wrap(),
       request_timeout: option(opts, :request_timeout, 60_000, &positive?/1, "a positive integer"),
       pool_size: option(opts, :pool_size, 50, &positive?/1, "a positive integer")
     }
   end
+
+  # The token lives in a closure, so it prints as `#Fun<...>` in `inspect/1` and in Erlang crash reports (`~p`), which print
+  # the supervisor's start arguments and would show a plain string.
+  defp wrap(secret), do: fn -> secret end
+
+  @doc "The SDK token of `config`, for the `Authorization` header only."
+  @spec token(t()) :: String.t()
+  def token(%__MODULE__{token: token}), do: token.()
 
   @doc "The Finch pool an instance named `name` sends its calls through."
   @spec finch(atom()) :: atom()
