@@ -131,6 +131,11 @@ svg text{font-family:var(--sans);fill:var(--muted);font-variant-numeric:tabular-
   </div>
 </header>
 
+<div class="card" id="export-panel" hidden style="margin:12px 16px">
+  <h3 id="export-title">Export</h3><p class="sub">Copy the text, or download it where the browser allows downloads.</p>
+  <textarea id="export-text" readonly aria-labelledby="export-title" style="width:100%;height:220px;background:var(--surface-2);color:var(--ink);border:1px solid var(--line-strong);border-radius:8px;padding:8px;font:12px/1.45 var(--mono)"></textarea>
+  <div class="group" style="margin-top:8px"><button class="btn primary" id="export-copy">Copy</button><button class="btn" id="export-download">Download file</button><button class="btn" id="export-close">Close</button><span id="export-status" role="status" style="text-transform:none;letter-spacing:0"></span></div>
+</div>
 <div class="shell">
 <aside id="inputs" aria-label="Model inputs"></aside>
 <main>
@@ -754,9 +759,19 @@ svg text{font-family:var(--sans);fill:var(--muted);font-variant-numeric:tabular-
     else if (b.dataset.fee) { s.feePreset = b.dataset.fee; s.feePct = M.FEES[b.dataset.fee].pct; s.feeFixed = M.FEES[b.dataset.fee].fixed; refresh(); }
     else if (b.dataset.add) { s[b.dataset.add].push({ label: 'New line', amt: 0 }); refresh(); }
     else if (b.dataset.del) { s[b.dataset.del].splice(+b.dataset.i, 1); refresh(); }
-    else if (b.id === 'reset') { if (confirm('Reset every input to the License-First defaults?')) { s = M.preset('license'); refresh(); } }
-    else if (b.id === 'exp-json') download('joobq-command-center.json', JSON.stringify(snapshot(), null, 2), 'application/json');
-    else if (b.id === 'exp-md') download('joobq-command-center.md', markdown(), 'text/markdown');
+    else if (b.id === 'reset') {
+      if (b.dataset.armed) { delete b.dataset.armed; b.textContent = 'Reset to defaults'; s = M.preset('license'); refresh(); }
+      else { b.dataset.armed = '1'; b.textContent = 'Click again to reset'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Reset to defaults'; }, 4000); }
+    }
+    else if (b.id === 'exp-json') showExport('joobq-command-center.json', JSON.stringify(snapshot(), null, 2), 'application/json');
+    else if (b.id === 'exp-md') showExport('joobq-command-center.md', markdown(), 'text/markdown');
+    else if (b.id === 'export-close') $('#export-panel').hidden = true;
+    else if (b.id === 'export-download') download(pending.name, pending.text, pending.type);
+    else if (b.id === 'export-copy') {
+      const done = (ok) => { $('#export-status').textContent = ok ? 'Copied.' : 'Select the text and copy it.'; };
+      const area = $('#export-text'); area.focus(); area.select();
+      try { navigator.clipboard.writeText(pending.text).then(() => done(true), () => done(false)); } catch (err) { done(false); }
+    }
     else if (b.getAttribute('role') === 'tab') selectTab(b);
   });
   function selectTab(tab) {
@@ -797,6 +812,12 @@ svg text{font-family:var(--sans);fill:var(--muted);font-variant-numeric:tabular-
       `## Waterfall (monthly)\n\n| Step | Amount |\n|---|---:|\n${R.waterfall.map((w) => `| ${w.label} | ${money(w.v, 2)} |`).join('\n')}\n\n` +
       `## Mix at target\n\n| Tier | Logos | ARPA |\n|---|---:|---:|\n${M.TIERS.map((k) => `| ${M.TIER_NAMES[k]} | ${t.whole ? t.whole.counts[k] : 'n/a'} | ${money(R.u[k].arpa, 2)} |`).join('\n')}\n\n` +
       `## 24 months\n\n| Mo | Logos | MRR | Expenses | Owner pay | LLC cash |\n|---:|---:|---:|---:|---:|---:|\n${p.rows.map((r) => `| ${r.t} | ${num(r.customers, 1)} | ${money(r.mrr)} | ${money(r.expenses)} | ${money(r.ownerPaid)} | ${money(r.cum)} |`).join('\n')}\n`;
+  }
+  let pending = { name: '', text: '', type: 'text/plain' };
+  function showExport(name, text, type) {
+    pending = { name, text, type };
+    $('#export-title').textContent = 'Export: ' + name; $('#export-text').value = text; $('#export-status').textContent = '';
+    $('#export-panel').hidden = false; $('#export-text').focus(); $('#export-panel').scrollIntoView({ block: 'nearest' });
   }
   function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 
