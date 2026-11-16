@@ -33,10 +33,15 @@ defmodule JoobQ.Supervisor do
     end
   end
 
+  # Milliseconds a pooled connection may sit idle before the pool closes it: below the keep-alive timeouts of the
+  # usual gateways and proxies (nginx 75 s, most load balancers 60 s, some as low as 5 s), so a call rarely meets a
+  # connection the other side already closed. Such a call is not retried (`JoobQ.Transport`).
+  @conn_max_idle_time 5_000
+
   @impl true
   def init(config) do
     :persistent_term.put({JoobQ, config.name}, config)
-    pools = %{default: [size: config.pool_size]}
+    pools = %{default: [size: config.pool_size, conn_max_idle_time: @conn_max_idle_time]}
 
     Supervisor.init([{Finch, name: JoobQ.Config.finch(config.name), pools: pools}],
       strategy: :one_for_one

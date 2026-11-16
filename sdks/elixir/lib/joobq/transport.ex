@@ -3,9 +3,11 @@ defmodule JoobQ.Transport do
   @moduledoc """
   One gateway call of a producer: JSON in, JSON out, through the instance's Finch pool.
 
-  A producer call is made once, as the contract makes `enqueue` answer once the job is stored: it is not retried on a
-  5xx (a second POST could store the job twice). The one exception is a kept-alive connection the gateway closed while
-  it was idle, which is tried once more on a fresh one.
+  A call is made once and never retried, not on a 5xx and not on a kept-alive connection found closed: the gateway can
+  have stored the job before the connection broke, and it does not deduplicate by jid. So a `:transport` or
+  `:bad_response` error MAY mean the job is stored; a job with a `unique_key` can be sent again safely. The pool
+  closes connections idle for 5 seconds (`JoobQ.Supervisor`), below the usual proxy keep-alive limits, so a call
+  rarely meets a stale one. `:request_timeout` (`JoobQ.Config`) bounds the whole answer.
 
   Every call is a `:telemetry` span `[:joobq, :request]` (`:start`, `:stop`, `:exception`) with the metadata
   `%{name: name, method: method, path: path}`, and `:status` on `:stop` (nil when there was no answer).
@@ -13,24 +15,67 @@ defmodule JoobQ.Transport do
 
   alias JoobQ.Error
 
+  @type result :: {:ok, term()} | {:error, Error.t()}
+
   @doc "Sends `body` (a term Jason encodes, or nil for no body) and answers the decoded JSON answer."
-  @spec request(atom(), :get | :post, String.t(), term()) :: {:ok, term()} | {:error, Error.t()}
+  @spec request(atom(), :get | :post, String.t(), term()) :: result()
   def request(name, method, path, body \\ nil) do
+    case encode(body) do
+      {:ok, encoded} -> send_encoded(name, method, path, encoded)
+      error -> error
+    end
+  end
+
+  @doc "`body` as JSON (nil stays nil), or an `:invalid` error when Jason cannot encode it (a tuple, a pid, ...)."
+  @spec encode(term()) :: {:ok, iodata() | nil} | {:error, Error.t()}
+  def encode(nil), do: {:ok, nil}
+
+  def encode(body) do
+    {:ok, Jason.encode_to_iodata!(body)}
+  rescue
+    _ in [Jason.EncodeError, Protocol.UndefinedError] -> {:error, Error.unencodable()}
+  end
+
+  @doc "Sends a body `encode/1` gave; raises `ArgumentError` when the instance `name` is not started."
+  @spec send_encoded(atom(), :get | :post, String.t(), iodata() | nil) :: result()
+  def send_encoded(name, method, path, encoded) do
     config = JoobQ.Supervisor.config(name)
     metadata = %{name: name, method: method, path: path}
 
     :telemetry.span([:joobq, :request], metadata, fn ->
-      {status, result} = send_request(config, method, path, body, 1)
+      request =
+        Finch.build(
+          method,
+          config.url <> "/api/v1/sdk" <> path,
+          headers(config, encoded),
+          encoded
+        )
+
+      {status, result} =
+        request
+        |> Finch.request(JoobQ.Config.finch(config.name),
+          receive_timeout: config.request_timeout,
+          request_timeout: config.request_timeout
+        )
+        |> outcome()
+
       {result, Map.put(metadata, :status, status)}
     end)
   end
 
+  @doc "The status (nil without an answer) and the result of what Finch answered; nothing here sends again."
+  @spec outcome({:ok, Finch.Response.t()} | {:error, term()}) :: {pos_integer() | nil, result()}
+  def outcome({:ok, %Finch.Response{status: status, body: raw}}),
+    do: {status, result(status, raw)}
+
+  def outcome({:error, exception}), do: {nil, {:error, Error.transport(exception)}}
+
   @doc "The result for an answer with `status` and the raw `body` the gateway sent."
-  @spec result(pos_integer(), binary()) :: {:ok, term()} | {:error, Error.t()}
+  @spec result(pos_integer(), binary()) :: result()
   def result(status, body) when status in 200..299 do
     case decode(body) do
       {:ok, decoded} -> {:ok, decoded}
-      :error -> {:error, Error.from_response(status, body)}
+      :error -> {:error, Error.bad_response(status)}
     end
   end
 
@@ -44,40 +89,14 @@ defmodule JoobQ.Transport do
     {:error, Error.from_response(status, decoded)}
   end
 
-  defp send_request(config, method, path, body, retries_left) do
-    request =
-      Finch.build(
-        method,
-        config.url <> "/api/v1/sdk" <> path,
-        headers(config, body),
-        encode(body)
-      )
-
-    case Finch.request(request, JoobQ.Config.finch(config.name),
-           receive_timeout: config.request_timeout
-         ) do
-      {:ok, %Finch.Response{status: status, body: raw}} ->
-        {status, result(status, raw)}
-
-      {:error, %Mint.TransportError{reason: :closed}} when retries_left > 0 ->
-        send_request(config, method, path, body, 0)
-
-      {:error, exception} ->
-        {nil, {:error, Error.transport(exception)}}
-    end
-  end
-
-  defp headers(config, body) do
+  defp headers(config, encoded) do
     base = [
       {"authorization", "Bearer " <> config.token},
       {"user-agent", "joobq_ex/" <> JoobQ.sdk_version()}
     ]
 
-    if body == nil, do: base, else: [{"content-type", "application/json"} | base]
+    if encoded == nil, do: base, else: [{"content-type", "application/json"} | base]
   end
-
-  defp encode(nil), do: nil
-  defp encode(body), do: Jason.encode_to_iodata!(body)
 
   defp decode(""), do: {:ok, %{}}
 

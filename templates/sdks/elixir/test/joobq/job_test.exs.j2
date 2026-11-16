@@ -105,6 +105,20 @@
     end
   end
 
+  test "an error never repeats the value it refuses" do
+    for refused <- [
+          fn -> Job.body("q", "t", %{}, context: [token: "s3cr3t"]) end,
+          fn -> Job.body("q", "t", %{}, unique_key: ["s3cr3t"]) end,
+          fn -> Job.batches([{"q", "t", %{"card" => "s3cr3t"}, :not_options}]) end
+        ] do
+      error = assert_raise ArgumentError, refused
+      refute error.message =~ "s3cr3t"
+    end
+
+    error = assert_raise ArgumentError, fn -> Job.body("q", "t", %{}, context: [a: 1]) end
+    assert error.message == "JoobQ job option :context must be a map, got a list"
+  end
+
   test "batches cuts the jobs into calls of at most 500, in order" do
     jobs = for n <- 1..1001, do: {"q", "t", %{"n" => n}}
     batches = Job.batches(jobs)

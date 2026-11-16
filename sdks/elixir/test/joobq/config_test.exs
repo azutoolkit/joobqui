@@ -10,30 +10,77 @@ defmodule JoobQ.ConfigTest do
     config = Config.new!(@base)
     assert config.name == JoobQ
     assert config.url == "https://joobqui.example.com"
-    assert config.queues == []
-    assert config.concurrency == 4
     assert config.request_timeout == 60_000
     assert config.pool_size == 50
   end
 
   test "keeps what the caller gives" do
-    config =
-      Config.new!(
-        @base ++
-          [name: MyApp.JoobQ, queues: ["mail"], concurrency: 8, service: "api", team: "core"]
-      )
-
-    assert {config.name, config.queues, config.concurrency} == {MyApp.JoobQ, ["mail"], 8}
-    assert {config.service, config.team} == {"api", "core"}
+    config = Config.new!(@base ++ [name: MyApp.JoobQ, request_timeout: 5_000, pool_size: 2])
+    assert {config.name, config.request_timeout, config.pool_size} == {MyApp.JoobQ, 5_000, 2}
     assert Config.finch(MyApp.JoobQ) == MyApp.JoobQ.Finch
   end
 
   test "refuses a missing or wrong option, naming it" do
     assert_raise ArgumentError, ~r/:url/, fn -> Config.new!(token: "t") end
     assert_raise ArgumentError, ~r/:url/, fn -> Config.new!(url: "ftp://x", token: "t") end
-    assert_raise ArgumentError, ~r/:token/, fn -> Config.new!(url: "http://x", token: " ") end
-    assert_raise ArgumentError, ~r/:concurrency/, fn -> Config.new!(@base ++ [concurrency: 0]) end
-    assert_raise ArgumentError, ~r/:queues/, fn -> Config.new!(@base ++ [queues: [""]]) end
-    assert_raise ArgumentError, fn -> Config.new!(@base ++ [unknown: 1]) end
+    assert_raise ArgumentError, ~r/:token/, fn -> Config.new!(url: "https://x", token: " ") end
+    assert_raise ArgumentError, ~r/:pool_size/, fn -> Config.new!(@base ++ [pool_size: 0]) end
+    assert_raise ArgumentError, fn -> Config.new!(@base ++ [queues: ["mail"]]) end
+
+    for name <- [nil, true, false, "JoobQ"] do
+      assert_raise ArgumentError, ~r/:name/, fn -> Config.new!(@base ++ [name: name]) end
+    end
+  end
+
+  test "inspect leaves the token out" do
+    config = Config.new!(url: "https://x", token: "s3cr3t-token")
+    refute inspect(config) =~ "s3cr3t-token"
+    assert inspect(config) =~ "https://x"
+  end
+
+  test "takes http only for a loopback host or with allow_insecure" do
+    for url <- [
+          "http://localhost:4000",
+          "http://127.0.0.1",
+          "http://127.8.9.10/",
+          "http://[::1]:4000"
+        ] do
+      assert %Config{} = Config.new!(url: url, token: "t")
+    end
+
+    assert_raise ArgumentError, ~r/:url/, fn ->
+      Config.new!(url: "http://joobqui.lan", token: "t")
+    end
+
+    assert_raise ArgumentError, ~r/:url/, fn ->
+      Config.new!(url: "http://128.0.0.1", token: "t")
+    end
+
+    assert Config.new!(url: "http://joobqui.lan/", token: "t", allow_insecure: true).url ==
+             "http://joobqui.lan"
+
+    assert_raise ArgumentError, ~r/:allow_insecure/, fn ->
+      Config.new!(@base ++ [allow_insecure: "yes"])
+    end
+  end
+
+  test "refuses a URL with user info, a query or a fragment" do
+    for url <- ["https://u:p@x", "https://x/?a=1", "https://x/#top"] do
+      assert_raise ArgumentError, ~r/:url/, fn -> Config.new!(url: url, token: "t") end
+    end
+  end
+
+  test "an error names the option and the value's kind, never the value" do
+    for opts <- [
+          [url: "https://admin:s3cr3t@x", token: "t"],
+          [url: "https://x", token: %{value: "s3cr3t"}],
+          [url: "https://x", token: ["s3cr3t"]]
+        ] do
+      error = assert_raise ArgumentError, fn -> Config.new!(opts) end
+      refute error.message =~ "s3cr3t"
+    end
+
+    error = assert_raise ArgumentError, fn -> Config.new!(url: "https://x", token: %{}) end
+    assert error.message == "JoobQ option :token must be a non-empty string, got a map"
   end
 end

@@ -42,6 +42,8 @@
 
   @unique_modes ["while_locked", "until_executing", "until_executed"]
 
+  @both_times "JoobQ job option :scheduled_at must not be given with :run_at_ms"
+
   @doc "The body for a job of `job_type` on `queue`; raises `ArgumentError` naming a wrong option."
   @spec body(String.t(), String.t(), term(), keyword()) :: map()
   def body(queue, job_type, payload \\ %{}, opts \\ []) do
@@ -82,7 +84,7 @@
 
   defp item(job, _context) do
     raise ArgumentError,
-          "a JoobQ job is {queue, job_type}, {queue, job_type, payload} or {queue, job_type, payload, opts}, got: #{inspect(job)}"
+          "a JoobQ job is {queue, job_type}, {queue, job_type, payload} or {queue, job_type, payload, opts}, got #{JoobQ.Config.kind(job)}"
   end
 
   defp schedule(opts) do
@@ -92,7 +94,7 @@
 
       {at = %DateTime{}, opts} ->
         if Keyword.has_key?(opts, :run_at_ms),
-          do: invalid!(:scheduled_at, at, "not given with :run_at_ms")
+          do: raise(ArgumentError, @both_times)
 
         Keyword.put(opts, :run_at_ms, DateTime.to_unix(at, :millisecond))
 
@@ -148,9 +150,10 @@
       else: invalid!(key, value, "a positive integer")
   end
 
+  # The message names the option and the value's kind only: a payload or a context can hold secrets.
   defp invalid!(key, value, expected) do
     raise ArgumentError,
-          "JoobQ job option #{inspect(key)} must be #{expected}, got: #{inspect(value)}"
+          "JoobQ job option #{inspect(key)} must be #{expected}, got #{JoobQ.Config.kind(value)}"
   end
 end
 {% endraw %}

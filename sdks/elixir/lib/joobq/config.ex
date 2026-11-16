@@ -3,67 +3,42 @@ defmodule JoobQ.Config do
   @moduledoc """
   The options of one JoobQ instance, as given to `{JoobQ, opts}` in a supervision tree.
 
-    * `:url` (required): the JoobQUI server's origin, e.g. `"https://joobqui.example.com"`.
-    * `:token` (required): the server's SDK token (`JOOBQUI_SDK_TOKEN` on the server).
+    * `:url` (required): the JoobQUI server's origin, e.g. `"https://joobqui.example.com"`, without user info, query
+      or fragment. `http://` is refused unless the host is loopback (`localhost`, `127.0.0.0/8`, `::1`) or
+      `allow_insecure: true` is given: the SDK token travels in every call.
+    * `:token` (required): the server's SDK token (`JOOBQUI_SDK_TOKEN` on the server). `inspect/1` leaves it out.
     * `:name`: the instance's name, `JoobQ` by default; pass it as `name:` to every call of another instance.
-    * `:queues`: the task queues a worker of this instance takes from, `[]` by default.
-    * `:concurrency`: how many tasks a worker runs at once, 4 by default.
-    * `:service`, `:team`: how the Workers page labels a worker (`:team` defaults to `JOOBQ_TEAM`).
     * `:request_timeout`: milliseconds one gateway call may take, 60 000 by default.
     * `:pool_size`: kept-alive HTTP connections to the gateway, 50 by default.
+    * `:allow_insecure`: `true` lets `:url` be `http://` on any host (development only), `false` by default.
   """
 
+  @derive {Inspect, except: [:token]}
   @enforce_keys [:name, :url, :token]
-  defstruct [
-    :name,
-    :url,
-    :token,
-    :service,
-    :team,
-    queues: [],
-    concurrency: 4,
-    request_timeout: 60_000,
-    pool_size: 50
-  ]
+  defstruct [:name, :url, :token, request_timeout: 60_000, pool_size: 50]
 
   @type t :: %__MODULE__{
           name: atom(),
           url: String.t(),
           token: String.t(),
-          service: String.t() | nil,
-          team: String.t() | nil,
-          queues: [String.t()],
-          concurrency: pos_integer(),
           request_timeout: pos_integer(),
           pool_size: pos_integer()
         }
 
-  @keys [
-    :name,
-    :url,
-    :token,
-    :queues,
-    :concurrency,
-    :service,
-    :team,
-    :request_timeout,
-    :pool_size
-  ]
+  @keys [:name, :url, :token, :request_timeout, :pool_size, :allow_insecure]
+
+  @url_rule "an https URL without user info, query or fragment (http only for a loopback host or with allow_insecure: true)"
 
   @doc "The configuration for `opts`; raises `ArgumentError` naming the first option that is wrong."
   @spec new!(keyword()) :: t()
   def new!(opts) when is_list(opts) do
     opts = Keyword.validate!(opts, @keys)
+    insecure = option(opts, :allow_insecure, false, &is_boolean/1, "a boolean")
 
     %__MODULE__{
-      name: option(opts, :name, JoobQ, &is_atom/1, "an atom"),
-      url: opts |> option(:url, nil, &url?/1, "an http(s) URL") |> String.trim_trailing("/"),
+      name: option(opts, :name, JoobQ, &name?/1, "an atom other than nil, true or false"),
+      url: opts |> option(:url, nil, &url?(&1, insecure), @url_rule) |> String.trim_trailing("/"),
       token: option(opts, :token, nil, &text?/1, "a non-empty string"),
-      queues: option(opts, :queues, [], &queues?/1, "a list of non-empty strings"),
-      concurrency: option(opts, :concurrency, 4, &positive?/1, "a positive integer"),
-      service: option(opts, :service, nil, &(&1 == nil or text?(&1)), "a string"),
-      team:
-        option(opts, :team, System.get_env("JOOBQ_TEAM"), &(&1 == nil or text?(&1)), "a string"),
       request_timeout: option(opts, :request_timeout, 60_000, &positive?/1, "a positive integer"),
       pool_size: option(opts, :pool_size, 50, &positive?/1, "a positive integer")
     }
@@ -73,6 +48,19 @@ defmodule JoobQ.Config do
   @spec finch(atom()) :: atom()
   def finch(name), do: Module.concat(name, Finch)
 
+  @doc false
+  # What a refused value is, for an error message that must not repeat the value (a token, a URL's password).
+  @spec kind(term()) :: String.t()
+  def kind(value) when is_binary(value), do: "a string"
+  def kind(value) when is_boolean(value) or is_nil(value), do: inspect(value)
+  def kind(value) when is_atom(value), do: "an atom"
+  def kind(value) when is_integer(value), do: "an integer"
+  def kind(value) when is_float(value), do: "a float"
+  def kind(value) when is_map(value), do: "a map"
+  def kind(value) when is_list(value), do: "a list"
+  def kind(value) when is_tuple(value), do: "a tuple"
+  def kind(_value), do: "another term"
+
   defp option(opts, key, default, valid?, expected) do
     value = Keyword.get(opts, key, default)
 
@@ -81,20 +69,33 @@ defmodule JoobQ.Config do
       else:
         raise(
           ArgumentError,
-          "JoobQ option #{inspect(key)} must be #{expected}, got: #{inspect(value)}"
+          "JoobQ option #{inspect(key)} must be #{expected}, got #{kind(value)}"
         )
   end
 
+  defp name?(value), do: is_atom(value) and value not in [nil, true, false]
   defp text?(value), do: is_binary(value) and String.trim(value) != ""
   defp positive?(value), do: is_integer(value) and value > 0
-  defp queues?(value), do: is_list(value) and Enum.all?(value, &text?/1)
 
-  defp url?(value) do
+  defp url?(value, insecure) do
     text?(value) and
-      match?(
-        %URI{scheme: scheme, host: host}
-        when scheme in ["http", "https"] and is_binary(host) and host != "",
-        URI.parse(value)
-      )
+      case URI.parse(value) do
+        %URI{scheme: scheme, host: host, userinfo: nil, query: nil, fragment: nil}
+        when scheme in ["http", "https"] and is_binary(host) and host != "" ->
+          scheme == "https" or insecure or loopback?(host)
+
+        _ ->
+          false
+      end
+  end
+
+  defp loopback?("localhost"), do: true
+
+  defp loopback?(host) do
+    case :inet.parse_address(String.to_charlist(host)) do
+      {:ok, {127, _, _, _}} -> true
+      {:ok, {0, 0, 0, 0, 0, 0, 0, 1}} -> true
+      _ -> false
+    end
   end
 end

@@ -13,7 +13,7 @@ defmodule JoobQ.MixProject do
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       description:
-        "JoobQ worker and producer SDK for the JoobQUI SDK gateway of a self-hosted JoobQUI server.",
+        "JoobQ producer SDK for the JoobQUI SDK gateway of a self-hosted JoobQUI server.",
       package: package(),
       docs: [main: "readme", extras: ["README.md"], source_url: @source_url]
     ]

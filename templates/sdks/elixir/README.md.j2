@@ -12,6 +12,17 @@ JoobQUI version {{ version }}; an SDK talks to a server of its own version or la
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
 
+## Retries and limits
+
+A producer call is sent once and never retried. An error with reason `:transport` (no answer) or `:bad_response`
+(a 2xx answer that is not JSON) MAY mean the job was stored: the gateway can store it before the connection breaks,
+and it does not deduplicate by jid. Give a job a `unique_key` to make sending it again safe.
+
+- `:request_timeout` (60 000 ms by default) bounds each call, until the whole answer is in.
+- Pooled connections idle for 5 seconds are closed, below the usual proxy keep-alive limits.
+- The size of an answer is not capped yet (a follow-up); the gateway's own answers are small.
+- `:url` must be `https://`; `http://` only for a loopback host or with `allow_insecure: true` (development only).
+
 More about JoobQ: https://www.joobq.io
 
 ## License

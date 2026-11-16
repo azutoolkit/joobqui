@@ -50,6 +50,15 @@
   test "result/2 reads empty, JSON and non-JSON bodies" do
     assert Transport.result(204, "") == {:ok, %{}}
     assert {:error, %Error{reason: :gateway, message: "<html>"}} = Transport.result(404, "<html>")
+    assert {:error, %Error{reason: :bad_response, status: 200}} = Transport.result(200, "<html>")
+  end
+
+  test "a body Jason cannot encode is refused before anything is sent", %{name: name} do
+    assert {:error, %Error{reason: :invalid, status: nil}} =
+             Transport.request(name, :post, "/ping", %{"at" => {1, 2}})
+
+    assert {:error, %Error{reason: :invalid}} = Transport.encode(%{"pid" => self()})
+    assert Transport.encode(nil) == {:ok, nil}
   end
 end
 {% endraw %}

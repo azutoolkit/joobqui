@@ -4,14 +4,27 @@ defmodule JoobQ.Error do
   A gateway call that did not succeed: the gateway answered an error status, or it could not be reached.
 
   `reason` is the kind of failure to match on: `:pro_required` (402, the call needs a JoobQ Pro licence),
-  `:unauthorized` (401, a wrong SDK token), `:invalid` (422, the gateway refused the request), `:unavailable` (5xx),
-  `:transport` (no answer: `status` is nil) or `:gateway` (any other status). `code`, `message`, `details` and
-  `request_id` are the gateway's error envelope.
+  `:unauthorized` (401, a wrong SDK token), `:invalid` (422, the gateway refused the request; also a body Jason cannot
+  encode, never sent: `status` is nil), `:unavailable` (5xx), `:transport` (no answer: `status` is nil),
+  `:bad_response` (a 2xx answer that is not JSON) or `:gateway` (any other status). `code`, `message`, `details` and
+  `request_id` are the gateway's error envelope; `message` is cut to 300 characters.
+
+  A producer call that answers `:transport` or `:bad_response` MAY have stored the job: the gateway can have stored it
+  before the connection broke. A retry is safe only with a `unique_key` (`JoobQ.Job`).
   """
 
   defexception [:reason, :status, :code, :message, :details, :request_id]
 
-  @type reason :: :pro_required | :unauthorized | :invalid | :unavailable | :transport | :gateway
+  @max_message 300
+
+  @type reason ::
+          :pro_required
+          | :unauthorized
+          | :invalid
+          | :unavailable
+          | :transport
+          | :bad_response
+          | :gateway
   @type t :: %__MODULE__{
           reason: reason(),
           status: pos_integer() | nil,
@@ -30,16 +43,36 @@ defmodule JoobQ.Error do
       reason: reason(status, code),
       status: status,
       code: code,
-      message: Map.get(envelope, "message", ""),
+      message: cut(Map.get(envelope, "message")),
       details: Map.get(envelope, "details"),
       request_id: Map.get(envelope, "request_id")
     }
   end
 
   def from_response(status, body) do
-    text = if is_binary(body), do: String.slice(body, 0, 300), else: ""
     code = "http_#{status}"
-    %__MODULE__{reason: reason(status, code), status: status, code: code, message: text}
+    %__MODULE__{reason: reason(status, code), status: status, code: code, message: cut(body)}
+  end
+
+  @doc "The error for a 2xx answer with status `status` whose body is not JSON."
+  @spec bad_response(pos_integer()) :: t()
+  def bad_response(status) do
+    %__MODULE__{
+      reason: :bad_response,
+      status: status,
+      code: "bad_response",
+      message: "the answer is not JSON; the job may have been stored"
+    }
+  end
+
+  @doc "The error for a request body Jason cannot encode (a tuple, a pid, ...): nothing was sent."
+  @spec unencodable() :: t()
+  def unencodable do
+    %__MODULE__{
+      reason: :invalid,
+      code: "unencodable_body",
+      message: "the request body cannot be encoded as JSON; nothing was sent"
+    }
   end
 
   @doc "The error for a call the gateway never answered (`exception` is the HTTP client's)."
@@ -52,11 +85,17 @@ defmodule JoobQ.Error do
   end
 
   @impl true
-  def message(%__MODULE__{status: nil, message: message}),
+  def message(%__MODULE__{reason: :transport, message: message}),
     do: "JoobQ gateway unreachable: #{message}"
+
+  def message(%__MODULE__{status: nil, code: code, message: message}),
+    do: "JoobQ request refused (#{code}): #{message}"
 
   def message(%__MODULE__{status: status, code: code, message: message}),
     do: "JoobQ gateway error (#{status} #{code}): #{message}"
+
+  defp cut(text) when is_binary(text), do: String.slice(text, 0, @max_message)
+  defp cut(_text), do: ""
 
   defp reason(402, "pro_required"), do: :pro_required
   defp reason(401, _code), do: :unauthorized

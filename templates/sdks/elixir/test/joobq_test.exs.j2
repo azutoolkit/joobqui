@@ -63,6 +63,19 @@
     end
   end
 
+  test "a payload Jason cannot encode is an error, raised before an async task starts", %{
+    name: name
+  } do
+    assert {:error, %JoobQ.Error{reason: :invalid}} =
+             JoobQ.enqueue("mail", "welcome", %{"at" => {1, 2}}, name: name)
+
+    assert_raise JoobQ.Error, fn -> JoobQ.enqueue_async("mail", "welcome", {1, 2}, name: name) end
+
+    assert_raise ArgumentError, ~r/not started/, fn ->
+      JoobQ.enqueue_async("q", "t", %{}, name: :nope)
+    end
+  end
+
   test "enqueue_many sends 500 jobs per call and answers every job in order", %{
     bypass: bypass,
     name: name

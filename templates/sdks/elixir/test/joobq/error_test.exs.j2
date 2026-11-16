@@ -34,6 +34,25 @@
              Error.from_response(404, "nope")
   end
 
+  test "cuts the gateway's message to 300 characters, envelope or not" do
+    long = String.duplicate("x", 1_000)
+    envelope = %{"error" => %{"code" => "invalid", "message" => long}}
+    assert String.length(Error.from_response(422, envelope).message) == 300
+    assert String.length(Error.from_response(500, long).message) == 300
+    assert Error.from_response(422, %{"error" => %{"message" => 7}}).message == ""
+  end
+
+  test "a 2xx answer that is not JSON says the job may be stored" do
+    error = Error.bad_response(201)
+    assert %Error{reason: :bad_response, status: 201} = error
+    assert Exception.message(error) =~ "may have been stored"
+  end
+
+  test "a body that cannot be encoded was never sent" do
+    assert %Error{reason: :invalid, status: nil} = error = Error.unencodable()
+    assert Exception.message(error) =~ "nothing was sent"
+  end
+
   test "a transport error has no status" do
     error = Error.transport(%RuntimeError{message: "econnrefused"})
     assert %Error{reason: :transport, status: nil, code: "transport_error"} = error

@@ -29,7 +29,8 @@ defmodule JoobQ do
   @doc """
   Enqueues a job of `job_type` on `queue` with `POST /sdk/jobs`, answering once the job is stored:
   `{:ok, %{"jid" => jid, "queue" => queue, "status" => status}}`. `opts` are the job's (`JoobQ.Job`) and `:name`,
-  the instance (`JoobQ` by default).
+  the instance (`JoobQ` by default). A `:transport` or `:bad_response` error MAY mean the job is stored (see
+  `JoobQ.Error`): give it a `unique_key` before sending it again.
   """
   @spec enqueue(String.t(), String.t(), term(), keyword()) ::
           {:ok, map()} | {:error, JoobQ.Error.t()}
@@ -39,21 +40,24 @@ defmodule JoobQ do
   end
 
   @doc """
-  `enqueue/4` without waiting: answers a `Task` whose `Task.await/2` gives what `enqueue/4` answers. A wrong option
-  raises here, before the task starts.
+  `enqueue/4` without waiting: answers a `Task` whose `Task.await/2` gives what `enqueue/4` answers. A wrong option,
+  a payload Jason cannot encode (`JoobQ.Error`) or an instance that is not started raises here, before the task starts.
   """
   @spec enqueue_async(String.t(), String.t(), term(), keyword()) :: Task.t()
   def enqueue_async(queue, job_type, payload \\ %{}, opts \\ []) do
     {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    JoobQ.Supervisor.config(name)
     body = JoobQ.Job.body(queue, job_type, payload, opts)
-    Task.async(fn -> JoobQ.Transport.request(name, :post, "/jobs", body) end)
+    encoded = body |> JoobQ.Transport.encode() |> unwrap!()
+    Task.async(fn -> JoobQ.Transport.send_encoded(name, :post, "/jobs", encoded) end)
   end
 
   @doc """
   Enqueues `jobs` with `POST /sdk/jobs/batch`, 500 per call (see `JoobQ.Job.batches/2` for a job's shapes), and
   answers one `%{"jid", "queue", "status"}` per job, in order. `opts`: `:name`, and `:context`, the context of every
   job without its own. The calls are made one after the other; when one fails its error is the answer, and the jobs
-  of the calls before it stay stored.
+  of the calls before it stay stored: they are the error's `details.stored` (the gateway's own details, if any, are
+  then `details.gateway`).
   """
   @spec enqueue_many([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_many(jobs, opts \\ []) do
@@ -62,13 +66,33 @@ defmodule JoobQ do
 
     jobs
     |> JoobQ.Job.batches(opts[:context])
+    |> post_batches(&JoobQ.Transport.request(name, :post, "/jobs/batch", %{"jobs" => &1}))
+  end
+
+  @doc false
+  # Posts the batches in order with `post`, stopping at the first error, which then carries the jobs already stored.
+  @spec post_batches([[map()]], ([map()] -> {:ok, map()} | {:error, JoobQ.Error.t()})) ::
+          {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  def post_batches(batches, post) do
+    batches
     |> Enum.reduce_while({:ok, []}, fn batch, {:ok, stored} ->
-      case JoobQ.Transport.request(name, :post, "/jobs/batch", %{"jobs" => batch}) do
-        {:ok, answer} -> {:cont, {:ok, stored ++ Map.get(answer, "jobs", [])}}
-        error -> {:halt, error}
+      case post.(batch) do
+        {:ok, answer} -> {:cont, {:ok, [Map.get(answer, "jobs", []) | stored]}}
+        {:error, error} -> {:halt, {:error, with_stored(error, stored)}}
       end
     end)
+    |> case do
+      {:ok, stored} -> {:ok, in_order(stored)}
+      error -> error
+    end
   end
+
+  defp with_stored(error, []), do: error
+
+  defp with_stored(error, stored),
+    do: %{error | details: %{stored: in_order(stored), gateway: error.details}}
+
+  defp in_order(answers), do: answers |> Enum.reverse() |> Enum.concat()
 
   @doc "`enqueue_many/2` under the name Oban users know."
   @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
