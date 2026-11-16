@@ -52,4 +52,39 @@ defmodule JoobQTest do
       JoobQ.enqueue!("mail", "welcome", %{}, name: name)
     end
   end
+
+  test "enqueue_async answers a task with the stored job", %{bypass: bypass, name: name} do
+    expect_post(bypass, "/jobs", 201, %{jid: "j1", queue: "mail", status: "enqueued"})
+    task = JoobQ.enqueue_async("mail", "welcome", %{}, name: name)
+    assert {:ok, %{"jid" => "j1"}} = Task.await(task)
+
+    assert_raise ArgumentError, fn ->
+      JoobQ.enqueue_async("mail", "welcome", %{}, name: name, delay_ms: -1)
+    end
+  end
+
+  test "enqueue_many sends 500 jobs per call and answers every job in order", %{
+    bypass: bypass,
+    name: name
+  } do
+    Bypass.expect(bypass, "POST", "/api/v1/sdk/jobs/batch", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      jobs = Jason.decode!(body)["jobs"]
+
+      stored =
+        Enum.map(jobs, &%{jid: "j#{&1["payload"]["n"]}", queue: &1["queue"], status: "enqueued"})
+
+      Plug.Conn.resp(conn, 201, Jason.encode!(%{jobs: stored}))
+    end)
+
+    jobs = for n <- 1..501, do: {"q", "t", %{"n" => n}}
+    assert {:ok, stored} = JoobQ.enqueue_many(jobs, name: name)
+    assert Enum.map(stored, & &1["jid"]) == Enum.map(1..501, &"j#{&1}")
+    assert JoobQ.enqueue_all([], name: name) == {:ok, []}
+  end
+
+  test "enqueue_many! raises the gateway's refusal", %{bypass: bypass, name: name} do
+    expect_post(bypass, "/jobs/batch", 402, @refusal)
+    assert_raise JoobQ.Error, fn -> JoobQ.enqueue_many!([{"q", "t"}], name: name) end
+  end
 end

@@ -104,5 +104,36 @@
       Job.body("q", "t", %{}, encrypt_fields: "card")
     end
   end
+
+  test "batches cuts the jobs into calls of at most 500, in order" do
+    jobs = for n <- 1..1001, do: {"q", "t", %{"n" => n}}
+    batches = Job.batches(jobs)
+    assert Enum.map(batches, &length/1) == [500, 500, 1]
+    assert batches |> List.flatten() |> Enum.map(& &1["payload"]["n"]) == Enum.to_list(1..1001)
+    assert Job.batches([]) == []
+  end
+
+  test "batches takes every job shape and gives the context to jobs without their own" do
+    jobs = [
+      {"q", "a"},
+      {"q", "b", %{"x" => 1}},
+      {"q", "c", %{}, context: %{"own" => true}, delay_ms: 5}
+    ]
+
+    [[a, b, c]] = Job.batches(jobs, %{"tenant_id" => "t1"})
+
+    assert a == %{
+             "queue" => "q",
+             "job_type" => "a",
+             "payload" => %{},
+             "context" => %{"tenant_id" => "t1"}
+           }
+
+    assert b["payload"] == %{"x" => 1}
+    assert b["context"] == %{"tenant_id" => "t1"}
+    assert c["context"] == %{"own" => true}
+    assert c["delay_ms"] == 5
+    assert_raise ArgumentError, ~r/job/, fn -> Job.batches([:nope]) end
+  end
 end
 {% endraw %}

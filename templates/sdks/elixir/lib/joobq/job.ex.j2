@@ -38,6 +38,8 @@
     :encrypt_fields
   ]
 
+  @batch_size 500
+
   @unique_modes ["while_locked", "until_executing", "until_executed"]
 
   @doc "The body for a job of `job_type` on `queue`; raises `ArgumentError` naming a wrong option."
@@ -56,6 +58,31 @@
     |> Enum.reduce(base, fn {key, value}, body ->
       Map.put(body, Atom.to_string(key), field!(key, value))
     end)
+  end
+
+  @doc """
+  The bodies of `POST /sdk/jobs/batch` for `jobs`, in calls of at most #{@batch_size} jobs, in order. A job is
+  `{queue, job_type}`, `{queue, job_type, payload}` or `{queue, job_type, payload, opts}`; `context` is the context of
+  every job that has none of its own. Every job is checked before any is sent.
+  """
+  @spec batches([tuple()], map() | nil) :: [[map()]]
+  def batches(jobs, context \\ nil) when is_list(jobs) do
+    jobs |> Enum.map(&item(&1, context)) |> Enum.chunk_every(@batch_size)
+  end
+
+  defp item({queue, job_type}, context), do: item({queue, job_type, %{}, []}, context)
+
+  defp item({queue, job_type, payload}, context),
+    do: item({queue, job_type, payload, []}, context)
+
+  defp item({queue, job_type, payload, opts}, context) when is_list(opts) do
+    opts = if context == nil, do: opts, else: Keyword.put_new(opts, :context, context)
+    body(queue, job_type, payload, opts)
+  end
+
+  defp item(job, _context) do
+    raise ArgumentError,
+          "a JoobQ job is {queue, job_type}, {queue, job_type, payload} or {queue, job_type, payload, opts}, got: #{inspect(job)}"
   end
 
   defp schedule(opts) do

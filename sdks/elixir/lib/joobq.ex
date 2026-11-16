@@ -38,6 +38,46 @@ defmodule JoobQ do
     JoobQ.Transport.request(name, :post, "/jobs", JoobQ.Job.body(queue, job_type, payload, opts))
   end
 
+  @doc """
+  `enqueue/4` without waiting: answers a `Task` whose `Task.await/2` gives what `enqueue/4` answers. A wrong option
+  raises here, before the task starts.
+  """
+  @spec enqueue_async(String.t(), String.t(), term(), keyword()) :: Task.t()
+  def enqueue_async(queue, job_type, payload \\ %{}, opts \\ []) do
+    {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    body = JoobQ.Job.body(queue, job_type, payload, opts)
+    Task.async(fn -> JoobQ.Transport.request(name, :post, "/jobs", body) end)
+  end
+
+  @doc """
+  Enqueues `jobs` with `POST /sdk/jobs/batch`, 500 per call (see `JoobQ.Job.batches/2` for a job's shapes), and
+  answers one `%{"jid", "queue", "status"}` per job, in order. `opts`: `:name`, and `:context`, the context of every
+  job without its own. The calls are made one after the other; when one fails its error is the answer, and the jobs
+  of the calls before it stay stored.
+  """
+  @spec enqueue_many([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  def enqueue_many(jobs, opts \\ []) do
+    {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    opts = Keyword.validate!(opts, [:context])
+
+    jobs
+    |> JoobQ.Job.batches(opts[:context])
+    |> Enum.reduce_while({:ok, []}, fn batch, {:ok, stored} ->
+      case JoobQ.Transport.request(name, :post, "/jobs/batch", %{"jobs" => batch}) do
+        {:ok, answer} -> {:cont, {:ok, stored ++ Map.get(answer, "jobs", [])}}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  @doc "`enqueue_many/2` under the name Oban users know."
+  @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  def enqueue_all(jobs, opts \\ []), do: enqueue_many(jobs, opts)
+
+  @doc "`enqueue_many/2`, answering the stored jobs or raising `JoobQ.Error`."
+  @spec enqueue_many!([tuple()], keyword()) :: [map()]
+  def enqueue_many!(jobs, opts \\ []), do: jobs |> enqueue_many(opts) |> unwrap!()
+
   @doc "`enqueue/4`, answering the stored job or raising `JoobQ.Error`."
   @spec enqueue!(String.t(), String.t(), term(), keyword()) :: map()
   def enqueue!(queue, job_type, payload \\ %{}, opts \\ []),
