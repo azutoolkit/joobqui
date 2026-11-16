@@ -15,6 +15,12 @@ defmodule JoobQ.Job do
     * `:timeout_ms`: how long one run may take from when a worker claims it; it then fails as `JobTimeout`.
 
   The gateway clamps both deadlines to its limits.
+
+    * `:unique_key`: a job with a live key answers `status: "deduplicated"` and is dropped, for `:unique_ttl_ms`.
+    * `:unique_mode`: when the key frees: `:while_locked` (the gateway's default, after its lifetime),
+      `:until_executing` (when a worker claims the job) or `:until_executed` (when it completes); the last two
+      answer `402 pro_required` without a JoobQ Pro licence.
+    * `:encrypt_fields`: payload fields the gateway seals before it stores the job (atoms or strings).
   """
 
   @options [
@@ -25,8 +31,14 @@ defmodule JoobQ.Job do
     :run_at_ms,
     :scheduled_at,
     :expires_ms,
-    :timeout_ms
+    :timeout_ms,
+    :unique_key,
+    :unique_ttl_ms,
+    :unique_mode,
+    :encrypt_fields
   ]
+
+  @unique_modes ["while_locked", "until_executing", "until_executed"]
 
   @doc "The body for a job of `job_type` on `queue`; raises `ArgumentError` naming a wrong option."
   @spec body(String.t(), String.t(), term(), keyword()) :: map()
@@ -67,8 +79,29 @@ defmodule JoobQ.Job do
   defp field!(:max_retries, value), do: integer!(:max_retries, value, 0..100)
   defp field!(:delay_ms, value), do: integer!(:delay_ms, value, 0..86_400_000)
   defp field!(:run_at_ms, value), do: integer!(:run_at_ms, value, 0..253_402_300_799_999)
-  defp field!(key, value) when key in [:expires_ms, :timeout_ms], do: positive!(key, value)
-  defp field!(key, value), do: invalid!(key, value, "a map")
+
+  defp field!(key, value) when key in [:expires_ms, :timeout_ms, :unique_ttl_ms],
+    do: positive!(key, value)
+
+  defp field!(:unique_key, value), do: text!(:unique_key, value)
+
+  defp field!(:unique_mode, value) when is_atom(value),
+    do: field!(:unique_mode, Atom.to_string(value))
+
+  defp field!(:unique_mode, value) when value in @unique_modes, do: value
+
+  defp field!(:unique_mode, value),
+    do: invalid!(:unique_mode, value, "one of #{inspect(@unique_modes)}")
+
+  defp field!(:encrypt_fields, value) when is_list(value), do: Enum.map(value, &field_name!/1)
+
+  defp field!(:encrypt_fields, value),
+    do: invalid!(:encrypt_fields, value, "a list of field names")
+
+  defp field!(:context, value), do: invalid!(:context, value, "a map")
+
+  defp field_name!(name) when is_atom(name), do: field_name!(Atom.to_string(name))
+  defp field_name!(name), do: text!(:encrypt_fields, name)
 
   defp text!(key, value) do
     if is_binary(value) and String.trim(value) != "",

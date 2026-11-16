@@ -70,4 +70,38 @@ defmodule JoobQ.JobTest do
       Job.body("q", "t", %{}, timeout_ms: 1.5)
     end
   end
+
+  test "sends the idempotency key, its lifetime and its mode" do
+    body =
+      Job.body("q", "t", %{},
+        unique_key: "order-7",
+        unique_ttl_ms: 60_000,
+        unique_mode: :until_executed
+      )
+
+    assert Map.take(body, ["unique_key", "unique_ttl_ms", "unique_mode"]) == %{
+             "unique_key" => "order-7",
+             "unique_ttl_ms" => 60_000,
+             "unique_mode" => "until_executed"
+           }
+
+    assert Job.body("q", "t", %{}, unique_mode: "while_locked")["unique_mode"] == "while_locked"
+
+    assert_raise ArgumentError, ~r/:unique_mode/, fn ->
+      Job.body("q", "t", %{}, unique_mode: :forever)
+    end
+
+    assert_raise ArgumentError, ~r/:unique_key/, fn -> Job.body("q", "t", %{}, unique_key: "") end
+  end
+
+  test "names the fields the gateway seals" do
+    assert Job.body("q", "t", %{}, encrypt_fields: [:card, "iban"])["encrypt_fields"] == [
+             "card",
+             "iban"
+           ]
+
+    assert_raise ArgumentError, ~r/:encrypt_fields/, fn ->
+      Job.body("q", "t", %{}, encrypt_fields: "card")
+    end
+  end
 end
