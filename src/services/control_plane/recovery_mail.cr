@@ -50,9 +50,20 @@ module JoobQUI::ControlPlane
         button: "Reset password", button_width: 180,
         expiry: "This link expires in 30 minutes and can be used once. Changing your password signs you out of every other session.", bold: "30 minutes",
         security: "Your password has not changed, and you can ignore this email. Never share this link with anyone."),
+      # Sent when someone signs up with an address that already has an account: the answer to the caller is the same as
+      # for a new address, so the owner is the one who learns of it. It carries no token.
+      "exists" => Copy.new(
+        subject: "You already have a JoobQ account",
+        preheader: "Someone tried to sign up with your address. Nothing was changed.",
+        eyebrow: "Account exists",
+        title: "You already have an account",
+        intro: "Someone, probably you, tried to sign up with {email}, which already has a JoobQ account. Sign in with the button below, or reset your password from the sign-in page if you forgot it.",
+        button: "Sign in", button_width: 140,
+        expiry: "Nothing was changed on your account.", bold: "Nothing was changed",
+        security: "You can ignore this email. Nobody can reach your account without your password."),
     }
 
-    # `purpose` is `verify` or `reset`; `link` the single-use link; `email` the account's address; `support` the
+    # `purpose` is `verify`, `reset` or `exists`; `link` the single-use link; `email` the account's address; `support` the
     # address named in the footer.
     def self.render(purpose : String, link : String, email : String, support : String) : Message
       copy = COPY[purpose]? || raise ArgumentError.new("Unknown recovery mail purpose: #{purpose}")

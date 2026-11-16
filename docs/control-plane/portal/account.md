@@ -12,7 +12,7 @@ for 24 hours. You cannot sign in until you have followed it. The new organizatio
 
 ::: info
 Self-service sign-up can be closed by the portal (then the form answers `403 sign_up_closed`). An email that already has
-an account answers `409 email_already_registered`: sign in instead, or reset the password.
+an account answers `202` like a new address does, and mails its owner that the account exists: sign in instead, or reset the password. Mail is sent after the answer, so the answer's timing does not tell either.
 :::
 
 ## Sign in

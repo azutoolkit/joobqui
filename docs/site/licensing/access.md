@@ -20,7 +20,7 @@ The sign-up form links the [Terms of Service](https://www.joobq.io/terms) and th
 Signing up makes your account and a new organization with you as its admin. The organization has no licence yet:
 [buy one](./manage.md#buy-a-licence).
 
-An email that already has an account answers `409 email_already_registered`: sign in, or reset the password.
+Signing up with an email that already has an account answers exactly as a new address does (`202`, so the form cannot be used to find out who has an account); the owner of the account gets an email saying so, with a link to sign in.
 
 ## Sign in
 

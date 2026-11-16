@@ -89,6 +89,16 @@ module PaidLicenseSpec
     end
   end
 
+  # A mailer that takes `delay` to deliver, to see whether a caller waits for it.
+  class SlowMailer < CapturingMailer
+    property delay : Time::Span = 3.seconds
+
+    def deliver(to : String, subject : String, html_body : String, text_body : String? = nil) : Nil
+      sleep delay
+      super
+    end
+  end
+
   def self.token_in(html : String) : String
     html.match(/#token=([0-9a-f]{64})/).not_nil![1]
   end
@@ -591,6 +601,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   ENV["DATABASE_URL"] = url
   ENV["JOOBQUI_METRICS_TOKEN"] = "m" * 32
   describe "Paid deployments and SaaS authorization against PostgreSQL" do
+    before_all { JoobQUI::Api::Background.inline = true }
+    after_all { JoobQUI::Api::Background.inline = false }
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PL::CP::Migrations.run(db)
     box = PL::CP::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
@@ -895,9 +907,35 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       JSON.parse(body)["organization_id"].as_s.should eq(new_org.to_s)
       expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.verify(PL.token_in(html)) }
 
-      expect_raises(PL::CP::ApiFailure, "email_already_registered") do
-        login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
+      # An address that already has an account answers as a new one does (nothing tells the caller), makes nothing, and the
+      # owner is told by mail.
+      login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
+      db.query_one("SELECT count(*) FROM accounts WHERE email=$1", new_email, as: Int64).should eq(1)
+      db.query_one("SELECT count(*) FROM organizations WHERE name=$1", "Another Company", as: Int64).should eq(0)
+      mailer.sent.size.should eq(2)
+      mailer.sent.last[0].should eq(new_email)
+      mailer.sent.last[1].should eq("You already have a JoobQ account")
+      mailer.sent.last[2].should_not contain("token=")
+    end
+
+    it "does not make a caller wait for the mail, whether or not the address has an account" do
+      JoobQUI::Api::Background.inline = false
+      mailer = PL::SlowMailer.new
+      recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+      known, resent = Array.new(2) { "known-#{UUID.random}@example.test" }
+      {known, resent}.each { |address| login.signup(address, "knownuser", "StrongSecretPassw0rd!", "Known Company", nil, "127.0.0.2") }
+      timed = ->(work : ->) { started = Time.instant; work.call; Time.instant - started }
+      {
+        "sign-up, new address"      => -> { login.signup("new-#{UUID.random}@example.test", "newuser", "StrongSecretPassw0rd!", "New Company", nil, "127.0.0.3") },
+        "sign-up, existing address" => -> { login.signup(known, "again", "StrongSecretPassw0rd!", "Again Company", nil, "127.0.0.4") },
+        "resend, existing address"  => -> { recovery.request_link(resent, "reset") },
+        "resend, unknown address"   => -> { recovery.request_link("nobody-#{UUID.random}@example.test", "reset") },
+      }.each do |name, work|
+        timed.call(work).should be < 2.seconds, "#{name} waited for the mail" # the mail takes 3 s; signing up itself hashes a password
       end
+    ensure
+      JoobQUI::Api::Background.inline = true
     end
 
     it "mails a reset link to an unverified account, and using it sets the password and verifies the email" do

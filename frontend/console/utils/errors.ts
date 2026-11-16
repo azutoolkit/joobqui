@@ -7,7 +7,6 @@ const messages: Record<string, string> = {
   invalid_recovery_token: 'This link expired or was used. Request a new link.',
   invalid_password: 'Use a password between 12 and 72 bytes.',
   invalid_email: 'Enter a valid email address.',
-  email_already_registered: 'An account with this email already exists. Sign in, or reset its password.',
   invalid_signup_request: 'Check the form fields: a username of at least 3 characters and an organization name.',
   tier_not_self_serve: 'This plan is sold by our team. Contact sales.',
   invalid_license_plan: 'That plan is not sold with that billing period. Choose another.',

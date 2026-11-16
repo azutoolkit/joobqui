@@ -1,3 +1,5 @@
+require "../api/background"
+
 module JoobQUI::ControlPlane
   class IdentityRecovery
     @mailer : JoobQUI::SmtpClient?
@@ -73,11 +75,26 @@ module JoobQUI::ControlPlane
       Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(token), payload: JSON.parse(payload.to_json), expires_at: Time.utc + (purpose == "reset" ? 30.minutes : 24.hours)).commit
       # The fragment is not sent to the server or in Referer headers.
       link = "#{@identity.settings.issuer}/ui/?recovery=#{purpose}#token=#{token}"
-      mail = RecoveryMail.render(purpose, link, email, @support)
-      @mailer.not_nil!.deliver(email, mail.subject, mail.html, mail.text)
-    rescue JoobQUI::SmtpClient::Error
-      # Preserve an enumeration-resistant response; no addresses or tokens in logs.
-      Log.warn { "identity_recovery_delivery_failed" }
+      deliver(email, RecoveryMail.render(purpose, link, email, @support))
+    end
+
+    # Tells the owner of an existing account that someone signed up with its address. Silent for an address with no
+    # active account, and held to one mail an hour, a cap of its own so it cannot use up the allowance of the links.
+    def notify_exists(email : String) : Nil
+      return unless @limits.allow?("recovery:exists:#{Digest::SHA256.hexdigest(email)}", 1, 3600)
+      Records::Account.on(@db).where(active: true).where { CQL.raw("lower(email) = ?", email) }.first || return
+      deliver(email, RecoveryMail.render("exists", "#{@identity.settings.issuer}/ui/", email, @support))
+    end
+
+    # Mail goes out after the answer, so a caller cannot tell an address that has an account by how long the answer takes.
+    private def deliver(email : String, mail : RecoveryMail::Message) : Nil
+      mailer = @mailer.not_nil!
+      Api::Background.run("recovery mail") do
+        mailer.deliver(email, mail.subject, mail.html, mail.text)
+      rescue JoobQUI::SmtpClient::Error
+        # No addresses or tokens in logs.
+        Log.warn { "identity_recovery_delivery_failed" }
+      end
     end
 
     def reset(token : String, password : String) : Nil

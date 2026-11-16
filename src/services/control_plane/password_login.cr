@@ -66,20 +66,23 @@ module JoobQUI::ControlPlane
 
       account_id = 0_i64
       org_id = UUID.empty
+      # Hashed before the address is looked up, so an address with an account takes as long as a new one.
+      password_hash = Crypto::Bcrypt::Password.create(password).to_s
+      registered = false
 
       @db.transaction do |tx|
         c = tx.connection
         c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
 
         if c.query_one?("SELECT id FROM accounts WHERE email=$1", email, as: Int64)
-          raise ApiFailure.new(409, "email_already_registered")
+          registered = true
+          next
         end
 
         if c.query_one?("SELECT id FROM organizations WHERE slug=$1", slug, as: UUID)
           slug = "#{slug[0..45]}-#{Random::Secure.hex(3)}"
         end
 
-        password_hash = Crypto::Bcrypt::Password.create(password).to_s
         # Unverified until the mailed link is followed: login (`call`, `finish`) refuses it until then. No billing
         # row: the organization has no licence until Checkout (or a platform grant) gives it one.
         account_id = c.query_one(
@@ -94,7 +97,8 @@ module JoobQUI::ControlPlane
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'account.signup', 'success')", org_id, "account:#{account_id}")
       end
 
-      recovery.request_link(email, "verify")
+      # The answer is the same for an address that has an account: its owner is told by mail, the caller is not.
+      registered ? recovery.notify_exists(email) : recovery.request_link(email, "verify")
     end
 
     # *locked* ties the session to the organization it opens in; *environment* keeps a session's environment scope.
