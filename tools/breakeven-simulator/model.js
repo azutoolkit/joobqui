@@ -80,6 +80,27 @@
     return hi;
   }
 
-  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash, breakEvenLogos, logosForTarget };
+  /** Month-by-month USD cash for `months` months: rows {month, signups (logos/month), logos, mrr, cashIn, cumulativeCash} and paybackMonth (first month with cumulativeCash >= 0, else null). Annual cohorts renew every 12 months, surviving (1 - churn)^12 per renewal. */
+  function projection(inputs, months = 24) {
+    const i = withDefaults(inputs);
+    const u = unitEconomics(i);
+    const signups = i.visitors * i.visitorToOss * i.ossToPro;
+    const survive12 = Math.pow(1 - i.churn, 12);
+    const annualCash = signups * i.annualShare * (u.annualPrice - u.feeAnnual);
+    const rows = [];
+    let logos = 0, cumulativeCash = -i.setupCost, renewals = 0, factor = 1, paybackMonth = null;
+    for (let month = 1; month <= months; month++) {
+      logos = logos * (1 - i.churn) + signups;
+      if (month > 12 && (month - 1) % 12 === 0) { factor *= survive12; renewals += factor; }
+      const cashIn = logos * (1 - i.annualShare) * (i.monthlyPrice - u.feeMonthly) +
+        annualCash * (1 + renewals) - i.fixedOpex;
+      cumulativeCash += cashIn;
+      if (paybackMonth === null && cumulativeCash >= 0) paybackMonth = month;
+      rows.push({ month, signups, logos, mrr: logos * u.arpu, cashIn, cumulativeCash });
+    }
+    return { rows, paybackMonth };
+  }
+
+  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash, breakEvenLogos, logosForTarget, projection };
   if (typeof module !== "undefined") module.exports = api; else globalThis.Simulator = api;
 })();
