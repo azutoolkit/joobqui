@@ -40,7 +40,7 @@ module JoobQUI::ControlPlane
         case resource
         when "access"
           target = if action == "save"
-                     Records::Account.on(c).where { CQL.raw("lower(email) = ?", body["email"].as_s.strip.downcase) }.where(active: true).first.try(&.id!) || raise ApiFailure.new(422, "account_not_found")
+                     Records::Account.on(c).where { CQL.raw("lower(email) = ?", body["email"].as_s.strip.downcase) }.where(active: true, email_verified: true).first.try(&.id!) || raise ApiFailure.new(422, "account_not_found")
                    else
                      id.to_i64
                    end
