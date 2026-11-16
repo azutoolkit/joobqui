@@ -3,10 +3,10 @@ require "file_utils"
 
 module JoobQUI
   # Exports the canonical Polyglot SDK Gateway OpenAPI 3.1 specification (`openapi/joobq-sdk.openapi.json`)
-  # and renders the 8 thin language SDKs (`Go`, `Ruby`, `Python`, `Java`, `Rust`, `TypeScript`, `PHP`, `.NET`)
+  # and renders the 9 thin language SDKs (`Go`, `Ruby`, `Python`, `Java`, `Rust`, `TypeScript`, `PHP`, `.NET`, `Elixir`)
   # from Crinja (Jinja2) templates under `templates/sdks/<lang>/`.
   module SdkGenerator
-    LANGUAGES = %w[go ruby python java rust typescript php dotnet]
+    LANGUAGES = %w[go ruby python java rust typescript php dotnet elixir]
 
     def self.openapi_json : String
       store = JoobQ::RedisStore.instance
