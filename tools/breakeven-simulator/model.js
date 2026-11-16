@@ -5,6 +5,7 @@
     monthlyPrice: 249, annualMultiple: 10, annualShare: 0.4, feePct: 0.05,
     feeFixed: 0.5, fixedOpex: 125, reservePct: 0, target: 25000, setupCost: 125,
     visitors: 4000, visitorToOss: 0.04, ossToPro: 0.03, churn: 0.015,
+    ticketsPerLogoPerMonth: 0.15, minutesPerTicket: 10,
   };
 
   const withDefaults = (inputs) => Object.assign({}, DEFAULTS, inputs);
@@ -101,6 +102,25 @@
     return { rows, paybackMonth };
   }
 
-  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash, breakEvenLogos, logosForTarget, projection };
+  /** First month (1..maxMonths) whose owner draw meets the target, else null. */
+  function monthsToTarget(inputs, maxMonths = 120) {
+    const i = withDefaults(inputs);
+    const hit = projection(i, maxMonths).rows.find((r) => ownerDraw(r.logos, i) >= i.target);
+    return hit ? hit.month : null;
+  }
+
+  /** Grid of monthsToTarget: cells[churnIndex][priceIndex] for monthly USD prices and monthly churn fractions. */
+  function sensitivityMatrix(inputs, prices, churns) {
+    const cells = churns.map((churn) => prices.map((monthlyPrice) => monthsToTarget({ ...inputs, monthlyPrice, churn })));
+    return { prices, churns, cells };
+  }
+
+  /** Support hours per week for a number of logos. */
+  function supportHoursPerWeek(logos, inputs) {
+    const i = withDefaults(inputs);
+    return (logos * i.ticketsPerLogoPerMonth * i.minutesPerTicket) / 60 / (52 / 12);
+  }
+
+  const api = { DEFAULTS, round2, unitEconomics, mrr, ownerDraw, day1Cash, breakEvenLogos, logosForTarget, projection, monthsToTarget, sensitivityMatrix, supportHoursPerWeek };
   if (typeof module !== "undefined") module.exports = api; else globalThis.Simulator = api;
 })();
