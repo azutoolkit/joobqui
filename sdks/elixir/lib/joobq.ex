@@ -4,6 +4,12 @@ defmodule JoobQ do
   A producer client for the JoobQ SDK gateway (`/api/v1/sdk`) of a self-hosted JoobQUI server.
 
   JoobQUI version 0.1.1; an SDK talks to a server of its own version or later.
+
+  Start an instance in the application's supervision tree (options: `JoobQ.Config`):
+
+      children = [{JoobQ, url: "https://joobqui.example.com", token: System.fetch_env!("JOOBQ_SDK_TOKEN")}]
+
+  Calls answer `{:ok, answer}` or `{:error, %JoobQ.Error{}}`; their `!` variants answer the answer or raise the error.
   """
 
   @sdk_version "0.1.1"
@@ -11,4 +17,12 @@ defmodule JoobQ do
   @doc "The SDK's version, the JoobQUI release it was generated from."
   @spec sdk_version() :: String.t()
   def sdk_version, do: @sdk_version
+
+  @doc "The child specification of an instance: `{JoobQ, opts}` in a supervisor (see `JoobQ.Config`)."
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  defdelegate child_spec(opts), to: JoobQ.Supervisor
+
+  @doc "Starts an instance outside a supervision tree (see `JoobQ.Config`)."
+  @spec start_link(keyword()) :: Supervisor.on_start()
+  defdelegate start_link(opts), to: JoobQ.Supervisor
 end
