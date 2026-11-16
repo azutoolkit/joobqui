@@ -417,8 +417,10 @@ module JoobQUI::ControlPlane
     end
 
     private def self.find_or_create_active_account(c : DB::Connection, email : String, username : String, password_error : String) : Int64
-      account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
-      return account if account
+      found = c.query_one?("SELECT id, email_verified FROM accounts WHERE email=$1 AND active=true", email, as: {Int64, Bool})
+      # An account nobody proved the address of may belong to someone who signed up with another person's address.
+      raise ArgumentError.new("Account #{email} has not verified its address yet") if found && !found[1]
+      return found[0] if found
 
       password = Configuration.secret(ENV, "JOOBQUI_BOOTSTRAP_PASSWORD")
       raise ArgumentError.new(password_error) unless (12..72).includes?(password.bytesize)

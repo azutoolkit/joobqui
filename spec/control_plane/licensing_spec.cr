@@ -1109,6 +1109,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       refused.to_s.should contain("invalid_extra_deployments")
     end
 
+    it "does not let the operator CLI add an account whose address was never verified" do
+      cli_org = state.organizations.create("cli-verify-#{UUID.random}", "CLI verify")
+      email = "cli-unverified-#{UUID.random}@example.test"
+      db.exec("INSERT INTO accounts(email,username,password_hash,active,email_verified) VALUES($1,'pending','unused',true,false)", email)
+      err = IO::Memory.new
+      PL::CP::CLI.run(["member-add", cli_org.id.to_s, email, "pending", "viewer"], stdout: IO::Memory.new, err: err).should eq(1)
+      err.to_s.should contain("not verified")
+      db.query_one("SELECT count(*) FROM organization_memberships WHERE organization_id=$1", cli_org.id, as: Int64).should eq(0)
+    end
+
     it "caps the extra deployments a tier sells: Pro 3, Enterprise none" do
       PL::L::Tier::Pro.max_extra_deployments.should eq(3)
       PL::L::Tier::Enterprise.max_extra_deployments.should eq(0)

@@ -4,7 +4,7 @@ import { consoleError } from '../utils/errors'
 const scope = useEnvironment()
 const emit = defineEmits<{ verified: [] }>()
 type Request = 'forgot' | 'resend'
-// A mailed link carries one purpose: the panel then offers only that action (a verify link is used at once).
+// A mailed link carries one purpose: the panel then offers only that action (a verify link asks for the sign-up password).
 const link = ref<'reset' | 'verify' | null>(null)
 const mode = ref<Request>('forgot'), token = ref(''), email = ref(''), password = ref(''), message = ref(''), error = ref(''), busy = ref(false)
 
