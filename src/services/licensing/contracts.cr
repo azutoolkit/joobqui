@@ -69,14 +69,15 @@ module JoobQUI::Licensing
     def default_max_deployments : Int32
       case self
       in Pro        then 1
-      in Enterprise then 10
+      in Enterprise then 100
       end
     end
 
-    # The most extra deployments the tier sells on top of its own (Pro: 3, so 4 in all); more is Enterprise.
+    # The most extra deployments the tier takes on top of its own. Pro: no commercial cap; 100 is the ledger's and
+    # Stripe handling's sanity bound. Enterprise sells none.
     def max_extra_deployments : Int32
       case self
-      in Pro        then 3
+      in Pro        then 100
       in Enterprise then 0
       end
     end

@@ -807,7 +807,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         org.id,
         as: {String, Int32, Int32, Bool, Bool}
       )
-      cli_row.should eq({"enterprise", 0, 10, true, true})
+      cli_row.should eq({"enterprise", 0, 100, true, true})
       # The retired tiers are refused.
       PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "team", "180"], stdout: IO::Memory.new, err: IO::Memory.new).should eq(1)
     end
@@ -986,9 +986,9 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=-1 WHERE organization_id=$1", grown.id) }
       expect_raises(CQL::Postgres::CheckViolation) { db.exec("UPDATE billing_accounts SET extra_deployments=101 WHERE organization_id=$1", grown.id) }
 
-      # Extras ride only on Pro: a move to Enterprise clears them (exactly its 10, audited 2->0), and a manual licence keeps its own number.
+      # Extras ride only on Pro: a move to Enterprise clears them (exactly its 100, audited 2->0), and a manual licence keeps its own number.
       ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "enterprise"))
-      limit.call.should eq(10)
+      limit.call.should eq(100)
       db.query_one("SELECT extra_deployments FROM billing_accounts WHERE organization_id=$1", grown.id, as: Int32).should eq(0)
       db.query_all("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments'", grown.id, as: String).should eq(["2->0"])
       db.exec("UPDATE billing_accounts SET manual_override=true, max_deployments=40 WHERE organization_id=$1", grown.id)
@@ -1025,7 +1025,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.attach_customer(team.id, team_customer)
       ledger.update(PL::L::Subscription.new(team_customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "enterprise"))
       expect_raises(PL::L::Failure, "extra_deployments_pro_only") { ledger.platform_set_extra_deployments(team.id, 1) }
-      ledger.platform_set_extra_deployments(team.id, 0)[:max_deployments].should eq(10)
+      ledger.platform_set_extra_deployments(team.id, 0)[:max_deployments].should eq(100)
       manual = state.organizations.create("manual-#{UUID.random}", "Manual")
       ledger.platform_override_license(manual.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "pro", state: "active", max_users: 0, max_deployments: 7, sso_allowed: false, paid_until: Time.utc + 30.days))
       expect_raises(PL::L::Failure, "manual_override_active") { ledger.platform_set_extra_deployments(manual.id, 1) }
@@ -1047,12 +1047,14 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       refused.to_s.should contain("invalid_extra_deployments")
     end
 
-    it "caps the extra deployments a tier sells: Pro 3, Enterprise none" do
-      PL::L::Tier::Pro.max_extra_deployments.should eq(3)
+    it "bounds the extra deployments a tier takes: Pro the ledger's 100 (no commercial cap), Enterprise none" do
+      PL::L::Tier::Pro.max_extra_deployments.should eq(100)
       PL::L::Tier::Enterprise.max_extra_deployments.should eq(0)
     end
 
-    it "grants at most three extra deployments to a Pro organization and refuses more, naming Enterprise, without audit or change" do
+    # The 409 `extra_deployments_enterprise_only` needs extra > Tier#max_extra_deployments (100), which the 422 range
+    # check (0..100) refuses first: above the ceiling the refusal is `invalid_extra_deployments`.
+    it "grants up to the ledger's 100 extra deployments to a Pro organization and refuses more as out of range, without audit or change" do
       capped = state.organizations.create("capped-#{UUID.random}", "Capped")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(capped.id, customer)
@@ -1060,80 +1062,81 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       audits = -> { db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments'", capped.id, as: Int64) }
       stored = -> { db.query_one("SELECT extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", capped.id, as: {Int32, Int32}) }
 
-      ledger.platform_set_extra_deployments(capped.id, 3)[:max_deployments].should eq(4)
-      stored.call.should eq({3, 4})
+      ledger.platform_set_extra_deployments(capped.id, 100)[:max_deployments].should eq(101)
+      stored.call.should eq({100, 101})
       audits.call.should eq(1)
 
-      refusal = expect_raises(PL::L::Failure, "extra_deployments_enterprise_only") { ledger.platform_set_extra_deployments(capped.id, 4) }
-      refusal.http_status.should eq(409)
-      refusal.code.should eq("extra_deployments_enterprise_only")
-      stored.call.should eq({3, 4})
+      refusal = expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(capped.id, 101) }
+      refusal.http_status.should eq(422)
+      refusal.code.should eq("invalid_extra_deployments")
+      stored.call.should eq({100, 101})
       audits.call.should eq(1)
     end
 
-    it "lets a Pro organization already above the cap (grandfathered) keep or lower its extras, never raise them" do
+    # The table's CHECK (0..100) keeps a row from ever being above the ceiling, so a row at it is the edge left to pin.
+    it "lets a Pro organization stored at the ceiling keep or lower its extras, never raise them" do
       old = state.organizations.create("grandfathered-#{UUID.random}", "Grandfathered")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(old.id, customer)
       evidence = PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro")
       ledger.update(evidence)
-      db.exec("UPDATE billing_accounts SET extra_deployments=6, max_deployments=7 WHERE organization_id=$1", old.id)
+      db.exec("UPDATE billing_accounts SET extra_deployments=100, max_deployments=101 WHERE organization_id=$1", old.id)
       outcomes = -> { db.query_all("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments' ORDER BY id", old.id, as: String) }
       stored = -> { db.query_one("SELECT extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", old.id, as: {Int32, Int32}) }
 
-      # A renewal event does not clamp what was sold before the cap.
+      # A renewal event does not clamp what was granted.
       ledger.update(evidence)
-      stored.call.should eq({6, 7})
+      stored.call.should eq({100, 101})
 
-      expect_raises(PL::L::Failure, "extra_deployments_enterprise_only") { ledger.platform_set_extra_deployments(old.id, 7) }
-      stored.call.should eq({6, 7})
+      expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(old.id, 101) }
+      stored.call.should eq({100, 101})
       outcomes.call.should be_empty
 
-      ledger.platform_set_extra_deployments(old.id, 6)[:max_deployments].should eq(7)
-      outcomes.call.should eq(["6->6"])
-      ledger.platform_set_extra_deployments(old.id, 5)[:max_deployments].should eq(6)
-      outcomes.call.should eq(["6->6", "6->5"])
-      stored.call.should eq({5, 6})
-      expect_raises(PL::L::Failure, "extra_deployments_enterprise_only") { ledger.platform_set_extra_deployments(old.id, 6) }
+      ledger.platform_set_extra_deployments(old.id, 100)[:max_deployments].should eq(101)
+      outcomes.call.should eq(["100->100"])
+      ledger.platform_set_extra_deployments(old.id, 99)[:max_deployments].should eq(100)
+      outcomes.call.should eq(["100->100", "100->99"])
+      stored.call.should eq({99, 100})
+      expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(old.id, 101) }
     end
 
-    it "refuses more than three extras from the command line with the refusal's code" do
+    it "refuses more than the ledger's 100 extras from the command line with the refusal's code" do
       cli_org = state.organizations.create("cli-cap-#{UUID.random}", "CliCap")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(cli_org.id, customer)
       ledger.update(PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro"))
-      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "3"], stdout: IO::Memory.new).should eq(0)
+      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "100"], stdout: IO::Memory.new).should eq(0)
       refused = IO::Memory.new
-      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "4"], stdout: IO::Memory.new, err: refused).should eq(1)
-      refused.to_s.should contain("extra_deployments_enterprise_only")
-      db.query_one("SELECT extra_deployments FROM billing_accounts WHERE organization_id=$1", cli_org.id, as: Int32).should eq(3)
+      PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "101"], stdout: IO::Memory.new, err: refused).should eq(1)
+      refused.to_s.should contain("invalid_extra_deployments")
+      db.query_one("SELECT extra_deployments FROM billing_accounts WHERE organization_id=$1", cli_org.id, as: Int32).should eq(100)
     end
 
-    it "states the Pro cap in the command's usage message" do
+    it "states the Pro range in the command's usage message, with no commercial cap" do
       usage = IO::Memory.new
       PL::CP::CLI.run(["platform:extra-deployments"], stdout: IO::Memory.new, err: usage).should eq(1)
-      usage.to_s.should contain("0..3 for Pro (4 deployments in all); more is Enterprise")
+      usage.to_s.should contain("0..100 for Pro (no commercial cap; 100 is the ledger's sanity bound)")
     end
 
     it "flags a Pro subscription whose add-on quantity is above the cap in the audit, once a day, and leaves the licence unchanged" do
       over = state.organizations.create("over-cap-#{UUID.random}", "OverCap")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
       ledger.attach_customer(over.id, customer)
-      evidence = PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro", add_on_quantity: 4)
+      evidence = PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro", add_on_quantity: 101)
       flags = -> { db.query_all("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='billing.extra_deployments_over_cap' ORDER BY id", over.id, as: String) }
       stored = -> { db.query_one("SELECT state, tier, extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", over.id, as: {String, String, Int32, Int32}) }
 
       ledger.update(evidence)
-      flags.call.should eq(["quantity 4 > cap 3"])
+      flags.call.should eq(["quantity 101 > cap 100"])
       stored.call.should eq({"active", "pro", 0, 1})
 
       ledger.update(evidence)
-      flags.call.should eq(["quantity 4 > cap 3"])
+      flags.call.should eq(["quantity 101 > cap 100"])
       stored.call.should eq({"active", "pro", 0, 1})
 
       db.exec("UPDATE control_audit SET created_at = created_at - interval '2 days' WHERE organization_id=$1 AND action='billing.extra_deployments_over_cap'", over.id)
       ledger.update(evidence)
-      flags.call.should eq(["quantity 4 > cap 3", "quantity 4 > cap 3"])
+      flags.call.should eq(["quantity 101 > cap 100", "quantity 101 > cap 100"])
       stored.call.should eq({"active", "pro", 0, 1})
     end
 
@@ -1147,11 +1150,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         created.id
       end
 
-      flags.call(subscribe.call("pro", 3)).should eq(0)
+      flags.call(subscribe.call("pro", 100)).should eq(0)
       flags.call(subscribe.call("pro", 0)).should eq(0)
-      flags.call(subscribe.call("enterprise", 4)).should eq(0)
-      flags.call(subscribe.call("pro", 4)).should eq(1)
-      flags.call(subscribe.call("pro", 100)).should eq(1)
+      flags.call(subscribe.call("enterprise", 101)).should eq(0)
+      flags.call(subscribe.call("pro", 101)).should eq(1)
+      flags.call(subscribe.call("pro", 150)).should eq(1)
     end
 
     it "moves Starter and Team organizations to Pro: Team keeps its three deployments as extras, manual licences keep their numbers" do

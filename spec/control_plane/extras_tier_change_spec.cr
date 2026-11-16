@@ -1,7 +1,7 @@
 require "./support"
 
 # Issue #96 (decided: extras exist only on Pro). A tier change to Enterprise clears the extra deployments the
-# organization was granted as a Pro: `extra_deployments` becomes 0, `max_deployments` is exactly Enterprise's own ten, and
+# organization was granted as a Pro: `extra_deployments` becomes 0, `max_deployments` is exactly Enterprise's own 100, and
 # the change is audited as `platform.extra_deployments` with outcome `n->0`. Nothing else touches extras: a Pro
 # organization that stays Pro (paid or not) keeps them, and a row without extras gets no audit row.
 alias ExtrasTierL = JoobQUI::Licensing
@@ -31,13 +31,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     stored = ->(id : UUID) { db.query_one("SELECT tier, extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", id, as: {String, Int32, Int32}) }
     audits = ->(id : UUID) { db.query_all("SELECT outcome FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments' ORDER BY id", id, as: String) }
 
-    it "clears the extras of a Pro organization that moves to Enterprise: exactly Enterprise's ten, audited 3->0" do
+    it "clears the extras of a Pro organization that moves to Enterprise: exactly Enterprise's 100, audited 3->0" do
       org = subscribe.call("pro", 3)
       stored.call(org[0]).should eq({"pro", 3, 4})
 
       ledger.update(event.call(org, "enterprise", true))
 
-      stored.call(org[0]).should eq({"enterprise", 0, 10})
+      stored.call(org[0]).should eq({"enterprise", 0, 100})
       audits.call(org[0]).last.should eq("3->0")
       audits.call(org[0]).count("3->0").should eq(1)
     end
@@ -48,7 +48,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.update(event.call(org, "enterprise", true))
       ledger.update(event.call(org, "enterprise", true))
 
-      stored.call(org[0]).should eq({"enterprise", 0, 10})
+      stored.call(org[0]).should eq({"enterprise", 0, 100})
       audits.call(org[0]).count("3->0").should eq(1)
     end
 
@@ -67,7 +67,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.update(event.call(org, "enterprise", true))
       ledger.update(event.call(org, "enterprise", true))
 
-      stored.call(org[0]).should eq({"enterprise", 0, 10})
+      stored.call(org[0]).should eq({"enterprise", 0, 100})
       audits.call(org[0]).should be_empty
     end
 
@@ -76,7 +76,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       ledger.update(event.call(org, "enterprise", true))
 
-      stored.call(org[0]).should eq({"enterprise", 0, 10})
+      stored.call(org[0]).should eq({"enterprise", 0, 100})
       audits.call(org[0]).should be_empty
     end
 
