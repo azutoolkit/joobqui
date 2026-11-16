@@ -719,6 +719,31 @@ is about telling them, then restoring before a restarted server or the 7 days bi
   run). Tell customers not to restart their console servers during a portal outage.
 - "Sign in with JoobQ" and connecting a new server need the portal; a local session already signed in keeps working.
 
+### Alert catalogue
+
+The table above says which signal each alert reads; this one is what to type into the monitor or the log store. `Seen`
+is what the code exposes today: **yes** (a direct signal), **proxy** (an indirect one: a request log or a query), **no**
+(nothing: see "Gaps"). Severity and who is paged are the owner's (`[OWNER: severity scale]` is the one in
+`docs/runbooks/incident-template.md`); nothing here names a person.
+
+| ID | Alert | Condition (copy this) | Source | Seen | Severity | Paged |
+|---|---|---|---|---|---|---|
+| P1 | Portal down | `GET https://app.joobq.io/health/ready`, expect `200` and body containing `"ready"`; fail after `[OWNER: N]` in a row at `[OWNER: M]` minutes, from `[OWNER: 2 or more regions]` | uptime monitor | yes | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P2 | Website down | `GET https://joobq.io`, follow redirects, expect `200` | uptime monitor | yes | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P3 | Readiness failing (database unreachable) | `GET https://app.joobq.io/health/live` is `200` while `/health/ready` is `503` (body `"unavailable"`) for `[OWNER: duration]`; or `joobqui_control_ready == 0` | a second uptime check on `/health/live` (the two together tell "process up, database not" from "portal down"); `/metrics` | yes | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P4 | Redis unreachable | Not applicable: the portal has no Redis (`render.yaml`). A customer's Redis is the customer's | none | n/a | none | none |
+| P5 | 5xx rate | In the log store: `event = "http_request" AND level = "error"` (the request log writes this line for every 5xx and nothing else at `error`), count per `[OWNER: window]` above `[OWNER: count or share]`. Render's own HTTP request log and metrics give the rate by status and path | log store, Render | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P6 | Stripe webhook deliveries failing | Stripe dashboard, Developers, Webhooks, the endpoint `https://app.joobq.io/billing/stripe/webhook`: any failed delivery; and `SELECT count(*) FROM control_audit WHERE action = 'billing.verification' AND outcome = 'unavailable' AND created_at > now() - interval '1 hour'` above `[OWNER: count]` | Stripe, a scheduled query | yes (Stripe), proxy (the portal) | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P7 | Maintenance re-read not running (6 h) | The staleness query (above) returns more than `0` for `[OWNER: duration]`; its 7 hour margin is the 6 hour age plus one hour. Also any log line with `"event":"maintenance_failed"` (stderr) | a scheduled query, log store | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P8 | Check-in error rate | Render's request log for `POST /v1/licensing/heartbeat`: share of non-2xx above `[OWNER: share]` for `[OWNER: duration]`; or the silent-deployments query (above) where `silent` is more than `[OWNER: share]` of `enabled` | Render, a scheduled query | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P9 | Certificate expiry | The uptime monitor's certificate check on `app.joobq.io`, `joobq.io` and `www.joobq.io`: fewer than `[OWNER: days]` left | uptime monitor | yes (external only) | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P10 | Signing key or secret missing at start | A failed deploy on Render (the previous version keeps serving), or a log line matching `configuration_error` or `licensing_configuration_error`; and a line containing `Pro tokens will not be issued` (the Pro key does not stop the start). By hand after each secret change: `joobqui-control-plane doctor` in the Render Shell must exit `0` | Render deploy notification, log store | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P11 | Backup failed or too old | See "Backups and recovery for the portal" | `[OWNER: where]` | no | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+
+Not observable today, so only a proxy exists (listed in "Gaps"): a counter of 5xx (P5), of check-ins by outcome (P8),
+of webhook outcomes (P6), the last success of the maintenance pass (P7), `doctor` run on a schedule and its coverage of
+`JOOBQUI_SECRETS_KEY` and the Pro key (P10). Do not scrape a metric by those names: none exists.
+
 ### Gaps
 
 No signal exists today for these; each needs code or a scheduled job before its alert can be more than a proxy:
@@ -732,6 +757,23 @@ No signal exists today for these; each needs code or a scheduled job before its 
 - **Grace across a restart:** a customer server restarted during an outage has no grace (it is held in memory), which
   weakens the "7 days" promise.
 - **Status page:** none exists yet, and neither the website footer nor the Terms link to one.
+
+**Proposed follow-ups (not implemented; each is a code change with its own spec, none is needed to go live).** In order of
+what they would replace:
+1. *Maintenance last success* (P7): `Maintenance#start` (`src/services/control_plane/maintenance.cr`) records the time of
+   each pass that ends without an exception and `MetricsEndpoint#call` (`src/endpoints/control_plane/health_endpoint.cr`)
+   prints it as a gauge, so the alert reads "no pass for 15 minutes" instead of running a query. `Billing#reconcile_stale`
+   (`src/services/licensing/billing.cr`) already returns how many subscriptions it re-read; it could be logged when above 0.
+2. *Request counters by class of status* (P5, P8): `RequestLog#call` (`src/handlers/control_plane/http.cr`) knows the status of
+   every request; a counter per status class (no path, no label with an id) on `/metrics` removes the dependency on
+   Render's request log. A per-route counter for `POST /v1/licensing/heartbeat` and `POST /billing/stripe/webhook` needs the
+   route name there, which the log deliberately omits.
+3. *`doctor` coverage* (P10): the private `doctor` in `src/cli/control_plane_cli.cr` could read `JOOBQUI_SECRETS_KEY` and the
+   Pro signing key, and run as a Render cron job whose failure notifies.
+4. *Webhook outcome line* (P6): one log line per verified or refused webhook (outcome code only) next to the
+   `billing.verification` audit row written in `Ledger` (`src/services/licensing/ledger.cr`).
+5. *Grace across a restart*: persist the time of the last successful check-in (today in the process's memory in
+   `src/services/licensing/client.cr`), so a restart during an outage keeps its grace.
 
 ### Status page
 
@@ -754,6 +796,59 @@ Wording, to adapt per incident:
   work: sign-in, new purchases, connecting new servers.]` Next update by `[time]`."
 - **Resolved:** "The portal is back since `[time UTC]`. Servers renew at their next check-in (within 15 minutes, or at
   once with `./joobqui license:refresh`). `[If purchases or renewals were delayed: what happens to them.]`"
+
+**States.** An incident moves through *Investigating*, *Identified*, *Monitoring*, *Resolved* (the wording above); work
+announced ahead is *Scheduled maintenance*, then *In progress*, then *Completed*. Each component shows *Operational*,
+*Degraded performance*, *Partial outage* or *Major outage*, whichever names the provider offers. Use *Partial outage*
+when some customers are hit (one component, or some servers), *Major outage* when the portal answers nobody. Never
+publish a number you have not measured (customers affected, minutes down) while the incident is open.
+
+Per component, add one sentence to the first post (all keep the "workers keep running" sentence):
+- **Licence check-in:** "Servers may fail to renew their licence. A console that checked in before keeps working for up
+  to 7 days."
+- **Stripe webhooks:** "Purchases and renewals are being processed late. Licences update when they arrive; nobody loses
+  access because of the delay."
+- **Sign-in:** "Signing in to the portal and 'Sign in with JoobQ' fail. Servers already signed in are not affected."
+- **Website:** "The website and the documentation are not answering. The portal and your servers are not affected."
+- **Scheduled maintenance:** "On `[date, window UTC]` the portal will be unavailable for up to `[OWNER: measured
+  duration]`. Servers and workers keep running; do not restart console servers during the window."
+
+**Links.** Footer (`site.footer` in `website/src/data/site.config.ts`), column `[OWNER: which]`, link text `System
+status`, to `[OWNER: status page address]`. Terms (`website/src/legal/terms-of-service.md`, section 10, next to
+Support; a legal text, so change it through `website/LEGAL_REVIEW.md`): "Current and past incidents are published at
+[System status](`[OWNER: address]`)." The Terms already say there is no uptime guarantee and no service credits; the
+status page states facts and promises nothing, and its text must not say otherwise.
+
+### Owner checklist
+
+Everything below needs an account the code cannot reach. Fill the blanks once; the rest is decided above.
+
+- [ ] **Uptime monitor** (any provider that checks from two or more regions, keyword matching, certificate expiry, and
+  email plus phone or SMS). Account: `<owner to fill>`. Create:
+  - `https://app.joobq.io/health/ready`: method `GET`, expect status `200`, keyword `"ready"`, interval
+    `<owner to fill>`, down after `<owner to fill>` failures in a row (P1, P3).
+  - `https://app.joobq.io/health/live`: method `GET`, expect `200`, same interval (P3: lets a page say "database" or "portal").
+  - `https://joobq.io`: method `GET`, follow redirects, expect `200` (P2).
+  - Certificate expiry on `app.joobq.io`, `joobq.io`, `www.joobq.io`, warn at `<owner to fill>` days (P9).
+  - Recipients: `<owner to fill>` (email), `<owner to fill>` (phone). Who is paged and in what order: `<!-- OWNER: decide -->`.
+- [ ] **Logs that outlive a restart:** Render log stream to `<owner to fill>` (service `joobqui-control-plane`); retention
+  `<owner to fill>`. Then create the alerts P5, P7 (`maintenance_failed`), P10 (`configuration_error`,
+  `licensing_configuration_error`, `Pro tokens will not be issued`) on the lines in the catalogue.
+- [ ] **Metrics:** scrape `https://app.joobq.io/metrics` with `Authorization: Bearer <JOOBQUI_METRICS_TOKEN>` (the
+  value Render generated) into `<owner to fill>`; the only series is `joobqui_control_ready`; alert when it is `0`.
+- [ ] **Scheduled queries** (P6 audit rows, P7 staleness, P8 silent deployments): run read-only against
+  `joobqui-control-db` from `<owner to fill>` every `<owner to fill>` minutes, notify `<owner to fill>`.
+- [ ] **Stripe:** Dashboard, Developers, Webhooks, the endpoint `https://app.joobq.io/billing/stripe/webhook`: confirm
+  failed-delivery emails go to `<owner to fill>`.
+- [ ] **Render:** notifications for a failed deploy and an unhealthy service go to `<owner to fill>` (where the setting lives is Render's).
+- [ ] **Status page** at `<owner to fill>` with the five components above, subscribers by email enabled, fed by the uptime
+  monitor where the provider allows it. Then the two links under "Links" (a website change and a Terms change).
+- [ ] **Decisions, written above in place of the markers:** severity scale `<!-- OWNER: decide -->`; paged people and tool
+  `<!-- OWNER: decide -->`; time to acknowledge and to the first status post `<!-- OWNER: decide -->`; hours covered
+  `<!-- OWNER: decide -->`.
+- [ ] **Done when** (the issue's test): stop the portal on staging; a page arrives within the failure window you set, the
+  status page shows the incident, and the resolved post goes out when it is started again. Record the measured times
+  here: `<owner to fill>`.
 
 ## Backups and recovery for the portal
 
