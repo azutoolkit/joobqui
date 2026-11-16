@@ -37,7 +37,7 @@ test('approving a device code shows what the server declared, warns about phishi
   await expect(request).toContainText('198.51.100.7')
   await expect(request).toContainText('0.1.0')
   await expect(request).toContainText('Acme')
-  await expect(page.getByText('already connected at this address')).toBeVisible()
+  await expect(page.getByText('a server already running at this address')).toBeVisible()
   expect(looked).toBe('WDJBMJHT')
   await page.getByRole('button', { name: 'Approve and reconnect', exact: true }).click()
   await expect(page.getByTestId('device-outcome')).toContainText('Approved')
