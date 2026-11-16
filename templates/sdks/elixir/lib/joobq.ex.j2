@@ -25,5 +25,25 @@ defmodule JoobQ do
   @doc "Starts an instance outside a supervision tree (see `JoobQ.Config`)."
   @spec start_link(keyword()) :: Supervisor.on_start()
   defdelegate start_link(opts), to: JoobQ.Supervisor
+
+  @doc """
+  Enqueues a job of `job_type` on `queue` with `POST /sdk/jobs`, answering once the job is stored:
+  `{:ok, %{"jid" => jid, "queue" => queue, "status" => status}}`. `opts` are the job's (`JoobQ.Job`) and `:name`,
+  the instance (`JoobQ` by default).
+  """
+  @spec enqueue(String.t(), String.t(), term(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  def enqueue(queue, job_type, payload \\ %{}, opts \\ []) do
+    {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    JoobQ.Transport.request(name, :post, "/jobs", JoobQ.Job.body(queue, job_type, payload, opts))
+  end
+
+  @doc "`enqueue/4`, answering the stored job or raising `JoobQ.Error`."
+  @spec enqueue!(String.t(), String.t(), term(), keyword()) :: map()
+  def enqueue!(queue, job_type, payload \\ %{}, opts \\ []),
+    do: queue |> enqueue(job_type, payload, opts) |> unwrap!()
+
+  defp unwrap!({:ok, answer}), do: answer
+  defp unwrap!({:error, error}), do: raise(error)
 end
 
