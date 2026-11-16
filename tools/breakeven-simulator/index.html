@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JoobQ break-even simulator</title>
+<style>
+:root { --bg: #020308; --card: #09090a; --border: #252a34; --text: #fff; --muted: #a0a0a0; --primary: #9fb3fe; --success: #8fc990; --danger: #fb9890; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+main { max-width: 960px; margin: 0 auto; }
+h1 { margin: 0 0 16px; font-size: 1.6rem; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 16px; padding: 8px 16px; }
+legend { color: var(--muted); padding: 0 8px; }
+fieldset label { display: block; padding: 4px 0; }
+input[type=radio] { accent-color: var(--primary); }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.kpis div { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+.kpis span { display: block; color: var(--muted); font-size: .85rem; }
+.kpis strong { font-size: 1.5rem; color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 719px) { .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>JoobQ break-even simulator</h1>
+<fieldset>
+<legend>Target</legend>
+<label><input type="radio" name="mode" value="pretax" checked> Mode A: $25,000/mo pre-tax LLC profit</label>
+<label><input type="radio" name="mode" value="aftertax"> Mode B: $25,000/mo after-tax personal cash</label>
+</fieldset>
+<section class="kpis">
+<div data-kpi="arpu"><span>ARPU / month</span><strong></strong></div>
+<div data-kpi="fee"><span>Blended fee / logo</span><strong></strong></div>
+<div data-kpi="net"><span>Net / logo / month</span><strong></strong></div>
+<div data-kpi="margin"><span>Net margin</span><strong></strong></div>
+<div data-kpi="breakEven"><span>Break-even logos</span><strong></strong></div>
+<div data-kpi="logos"><span>Logos for target</span><strong></strong></div>
+<div data-kpi="mrr"><span>MRR at target</span><strong></strong></div>
+<div data-kpi="draw"><span></span><strong></strong></div>
+<div data-kpi="day1"><span>Day-1 cash per 10 signups</span><strong></strong></div>
+</section>
+</main>
+<script src="model.js"></script>
+<script src="tax.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
