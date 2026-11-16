@@ -524,6 +524,44 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         db.query_one("SELECT installation_key IS NOT NULL FROM licensed_deployments WHERE origin=$1", origin, as: Bool).should be_true
       end
 
+      it "refuses a reconnect that brings another installation key and leaves the running server's credentials" do
+        _, actor, _ = paid.call("keyswap")
+        ledger = CF::L::Ledger.new(db)
+        origin = CF.origin("keyswap")
+        first = ledger.device_authorize(origin, "", "1", CF::KEY, nil)
+        ledger.device_decide(actor, first.user_code, true)
+        ledger.device_token(first.device_code)
+        stored = -> { db.query_one("SELECT secret_hash, installation_key FROM licensed_deployments WHERE origin=$1", origin, as: {String, String}) }
+        before = stored.call
+
+        other = ledger.device_authorize(origin, "", "1", CF::L::InstallationKey.public_key(CF::L::InstallationKey.generate_seed), nil)
+        ledger.device_decide(actor, other.user_code, true)
+        expect_raises(CF::L::Failure, "installation_key_mismatch") { ledger.device_token(other.device_code) }
+        stored.call.should eq(before)
+        expect_raises(CF::L::Failure, "access_denied") { ledger.device_token(other.device_code) } # not redeemable later, e.g. after the admin disables the old server
+
+        same = ledger.device_authorize(origin, "", "1", CF::KEY, nil)
+        ledger.device_decide(actor, same.user_code, true)
+        ledger.device_token(same.device_code)
+        stored.call[1].should eq(before[1])
+        stored.call[0].should_not eq(before[0]) # the same key reconnects as before, with a fresh secret
+      end
+
+      it "does not let a reconnect give a keyless running server a key either" do
+        _, actor, _ = paid.call("keyless-swap")
+        ledger = CF::L::Ledger.new(db)
+        origin = CF.origin("keyless-swap")
+        legacy = ledger.device_authorize(origin, "", "1", nil, nil)
+        ledger.device_decide(actor, legacy.user_code, true)
+        ledger.device_token(legacy.device_code)
+        before = db.query_one("SELECT secret_hash FROM licensed_deployments WHERE origin=$1", origin, as: String)
+
+        keyed = ledger.device_authorize(origin, "", "1", CF::KEY, nil)
+        ledger.device_decide(actor, keyed.user_code, true)
+        expect_raises(CF::L::Failure, "installation_key_mismatch") { ledger.device_token(keyed.device_code) }
+        db.query_one("SELECT secret_hash, installation_key IS NULL FROM licensed_deployments WHERE origin=$1", origin, as: {String, Bool}).should eq({before, true})
+      end
+
       it "caps pending requests per address only when the address is really the caller's" do
         ledger = CF::L::Ledger.new(db)
         db.exec("DELETE FROM licensed_device_requests WHERE client_ip IN ('unknown', '203.0.113.200')")

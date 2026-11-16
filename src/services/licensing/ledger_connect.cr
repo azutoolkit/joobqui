@@ -151,6 +151,9 @@ module JoobQUI::Licensing
       rescue ex : Failure
         # The redemption failed and rolled back; the poll still counts, so polling faster still gets slow_down.
         @db.exec("UPDATE licensed_device_requests SET last_polled_at=now() WHERE device_hash=$1", sha(device_code))
+        # An approval for a server that must not be replaced is spent, so it cannot be redeemed after the admin disables
+        # the running server.
+        @db.exec("UPDATE licensed_device_requests SET status='denied' WHERE device_hash=$1 AND status='approved'", sha(device_code)) if ex.code == "installation_key_mismatch"
         raise ex
       end
       case result = step
@@ -286,13 +289,15 @@ module JoobQUI::Licensing
       c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74822))", org.to_s)
       secret = Random::Secure.hex(32)
       existing = c.query_one?(
-        "SELECT id, disabled_at IS NULL, platform_disabled_at IS NOT NULL, name, installation_key IS NOT NULL FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 FOR UPDATE",
-        org, origin, as: {UUID, Bool, Bool, String, Bool})
+        "SELECT id, disabled_at IS NULL, platform_disabled_at IS NOT NULL, name, installation_key FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 FOR UPDATE",
+        org, origin, as: {UUID, Bool, Bool, String, String?})
       raise Failure.new(403, "deployment_disabled") if existing && existing[2]
       reconnect = !existing.nil? && existing[1]
       raise Failure.new(409, "deployment_already_connected") if reconnect && !reconnect_allowed
       # A server whose check-ins are signed is never moved back to the secret alone.
       raise Failure.new(422, "installation_key_required") if existing && existing[4] && public_key.nil?
+      # A running server keeps its key: another one may take its place only after an admin disables the deployment.
+      raise Failure.new(409, "installation_key_mismatch") if reconnect && existing && public_key != existing[4]
       unless reconnect
         allowed = c.query_one?("SELECT max_deployments FROM billing_accounts WHERE organization_id=$1", org, as: Int32).try { |n| n > 0 ? n : nil } || @max_deployments
         active = c.query_one("SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND disabled_at IS NULL", org, as: Int64)
