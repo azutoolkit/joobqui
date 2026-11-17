@@ -50,15 +50,15 @@ a missing one is a warning, not a failure. A registry refuses a version it alrea
 | crates.io | `CARGO_REGISTRY_TOKEN` | crates.io > Account Settings > API Tokens, scopes `publish-new` and `publish-update` |
 | RubyGems | `RUBYGEMS_API_KEY` | rubygems.org > Settings > API keys, scope "Push rubygem" |
 | NuGet | `NUGET_API_KEY` | nuget.org > API Keys, "Push new packages and package versions", glob `JoobQ` |
-| Hex (Elixir) | `HEX_API_KEY` | hex.pm > Dashboard > Keys, permission `API` (write). Never put it in a variable or a file |
+| Hex (Elixir) | `HEX_API_KEY` | hex.pm > Dashboard > Keys, permission `API` (write); after the first release replace it with a key scoped to the package (`mix hex.user key generate --permission package:joobq_ex`). Never put it in a variable or a file |
 | Maven Central | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | central.sonatype.com: verify the namespace `io.joobq` (a DNS TXT record on joobq.io), then Account > Generate User Token (username and password). A GPG key for signing: `gpg --quick-gen-key`, publish its public key (`gpg --keyserver keys.openpgp.org --send-keys <id>`), and store `gpg --armor --export-secret-keys <id>` and its passphrase |
 
 ## Hex (Elixir): by hand only
 
-`joobq_ex` (`sdks/elixir`) is published to Hex by Actions > Publish SDKs > Run workflow with `registries: hex`. `all`
+`joobq_ex` (`sdks/elixir`) is published to Hex by Actions > Publish SDKs > Run workflow with `hex` in `registries`. `all`
 and the master build never select it: a Hex release can be reverted only within an hour, so the first one is a
 deliberate act. Without `hex_publish` the run only builds and validates the package (`mix hex.build`, `mix docs`) and uses
-no secret; with `hex_publish` ticked, and after `sdk-publish` approval, it runs `mix hex.publish --yes` with
+no secret; with `hex_publish` ticked, and after `sdk-publish` approval (only when that environment has required reviewers: give it reviewers and limit its deployment branches to `master`, or a modified workflow on another branch could use the key), it runs `mix hex.publish --yes` with
 `HEX_API_KEY`. The first release is the lockstep version of the whole family, not an interim one.
 
 ## Go and PHP: a public repository each

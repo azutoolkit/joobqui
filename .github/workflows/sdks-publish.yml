@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       registries:
-        description: "Registries to publish to (comma-separated: npm,pypi,crates,rubygems,nuget,maven,go,php), or all"
+        description: "Registries to publish to (comma-separated: npm,pypi,crates,rubygems,nuget,maven,go,php,hex), or all (all never includes hex)"
         default: all
       hex_publish:
         description: "With registries naming hex: really publish joobq_ex to Hex (unticked: build and validate the package only)"
@@ -390,6 +390,9 @@ jobs:
           otp-version: "27.2"
           elixir-version: "1.17.3"
       - run: mix deps.get
+      # Compile and build the docs before the key is in the environment: hex.publish then repeats finished work.
+      # (sdks/elixir has no mix.lock yet, so dependencies are resolved fresh: a lock file is a follow-up.)
+      - run: mix compile && mix docs
       # Publishes the package and its docs. A Hex release can be reverted only within an hour (a new package: a day).
       - name: mix hex.publish
         env:
