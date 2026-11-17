@@ -17,7 +17,9 @@ defmodule JoobQ.Telemetry do
   `:exception` adds `kind` (`:error`, `:exit`, `:throw`) and `error_class` (an exception's module name, or the kind),
   never the reason or the stack trace. A job's `:exception` is a raise, an exit or a throw out of its handler or
   middleware, or a run stopped by its `:timeout`; a returned `{:error, reason}` is a `:stop` with `outcome: :fail`.
-  An enqueue whose options are wrong raises after its `:exception` event. None of these events carries a payload, an
+  An `enqueue/4` whose options are wrong raises after its `:exception` event; `enqueue_async/4` checks them before
+  its task starts, so it raises before any event. A job still running when a stop's `:drain_timeout` ends is
+  stopped with the worker: its `:start` has no `:stop` or `:exception`. None of these events carries a payload, an
   output, a lease token or the SDK token (Finch's own `[:finch, ...]` events carry the request, token included).
   """
 

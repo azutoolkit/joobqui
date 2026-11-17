@@ -12,6 +12,8 @@ defmodule JoobQ.Worker.Drainer do
   alias JoobQ.Worker.{Acker, Poller, Redact}
   alias JoobQ.Worker.Supervisor, as: Workers
 
+  require Redact
+
   @doc false
   def child_spec(config) do
     %{
@@ -33,7 +35,9 @@ defmodule JoobQ.Worker.Drainer do
   end
 
   @impl true
-  def handle_info(_message, config), do: {:noreply, config}
+  def handle_info(_message, config), do: Redact.guard(config, fn -> {:noreply, config} end)
+
+  Redact.format_status(fn config -> config end)
 
   @impl true
   def terminate(:shutdown, config), do: Redact.safely(fn -> drain(config) end, :ok)

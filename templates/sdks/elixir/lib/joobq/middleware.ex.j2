@@ -22,8 +22,9 @@
   `next`, change what `next` answered, not call it at all, or rescue what it raises. What a middleware raises, exits
   or throws fails the job as a handler's error would.
 
-  The job a middleware gets has no lease token (`lease_token: nil`): it cannot settle or renew the job, and
-  `JoobQ.Job.heartbeat/1` answers `false` for it.
+  The job a middleware is given as its argument has no lease token (`lease_token: nil`): through it a middleware
+  cannot settle or renew the job, and `JoobQ.Job.heartbeat/1` answers `false` for it. Options are left out of
+  `inspect/1` of the instance's configuration, but keep secrets out of them all the same.
   """
 
   @callback call(JoobQ.Job.t(), function(), term()) :: term()

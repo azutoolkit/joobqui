@@ -115,7 +115,10 @@ defmodule JoobQ.Worker.Acker do
     busy = state.sending != nil or state.retry != nil
     size = :queue.len(state.queue)
 
-    case Acks.decide(size, state.limit, state.config.ack_linger, busy, state.linger) do
+    # While draining, an outcome does not wait for others.
+    linger = if state.draining == nil, do: state.linger, else: :due
+
+    case Acks.decide(size, state.limit, state.config.ack_linger, busy, linger) do
       :send -> send_batch(state)
       :linger -> %{state | linger: Process.send_after(self(), :linger, state.config.ack_linger)}
       :wait -> state

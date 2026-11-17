@@ -33,7 +33,8 @@ defmodule JoobQ.Config do
       default; then it deregisters (see the README for the whole bound of a stop).
   """
 
-  @derive {Inspect, except: [:token]}
+  # Middleware options can hold anything an application gives them: `inspect/1` leaves them out with the token.
+  @derive {Inspect, except: [:token, :middleware]}
   @enforce_keys [:name, :url, :token]
   defstruct [
     :name,

@@ -15,6 +15,8 @@ defmodule JoobQ.Worker.Registrar do
 
   alias JoobQ.Worker.{Gateway, Redact}
 
+  require Redact
+
   @every 10_000
   @pool_wait 5_000
 
@@ -36,11 +38,16 @@ defmodule JoobQ.Worker.Registrar do
   end
 
   @impl true
-  def handle_continue(:register, state), do: {:noreply, register(state)}
+  def handle_continue(:register, state),
+    do: Redact.guard(state, fn -> {:noreply, register(state)} end)
 
   @impl true
-  def handle_info(:register, state), do: {:noreply, register(state)}
-  def handle_info(_late, state), do: {:noreply, state}
+  def handle_info(message, state), do: Redact.guard(state, fn -> info(message, state) end)
+
+  Redact.format_status(fn {config, backoff} -> {config, backoff} end)
+
+  defp info(:register, state), do: {:noreply, register(state)}
+  defp info(_late, state), do: {:noreply, state}
 
   @impl true
   def terminate(:shutdown, {config, _backoff}), do: deregister(config)
