@@ -15,14 +15,20 @@
   `:on_failure`.
   """
 
+  @uuid ~r/\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z/
+
   @options [:description, :context, :on_complete, :on_success, :on_failure]
   @callbacks [:on_complete, :on_success, :on_failure]
   @callback_options [:context, :max_retries, :expires_ms, :timeout_ms]
   @member_refused [:unique_key, :unique_mode]
 
-  @doc "The path of the batch `id`, sent as one percent-encoded segment."
+  @doc "The path of the batch `id`, a UUID (as the gateway makes them); raises `ArgumentError` for anything else."
   @spec path(String.t()) :: String.t()
-  def path(id), do: "/batches/" <> URI.encode(id, &URI.char_unreserved?/1)
+  def path(id) do
+    if is_binary(id) and Regex.match?(@uuid, id),
+      do: "/batches/" <> id,
+      else: invalid!("id must be a UUID, got #{kind(id)}")
+  end
 
   @doc "The body of `POST /sdk/batches`; raises `ArgumentError` naming what is wrong, never a value."
   @spec body([tuple()], keyword()) :: map()

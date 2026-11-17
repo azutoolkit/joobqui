@@ -27,9 +27,28 @@ defmodule JoobQ.WorkflowsTest do
     assert_raise ArgumentError, ~r/:workflow/, fn -> Workflows.start_body(:w, nil, []) end
   end
 
-  test "a run id is one percent-encoded path segment" do
-    assert Workflows.path("order-1", "/signal") == "/workflows/order-1/signal"
-    assert Workflows.path("a b/../c") == "/workflows/a%20b%2F..%2Fc"
+  test "a run id is letters, digits, _ and -: never a dot segment, never out of its segment" do
+    assert Workflows.path("order-1_A", "/signal") == "/workflows/order-1_A/signal"
+
+    for id <- [
+          "..",
+          ".",
+          "",
+          String.duplicate("a", 201),
+          "a b",
+          "a/b",
+          "a%2Fb",
+          "a.b",
+          "a" <> "\u0301",
+          7
+        ] do
+      assert_raise ArgumentError, ~r/:id/, fn -> Workflows.path(id) end
+      assert_raise ArgumentError, ~r/:id/, fn -> Workflows.start_body("w", nil, id: id) end
+
+      assert_raise ArgumentError, ~r/:id/, fn ->
+        Workflows.signal(id, "s", nil, name: :nowhere)
+      end
+    end
   end
 
   test "update names and ids, waits, queries and attributes are checked before a call" do

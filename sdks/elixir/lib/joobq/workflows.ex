@@ -137,16 +137,24 @@ defmodule JoobQ.Workflows do
     opts = JoobQ.Config.check_keys!(opts, @start_options)
 
     %{"name" => text!(:workflow, name), "input" => input}
-    |> put("id", opts[:id] && text!(:id, opts[:id]))
+    |> put("id", opts[:id] && id!(opts[:id]))
     |> put("context", map!(:context, opts[:context]))
     |> put("search_attributes", map!(:search_attributes, opts[:search_attributes]))
     |> put("build", opts[:build] && text!(:build, opts[:build]))
   end
 
-  @doc "The path of the run `id` (one percent-encoded segment), with `suffix`."
+  @doc """
+  The path of the run `id`, with `suffix`. A run id is 1 to 200 letters, digits, `_` and `-` (the engine's id
+  pattern): it can never be a dot segment or leave its path segment.
+  """
   @spec path(String.t(), String.t()) :: String.t()
-  def path(id, suffix \\ ""),
-    do: "/workflows/" <> URI.encode(text!(:id, id), &URI.char_unreserved?/1) <> suffix
+  def path(id, suffix \\ ""), do: "/workflows/" <> id!(id) <> suffix
+
+  defp id!(id) do
+    if is_binary(id) and Regex.match?(~r/\A[A-Za-z0-9_-]{1,200}\z/, id),
+      do: id,
+      else: invalid!(:id, "1 to 200 letters, digits, _ and -", id)
+  end
 
   @doc false
   # `[:joobq, :workflow, *]` around a call: the instance, the call and a name (the workflow's, the signal's, ...).

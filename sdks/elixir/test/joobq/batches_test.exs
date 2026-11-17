@@ -23,9 +23,14 @@ defmodule JoobQ.BatchesTest do
     refute Map.has_key?(Batches.body([{"q", "t"}], []), "description")
   end
 
-  test "a batch id is one percent-encoded path segment" do
-    assert Batches.path("b-1") == "/batches/b-1"
-    assert Batches.path("a b/../c") == "/batches/a%20b%2F..%2Fc"
+  test "a batch id is a UUID, refused before any call otherwise" do
+    uuid = "0b9f6f9e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+    assert Batches.path(uuid) == "/batches/" <> uuid
+
+    for id <- ["..", ".", "", "b-1", uuid <> "/..", String.duplicate("a", 300), nil] do
+      assert_raise ArgumentError, ~r/UUID/, fn -> Batches.path(id) end
+      assert_raise ArgumentError, ~r/UUID/, fn -> JoobQ.get_batch(id, name: :nowhere) end
+    end
   end
 
   test "what the gateway refuses is refused here, named without its value" do

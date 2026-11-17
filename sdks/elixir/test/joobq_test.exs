@@ -99,11 +99,13 @@ defmodule JoobQTest do
   end
 
   test "get_batch reads a batch", %{bypass: bypass, name: name} do
-    Bypass.expect_once(bypass, "GET", "/api/v1/sdk/batches/b-1", fn conn ->
-      Plug.Conn.resp(conn, 200, ~s({"batch_id":"b-1","status":"pending","total":1}))
+    id = "0b9f6f9e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+
+    Bypass.expect_once(bypass, "GET", "/api/v1/sdk/batches/" <> id, fn conn ->
+      Plug.Conn.resp(conn, 200, ~s({"status":"pending","total":1}))
     end)
 
-    assert {:ok, %{"status" => "pending"}} = JoobQ.get_batch("b-1", name: name)
+    assert {:ok, %{"status" => "pending"}} = JoobQ.get_batch(id, name: name)
   end
 
   test "start_workflow and signal_workflow post to the gateway", %{bypass: bypass, name: name} do

@@ -174,10 +174,11 @@ defmodule JoobQ do
 
   @doc """
   The progress of the batch `id` (`GET /sdk/batches/:id`, JoobQ Pro): `{:ok, %{"status", "total", "pending",
-  "succeeded", "failed", ...}}`; an unknown id answers 404. `opts`: `:name`, the instance.
+  "succeeded", "failed", ...}}`. An id that is not a UUID raises `ArgumentError`; an unknown one answers 404.
+  `opts`: `:name`, the instance.
   """
   @spec get_batch(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
-  def get_batch(id, opts \\ []) when is_binary(id) do
+  def get_batch(id, opts \\ []) do
     [name: instance] = JoobQ.Config.check_keys!(Keyword.put_new(opts, :name, __MODULE__), [:name])
     JoobQ.Transport.request(instance, :get, JoobQ.Batches.path(id), nil, route: "/batches/:id")
   end
