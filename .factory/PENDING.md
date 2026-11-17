@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 20:45 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 21:05 UTC.
 
 ## JoobQ 0.7.0 release (the Software Factory session's version-sync run)
 
@@ -26,7 +26,7 @@ Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the rand
 
 ## Follow-ups (no decision needed, not done yet)
 
-- [ ] **Two visual fixes (`689c458`) are on the branch, not on master**: the sideways pan on the Workflows page at phone width, and the gap before the full stop in the banner. Push when the owner agrees
+- [ ] **On the branch, not on master**: the two visual fixes (`689c458`: sideways pan on the Workflows page at phone width, the gap before the full stop in the banner) and every language on the Features rows (`798c9b7`). Push when the owner agrees
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **CI on master**: runs 299 to 301 passed (301 is `0b8d20f`, the versions change). Run 302 (`7cfd4bc`, the version check wired into CI) was queued at 20:30 UTC
 - [ ] **Docs for the 0.7.0 release (drafted, not applied; nothing under `docs/site` can say this before the release).** `docs/site/operate/upgrading.md`, under "Order": "Coming from a server built on JoobQ 0.5: stop every `--worker` process of the old version before the first new process starts. From JoobQ 0.6 each process claims jobs into its own processing list and recovers only lists of processes that stopped answering; an old worker's jobs are in the shared list, which a new process does not recover." Then check against JoobQ's CHANGELOG at release time. `docs/site/develop/jobs.md` needs no change for retries: SDK jobs are re-enqueued by the gateway's own formula (`retry_delay_ms` in `src/services/api/resources/sdk_gateway.cr`, 2^attempt seconds up to an hour), not by JoobQ's retry middleware, unless the version-sync run changes that
@@ -51,3 +51,4 @@ Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the rand
 - Features samples stay as tested code with the sentence explaining `report` (owner's decision, 19:58 UTC): no application-style examples, no filtering
 - `script/version-check` no longer reads the website and runs in CI (the SDK session, `7cfd4bc`): 25 carriers, 0 problems on master
 - Visual check of all seven pages at 390 and 1440 px in both themes (28 views, plus close-ups of the Elixir tabs, the Features note, the Free card and the banner): two problems found and fixed (`689c458`), nothing else off
+- Features rows show every language (`798c9b7`): ten tabs for sealed fields, retries and delays; the nine SDKs for batches (Crystal runs them on the shard, said on the row); the queues row adds the SDKs' named rate limit. Crystal has no tested batch or rate-limit sample in this repository, so it has no tab on those two
