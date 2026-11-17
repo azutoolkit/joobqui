@@ -41,6 +41,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           case "$TAG" in v[0-9]*) ;; *) echo "::error::$TAG is not a v<version> tag"; exit 1 ;; esac
+          # The tag is the version in shard.yml, and every carrier (SDKs, console, install pins) agrees with it.
+          script/version-check --tag "$TAG"
       - id: names
         env:
           REPOSITORY: ${{ github.repository }}

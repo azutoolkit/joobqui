@@ -222,6 +222,16 @@ jobs:
         run: scripts/azu version
 
   # The console, both builds of it (self-hosted and control plane): one job instead of one in each of two workflows.
+  # One number for the server, the console, the SDKs and the hand-written install pins: shard.yml is the source and
+  # script/version-check fails when anything else disagrees (script/bump will write them all). The publish jobs wait for it.
+  version:
+    name: one version everywhere
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: script/version-check
+
   console:
     name: console (types, unit tests, builds, browser)
     needs: plan
@@ -370,7 +380,8 @@ jobs:
           cache-to: type=gha,scope=selfhosted,mode=max
       - name: Verify the self-hosted image (version, user, health check)
         run: |
-          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'
+          expected=$(sed -n 's/^version: *//p' shard.yml)
+          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q joobq/health/check
       # The Compose smoke (the test-only integration image and the two-replica check) runs on request:
@@ -382,7 +393,7 @@ jobs:
   # from release-image.yml.
   publish-selfhosted-image:
     name: publish ghcr.io self-hosted image (master)
-    needs: [plan, specs, foundation, console, stack, image]
+    needs: [plan, version, specs, foundation, console, stack, image]
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
@@ -459,7 +470,7 @@ jobs:
   # request, sdk-conformance.yml): run it before raising the version.
   publish-sdks:
     name: publish SDKs (master)
-    needs: [plan, specs, foundation, console, stack, image]
+    needs: [plan, version, specs, foundation, console, stack, image]
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
