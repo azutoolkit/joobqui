@@ -129,7 +129,7 @@ export const featureSections: FeatureSection[] = [
         edition: 'oss',
         icon: 'repeat',
         title: 'Retries and dead letters',
-        body: 'Three retries by default with exponential backoff; exhausted jobs move to the dead-letter set with their error context, ready to redrive.',
+        body: 'Three retries by default with exponential backoff; exhausted jobs move to the dead-letter set with their error context, ready to redrive. Delivery is at least once: after a crash a job can run again, so write jobs that are safe to repeat.',
       },
       {
         edition: 'oss',
@@ -153,7 +153,7 @@ export const featureSections: FeatureSection[] = [
         edition: 'pro',
         icon: 'activity',
         title: 'Metrics, batches and limits',
-        body: 'Pro adds latency percentiles, alert rules, batches with completion callbacks (Crystal and the SDKs), the two unique-job release modes, per-key rate limiting and job timeouts.',
+        body: 'Pro adds latency percentiles, alert rules, batches with completion callbacks (Crystal and the SDKs), unique jobs (enqueue deduplication while a lock is held), per-key rate limiting and cooperative job timeouts. The open-source queue has neither deduplication nor an execution timeout.',
       },
     ],
   },

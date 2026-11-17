@@ -68,7 +68,8 @@ export const faq: FaqItem[] = [
     // joobq-pro README "Guarantees and limits".
     question: 'Are jobs and activities exactly-once?',
     answer: [
-      'No. JoobQ delivers at least once: after a crash or redelivery a job, or a workflow activity, can run again. Each workflow attempt starts at most once, and `ctx.dedupe_key` gives activities a stable key to pass to services that support idempotency.',
+      'No. JoobQ delivers at least once: after a crash or redelivery a job, or a workflow activity, can run again, so nothing here promises that a job is never duplicated. Write jobs that are safe to repeat; `ctx.dedupe_key` gives workflow activities a stable key to pass to services that support idempotency.',
+      'The open-source queue does not deduplicate enqueues and has no execution timeout: `expires` only stops a job from starting after its deadline. Unique jobs and timeouts come with JoobQ Pro (and `while_locked` uniqueness with the SDK gateway). They narrow duplicates and bound waiting, they do not make a job exactly-once: a unique lock refuses a second enqueue only while it is held, and a timed-out job is failed while its fiber may still be running.',
     ],
   },
   {

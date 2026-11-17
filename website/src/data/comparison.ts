@@ -65,6 +65,9 @@ export const comparison: ComparisonGroup[] = [
   {
     group: 'Queues and jobs',
     rows: [
+      // No part claims exactly-once: delivery is at least once everywhere (joobq-pro README "Guarantees and limits"; the
+      // gateway requeues a task whose lease expires). Keep it the first row of the group.
+      { feature: 'Delivery', oss: 'At least once', pro: 'At least once', console: 'At least once, SDK tasks under a lease' },
       { feature: 'Typed jobs, Redis queues, per-queue workers', oss: true, pro: true, console: 'Pause, resume, clear, resize' },
       { feature: 'Retries with exponential backoff', oss: true, pro: true, console: 'Retry and delete jobs' },
       { feature: 'Dead-letter set and redrive', oss: true, pro: true, console: 'Bulk redrive and purge' },
@@ -74,16 +77,18 @@ export const comparison: ComparisonGroup[] = [
       // joobq ships no OpenAPI file (docs/openapi.yaml does not exist); its management API is off by default and
       // needs the JOOBQ_API_*_TOKEN bearer tokens. JoobQUI serves Azu::OpenAPI.document at /api/v1/openapi.json.
       { feature: 'HTTP management API', oss: 'Bearer tokens, no OpenAPI file', pro: 'Same as JoobQ', console: 'OpenAPI 3.1, /api/v1' },
-      // joobq src/joobq/middlewares/timeout.cr: a job past `expires` is dead-lettered before it runs.
-      { feature: 'Job expiry', oss: true, pro: true, console: false },
+      // joobq src/joobq/middlewares/timeout.cr: a job past `expires` is dead-lettered before it runs. It is a deadline for
+      // starting, not a limit on how long a job runs: the open-source engine has no execution timeout.
+      { feature: 'Job expiry (a job past its deadline is not started)', oss: true, pro: true, console: false },
       // joobqui sdk_gateway.cr: POST /sdk/jobs/batch (Core, 1 to 500 jobs), unique `while_locked` Core, the two release
       // modes, POST /sdk/rate-limit and POST /sdk/batches (callbacks as jobs) answer 402 pro_required without a Pro key.
       // joobq-pro: Batch (callbacks), UniqueJobs, RateLimiter, Timeout.
       { feature: 'Batch enqueue', oss: false, pro: false, console: 'SDK `enqueue_many`, 1 to 500 jobs' },
       { feature: 'Batches with completion callbacks', oss: false, pro: true, console: 'SDK `create_batch`, callbacks run as jobs' },
-      { feature: 'Unique jobs', oss: false, pro: true, console: 'SDKs: `while_locked`; the release modes need Pro' },
+      { feature: 'Unique jobs (enqueue deduplication)', oss: false, pro: { text: 'While a lock is held', partial: true }, console: 'SDKs: `while_locked`; the release modes need Pro' },
       { feature: 'Rate limiting (per key, across processes)', oss: false, pro: true, console: { text: 'SDK `rate_limit`', note: 1 } },
-      { feature: 'Run timeouts', oss: false, pro: true, console: false },
+      // joobq-pro's Timeout is cooperative: the job is failed with JobTimeoutError, its fiber is not killed.
+      { feature: 'Execution timeouts', oss: false, pro: { text: 'Cooperative: the job fails, its fiber is not killed', partial: true }, console: false },
     ],
   },
   {

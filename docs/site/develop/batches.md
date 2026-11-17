@@ -34,7 +34,8 @@ callbacks, each a job of the same shape. The answer is `201 {batch_id, total, jo
 | `on_complete` | every member has completed or been dead-lettered |
 | `on_success` | every member has completed and none was dead-lettered |
 
-- Each callback is written **exactly once**, as an ordinary job that any worker of its queue runs. Its payload is the
+- Each callback is written **once**, as an ordinary job that any worker of its queue runs (and, like any job, it is
+  delivered at least once: make it safe to repeat). Its payload is the
   one you gave, with `batch: {id, kind, total, succeeded, failed}` set (replacing a `batch` key of your own). Its whole
   job is built when the batch is created; the Redis script that counts the outcome making it due also pushes it onto
   its queue, in the same step, so a crash or a retried call can neither lose it nor write it twice. Its jid is `batch-`
