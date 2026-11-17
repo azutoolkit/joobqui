@@ -26,6 +26,9 @@ private CARRIERS = {
   "openapi/joobq-sdk.openapi.json"                    => %({"info": {"version": "%V%"}}),
   "frontend/package.json"                             => %({"version": "%V%"}),
   "website/src/data/site.config.ts"                   => "versions: { core: '0.5.6', sdk: '%V%' },",
+  "examples/quickstart/elixir/worker.exs"             => %(tag: "v%V%"),
+  "docs/site/develop/index.md"                        => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
+  "docs/site/develop/elixir.md"                       => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
 }
 
 private def fixture(drift = {} of String => String, &)
@@ -51,10 +54,10 @@ describe "script/version-check" do
   end
 
   it "exits 1 naming each drifted file, and only those" do
-    fixture({"sdks/go/joobq.go" => "1.2.2", "openapi/joobq-sdk.openapi.json" => "9.9.9"}) do |root|
+    fixture({"sdks/go/joobq.go" => "1.2.2", "openapi/joobq-sdk.openapi.json" => "9.9.9", "docs/site/develop/elixir.md" => "0.0.1", "examples/quickstart/elixir/worker.exs" => "0.1.0"}) do |root|
       code, error = check(root)
       code.should eq 1
-      %w[sdks/go/joobq.go openapi/joobq-sdk.openapi.json].each { |file| error.should contain file }
+      %w[sdks/go/joobq.go openapi/joobq-sdk.openapi.json docs/site/develop/elixir.md examples/quickstart/elixir/worker.exs].each { |file| error.should contain file }
       error.should_not contain "sdks/php"
     end
   end

@@ -6,6 +6,8 @@ key path); a missing file or a pattern matching nothing is drift too. Exit 0: al
 import argparse, json, re, sys
 from pathlib import Path
 
+TAG_PIN = r'tag: "v([^"]+)"'
+HEX_PIN = r'\{:joobq_ex, "~> (\d[^"]*)"\}'
 CARRIERS = [
     ("sdks/python/pyproject.toml", r'^version = "([^"]+)"'),
     ("sdks/python/joobq/__init__.py", r'^SDK_VERSION = "([^"]+)"'),
@@ -26,6 +28,11 @@ CARRIERS = [
     ("openapi/joobq-sdk.openapi.json", ["info", "version"]),
     ("frontend/package.json", ["version"]),
     ("website/src/data/site.config.ts", r"\bsdk: '([^']+)'"),
+    ("examples/quickstart/elixir/worker.exs", TAG_PIN),
+    ("docs/site/develop/index.md", TAG_PIN),
+    ("docs/site/develop/index.md", HEX_PIN),
+    ("docs/site/develop/elixir.md", TAG_PIN),
+    ("docs/site/develop/elixir.md", HEX_PIN),
 ]
 
 

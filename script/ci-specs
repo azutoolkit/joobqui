@@ -30,7 +30,7 @@ files_of() { # the spec files of a group, one per line
     api-m-z) ls spec/api/[m-z]*_spec.cr ;;
     golden) find spec/golden -name '*_spec.cr' ;;
     control) find spec/control_plane spec/identity spec/db -name '*_spec.cr' ;;
-    rest) ls spec/*_spec.cr; find spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows -name '*_spec.cr' ;;
+    rest) ls spec/*_spec.cr; find spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/scripts spec/services spec/settings spec/utils spec/workflows -name '*_spec.cr' ;;
     # Its own program: it compiles a second whole program when it runs, which beside a running suite is too much memory.
     boot-smoke) echo spec/settings/boot_smoke_spec.cr ;;
     *) echo "unknown group $1" >&2; return 1 ;;
