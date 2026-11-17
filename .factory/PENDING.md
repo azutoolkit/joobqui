@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 18:26 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 18:55 UTC.
 
 ## Waiting on a decision
 
@@ -40,8 +40,8 @@ Steps not started:
 
 ## Follow-ups (no decision needed, not done yet)
 
-- [ ] **CI run 298 on master (`807a9b7`) was still queued at 18:25 UTC.** It adds only website files to what run 297 tested, which passed
-- [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. `sdks/elixir/README.md` still shows the Hex line; reported to the SDK session. The SDK session fixed the README on its branch (not on master yet) and says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
+- [ ] **CI run 299 on master (`8334b47`, the SDK session's merge: Hex publish workflow and the Elixir README) was queued at 18:50 UTC.** Run 298 for `807a9b7` was superseded and never ran; the last CI that passed on master is run 297 (`1c9d871`)
+- [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Retry copy when JoobQ 0.7 is adopted.** The site says "exponential backoff"; 0.7.0 waits a random time between 1 second and the exponential ceiling. Correct for 0.5.6 today; update `features.ts`, `comparison.ts` and `showcase.ts` with the upgrade
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
 - [ ] **Harness-free samples for the Features page (needs a decision on size).** The page now says what the `report` calls are (`a30847b`). Removing them needs application-style example programs that the SDK suite also runs, in nine languages: region markers cannot do it, because some handlers (the sealed job) have no body but `report`. The SDK session declined it as outside #109
