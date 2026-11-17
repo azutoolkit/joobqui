@@ -19,7 +19,9 @@ export type CodeLang =
   | 'toml'
   | 'java'
   | 'php'
-  | 'csharp';
+  | 'csharp'
+  | 'rust'
+  | 'elixir';
 
 export interface CodeFile {
   filename: string;

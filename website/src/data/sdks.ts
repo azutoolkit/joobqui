@@ -159,7 +159,7 @@ ${gateway}`,
       },
       {
         filename: 'src/main.rs',
-        lang: 'text',
+        lang: 'rust',
         code: `use joobq::{JobDef, JoobQClient, Workflow};
 
 let client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQ_SDK_TOKEN")?);`,
@@ -251,7 +251,7 @@ var client = new JoobQClient(
     files: [
       {
         filename: 'mix.exs',
-        lang: 'text',
+        lang: 'elixir',
         code: `defp deps do
   [
     {:joobq_ex, "~> 0.1.1"}
@@ -260,7 +260,7 @@ end`,
       },
       {
         filename: 'lib/my_app/application.ex',
-        lang: 'text',
+        lang: 'elixir',
         code: `children = [
   {JoobQ,
    url: System.fetch_env!("JOOBQ_GATEWAY_URL"),

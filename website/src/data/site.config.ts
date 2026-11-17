@@ -13,8 +13,8 @@ export interface NavLink {
 export interface Announcement {
   enabled: boolean;
   /**
-   * Short text; keep it under ~90 characters so it fits on one line on a laptop. `{core}`, `{pro}` and `{crystal}`
-   * are replaced by the matching entry of `versions`, drawn as a mono version tag.
+   * Short text; keep it under ~90 characters so it fits on one line on a laptop. `{core}`, `{pro}`, `{crystal}` and
+   * `{sdk}` are replaced by the matching entry of `versions`, drawn as a mono version tag.
    */
   text: string;
   linkLabel?: string;
@@ -66,7 +66,7 @@ export interface SiteConfig {
   controlPlaneLogin: string;
   /** Where "Contact sales" and Enterprise CTAs point. */
   contactUrl: string;
-  versions: { core: string; pro: string; crystal: string };
+  versions: { core: string; pro: string; crystal: string; sdk: string };
   products: Product[];
   nav: NavLink[];
   navCta: Cta;
@@ -103,7 +103,8 @@ export const site: SiteConfig = {
   // The releases joobqui itself runs on, from its shard.lock: joobq 0.5.6 (`crystal: ">= 1.22.0"`) and joobq_pro 0.4.4
   // (`crystal: ">= 1.22.0"`, needs joobq ">= 0.5.6, < 0.6.0", so 0.5.6 and not a later joobq). crystal is that floor
   // (joobqui itself builds with >= 1.22.2). Checked on 2026-11-17.
-  versions: { core: '0.5.6', pro: '0.4.4', crystal: '1.22.0' },
+  // sdk is the version every SDK in sdks/ carries (sdks/python/pyproject.toml and the others; one number for all).
+  versions: { core: '0.5.6', pro: '0.4.4', crystal: '1.22.0', sdk: '0.1.1' },
   products: [
     { id: 'oss', name: 'JoobQ' },
     { id: 'pro', name: 'JoobQ Pro' },
@@ -122,9 +123,9 @@ export const site: SiteConfig = {
   navCta: { label: 'Get Started', href: '/docs/quickstart.html' },
   announcement: {
     enabled: true,
-    // joobq-pro 0.4.4 (joobqui shard.lock); its README still calls the typed Crystal DSL "an additive authoring
+    // {sdk} is drawn as "v0.1.1". The typed workflow DSL is still what joobq-pro's README calls "an additive authoring
     // preview" (available since v0.2.2).
-    text: 'JoobQ Pro {pro} runs on JoobQ {core}. Typed Crystal workflow DSL: authoring preview.',
+    text: 'JoobQ SDKs updated to {sdk}. Typed workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
     href: '/docs/develop/workflows/',
   },
