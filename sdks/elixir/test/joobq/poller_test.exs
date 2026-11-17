@@ -100,6 +100,10 @@ defmodule JoobQ.Worker.PollerTest do
       Plug.Conn.resp(conn, 200, ~s({"results":[]}))
     end)
 
+    events = [[:joobq, :job, :start], [:joobq, :job, :stop], [:joobq, :job, :exception]]
+    :ok = :telemetry.attach_many("poller-test", events, &__MODULE__.forward/4, self())
+    on_exit(fn -> :telemetry.detach("poller-test") end)
+
     name = TestGateway.start_worker(bypass, workers: [Linked, Slow], except: [:poll])
     items = collect_acks([], 3)
 
@@ -107,9 +111,24 @@ defmodule JoobQ.Worker.PollerTest do
     assert %{"error_class" => "JoobQ.Timeout", "retryable" => true} = items["y"]
     assert %{"error_class" => "JoobQ.UnknownJob", "retryable" => false} = items["z"]
 
+    # The run stopped at its timeout ends its span once, from the poller.
+    assert [:start, :exception] == job_events("jid-y")
+
+    assert_received {:job_event, :exception,
+                     %{jid: "jid-y", kind: :exit, error_class: "JoobQ.Timeout"}}
+
     status = name |> Module.concat("Poller") |> :sys.get_status() |> inspect()
     refute status =~ "t0ken"
     refute status =~ "lease_token"
+  end
+
+  def forward(event, _measurements, metadata, pid),
+    do: send(pid, {:job_event, List.last(event), metadata})
+
+  # The events of the job `jid` received so far, in order (left in the mailbox).
+  defp job_events(jid) do
+    {:messages, messages} = Process.info(self(), :messages)
+    for {:job_event, kind, %{jid: ^jid}} <- messages, do: kind
   end
 
   defp collect_acks(items, wanted) when length(items) >= wanted,

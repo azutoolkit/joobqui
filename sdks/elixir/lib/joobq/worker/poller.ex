@@ -113,9 +113,15 @@ defmodule JoobQ.Worker.Poller do
   end
 
   defp info({:timeout, ref}, %{running: running} = state) when is_map_key(running, ref) do
-    %{pid: pid} = run = Map.fetch!(running, ref)
-    Process.exit(pid, :kill)
-    {:noreply, %{state | running: Map.put(running, ref, %{run | timed_out: true})}}
+    %{pid: pid, ended: ended} = run = Map.fetch!(running, ref)
+
+    # A run that already ended its span is about to answer: it is let be, not killed.
+    if :atomics.compare_exchange(ended, 1, 0, 2) == :ok do
+      Process.exit(pid, :kill)
+      {:noreply, %{state | running: Map.put(running, ref, %{run | timed_out: true})}}
+    else
+      {:noreply, state}
+    end
   end
 
   defp info(:poll, state), do: {:noreply, poll(%{state | retry: nil})}
@@ -179,11 +185,12 @@ defmodule JoobQ.Worker.Poller do
   defp perform(job, state) do
     case Map.fetch(state.workers, job.type) do
       {:ok, worker} ->
-        args = [worker, job, state.config.middleware]
+        ended = :atomics.new(1, [])
+        args = [worker, job, state.config.middleware, ended]
         task = Task.Supervisor.async_nolink(state.handlers, Outcome, :run, args)
         timer = timer(worker.__joobq_worker__().timeout, task.ref)
         run = %{pid: task.pid, job: job, phase: :perform, timer: timer, timed_out: false}
-        run = Map.put(run, :started, System.monotonic_time())
+        run = Map.merge(run, %{started: System.monotonic_time(), ended: ended})
         %{state | running: Map.put(state.running, task.ref, run)}
 
       :error ->
@@ -237,10 +244,14 @@ defmodule JoobQ.Worker.Poller do
 
   defp finished({:down, reason}, run), do: stopped(run, Outcome.caught(:exit, reason))
 
-  # A handler process that died, or was stopped, sent no `[:joobq, :job, :stop]`: its `:exception` is sent here.
+  # A handler process that died, or was stopped at its `:timeout`, ended no span: its `:exception` is sent here
+  # (unless it ended the span itself and died after).
   defp stopped(run, outcome) do
-    metadata = Telemetry.job(run.job)
-    Telemetry.exception([:joobq, :job], run.started, metadata, :exit, outcome["error_class"])
+    if run.timed_out or :atomics.compare_exchange(run.ended, 1, 0, 2) == :ok do
+      metadata = Telemetry.job(run.job)
+      Telemetry.exception([:joobq, :job], run.started, metadata, :exit, outcome["error_class"])
+    end
+
     outcome
   end
 

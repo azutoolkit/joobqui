@@ -54,21 +54,25 @@
   Runs `module.perform(job)` inside `middleware` (`{module, opts}`, the first outermost) and answers its outcome;
   nothing it raises, exits or throws escapes.
   """
-  @spec run(module(), JoobQ.Job.t(), [{module(), term()}]) :: map()
-  def run(module, job, middleware \\ []) do
+  @spec run(module(), JoobQ.Job.t(), [{module(), term()}], :atomics.atomics_ref() | nil) :: map()
+  def run(module, job, middleware \\ [], ended \\ nil) do
     metadata = Telemetry.job(job)
     started = Telemetry.start([:joobq, :job], metadata)
+    {outcome, raised} = attempt(module, job, middleware)
 
-    case attempt(module, job, middleware) do
-      {outcome, nil} ->
-        Telemetry.stop([:joobq, :job], started, Map.merge(metadata, Telemetry.ended(outcome)))
-        outcome
+    # `ended` (an `:atomics`, from the poller) decides who ends the span: this run, or the poller that stops it
+    # at its `:timeout`; never both.
+    if ended == nil or :atomics.compare_exchange(ended, 1, 0, 1) == :ok,
+      do: finish(started, metadata, outcome, raised)
 
-      {outcome, kind} ->
-        Telemetry.exception([:joobq, :job], started, metadata, kind, outcome["error_class"])
-        outcome
-    end
+    outcome
   end
+
+  defp finish(started, metadata, outcome, nil),
+    do: Telemetry.stop([:joobq, :job], started, Map.merge(metadata, Telemetry.ended(outcome)))
+
+  defp finish(started, metadata, outcome, kind),
+    do: Telemetry.exception([:joobq, :job], started, metadata, kind, outcome["error_class"])
 
   defp attempt(module, job, middleware) do
     visible = %{job | lease_token: nil}
