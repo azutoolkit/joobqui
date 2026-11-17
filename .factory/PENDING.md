@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:45 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 16:05 UTC.
 
 ## Waiting on a decision
 
@@ -40,7 +40,7 @@ Steps not started:
 
 ## Follow-ups (no decision needed, not done yet)
 
-- [ ] **Workflow runs for the push that put the Features note on master**: check Website and CI
+- [ ] **CI run 296 on master (`1f61d51`) was still queued at 16:01 UTC.** Same Crystal code as run 295, which passed
 - [ ] **Elixir is on the site but not available.** The SDK is only on `claude/zen-maxwell-52li42` (not master) and `joobq_ex` is not on Hex. The site says "new", "not on Hex yet" and "jobs only". When the SDK merges: re-read its README (it has since gained schedules, batches, rate limits and workflow starts; worker-side workflows still missing) and update `website/src/data/languages.ts` (`workflows`), the Elixir tab in `sdks.ts`, and the notes that say "jobs only"
 - [ ] **The SDK install guide does not list Elixir** (`docs/site/develop/index.md`), and the docs still say "nine languages" (`docs/site/index.md`, the VitePress description). The Free card's button lands on that guide. Belongs with the Elixir SDK merge
 - [ ] **Elixir has no example worker**, so it has no tab in the Languages page's first-worker, cross-language and workflow sections. Add `examples/quickstart/elixir` and conformance regions, then a `SOURCES` entry in `website/src/lib/samples.mjs`
@@ -58,3 +58,4 @@ Steps not started:
 - JoobQ README: no execution timeout, deduplication or throughput figure claimed: on JoobQ's master (`63e81d9`)
 - CI passed on master for the merge (`b760e0a`, run 293), which includes the mailed "View Plans" link spec; Website and Docs passed for `88ee6f1`, Website for `927f038`; JoobQ's CI passed for `63e81d9`
 - The Features page says what the `report` calls in its samples are, with a test that keeps the sentence true (`a30847b`)
+- The Features note is on master (`1f61d51`): Website passed (run 111). CI passed for the commit before it (`da75456`, run 295)
