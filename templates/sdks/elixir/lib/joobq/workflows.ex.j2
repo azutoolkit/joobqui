@@ -31,7 +31,7 @@
   """
   @spec start(String.t(), term(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   def start(name, input, opts \\ []) do
-    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    {instance, opts} = JoobQ.Config.instance!(opts)
 
     call(instance, :start, name, fn ->
       Transport.request(instance, :post, "/workflows", start_body(name, input, opts))
@@ -55,7 +55,7 @@
   @spec update(String.t(), String.t(), term(), keyword()) ::
           {:ok, map()} | {:error, JoobQ.Error.t()}
   def update(id, update, input \\ nil, opts \\ []) do
-    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    {instance, opts} = JoobQ.Config.instance!(opts)
     opts = JoobQ.Config.check_keys!(opts, [:update_id, :wait_ms])
 
     call(instance, :update, update, fn ->
@@ -86,7 +86,7 @@
   @doc "Sets and removes search attributes of the run `id` (`POST /sdk/workflows/:id/search-attributes`)."
   @spec upsert_attributes(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   def upsert_attributes(id, opts) do
-    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    {instance, opts} = JoobQ.Config.instance!(opts)
     opts = JoobQ.Config.check_keys!(opts, [:set, :remove])
     remove = opts[:remove]
     unless remove == nil or is_list(remove), do: invalid!(:remove, "a list of names", remove)
@@ -104,7 +104,7 @@
   @doc "The run `id` once closed, or after `:wait_ms` (`GET /sdk/workflows/:id/result`)."
   @spec result(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   def result(id, opts \\ []) do
-    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    {instance, opts} = JoobQ.Config.instance!(opts)
     wait = opts |> JoobQ.Config.check_keys!([:wait_ms]) |> Keyword.get(:wait_ms, 0)
     get(instance, :result, id, "/result", %{"wait_ms" => integer!(:wait_ms, wait, 0, 25_000)})
   end
@@ -112,7 +112,7 @@
   @doc "The events of the run `id`, oldest first (`GET /sdk/workflows/:id/history`): `{:ok, [event]}`."
   @spec history(String.t(), keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def history(id, opts \\ []) do
-    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    {instance, opts} = JoobQ.Config.instance!(opts)
     opts = JoobQ.Config.check_keys!(opts, [:after_seq, :limit])
     after_seq = integer!(:after_seq, Keyword.get(opts, :after_seq, 0), 0, 9_007_199_254_740_991)
     limit = integer!(:limit, Keyword.get(opts, :limit, 200), 1, 1_000)
@@ -171,7 +171,8 @@
   @doc false
   @spec instance!(keyword()) :: atom()
   def instance!(opts) do
-    [name: instance] = JoobQ.Config.check_keys!(Keyword.put_new(opts, :name, JoobQ), [:name])
+    {instance, rest} = JoobQ.Config.instance!(opts)
+    JoobQ.Config.check_keys!(rest, [])
     instance
   end
 

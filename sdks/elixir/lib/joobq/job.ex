@@ -156,7 +156,10 @@ defmodule JoobQ.Job do
   every job that has none of its own. Every job is checked before any is sent.
   """
   @spec batches([tuple()], map() | nil) :: [[map()]]
-  def batches(jobs, context \\ nil) when is_list(jobs) do
+  def batches(jobs, context \\ nil) do
+    unless JoobQ.Config.proper_list?(jobs),
+      do: raise(ArgumentError, "JoobQ jobs must be a list, got #{JoobQ.Config.kind(jobs)}")
+
     jobs |> Enum.map(&item(&1, context)) |> Enum.chunk_every(@batch_size)
   end
 
@@ -166,6 +169,7 @@ defmodule JoobQ.Job do
     do: item({queue, job_type, payload, []}, context)
 
   defp item({queue, job_type, payload, opts}, context) when is_list(opts) do
+    opts = JoobQ.Config.keyword!(opts)
     opts = if context == nil, do: opts, else: Keyword.put_new(opts, :context, context)
     body(queue, job_type, payload, opts)
   end

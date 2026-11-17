@@ -70,7 +70,8 @@ defmodule JoobQ.Worker do
   @spec enqueue(module(), term(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   def enqueue(module, payload, opts) do
     %{queue: queue, job_type: job_type, max_retries: retries} = module.__joobq_worker__()
-    JoobQ.enqueue(queue, job_type, payload, Keyword.put_new(opts, :max_retries, retries))
+    opts = opts |> JoobQ.Config.keyword!() |> Keyword.put_new(:max_retries, retries)
+    JoobQ.enqueue(queue, job_type, payload, opts)
   end
 
   @doc false

@@ -168,6 +168,27 @@ defmodule JoobQ.Config do
     end
   end
 
+  @doc false
+  # `opts` when it is a keyword list; else an `ArgumentError` that names its kind, never the value.
+  @spec keyword!(term()) :: keyword()
+  def keyword!(opts) do
+    if Keyword.keyword?(opts),
+      do: opts,
+      else: raise(ArgumentError, "JoobQ options must be a keyword list, got #{kind(opts)}")
+  end
+
+  @doc false
+  # The instance a call names (`:name`, `JoobQ` by default) and the rest of its options.
+  @spec instance!(term()) :: {atom(), keyword()}
+  def instance!(opts), do: opts |> keyword!() |> Keyword.pop(:name, JoobQ)
+
+  @doc false
+  # Whether `value` is a proper list, walked without raising (`length/1` would, with the list in its arguments).
+  @spec proper_list?(term()) :: boolean()
+  def proper_list?([]), do: true
+  def proper_list?([_head | tail]), do: proper_list?(tail)
+  def proper_list?(_other), do: false
+
   @doc "The SDK token of `config`, for the `Authorization` header only."
   @spec token(t()) :: String.t()
   def token(%__MODULE__{token: token}), do: token.()

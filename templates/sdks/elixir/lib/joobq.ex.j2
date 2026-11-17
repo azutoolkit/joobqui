@@ -35,7 +35,7 @@ defmodule JoobQ do
   @spec enqueue(String.t(), String.t(), term(), keyword()) ::
           {:ok, map()} | {:error, JoobQ.Error.t()}
   def enqueue(queue, job_type, payload \\ %{}, opts \\ []) do
-    {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    {name, opts} = JoobQ.Config.instance!(opts)
 
     enqueue_span(name, queue, job_type, fn ->
       body = JoobQ.Job.body(queue, job_type, payload, opts)
@@ -49,7 +49,7 @@ defmodule JoobQ do
   """
   @spec enqueue_async(String.t(), String.t(), term(), keyword()) :: Task.t()
   def enqueue_async(queue, job_type, payload \\ %{}, opts \\ []) do
-    {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    {name, opts} = JoobQ.Config.instance!(opts)
     JoobQ.Supervisor.config(name)
     body = JoobQ.Job.body(queue, job_type, payload, opts)
     encoded = body |> JoobQ.Transport.encode() |> unwrap!()
@@ -88,7 +88,7 @@ defmodule JoobQ do
   """
   @spec enqueue_many([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_many(jobs, opts \\ []) do
-    {name, opts} = Keyword.pop(opts, :name, __MODULE__)
+    {name, opts} = JoobQ.Config.instance!(opts)
     opts = JoobQ.Config.check_keys!(opts, [:context])
 
     jobs
@@ -126,7 +126,7 @@ defmodule JoobQ do
   @spec register_schedule(String.t(), String.t(), String.t(), keyword()) ::
           {:ok, map()} | {:error, JoobQ.Error.t()}
   def register_schedule(name, queue, job_type, opts \\ []) do
-    {instance, opts} = Keyword.pop(opts, :name, __MODULE__)
+    {instance, opts} = JoobQ.Config.instance!(opts)
     metadata = %{instance: instance, schedule: text(name), queue: text(queue)}
     metadata = Map.put(metadata, :job_type, text(job_type))
 
@@ -144,7 +144,7 @@ defmodule JoobQ do
   @spec rate_limit(String.t(), pos_integer(), pos_integer(), keyword()) ::
           {:ok, map()} | {:error, JoobQ.Error.t()}
   def rate_limit(key, limit, period_ms, opts \\ []) do
-    [name: instance] = JoobQ.Config.check_keys!(Keyword.put_new(opts, :name, __MODULE__), [:name])
+    instance = only_instance!(opts)
     # The key is the caller's (a tenant, a user): the event names the limit only.
     metadata = %{instance: instance, limit: limit, period_ms: period_ms}
 
@@ -162,8 +162,8 @@ defmodule JoobQ do
   """
   @spec create_batch([tuple()], keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   def create_batch(jobs, opts \\ []) do
-    {instance, opts} = Keyword.pop(opts, :name, __MODULE__)
-    size = if is_list(jobs), do: length(jobs)
+    {instance, opts} = JoobQ.Config.instance!(opts)
+    size = if JoobQ.Config.proper_list?(jobs), do: length(jobs)
 
     JoobQ.Telemetry.span([:joobq, :batch], %{instance: instance, size: size}, fn ->
       body = JoobQ.Batches.body(jobs, opts)
@@ -179,7 +179,7 @@ defmodule JoobQ do
   """
   @spec get_batch(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   def get_batch(id, opts \\ []) do
-    [name: instance] = JoobQ.Config.check_keys!(Keyword.put_new(opts, :name, __MODULE__), [:name])
+    instance = only_instance!(opts)
     JoobQ.Transport.request(instance, :get, JoobQ.Batches.path(id), nil, route: "/batches/:id")
   end
 
@@ -244,6 +244,12 @@ defmodule JoobQ do
   @spec enqueue!(String.t(), String.t(), term(), keyword()) :: map()
   def enqueue!(queue, job_type, payload \\ %{}, opts \\ []),
     do: queue |> enqueue(job_type, payload, opts) |> unwrap!()
+
+  defp only_instance!(opts) do
+    {instance, rest} = JoobQ.Config.instance!(opts)
+    JoobQ.Config.check_keys!(rest, [])
+    instance
+  end
 
   defp unwrap!({:ok, answer}), do: answer
   defp unwrap!({:error, error}), do: raise(error)

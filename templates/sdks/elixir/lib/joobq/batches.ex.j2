@@ -36,7 +36,7 @@
     opts = JoobQ.Config.check_keys!(opts, @options)
     context = context!(Keyword.get(opts, :context))
 
-    unless is_list(jobs) and jobs != [] and length(jobs) <= 1000,
+    unless JoobQ.Config.proper_list?(jobs) and jobs != [] and length(jobs) <= 1000,
       do: invalid!("holds 1 to 1000 jobs, got #{kind(jobs)}")
 
     %{"jobs" => Enum.map(jobs, &member(&1, context))}
@@ -81,7 +81,12 @@
 
   defp shape!({queue, job_type}), do: {queue, job_type, %{}, []}
   defp shape!({queue, job_type, payload}), do: {queue, job_type, payload, []}
-  defp shape!({_queue, _job_type, _payload, opts} = job) when is_list(opts), do: job
+
+  # Options that are not a keyword list are refused here, before a `Keyword` function raises with them in its arguments.
+  defp shape!({_queue, _job_type, _payload, opts} = job) when is_list(opts) do
+    if Keyword.keyword?(opts), do: job, else: invalid!("job options must be a keyword list")
+  end
+
   defp shape!(job), do: invalid!("job is {queue, job_type[, payload[, opts]]}, got #{kind(job)}")
 
   defp context!(context) when is_map(context) or context == nil, do: context
