@@ -34,18 +34,18 @@ defmodule JoobQ.Worker.PollerTest do
     Process.register(self(), :joobq_poller_test)
     bypass = Bypass.open()
     test_pid = self()
-    {:ok, polls} = Agent.start_link(fn -> 0 end)
+    polls = TestGateway.counter()
     tasks = [task("a", %{"n" => 1}), task("b", %{"fail" => true})]
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
       {body, conn} = TestGateway.read_json(conn)
       send(test_pid, {:poll, body})
-      answer = if Agent.get_and_update(polls, &{&1, &1 + 1}) == 0, do: tasks, else: []
+      answer = if TestGateway.tick(polls) == 0, do: tasks, else: []
       if answer == [], do: Process.sleep(100)
       Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
     end)
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
       {body, conn} = TestGateway.read_json(conn)
       send(test_pid, {:ack, body["items"]})
       Plug.Conn.resp(conn, 200, ~s({"results":[]}))

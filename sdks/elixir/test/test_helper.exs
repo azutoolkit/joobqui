@@ -16,7 +16,7 @@ defmodule JoobQ.TestGateway do
     {except, opts} = Keyword.pop(opts, :except, [])
 
     for {route, {path, pause, answer}} <- @answers, route not in except do
-      Bypass.stub(bypass, "POST", "/api/v1/sdk" <> path, fn conn ->
+      stub(bypass, "POST", "/api/v1/sdk" <> path, fn conn ->
         Process.sleep(pause)
         Plug.Conn.resp(conn, 200, answer)
       end)
@@ -27,6 +27,25 @@ defmodule JoobQ.TestGateway do
     base = [name: name, url: url, token: "t0ken", queues: ["mail"], worker_id: "w-1"]
     ExUnit.Callbacks.start_supervised!({JoobQ, Keyword.merge(base, opts)})
     name
+  end
+
+  # A Bypass handler is killed (`shutdown`) when the worker under test stops with a request in flight, and Bypass then
+  # fails the test. Trapping exits lets the handler finish its answer, so a test never ends on a request still waiting.
+  def expect(bypass, method, path, fun),
+    do: Bypass.expect(bypass, method, path, &guarded(fun, &1))
+
+  def expect_once(bypass, method, path, fun),
+    do: Bypass.expect_once(bypass, method, path, &guarded(fun, &1))
+
+  def stub(bypass, method, path, fun), do: Bypass.stub(bypass, method, path, &guarded(fun, &1))
+
+  # A call counter that is not a process: a request that arrives after the test ended must not find a dead Agent.
+  def counter, do: :atomics.new(1, [])
+  def tick(counter), do: :atomics.add_get(counter, 1, 1) - 1
+
+  defp guarded(fun, conn) do
+    Process.flag(:trap_exit, true)
+    fun.(conn)
   end
 
   def read_json(conn) do

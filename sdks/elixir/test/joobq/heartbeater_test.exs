@@ -21,7 +21,7 @@ defmodule JoobQ.Worker.HeartbeaterTest do
   test "renews the leases it holds and hands a cancellation to the handler" do
     bypass = Bypass.open()
     test_pid = self()
-    {:ok, polls} = Agent.start_link(fn -> 0 end)
+    polls = TestGateway.counter()
 
     task = %{
       "lease_token" => "lease-1",
@@ -35,20 +35,20 @@ defmodule JoobQ.Worker.HeartbeaterTest do
       "context" => %{}
     }
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
-      answer = if Agent.get_and_update(polls, &{&1, &1 + 1}) == 0, do: [task], else: []
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      answer = if TestGateway.tick(polls) == 0, do: [task], else: []
       if answer == [], do: Process.sleep(100)
       Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
     end)
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/heartbeat", fn conn ->
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/heartbeat", fn conn ->
       {body, conn} = TestGateway.read_json(conn)
       send(test_pid, {:renewal, body})
       lease = %{lease_token: "lease-1", cancel_requested: true, lease_until_ms: 0, error: nil}
       Plug.Conn.resp(conn, 200, Jason.encode!(%{leases: [lease]}))
     end)
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
       {body, conn} = TestGateway.read_json(conn)
       send(test_pid, {:ack, body["items"]})
       Plug.Conn.resp(conn, 200, ~s({"results":[]}))

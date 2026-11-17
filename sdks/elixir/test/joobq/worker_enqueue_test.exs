@@ -2,6 +2,8 @@
 defmodule JoobQ.WorkerEnqueueTest do
   use ExUnit.Case, async: true
 
+  alias JoobQ.TestGateway
+
   defmodule Receipt do
     use JoobQ.Worker, queue: "billing", job_type: "receipt", max_retries: 7
 
@@ -15,7 +17,7 @@ defmodule JoobQ.WorkerEnqueueTest do
     start_supervised!({JoobQ, name: name, url: "http://localhost:#{bypass.port}", token: "t0ken"})
     test_pid = self()
 
-    Bypass.expect_once(bypass, "POST", "/api/v1/sdk/jobs", fn conn ->
+    TestGateway.expect_once(bypass, "POST", "/api/v1/sdk/jobs", fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
       send(test_pid, {:body, Jason.decode!(body)})
       Plug.Conn.resp(conn, 201, ~s({"jid":"j1","queue":"billing","status":"enqueued"}))

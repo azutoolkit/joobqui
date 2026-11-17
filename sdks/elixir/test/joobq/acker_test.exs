@@ -18,7 +18,7 @@ defmodule JoobQ.Worker.AckerTest do
   end
 
   test "outcomes settled together share one call", %{bypass: bypass, test_pid: test_pid} do
-    Bypass.expect_once(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+    TestGateway.expect_once(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
       answer(conn, test_pid, 200, ~s({"results":[]}))
     end)
 
@@ -30,10 +30,10 @@ defmodule JoobQ.Worker.AckerTest do
   end
 
   test "a 503 is sent again, a refusal is not", %{bypass: bypass, test_pid: test_pid} do
-    {:ok, calls} = Agent.start_link(fn -> 0 end)
+    calls = TestGateway.counter()
 
-    Bypass.expect(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
-      case Agent.get_and_update(calls, &{&1, &1 + 1}) do
+    TestGateway.expect(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      case TestGateway.tick(calls) do
         0 -> answer(conn, test_pid, 503, ~s({"error":{"code":"unavailable","message":"down"}}))
         1 -> answer(conn, test_pid, 200, ~s({"results":[]}))
         _ -> answer(conn, test_pid, 422, ~s({"error":{"code":"invalid_request","message":"no"}}))

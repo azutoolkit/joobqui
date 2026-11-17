@@ -2,19 +2,21 @@
 defmodule JoobQ.Worker.RegistrarTest do
   use ExUnit.Case, async: true
 
+  alias JoobQ.TestGateway
+
   test "a worker registers when it starts, and again soon after a failed call" do
     bypass = Bypass.open()
     test_pid = self()
-    {:ok, calls} = Agent.start_link(fn -> 0 end)
+    calls = TestGateway.counter()
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
       send(test_pid, {:registered, Jason.decode!(body)})
-      status = if Agent.get_and_update(calls, &{&1, &1 + 1}) == 0, do: 503, else: 200
+      status = if TestGateway.tick(calls) == 0, do: 503, else: 200
       Plug.Conn.resp(conn, status, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000}))
     end)
 
-    JoobQ.TestGateway.start_worker(bypass, except: [:register])
+    TestGateway.start_worker(bypass, except: [:register])
 
     assert_receive {:registered, %{"worker_id" => "w-1", "sdk_language" => "elixir"}}, 1_000
     assert_receive {:registered, %{"task_queues" => ["mail"]}}, 1_000
