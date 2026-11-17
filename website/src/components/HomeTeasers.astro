@@ -1,0 +1,83 @@
+---
+import { ArrowRight, Layers, Braces, Workflow, Monitor, Columns3, Tag } from '@lucide/astro';
+import { pages, homeHeading, type SitePage } from '../data/pages';
+import { languages } from '../data/languages';
+import { pricing } from '../data/pricing';
+import { withPeriod } from '../lib/text';
+import { url } from '../lib/url';
+
+// The home page's map of the site: one card per page of the navigation. Each card keeps the id its section had on the
+// one-page site (#features, #sdks, #pricing, ...), so older links to those anchors still land on the right card.
+const ICONS: Record<SitePage['icon'], typeof Layers> = { layers: Layers, code: Braces, workflow: Workflow, monitor: Monitor, columns: Columns3, tag: Tag };
+const tone = { accent: 'var(--accent)', pro: 'var(--pro)', ok: 'var(--ok)' } as const;
+const title = withPeriod(homeHeading.title);
+---
+
+<section class="section container-x" aria-labelledby="explore-title">
+  <p class="eyebrow">{homeHeading.eyebrow}</p>
+  <h2 id="explore-title" class="h2 mt-4 max-w-3xl">
+    {title.text}<span class="text-accent">{title.period}</span>
+  </h2>
+  <p class="lede mt-4 max-w-3xl">{homeHeading.intro}</p>
+
+  <ul class="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    {
+      pages.map((p) => {
+        const Icon = ICONS[p.icon];
+        return (
+          <li id={p.anchor} class="teaser-item">
+            <a href={url(`/${p.slug}`)} class="teaser card card-hover flex h-full flex-col p-6" style={`--tone:${tone[p.tone]}`}>
+              <div class="flex items-center justify-between gap-3">
+                <span class="teaser-icon">
+                  <Icon size={18} aria-hidden="true" />
+                </span>
+                <span class="label">{p.label}</span>
+              </div>
+              <h3 class="mt-5 text-lg font-semibold tracking-tight">{p.teaser.title}</h3>
+              <p class="mt-2 text-sm leading-relaxed text-muted">{p.teaser.body}</p>
+              {p.slug === 'languages' && (
+                <p class="mt-4 flex flex-wrap gap-1" aria-hidden="true">
+                  {languages.map((l) => (
+                    <span class:list={['mini-glyph font-mono', l.native && '!text-accent']}>{l.mark}</span>
+                  ))}
+                </p>
+              )}
+              {p.slug === 'pricing' && (
+                <p class="mt-4 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[0.7rem] text-faint">
+                  {pricing.map((tier) => (
+                    <span>
+                      {tier.name} <span class="text-ink">{tier.price}</span>
+                    </span>
+                  ))}
+                </p>
+              )}
+              <span class="mt-auto inline-flex items-center gap-1.5 pt-6 text-sm font-semibold text-accent">
+                {p.teaser.link}
+                <ArrowRight size={14} class="arrow" aria-hidden="true" />
+              </span>
+            </a>
+          </li>
+        );
+      })
+    }
+  </ul>
+</section>
+
+<style>
+  .teaser-item {
+    scroll-margin-top: 5.5rem;
+  }
+  .teaser-icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.6rem;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
+  }
+  .teaser:hover :global(.arrow) {
+    transform: translateX(3px);
+  }
+</style>

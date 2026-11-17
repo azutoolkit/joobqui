@@ -567,7 +567,7 @@ module JoobQUI::Licensing
           status: "active",
           tier: "enterprise",
           max_users: 0,
-          max_deployments: 10,
+          max_deployments: Tier::Enterprise.default_max_deployments,
           sso_allowed: true,
           paid_until: Time.utc + 365.days,
           organization_id: @settings.organization_id,

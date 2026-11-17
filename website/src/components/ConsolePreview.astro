@@ -105,6 +105,13 @@ function jobJson(d: (typeof cp.deadLetters)[number]): string {
     '}',
   ].join('\n');
 }
+
+interface Props {
+  /** On its own page: the heading is the page's h1. */
+  page?: boolean;
+}
+const { page = false } = Astro.props;
+const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id="console" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="console-title">
@@ -112,9 +119,9 @@ function jobJson(d: (typeof cp.deadLetters)[number]): string {
   <div class="container-x">
     <div class="max-w-3xl">
       <p class="eyebrow eyebrow-ok">{cp.eyebrow}</p>
-      <h2 id="console-title" class="h2 mt-4">
+      <Heading id="console-title" class:list={['h2', page && 'page-title', 'mt-4']}>
         {heading.text}<span class="text-accent">{heading.period}</span>
-      </h2>
+      </Heading>
       <p class="lede mt-4" set:html={inlineCode(cp.intro)} />
     </div>
 

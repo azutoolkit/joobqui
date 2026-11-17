@@ -12,6 +12,13 @@ const title = withPeriod(pricingHeading.title);
 const strip = withPeriod(sovereignty.title);
 const stripIcons = [Server, ShieldCheck, KeyRound, Users];
 const cards = pricingGrid(pricing.length);
+
+interface Props {
+  /** On its own page: the heading is the page's h1. */
+  page?: boolean;
+}
+const { page = false } = Astro.props;
+const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id="pricing" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="pricing-title">
@@ -19,9 +26,9 @@ const cards = pricingGrid(pricing.length);
   <div class="container-x">
     <div class="mx-auto max-w-3xl text-center">
       <p class="eyebrow">{pricingHeading.eyebrow}</p>
-      <h2 id="pricing-title" class="h2 mt-4">
+      <Heading id="pricing-title" class:list={['h2', page && 'page-title', 'mt-4']}>
         {title.text}<span class="text-accent">{title.period}</span>
-      </h2>
+      </Heading>
       <p class="lede mt-4">{pricingHeading.intro}</p>
     </div>
 
@@ -71,6 +78,26 @@ const cards = pricingGrid(pricing.length);
                   <dd>None</dd>
                 </div>
               </dl>
+            )}
+            {tier.languages && (
+              <div class="langs mt-5 space-y-3" data-languages>
+                {[tier.languages.native, tier.languages.sdk].map((group, i) => (
+                  <div>
+                    <p class="font-mono text-[0.6rem] uppercase tracking-[0.06em] text-faint">{group.caption}</p>
+                    <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                      {group.items.map((language) => (
+                        <li class="lang-chip" style={`--tone:${i === 0 ? 'var(--accent)' : 'var(--muted)'}`}>
+                          <span class="mini-glyph font-mono" aria-hidden="true">
+                            {language.mark}
+                          </span>
+                          {language.label}
+                          {language.isNew && <span class="new">new</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             )}
             <ul class="mt-5 flex-1 space-y-2.5 text-sm">
               {tier.features.map((feature) => (

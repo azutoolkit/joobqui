@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import FeatureGrid from '../components/FeatureGrid.astro';
+import WorkflowsVisual from '../components/WorkflowsVisual.astro';
+import PageCta from '../components/PageCta.astro';
+import { featureSections } from '../data/features';
+import { page } from '../data/pages';
+
+const meta = page('workflows');
+const workflows = featureSections.find((s) => s.id === 'workflows')!;
+---
+
+<BaseLayout title={meta.title} description={meta.description}>
+  <FeatureGrid section={workflows} page>
+    <WorkflowsVisual />
+  </FeatureGrid>
+  <PageCta slug="workflows" />
+</BaseLayout>

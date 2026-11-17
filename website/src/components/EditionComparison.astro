@@ -17,13 +17,20 @@ const headDot = { oss: 'var(--accent)', pro: 'var(--pro)', console: 'var(--ok)' 
 const detailRows = comparison.slice(1).reduce((n, g) => n + g.rows.length, 0);
 const asCell = (cell: Cell) =>
   typeof cell === 'object' ? cell : typeof cell === 'string' ? { text: cell } : null;
+
+interface Props {
+  /** On its own page: the heading is the page's h1. */
+  page?: boolean;
+}
+const { page = false } = Astro.props;
+const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id="comparison" class="section container-x" aria-labelledby="comparison-title">
   <p class="eyebrow">{comparisonHeading.eyebrow}</p>
-  <h2 id="comparison-title" class="h2 mt-4 max-w-3xl">
+  <Heading id="comparison-title" class:list={['h2', page && 'page-title', 'mt-4 max-w-3xl']}>
     {title.text}<span class="text-accent">{title.period}</span>
-  </h2>
+  </Heading>
   <p class="lede mt-4 max-w-3xl">{comparisonHeading.intro}</p>
 
   <div class="cmp-wrap card mt-10" id="cmp-table" data-cmp>

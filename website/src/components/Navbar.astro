@@ -1,19 +1,18 @@
 ---
 import { Menu, ArrowRight, Sun, Moon, LogIn } from '@lucide/astro';
 import { site } from '../data/site.config';
-import { url, navHref } from '../lib/url';
+import { url } from '../lib/url';
 
-interface Props {
-  landing?: boolean;
-}
-const { landing = false } = Astro.props;
 const { announcement, nav, navCta, versions } = site;
+// The nav item of the page being shown gets aria-current="page" (and the underline below).
+const here = Astro.url.pathname.replace(/\/$/, '');
+const current = (href: string) => (url(href).replace(/\/$/, '') === here ? 'page' : undefined);
 
-// The announcement text with {core}/{pro}/{crystal} drawn as mono version tags.
+// The announcement text with {core}/{pro}/{crystal}/{sdk} drawn as mono version tags.
 const tagged = (text: string) =>
-  text.split(/(\{core\}|\{pro\}|\{crystal\})/).map((part) => {
-    const key = part.match(/^\{(core|pro|crystal)\}$/)?.[1] as keyof typeof versions | undefined;
-    return key ? { tag: versions[key] } : { text: part };
+  text.split(/(\{core\}|\{pro\}|\{crystal\}|\{sdk\})/).map((part) => {
+    const key = part.match(/^\{(core|pro|crystal|sdk)\}$/)?.[1] as keyof typeof versions | undefined;
+    return key ? { tag: key === 'sdk' ? `v${versions[key]}` : versions[key] } : { text: part };
   });
 // The first sentence always shows; the rest only from the sm breakpoint, so the pill stays on one line on a phone.
 const cut = announcement.text.indexOf('. ');
@@ -63,8 +62,8 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
         nav.map((link) => (
           <li>
             <a
-              href={navHref(link.href, landing)}
-              data-spy={landing && link.href.startsWith('#') ? link.href.slice(1) : undefined}
+              href={url(link.href)}
+              aria-current={current(link.href)}
               class="nav-link rounded-md px-2.5 py-1.5 hover:text-ink"
             >
               {link.label}
@@ -98,7 +97,7 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
             {
               nav.map((link) => (
                 <li>
-                  <a href={navHref(link.href, landing)} class="block rounded-md px-3 py-2 text-muted hover:bg-hover hover:text-ink">
+                  <a href={url(link.href)} aria-current={current(link.href)} class="menu-link block rounded-md px-3 py-2 text-muted hover:bg-hover hover:text-ink">
                     {link.label}
                   </a>
                 </li>
@@ -139,10 +138,14 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
     position: relative;
     transition: color 0.15s;
   }
-  .nav-link[aria-current='true'] {
+  .nav-link[aria-current='page'],
+  .menu-link[aria-current='page'] {
     color: var(--ink);
   }
-  .nav-link[aria-current='true']::after {
+  .menu-link[aria-current='page'] {
+    background: var(--hover);
+  }
+  .nav-link[aria-current='page']::after {
     content: '';
     position: absolute;
     left: 0.625rem;

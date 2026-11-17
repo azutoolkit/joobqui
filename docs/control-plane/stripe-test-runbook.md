@@ -62,7 +62,7 @@ SELECT created_at, actor, action, outcome FROM control_audit
 
 1. Open `https://app.joobq.io/ui/?signup=1&plan=pro&billing=monthly` in a private window. Sign up with a fresh email
    and organization name, follow the verification mail, and sign in.
-2. Open **Deployments & licensing**. Expect the plan picker with **Pro** selected and **Monthly · <!--price:pro.monthly-->$79<!--/price--> / month** chosen
+2. Open **Deployments & licensing**. Expect the plan picker with **Pro** selected and **Monthly · <!--price:pro.monthly-->$149<!--/price--> / month** chosen
    (the link's plan and period).
 3. Click **Purchase Pro license**. In Stripe Checkout pay with `4242 4242 4242 4242`.
 4. Back on the portal, expect **Paid license active** within a minute (the page confirms with Stripe while it waits).
@@ -79,7 +79,7 @@ secret), then the Render log for `billing_reconcile_unavailable`.
 ## 2. Pro yearly
 
 Repeat section 1 with **another** new organization (an organization cannot hold two subscriptions) and the link
-`...?signup=1&plan=pro&billing=yearly`. Expect **Yearly · <!--price:pro.yearly-->$790<!--/price--> / year** preselected, and the same results with
+`...?signup=1&plan=pro&billing=yearly`. Expect **Yearly · <!--price:pro.yearly-->$1,490<!--/price--> / year** preselected, and the same results with
 `paid_until` about one year ahead.
 
 ## 3. One extra deployment
@@ -92,7 +92,7 @@ Use the monthly organization from section 1 (`ORG`). Its slot count is 1.
    `JOOBQUI_ENROLLMENT_TOKEN` (see `docs/how-to/get-a-licence-and-connect.md`). The first connects. The second fails with
    `deployment_limit_reached` (HTTP 409).
 2. **Add the add-on item in Stripe.** Dashboard > Customers > the customer > its subscription > Update subscription >
-   Add product: *JoobQ Pro: extra production deployment*, the **monthly** price, quantity `1`. Stripe bills every item of
+   Add product: *JoobQ Pro: extra deployment*, the **monthly** price, quantity `1`. Stripe bills every item of
    a subscription on one interval, so a yearly subscription takes the yearly add-on price.
 3. Wait for the webhook (or run any portal action). **Expected:** the page still says **Paid license active** and
    `tier` is still `pro`: a Pro item plus an add-on item of the same interval is licensed. (If it turns unpaid, the
@@ -113,8 +113,8 @@ Use the monthly organization from section 1 (`ORG`). Its slot count is 1.
 - Trigger one more Stripe event (for example change the item quantity in Stripe and back): `max_deployments` stays `2`
   (the grant survives a re-read).
 
-**Expected refusal (the cap):** `platform:extra-deployments ORG 4` on this Pro organization answers
-`extra_deployments_enterprise_only` and changes nothing (`extra_deployments` stays `1`, no new audit row).
+**Expected refusal (the ledger's bound):** `platform:extra-deployments ORG 101` on this Pro organization answers
+`invalid_extra_deployments` and changes nothing (`extra_deployments` stays `1`, no new audit row).
 
 To remove the grant: `platform:extra-deployments ORG 0`. Only Pro takes extras; a manual licence is refused.
 

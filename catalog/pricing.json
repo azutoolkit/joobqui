@@ -7,23 +7,23 @@
       "self_serve": true,
       "limits": { "seats": "unlimited", "deployments": 1, "sso": false },
       "prices": {
-        "monthly": { "cents": 7900, "lookup_key": "pro_monthly" },
-        "yearly": { "cents": 79000, "lookup_key": "pro_yearly" }
+        "monthly": { "cents": 14900, "lookup_key": "pro_monthly" },
+        "yearly": { "cents": 149000, "lookup_key": "pro_yearly" }
       },
       "extra_deployment": {
-        "max": 3,
+        "max": null,
         "prices": {
-          "monthly": { "cents": 4900, "lookup_key": "pro_extra_deployment_monthly" },
-          "yearly": { "cents": 49000, "lookup_key": "pro_extra_deployment_yearly" }
+          "monthly": { "cents": 7500, "lookup_key": "pro_extra_deployment_monthly" },
+          "yearly": { "cents": 75000, "lookup_key": "pro_extra_deployment_yearly" }
         }
       }
     },
     "enterprise": {
       "name": "Enterprise",
       "self_serve": false,
-      "limits": { "seats": "unlimited", "deployments": 10, "sso": true },
+      "limits": { "seats": "unlimited", "deployments": 100, "sso": true },
       "prices": {
-        "yearly": { "cents": 478800, "lookup_key": "enterprise_yearly" }
+        "yearly": { "cents": 900000, "lookup_key": "enterprise_yearly" }
       }
     }
   }

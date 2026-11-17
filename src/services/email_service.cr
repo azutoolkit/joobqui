@@ -198,7 +198,7 @@ module JoobQUI
           <ul style="line-height: 1.8;">
             #{console_item}
             <li><a href="#{WEBSITE}/docs/quickstart.html" style="color: #696cff;">Quickstart</a></li>
-            <li><a href="#{WEBSITE}/#pricing" style="color: #696cff;">View Plans</a></li>
+            <li><a href="#{WEBSITE}/pricing" style="color: #696cff;">View Plans</a></li>
           </ul>
 
           <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="color: #696cff;">sales@joobq.io</a>.</p>

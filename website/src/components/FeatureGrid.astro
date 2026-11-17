@@ -22,9 +22,11 @@ import { editionLabels } from '../data/features';
 import { inlineCode, withPeriod } from '../lib/text';
 
 interface Props {
+  /** On its own page: the heading is the page's h1. */
+  page?: boolean;
   section: FeatureSection;
 }
-const { section } = Astro.props;
+const { section, page = false } = Astro.props;
 
 const ICONS: Record<IconName, typeof Layers> = {
   layers: Layers,
@@ -47,13 +49,14 @@ const ICONS: Record<IconName, typeof Layers> = {
 const tone = { oss: 'var(--accent)', pro: 'var(--pro)', console: 'var(--ok)' } as const;
 const title = withPeriod(section.title);
 const eyebrowTone = section.features.every((f) => f.edition === 'pro') ? 'eyebrow-pro' : '';
+const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id={section.id} class="section container-x" aria-labelledby={`${section.id}-title`}>
   <p class={`eyebrow ${eyebrowTone}`}>{section.eyebrow}</p>
-  <h2 id={`${section.id}-title`} class="h2 mt-4 max-w-3xl">
+  <Heading id={`${section.id}-title`} class:list={['h2', page && 'page-title', 'mt-4 max-w-3xl']}>
     {title.text}<span class="text-accent">{title.period}</span>
-  </h2>
+  </Heading>
   <p class="lede mt-4 max-w-3xl">{section.intro}</p>
   <slot />
   <ul class="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

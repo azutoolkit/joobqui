@@ -1,0 +1,76 @@
+---
+import type { ShotRef } from '../data/showcase';
+
+// A console screenshot in a window frame, in the theme the page is in. The images are the documentation site's
+// (docs/site/public/screenshots, made in mock mode by docs/scripts/screenshots.mjs): one source for both sites. Only the
+// files the glob names are copied into the build: add a name to it when a page shows another screenshot.
+interface Props {
+  shot: ShotRef;
+}
+const { shot } = Astro.props;
+const images = import.meta.glob<ImageMetadata>('../../../docs/site/public/screenshots/{jobs,dead-letters,schedules,queues,overview}-*.webp', { eager: true, import: 'default' });
+const find = (theme: 'dark' | 'light'): ImageMetadata => {
+  const key = Object.keys(images).find((path) => path.endsWith(`/${shot.name}-${theme}.webp`));
+  if (!key) throw new Error(`Shot: no screenshot ${shot.name}-${theme}.webp in docs/site/public/screenshots`);
+  return images[key];
+};
+const dark = find('dark');
+const light = find('light');
+---
+
+<figure class="shot">
+  <div class="shot-frame">
+    <div class="shot-bar" aria-hidden="true">
+      <span></span><span></span><span></span>
+      <i>joobqui · /ui/</i>
+    </div>
+    <img class="shot-dark" src={dark.src} width={dark.width} height={dark.height} alt={shot.alt} loading="lazy" decoding="async" />
+    <img class="shot-light" src={light.src} width={light.width} height={light.height} alt={shot.alt} loading="lazy" decoding="async" />
+  </div>
+  <figcaption class="mt-3 font-mono text-[0.68rem] text-faint">{shot.caption} JoobQUI console, sample data.</figcaption>
+</figure>
+
+<style>
+  .shot-frame {
+    overflow: hidden;
+    border-radius: 0.75rem;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    box-shadow: 0 30px 70px -40px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  .shot-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .shot-bar span {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--line-strong);
+  }
+  .shot-bar i {
+    margin-left: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-style: normal;
+    color: var(--faint);
+  }
+  .shot img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .shot-light {
+    display: none !important;
+  }
+  :global(:root[data-theme='light']) .shot-light {
+    display: block !important;
+  }
+  :global(:root[data-theme='light']) .shot-dark {
+    display: none !important;
+  }
+</style>

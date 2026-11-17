@@ -1,3 +1,5 @@
+import { languageCount, jobsOnlyNote } from './languages';
+
 // The three-pillar ecosystem strip and the feature grid. Every claim here is backed by the
 // source of the product it names; keep it that way when adding rows.
 
@@ -39,7 +41,7 @@ export interface Feature {
 }
 
 export interface FeatureSection {
-  /** Anchor id on the landing page. */
+  /** The section's id (and the page it heads: /features, /workflows). */
   id: string;
   eyebrow: string;
   title: string;
@@ -103,7 +105,7 @@ export const pillars: Pillar[] = [
       'Workflow graph, event history with time travel, bulk actions',
       'Viewer / operator / admin roles, API tokens and an audit log',
       'TOTP two-factor and OpenID Connect single sign-on',
-      'The SDK gateway for workers in 8 more languages, `/metrics` and an OpenAPI 3.1 `/api/v1`',
+      `The SDK gateway for workers in ${languageCount.sdks} more languages, \`/metrics\` and an OpenAPI 3.1 \`/api/v1\``,
     ],
     cta: { label: 'Deploy it', href: '/docs/operate/' },
   },
@@ -115,7 +117,7 @@ export const featureSections: FeatureSection[] = [
     eyebrow: 'Queues',
     title: 'Background jobs, native in Crystal',
     intro:
-      'In Crystal, jobs are structs checked by the compiler. JoobQ keeps them in Redis, runs them on fibers, and stops cleanly on SIGTERM. Workers in the other 8 languages reach the same queues through the SDK gateway of a self-hosted JoobQUI: they long-poll it over HTTPS and never connect to Redis.',
+      `In Crystal, jobs are structs checked by the compiler. JoobQ keeps them in Redis, runs them on fibers, and stops cleanly on SIGTERM. Workers in the other ${languageCount.sdks} languages reach the same queues through the SDK gateway of a self-hosted JoobQUI: they long-poll it over HTTPS and never connect to Redis.`,
     features: [
       {
         edition: 'oss',
@@ -127,7 +129,7 @@ export const featureSections: FeatureSection[] = [
         edition: 'oss',
         icon: 'repeat',
         title: 'Retries and dead letters',
-        body: 'Three retries by default with exponential backoff; exhausted jobs move to the dead-letter set with their error context, ready to redrive.',
+        body: 'Three retries by default with exponential backoff; exhausted jobs move to the dead-letter set with their error context, ready to redrive. Delivery is at least once: after a crash a job can run again, so write jobs that are safe to repeat.',
       },
       {
         edition: 'oss',
@@ -151,7 +153,7 @@ export const featureSections: FeatureSection[] = [
         edition: 'pro',
         icon: 'activity',
         title: 'Metrics, batches and limits',
-        body: 'Pro adds latency percentiles, alert rules, batches with completion callbacks (Crystal and the 8 SDKs), the two unique-job release modes, per-key rate limiting and job timeouts.',
+        body: 'Pro adds latency percentiles, alert rules, batches with completion callbacks (Crystal and the SDKs), unique jobs (enqueue deduplication while a lock is held), per-key rate limiting and cooperative job timeouts. The open-source queue has neither deduplication nor an execution timeout.',
       },
     ],
   },
@@ -160,7 +162,7 @@ export const featureSections: FeatureSection[] = [
     eyebrow: 'Workflows · JoobQ Pro',
     title: 'Durable workflows that replay, not just retry',
     intro:
-      'A workflow is a declared graph of steps. Every state change is an event appended to its history in Redis by one Lua script, so a crashed worker loses nothing Redis kept. Crystal workflows run on the engine directly; workflows written with the 8 SDKs are conducted by the same engine on the server, which sends each step to a worker as its own leased task.',
+      `A workflow is a declared graph of steps. Every state change is an event appended to its history in Redis by one Lua script, so a crashed worker loses nothing Redis kept. Crystal workflows run on the engine directly; workflows written with the SDKs are conducted by the same engine on the server, which sends each step to a worker as its own leased task. ${jobsOnlyNote}`.trim(),
     features: [
       {
         edition: 'pro',
@@ -172,7 +174,7 @@ export const featureSections: FeatureSection[] = [
         edition: 'pro',
         icon: 'git-branch',
         title: 'Signals, queries, children, conditions',
-        body: '`wait_for` a signal, answer a `query` from state, run a `child` workflow, skip a node with `only_if`, `timer`, `parallel` and `sequence`, in Crystal and the 8 SDKs, plus validated `update`s (named validators in Crystal, `validate:` references in the SDKs).',
+        body: '`wait_for` a signal, answer a `query` from state, run a `child` workflow, skip a node with `only_if`, `timer`, `parallel` and `sequence`, in Crystal and the SDKs, plus validated `update`s (named validators in Crystal, `validate:` references in the SDKs).',
       },
       {
         edition: 'pro',

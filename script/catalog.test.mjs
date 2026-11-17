@@ -43,7 +43,7 @@ test('an amount that is not whole cents is refused', () => {
 });
 
 test('a yearly price that does not beat twelve months is refused', () => {
-  const found = errors((c) => (c.tiers.pro.prices.yearly.cents = 7900 * 12));
+  const found = errors((c) => (c.tiers.pro.prices.yearly.cents = 17500 * 12));
   assert.match(found.join('\n'), /pro.*yearly.*12/);
 });
 
@@ -73,7 +73,7 @@ test('a tier needs prices and limits', () => {
 });
 
 test('the add-on yearly price must beat twelve months too', () => {
-  const found = errors((c) => (c.tiers.pro.extra_deployment.prices.yearly.cents = 4900 * 12));
+  const found = errors((c) => (c.tiers.pro.extra_deployment.prices.yearly.cents = 7500 * 12));
   assert.match(found.join('\n'), /extra_deployment.*12/);
 });
 
@@ -130,7 +130,7 @@ test('generate fills the price markers in the docs, check names a doc whose mark
   const { root } = scratchRoot(t);
   const doc = join(root, DOC_FILES[0]);
   assert.equal(runIn(root, 'generate').status, 0);
-  assert.equal(readFileSync(doc, 'utf8'), 'Pro is <!--price:pro.monthly-->$79<!--/price--> a month.\n');
+  assert.equal(readFileSync(doc, 'utf8'), 'Pro is <!--price:pro.monthly-->$149<!--/price--> a month.\n');
   writeFileSync(doc, 'Pro is <!--price:pro.monthly-->$80<!--/price--> a month.\n');
   const stale = runIn(root, 'check');
   assert.equal(stale.status, 1);
@@ -167,17 +167,17 @@ test('check refuses a price typed outside the catalog, its markers and the tests
   assert.equal(runIn(root, 'generate').status, 0);
   mkdirSync(join(root, 'src/web'), { recursive: true });
   mkdirSync(join(root, 'node_modules/x'), { recursive: true });
-  writeFileSync(join(root, 'README.md'), 'ok\nPro costs $79 a month.\n');
-  writeFileSync(join(root, 'src/web/page.test.mjs'), "expect('$79')\n");
-  writeFileSync(join(root, 'node_modules/x/readme.md'), '$79\n');
-  writeFileSync(join(root, 'notes.md'), 'big $790 and $4,788 and <!--price:pro.monthly-->$79<!--/price-->\n');
+  writeFileSync(join(root, 'README.md'), 'ok\nPro costs $149 a month.\n');
+  writeFileSync(join(root, 'src/web/page.test.mjs'), "expect('$149')\n");
+  writeFileSync(join(root, 'node_modules/x/readme.md'), '$149\n');
+  writeFileSync(join(root, 'notes.md'), 'big $1,490 and $9,000 and <!--price:pro.monthly-->$149<!--/price-->\n');
   const result = runIn(root, 'check');
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /README\.md:2: hand-typed price \$79/);
-  assert.match(result.stderr, /notes\.md:1: hand-typed price \$790/);
-  assert.match(result.stderr, /notes\.md:1: hand-typed price \$4,788/);
+  assert.match(result.stderr, /README\.md:2: hand-typed price \$149/);
+  assert.match(result.stderr, /notes\.md:1: hand-typed price \$1,490/);
+  assert.match(result.stderr, /notes\.md:1: hand-typed price \$9,000/);
   assert.doesNotMatch(result.stderr, /page\.test|node_modules/);
-  assert.doesNotMatch(result.stderr, /notes\.md:1: hand-typed price \$79(?!0)/);
+  assert.doesNotMatch(result.stderr, /notes\.md:1: hand-typed price \$149(?!\d)/);
 });
 
 test('the guard reads hidden config folders and nested lib folders, skips build output, and reports an unreadable file without losing the rest', (t) => {
@@ -187,17 +187,17 @@ test('the guard reads hidden config folders and nested lib folders, skips build 
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   };
-  put('docs/site/.vitepress/config.mts', "export const price = '$79'\n");
-  put('website/src/lib/page.mjs', "export const price = '$49'\n");
-  put('lib/vendored/README.md', '$79\n');
-  put('docs/site/.vitepress/cache/deps.json', '"$79"\n');
-  put('README.md', 'Pro $790\n');
+  put('docs/site/.vitepress/config.mts', "export const price = '$149'\n");
+  put('website/src/lib/page.mjs', "export const price = '$75'\n");
+  put('lib/vendored/README.md', '$149\n');
+  put('docs/site/.vitepress/cache/deps.json', '"$149"\n');
+  put('README.md', 'Pro $1,490\n');
   symlinkSync(join(root, 'missing'), join(root, 'broken.md'));
   const result = runIn(root, 'check');
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /docs\/site\/\.vitepress\/config\.mts:1: hand-typed price \$79/);
-  assert.match(result.stderr, /website\/src\/lib\/page\.mjs:1: hand-typed price \$49/);
-  assert.match(result.stderr, /README\.md:1: hand-typed price \$790/);
+  assert.match(result.stderr, /docs\/site\/\.vitepress\/config\.mts:1: hand-typed price \$149/);
+  assert.match(result.stderr, /website\/src\/lib\/page\.mjs:1: hand-typed price \$75/);
+  assert.match(result.stderr, /README\.md:1: hand-typed price \$1,490/);
   assert.match(result.stderr, /broken\.md: unreadable/);
   assert.doesNotMatch(result.stderr, /lib\/vendored|cache\/deps/);
 });

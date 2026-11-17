@@ -1,30 +1,33 @@
-// How to add JoobQ to a project, in each of the 9 languages. Shown as tabs on the landing page (the docs
+// How to add JoobQ to a project, in each language of languages.ts. Shown as tabs on the Languages page (the docs
 // site's SDK page is docs/site/develop/index.md). Every line is checked against the joobqui repository:
 // - Crystal: the shards joobq (MIT) and joobq_pro (commercial, private repository), as in joobqui's shard.yml.
-// - The other 8: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
-//   (`joobqui-selfhosted sdk:generate [--lang LANG]`). Published since 0.1.0 (checked against the registries'
-//   own APIs on 2026-11-12): Python on PyPI (`joobq`), TypeScript on npm (`joobq`), Ruby on RubyGems (`joobq`),
+// - The others: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
+//   (`joobqui-selfhosted sdk:generate [--lang LANG]`). Version 0.1.1; published (checked against the
+//   registries' own APIs on 2026-11-17): Python on PyPI (`joobq`), TypeScript on npm (`joobq`), Ruby on RubyGems (`joobq`),
 //   Rust on crates.io (`joobq`), Go through the module proxy (`github.com/azutoolkit/joobq-sdk-go`, a mirror
 //   repository tagged by .github/workflows/sdks-publish.yml). Not on a registry yet: Java (Maven Central), PHP
 //   (Packagist) and .NET (NuGet); their tabs copy the SDK from sdks/<lang>/ and reference it by path, as
-//   examples/polyglot-demo/ does for every SDK.
+//   examples/polyglot-demo/ does for every SDK. Elixir (`joobq_ex`, Elixir 1.16+) is new: it is not on Hex yet
+//   (hex.pm answered 404 on 2026-11-17) and runs jobs only; its tab shows the `mix.exs` line of its README.
 // Add a registry command (pip install, ...) only after the package is really there; the install lines are the ones in
 // templates/sdks/<lang>/README.md.j2.
 
 import type { CodeExample } from './code-examples';
 import { site } from './site.config';
+import { languages, languageCount, sdkNames, sdkNamesDotted, jobsOnlyNote } from './languages';
 
 export const sdkHeading = {
-  eyebrow: 'Nine languages',
+  eyebrow: `${languageCount.TotalWord} languages`,
   title: 'Workers in the language your service is written in',
-  intro:
-    'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (`/api/v1/sdk`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.',
-  note: 'Python, TypeScript, Ruby, Go and Rust install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io). Java, PHP and .NET are not on Maven Central, Packagist or NuGet yet: copy `sdks/<language>` from the joobqui repository and reference it by path.',
+  intro: `Crystal jobs and workflows run natively on the JoobQ shards. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.`,
+  note: `Python, TypeScript, Ruby, Go and Rust install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io). Java, PHP and .NET are not on Maven Central, Packagist or NuGet yet: copy \`sdks/<language>\` from the joobqui repository and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
 };
 
 /** Where the tabs of the SDKs that are not on a registry yet (Java, PHP, .NET) expect the copied SDK. */
 const vendor = 'vendor/joobq-sdk';
-const gateway = 'export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server\nexport JOOBQUI_SDK_TOKEN=...                       # JOOBQUI_SDK_TOKEN set on the server';
+// The names the docs and examples/quickstart read: JOOBQ_GATEWAY_URL and JOOBQ_SDK_TOKEN (docs/site/develop/index.md
+// "Connect"). The server's own setting is JOOBQUI_SDK_TOKEN; the worker's variable holds the same value.
+const gateway = 'export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server\nexport JOOBQ_SDK_TOKEN=...                         # the value of JOOBQUI_SDK_TOKEN on the server';
 
 export const sdkInstall: CodeExample[] = [
   {
@@ -75,7 +78,7 @@ ${gateway}`,
         code: `import os
 from joobq import Job, JoobQClient, JoobQWorker
 
-client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQUI_SDK_TOKEN"])`,
+client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQ_SDK_TOKEN"])`,
       },
     ],
   },
@@ -96,7 +99,7 @@ ${gateway}`,
         lang: 'typescript',
         code: `import { JoobQClient, JoobQWorker, defineJob } from 'joobq'
 
-const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQUI_SDK_TOKEN!)`,
+const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQ_SDK_TOKEN!)`,
       },
     ],
   },
@@ -117,7 +120,7 @@ ${gateway}`,
         lang: 'ruby',
         code: `require "joobq"
 
-client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQUI_SDK_TOKEN"))`,
+client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))`,
       },
     ],
   },
@@ -138,7 +141,7 @@ ${gateway}`,
         lang: 'go',
         code: `import joobq "github.com/azutoolkit/joobq-sdk-go"
 
-client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK_TOKEN"))`,
+client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))`,
       },
     ],
   },
@@ -156,10 +159,10 @@ ${gateway}`,
       },
       {
         filename: 'src/main.rs',
-        lang: 'text',
+        lang: 'rust',
         code: `use joobq::{JobDef, JoobQClient, Workflow};
 
-let client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQUI_SDK_TOKEN")?);`,
+let client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQ_SDK_TOKEN")?);`,
       },
     ],
   },
@@ -184,7 +187,7 @@ java -cp out App`,
         code: `import io.joobq.JoobQClient;
 import io.joobq.JoobQClient.JobDefinition;
 
-JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQUI_SDK_TOKEN"));`,
+JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));`,
       },
     ],
   },
@@ -210,7 +213,7 @@ require_once __DIR__ . '/${vendor}/php/src/JoobQClient.php';
 use JoobQ\\JoobQClient;
 use JoobQ\\JoobQWorker;
 
-$client = new JoobQClient(getenv('JOOBQ_GATEWAY_URL'), getenv('JOOBQUI_SDK_TOKEN'));`,
+$client = new JoobQClient(getenv('JOOBQ_GATEWAY_URL'), getenv('JOOBQ_SDK_TOKEN'));`,
       },
     ],
   },
@@ -236,24 +239,42 @@ dotnet run`,
 
 var client = new JoobQClient(
     Environment.GetEnvironmentVariable("JOOBQ_GATEWAY_URL")!,
-    Environment.GetEnvironmentVariable("JOOBQUI_SDK_TOKEN")!);`,
+    Environment.GetEnvironmentVariable("JOOBQ_SDK_TOKEN")!);`,
+      },
+    ],
+  },
+  {
+    id: 'elixir',
+    label: 'Elixir',
+    badge: 'New · via JoobQUI gateway',
+    caption: 'The package `joobq_ex` (Elixir 1.16 or newer; on `finch`, `jason` and `telemetry`). New: it enqueues and runs jobs; workflows, batches and schedules come in a later release. Not on Hex yet.',
+    files: [
+      {
+        filename: 'mix.exs',
+        lang: 'elixir',
+        code: `defp deps do
+  [
+    {:joobq_ex, "~> 0.1.1"}
+  ]
+end`,
+      },
+      {
+        filename: 'lib/my_app/application.ex',
+        lang: 'elixir',
+        code: `children = [
+  {JoobQ,
+   url: System.fetch_env!("JOOBQ_GATEWAY_URL"),
+   token: System.fetch_env!("JOOBQ_SDK_TOKEN"),
+   queues: ["mail"],
+   workers: [MyApp.Welcome]}
+]`,
       },
     ],
   },
 ];
 
-/** The language tiles of #sdks: plain monograms drawn for the page (no logos). `id` is the install tab's id. */
-export const sdkGlyphs: { id: string; label: string; mark: string; native?: boolean }[] = [
-  { id: 'crystal', label: 'Crystal', mark: 'Cr', native: true },
-  { id: 'python', label: 'Python', mark: 'Py' },
-  { id: 'typescript', label: 'TypeScript', mark: 'TS' },
-  { id: 'ruby', label: 'Ruby', mark: 'Rb' },
-  { id: 'go', label: 'Go', mark: 'Go' },
-  { id: 'rust', label: 'Rust', mark: 'Rs' },
-  { id: 'java', label: 'Java', mark: 'Jv' },
-  { id: 'php', label: 'PHP', mark: 'Php' },
-  { id: 'dotnet', label: '.NET', mark: '.N' },
-];
+/** The language tiles: plain monograms drawn for the page (no logos). `id` is the install tab's id. */
+export const sdkGlyphs = languages;
 
 // The data flow under the tabs, as docs/site/evaluate/architecture.md draws it: SDK workers reach only the gateway
 // (HTTPS, SDK token, long-poll), Crystal workers use Redis directly, the console API keeps accounts, tokens and the
@@ -262,7 +283,7 @@ export const sdkFlow = {
   eyebrow: 'Data flow',
   title: 'SDK workers talk to the gateway, never to Redis',
   network: 'Your network',
-  sdk: { kicker: 'Your SDK workers', title: 'Python · TypeScript · Ruby · Go · Rust · Java · PHP · .NET' },
+  sdk: { kicker: 'Your SDK workers', title: sdkNamesDotted },
   ops: { kicker: 'Operators', title: 'Browser · console at /ui/' },
   crystal: { kicker: 'Your Crystal workers', title: 'joobq + joobq_pro shards' },
   server: {

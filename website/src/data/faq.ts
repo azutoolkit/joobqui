@@ -1,3 +1,5 @@
+import { languageCount, sdkNames, jobsOnlyNote } from './languages';
+
 // Frequently asked questions. Answers are plain text; `code` spans use backticks.
 // Sources are noted per answer so they can be re-checked when behaviour changes.
 
@@ -34,8 +36,8 @@ export const faq: FaqItem[] = [
     // templates/sdks/CONTRACT.md (long-poll delivery, engine-conducted workflows), examples/conformance/.
     question: 'Can I write workers in languages other than Crystal?',
     answer: [
-      'Yes, in 8 more: Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET. Each SDK is a small client of the SDK gateway (`/api/v1/sdk`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. Jobs are Core; workflows need a JoobQ Pro key on the server, whose engine conducts them step by step.',
-      'Crystal stays first-class: the JoobQ and JoobQ Pro shards run jobs and workflows natively, without the gateway. Python, TypeScript, Ruby, Go and Rust install from their package registries (`pip install joobq`, `npm install joobq`, `gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`); Java, PHP and .NET are not on Maven Central, Packagist or NuGet yet, so copy `sdks/<language>` from the joobqui repository and reference it by path. Every language is tested against a real server.',
+      `Yes, in ${languageCount.sdks} more: ${sdkNames}. Each SDK is a small client of the SDK gateway (\`/api/v1/sdk\`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. Jobs are Core; workflows need a JoobQ Pro key on the server, whose engine conducts them step by step. ${jobsOnlyNote}`.trim(),
+      'Crystal stays first-class: the JoobQ and JoobQ Pro shards run jobs and workflows natively, without the gateway. Python, TypeScript, Ruby, Go and Rust install from their package registries (`pip install joobq`, `npm install joobq`, `gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`); Java, PHP and .NET are not on Maven Central, Packagist or NuGet yet, so copy `sdks/<language>` from the joobqui repository and reference it by path. Elixir (`joobq_ex`) is new and not on Hex yet. Every language but Elixir is tested against a real server by the SDK conformance suite.',
     ],
   },
   {
@@ -66,7 +68,23 @@ export const faq: FaqItem[] = [
     // joobq-pro README "Guarantees and limits".
     question: 'Are jobs and activities exactly-once?',
     answer: [
-      'No. JoobQ delivers at least once: after a crash or redelivery a job, or a workflow activity, can run again. Each workflow attempt starts at most once, and `ctx.dedupe_key` gives activities a stable key to pass to services that support idempotency.',
+      'No. JoobQ delivers at least once: after a crash or redelivery a job, or a workflow activity, can run again, so nothing here promises that a job is never duplicated. Write jobs that are safe to repeat; `ctx.dedupe_key` gives workflow activities a stable key to pass to services that support idempotency.',
+      'The open-source queue does not deduplicate enqueues and has no execution timeout: `expires` only stops a job from starting after its deadline. Unique jobs and timeouts come with JoobQ Pro (and `while_locked` uniqueness with the SDK gateway). They narrow duplicates and bound waiting, they do not make a job exactly-once: a unique lock refuses a second enqueue only while it is held, and a timed-out job is failed while its fiber may still be running.',
+    ],
+  },
+  {
+    // src/services/licensing/ledger_connect.cr (every connected console is a deployment), catalog/pricing.json, the Terms 2.3.
+    question: 'What does one licence cover?',
+    answer: [
+      `One deployment: one self-hosted JoobQUI installation. On Pro it may run up to 2 server instances at once (replicas, a blue/green switch); Enterprise sets no instance limit. Console accounts, workers, queues and jobs are unlimited, all ${languageCount.sdks} SDK languages are included, and nothing is billed by usage.`,
+      'Every connected server counts as a deployment, a staging server included. Further deployments are added to a Pro subscription at a lower price each; an organisation with many of them is what Enterprise is for.',
+    ],
+  },
+  {
+    // The Terms (how Enterprise is ordered) and the Enterprise order form.
+    question: 'Can you sign our contract or fill in a vendor form?',
+    answer: [
+      'On Pro, no: it is bought by card under the published terms, which is what keeps it at this price. Custom legal reviews, vendor forms and purchase-order invoicing are reserved for Enterprise plans.',
     ],
   },
 ];

@@ -1,0 +1,170 @@
+---
+import { ArrowRight, Boxes, Fingerprint, Layers, PlugZap, Bug, FlaskConical } from '@lucide/astro';
+import { Code } from 'astro:components';
+import CodeTabs from './CodeTabs.astro';
+import { firstWorker, crossLanguage, workflowDsl, teamNotes } from '../data/showcase';
+import { sdkLanguages } from '../data/languages';
+import { inlineCode, withPeriod } from '../lib/text';
+import { url } from '../lib/url';
+
+// The Languages page below the install tabs: the first worker in every language, cross-language jobs, the workflow
+// DSL side by side, and what makes the SDKs easy to live with. Copy and code: src/data/showcase.ts.
+const head = (text: string) => withPeriod(text);
+const first = head(firstWorker.title);
+const cross = head(crossLanguage.title);
+const dsl = head(workflowDsl.title);
+const team = head(teamNotes.title);
+const icons = [Boxes, Fingerprint, Layers, PlugZap, Bug, FlaskConical];
+const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
+---
+
+<section id="first-worker" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="first-worker-title">
+  <div class="container-x grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+    <div class="min-w-0">
+      <p class="eyebrow">{firstWorker.eyebrow}</p>
+      <h2 id="first-worker-title" class="h2 mt-4">{first.text}<span class="text-accent">{first.period}</span></h2>
+      <p class="lede mt-4 !text-base">{firstWorker.intro}</p>
+      <ol class="mt-7 space-y-4">
+        {
+          firstWorker.steps.map((step, i) => (
+            <li class="flex gap-3.5">
+              <span class="step-n font-mono">{i + 1}</span>
+              <div class="min-w-0">
+                <p class="font-semibold text-ink">{step.title}</p>
+                <p class="copy mt-0.5 text-sm leading-relaxed text-muted" set:html={inlineCode(step.body)} />
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+      <div class="panel mt-7 overflow-hidden">
+        <p class="border-b border-line bg-surface px-4 py-2 font-mono text-[0.72rem] text-faint">{firstWorker.enqueue.title}</p>
+        <div class="code-block">
+          <Code code={firstWorker.enqueue.code} lang="bash" themes={themes} defaultColor={false} />
+        </div>
+        <p class="flex items-center gap-2 border-t border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] text-ok">
+          <span class="pulse-dot" aria-hidden="true"></span>{firstWorker.enqueue.output}
+        </p>
+      </div>
+    </div>
+    <div class="min-w-0">
+      <CodeTabs examples={firstWorker.examples} id="first" label="The first worker, by language" />
+      <p class="mt-3 text-[0.8rem] leading-relaxed text-muted">{firstWorker.note}</p>
+    </div>
+  </div>
+</section>
+
+<section id="cross-language" class="section container-x" aria-labelledby="cross-title">
+  <p class="eyebrow">{crossLanguage.eyebrow}</p>
+  <h2 id="cross-title" class="h2 mt-4 max-w-3xl">{cross.text}<span class="text-accent">{cross.period}</span></h2>
+  <p class="lede mt-4 max-w-3xl">{crossLanguage.intro}</p>
+
+  <ol class="relay mt-10 grid gap-3 md:grid-cols-3">
+    {
+      crossLanguage.flow.map((node, i) => (
+        <li class="relay-node card p-5">
+          <p class="label">{node.kicker}</p>
+          <p class="mt-2 font-semibold tracking-tight text-ink">{node.title}</p>
+          <p class="mt-1.5 font-mono text-[0.68rem] leading-relaxed text-faint">{node.detail}</p>
+          {i !== 1 && (
+            <p class="mt-3 flex flex-wrap gap-1" aria-hidden="true">
+              {sdkLanguages.map((l) => (
+                <span class="mini-glyph font-mono">{l.mark}</span>
+              ))}
+            </p>
+          )}
+          {i < crossLanguage.flow.length - 1 && <ArrowRight size={16} class="relay-arrow" aria-hidden="true" />}
+        </li>
+      ))
+    }
+  </ol>
+
+  <div class="mt-8">
+    <CodeTabs examples={crossLanguage.examples} id="cross" label="A job that enqueues another, by language" />
+  </div>
+</section>
+
+<section id="workflow-dsl" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="dsl-title">
+  <div class="container-x grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+    <div class="min-w-0">
+      <p class="eyebrow eyebrow-pro">{workflowDsl.eyebrow}</p>
+      <h2 id="dsl-title" class="h2 mt-4">{dsl.text}<span class="text-accent">{dsl.period}</span></h2>
+      <p class="lede mt-4 !text-base">{workflowDsl.intro}</p>
+      <a href={url('/workflows')} class="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
+        How workflows run <ArrowRight size={14} class="arrow" aria-hidden="true" />
+      </a>
+    </div>
+    <div class="min-w-0">
+      <CodeTabs examples={workflowDsl.examples} id="dsl" label="A saga, by language" />
+    </div>
+  </div>
+</section>
+
+<section id="for-teams" class="section container-x" aria-labelledby="teams-title">
+  <p class="eyebrow eyebrow-ok">{teamNotes.eyebrow}</p>
+  <h2 id="teams-title" class="h2 mt-4 max-w-3xl">{team.text}<span class="text-accent">{team.period}</span></h2>
+  <ul class="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    {
+      teamNotes.items.map((item, i) => {
+        const Icon = icons[i];
+        return (
+          <li class="card card-hover flex flex-col p-6">
+            <span class="note-icon">
+              <Icon size={17} aria-hidden="true" />
+            </span>
+            <h3 class="mt-5 font-semibold tracking-tight">{item.title}</h3>
+            <p class="copy mt-2 text-sm leading-relaxed text-muted" set:html={inlineCode(item.body)} />
+          </li>
+        );
+      })
+    }
+  </ul>
+</section>
+
+<style>
+  .step-n {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .relay-node {
+    position: relative;
+  }
+  .relay-node :global(.relay-arrow) {
+    position: absolute;
+    left: 50%;
+    bottom: -0.95rem;
+    z-index: 1;
+    transform: translateX(-50%) rotate(90deg);
+    color: var(--accent);
+    background: var(--bg);
+    border-radius: 9999px;
+  }
+  @media (min-width: 768px) {
+    .relay-node :global(.relay-arrow) {
+      left: auto;
+      right: -0.95rem;
+      top: 50%;
+      bottom: auto;
+      transform: translateY(-50%);
+    }
+  }
+  .note-icon {
+    display: grid;
+    place-items: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 0.6rem;
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ok) 28%, transparent);
+  }
+</style>
