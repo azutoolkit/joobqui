@@ -49,14 +49,26 @@ defmodule JoobQ.Worker.Outcome do
     Ecto.Query.CompileError
   ]
 
-  @doc "Runs `module.perform(job)` and answers its outcome; nothing it raises, exits or throws escapes."
-  @spec run(module(), JoobQ.Job.t()) :: map()
-  def run(module, job) do
-    job |> module.perform() |> returned() |> encodable(job)
+  @doc """
+  Runs `module.perform(job)` inside `middleware` (`{module, opts}`, the first outermost) and answers its outcome;
+  nothing it raises, exits or throws escapes.
+  """
+  @spec run(module(), JoobQ.Job.t(), [{module(), term()}]) :: map()
+  def run(module, job, middleware \\ []) do
+    visible = %{job | lease_token: nil}
+
+    middleware
+    |> Enum.reverse()
+    |> Enum.reduce(fn -> module.perform(job) end, &wrap(&1, &2, visible))
+    |> apply([])
+    |> returned()
+    |> encodable(job)
   catch
     kind, reason ->
       caught(kind, Exception.normalize(kind, reason, __STACKTRACE__), __STACKTRACE__)
   end
+
+  defp wrap({middleware, opts}, next, job), do: fn -> middleware.call(job, next, opts) end
 
   @doc "The outcome of what `perform/1` returned."
   @spec returned(term()) :: map()

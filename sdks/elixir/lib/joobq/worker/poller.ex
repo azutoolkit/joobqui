@@ -154,7 +154,8 @@ defmodule JoobQ.Worker.Poller do
   defp perform(job, state) do
     case Map.fetch(state.workers, job.type) do
       {:ok, worker} ->
-        task = Task.Supervisor.async_nolink(state.handlers, Outcome, :run, [worker, job])
+        args = [worker, job, state.config.middleware]
+        task = Task.Supervisor.async_nolink(state.handlers, Outcome, :run, args)
         timer = timer(worker.__joobq_worker__().timeout, task.ref)
         run = %{pid: task.pid, job: job, phase: :perform, timer: timer, timed_out: false}
         %{state | running: Map.put(state.running, task.ref, run)}

@@ -19,6 +19,8 @@ defmodule JoobQ.Config do
     * `:queues`: the queues the worker takes jobs from, a list of names, `[]` (a producer only) by default.
     * `:workers`: the modules that `use JoobQ.Worker` and run the jobs, `[]` by default; a job of a type none of them
       handles goes to the dead letter queue.
+    * `:middleware`: what wraps every job's run, `JoobQ.Middleware` modules or `{module, opts}`, the first
+      listed outermost, `[]` by default.
     * `:worker_id`: the worker's id on the Workers page, `"<host>-<os pid>-<name>"` by default.
     * `:concurrency`: jobs run at once, 1 to 1000, 4 by default.
     * `:service`, `:team`: the service and team the Workers page shows, none by default.
@@ -41,6 +43,7 @@ defmodule JoobQ.Config do
     pool_size: 50,
     queues: [],
     workers: [],
+    middleware: [],
     concurrency: 4,
     service: nil,
     team: nil,
@@ -60,6 +63,7 @@ defmodule JoobQ.Config do
           worker_id: String.t(),
           queues: [String.t()],
           workers: [module()],
+          middleware: [{module(), term()}],
           concurrency: pos_integer(),
           service: String.t() | nil,
           team: String.t() | nil,
@@ -71,8 +75,10 @@ defmodule JoobQ.Config do
         }
 
   @keys [:name, :url, :token, :request_timeout, :pool_size, :allow_insecure] ++
-          [:queues, :workers, :worker_id, :concurrency, :service, :team, :prefetch] ++
+          [:queues, :workers, :middleware, :worker_id, :concurrency, :service, :team, :prefetch] ++
           [:ack_linger, :ack_buffer, :lease_ttl_ms, :drain_timeout]
+
+  @middleware_rule "a list of JoobQ.Middleware modules or {module, opts}"
 
   @url_rule "an https URL without user info, query or fragment (http only for a loopback host or with allow_insecure: true)"
 
@@ -105,6 +111,7 @@ defmodule JoobQ.Config do
     [
       queues: option(opts, :queues, [], &queues?/1, "a list of names of 1 to 128 characters"),
       workers: option(opts, :workers, [], &workers?/1, "a list of modules that use JoobQ.Worker"),
+      middleware: middleware(opts),
       worker_id: option(opts, :worker_id, nil, &worker_id?/1, "a string of 1 to 200 characters"),
       concurrency: concurrency,
       service: option(opts, :service, nil, &optional_text?/1, "a non-empty string"),
@@ -203,6 +210,21 @@ defmodule JoobQ.Config do
   defp between?(value, min, max), do: is_integer(value) and value >= min and value <= max
   defp optional_text?(value), do: value == nil or text?(value)
   defp worker_id?(value), do: value == nil or (text?(value) and String.length(value) <= 200)
+
+  defp middleware(opts) do
+    opts |> option(:middleware, [], &middleware?/1, @middleware_rule) |> Enum.map(&with_opts/1)
+  end
+
+  defp middleware?(value),
+    do: is_list(value) and Enum.all?(value, &middleware_entry?(with_opts(&1)))
+
+  defp middleware_entry?({module, _opts}) when is_atom(module),
+    do: Code.ensure_loaded?(module) and function_exported?(module, :call, 3)
+
+  defp middleware_entry?(_entry), do: false
+
+  defp with_opts({_module, _opts} = entry), do: entry
+  defp with_opts(module), do: {module, []}
 
   defp workers?(value), do: is_list(value) and Enum.all?(value, &JoobQ.Worker.worker?/1)
 
