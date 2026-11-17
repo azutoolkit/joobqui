@@ -62,7 +62,18 @@
           {fn -> Workflows.upsert_attributes("r", remove: "x") end, ~r/:remove/},
           {fn -> Workflows.result("r", wait_ms: 25_001) end, ~r/:wait_ms/},
           {fn -> Workflows.history("r", limit: 0) end, ~r/:limit/},
-          {fn -> Workflows.history("r", after_seq: -1) end, ~r/:after_seq/}
+          {fn -> Workflows.history("r", after_seq: -1) end, ~r/:after_seq/},
+          {fn -> Workflows.update("r", "set", nil, wait_ms: 99) end, ~r/:wait_ms/},
+          {fn -> Workflows.update("r", "set", nil, wait_ms: 30_001) end, ~r/:wait_ms/},
+          {fn -> Workflows.update("r", "set", nil, update_id: String.duplicate("u", 65)) end,
+           ~r/:update_id/},
+          {fn -> Workflows.history("r", limit: 201) end, ~r/:limit/},
+          {fn -> Workflows.history("r", after_seq: 10_000_001) end, ~r/:after_seq/},
+          {fn -> Workflows.upsert_attributes("r", set: Map.new(1..65, &{"a#{&1}", 1})) end,
+           ~r/:set/},
+          {fn -> Workflows.upsert_attributes("r", set: %{1 => "hunter2"}) end, ~r/:set/},
+          {fn -> Workflows.upsert_attributes("r", remove: [1]) end, ~r/:remove/},
+          {fn -> Workflows.upsert_attributes("r", remove: ["a" | "b"]) end, ~r/:remove/}
         ] do
       error = assert_raise ArgumentError, wanted, fun
       refute error.message =~ "hunter2"
