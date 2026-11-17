@@ -98,6 +98,43 @@ defmodule JoobQ.Workflow do
     add(wf, node, name)
   end
 
+  @doc "Waits for the signal `signal:`, at most `timeout_ms:` (600000)."
+  @spec wait_for(t(), String.t(), keyword()) :: t()
+  def wait_for(%__MODULE__{} = wf, name, opts) do
+    Config.check_keys!(opts, @leaf ++ [:signal, :timeout_ms])
+    name = node_name!(wf, name)
+
+    unless Config.text?(opts[:signal], 200),
+      do: invalid!(wf, name, "signal: a string of at most 200 characters")
+
+    timeout = ms!(wf, "#{name}, timeout_ms", Keyword.get(opts, :timeout_ms, 600_000), 1)
+
+    node = %{
+      "name" => name,
+      "kind" => "wait_for",
+      "signal" => opts[:signal],
+      "timeout_ms" => timeout
+    }
+
+    add(wf, Map.merge(node, leaf(wf, name, opts)), name)
+  end
+
+  @doc "Waits `for_ms:` milliseconds."
+  @spec timer(t(), String.t(), keyword()) :: t()
+  def timer(%__MODULE__{} = wf, name, opts) do
+    Config.check_keys!(opts, @leaf ++ [:for_ms])
+    name = node_name!(wf, name)
+    unless opts[:for_ms], do: invalid!(wf, name, "for_ms: is required")
+
+    node = %{
+      "name" => name,
+      "kind" => "timer",
+      "for_ms" => ms!(wf, "#{name}, for_ms", opts[:for_ms], 0)
+    }
+
+    add(wf, Map.merge(node, leaf(wf, name, opts)), name)
+  end
+
   @doc """
   A step's retry policy, applied by the engine: `attempts:` (3, 1..100), `initial_ms:` (1000), `backoff:` (2.0,
   1..10), `maximum_ms:` (30000) and `non_retryable:`, the exceptions (modules) or error class names not retried.

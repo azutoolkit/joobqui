@@ -194,4 +194,46 @@ defmodule JoobQ.WorkflowTest do
 
     assert_raise ArgumentError, ~r/2-arity/, fn -> compensation(fn -> :ok end) end
   end
+
+  test "waits and timers are sent with their own fields and the leaf options" do
+    nodes =
+      new("w")
+      |> step("a", &reserve/2)
+      |> wait_for("approval", signal: "approve", after: ["a"])
+      |> wait_for("quick", signal: "go", timeout_ms: 5)
+      |> timer("cool_off", for_ms: 1_000, only_if: output("a", "slow"))
+      |> to_blueprint()
+      |> Map.fetch!("nodes")
+      |> tl()
+
+    assert nodes == [
+             %{
+               "name" => "approval",
+               "kind" => "wait_for",
+               "signal" => "approve",
+               "timeout_ms" => 600_000,
+               "after" => ["a"]
+             },
+             %{"name" => "quick", "kind" => "wait_for", "signal" => "go", "timeout_ms" => 5},
+             %{
+               "name" => "cool_off",
+               "kind" => "timer",
+               "for_ms" => 1_000,
+               "only_if" => "${steps.a.output.slow}"
+             }
+           ]
+  end
+
+  test "waits and timers refuse what the gateway refuses" do
+    wf = new("w")
+
+    for {bad, says} <- [
+          {fn -> wait_for(wf, "a", []) end, "signal"},
+          {fn -> wait_for(wf, "a", signal: "s", timeout_ms: 0) end, "timeout_ms"},
+          {fn -> timer(wf, "a", []) end, "for_ms"},
+          {fn -> timer(wf, "a", for_ms: -1) end, "for_ms"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+  end
 end
