@@ -40,6 +40,10 @@ JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP    # Fly
 
 It is also a setting on the console's **Settings** page, and it applies within seconds.
 
+A header holding one address is that address. A list is believed only for `X-Forwarded-For`, where the caller is the entry
+`JOOBQUI_TRUSTED_PROXIES` places from the right (default `1`: the proxy appends the address it saw); the first entry is
+whatever the caller wrote, so it is never used.
+
 ::: warning The proxy must overwrite the header
 The server believes whatever the header says. If a caller can reach the server without passing the proxy, or the proxy
 passes on a header the caller sent, the caller chooses the address its rate limits count. Make the proxy the only way

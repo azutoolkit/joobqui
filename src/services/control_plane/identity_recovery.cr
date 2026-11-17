@@ -1,3 +1,5 @@
+require "../api/background"
+
 module JoobQUI::ControlPlane
   class IdentityRecovery
     @mailer : JoobQUI::SmtpClient?
@@ -51,7 +53,7 @@ module JoobQUI::ControlPlane
       when "/auth/password/reset", "/reset"
         reset(body["token"].as_s, body["password"].as_s)
       when "/auth/email/verify", "/verify"
-        verify(body["token"].as_s)
+        verify(body["token"].as_s, body["password"].as_s)
       else
         raise ApiFailure.new(404, "not_found")
       end
@@ -73,11 +75,26 @@ module JoobQUI::ControlPlane
       Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(token), payload: JSON.parse(payload.to_json), expires_at: Time.utc + (purpose == "reset" ? 30.minutes : 24.hours)).commit
       # The fragment is not sent to the server or in Referer headers.
       link = "#{@identity.settings.issuer}/ui/?recovery=#{purpose}#token=#{token}"
-      mail = RecoveryMail.render(purpose, link, email, @support)
-      @mailer.not_nil!.deliver(email, mail.subject, mail.html, mail.text)
-    rescue JoobQUI::SmtpClient::Error
-      # Preserve an enumeration-resistant response; no addresses or tokens in logs.
-      Log.warn { "identity_recovery_delivery_failed" }
+      deliver(email, RecoveryMail.render(purpose, link, email, @support))
+    end
+
+    # Tells the owner of an existing account that someone signed up with its address. Silent for an address with no
+    # active account, and held to one mail an hour, a cap of its own so it cannot use up the allowance of the links.
+    def notify_exists(email : String) : Nil
+      return unless @limits.allow?("recovery:exists:#{Digest::SHA256.hexdigest(email)}", 1, 3600)
+      Records::Account.on(@db).where(active: true).where { CQL.raw("lower(email) = ?", email) }.first || return
+      deliver(email, RecoveryMail.render("exists", "#{@identity.settings.issuer}/ui/", email, @support))
+    end
+
+    # Mail goes out after the answer, so a caller cannot tell an address that has an account by how long the answer takes.
+    private def deliver(email : String, mail : RecoveryMail::Message) : Nil
+      mailer = @mailer.not_nil!
+      Api::Background.run("recovery mail") do
+        mailer.deliver(email, mail.subject, mail.html, mail.text)
+      rescue JoobQUI::SmtpClient::Error
+        # No addresses or tokens in logs.
+        Log.warn { "identity_recovery_delivery_failed" }
+      end
     end
 
     def reset(token : String, password : String) : Nil
@@ -90,11 +107,24 @@ module JoobQUI::ControlPlane
       end
     end
 
-    def verify(token : String) : Nil
+    # The link only completes with the password the account was made with. An address someone else signed up with has a
+    # password its owner does not know, so following the mailed link hands that person nothing; a wrong password
+    # leaves the link usable (the transaction rolls back), and a forgotten one is replaced through `reset`, which also
+    # verifies the address.
+    def verify(token : String, password : String) : Nil
       complete(token, "verify") do |c, state|
+        hash = c.query_one?("SELECT password_hash FROM accounts WHERE id=$1 AND active=true", state["account_id"].as_i64, as: String)
+        raise ApiFailure.new(422, "invalid_recovery_token") unless hash
+        raise ApiFailure.new(422, "verification_password_invalid") unless password_matches?(hash, password)
         changed = Records::Account.update(c).set(email_verified: true).where(id: state["account_id"].as_i64, active: true, email_verified: false).where { CQL.raw("lower(email) = ?", state["email"].as_s) }.commit
         raise ApiFailure.new(422, "invalid_recovery_token") unless changed.rows_affected == 1
       end
+    end
+
+    private def password_matches?(hash : String, password : String) : Bool
+      Crypto::Bcrypt::Password.new(hash).verify(password)
+    rescue
+      false
     end
 
     private def complete(token : String, purpose : String, &) : Nil

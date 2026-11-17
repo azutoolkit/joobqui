@@ -75,7 +75,11 @@ describe JoobQUI::Api::Resources::Accounts do
       JoobQUI::Api::Request.new(context.call(behind_proxy), {} of String => String).client.should eq("unknown") # a client's own header means nothing
 
       JoobQUI::Api::Request.client_ip_header = "Fly-Client-IP"
-      JoobQUI::Api::Request.new(context.call(behind_proxy), {} of String => String).client.should eq("203.0.113.9")
+      JoobQUI::Api::Request.new(context.call(behind_proxy), {} of String => String).client.should eq("unknown") # one address is expected, not a list
+      JoobQUI::Api::Request.new(context.call({"Fly-Client-IP" => "203.0.113.9"}), {} of String => String).client.should eq("203.0.113.9")
+      JoobQUI::Api::Request.client_ip_header = "X-Forwarded-For"
+      JoobQUI::Api::Request.new(context.call({"X-Forwarded-For" => "1.2.3.4, 203.0.113.9"}), {} of String => String).client.should eq("203.0.113.9") # the proxy's entry, not the caller's
+      JoobQUI::Api::Request.client_ip_header = "Fly-Client-IP"
       JoobQUI::Api::Request.new(context.call({} of String => String), {} of String => String).client.should eq("unknown")
       JoobQUI::Api::Request.new(context.call({"Fly-Client-IP" => "2001:db8::7"}), {} of String => String).client.should eq("2001:db8::7")
       JoobQUI::Api::Request.new(context.call({"Fly-Client-IP" => "not an address"}), {} of String => String).client.should eq("unknown") # forged keys are ignored

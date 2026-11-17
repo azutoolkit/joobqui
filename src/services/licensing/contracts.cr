@@ -350,7 +350,9 @@ module JoobQUI::Licensing
                 when Hash(String, String)
                   decoded = JWT.decode(jwt_token, algorithm: JWT::Algorithm::RS256, verify: true, validate: false) do |header, _payload|
                     kid = header["kid"]?.try(&.as_s)
-                    key = (kid && public_keys[kid]?) || public_keys.values.first? || raise Failure.new(422, "unknown_signing_key")
+                    # A licence that names a key the ring does not hold is refused; one with no key id (the first
+                    # licences) is read with the first key.
+                    key = (kid ? public_keys[kid]? : public_keys.values.first?) || raise Failure.new(422, "unknown_signing_key")
                     key
                   end
                   decoded[0]
@@ -395,6 +397,11 @@ module JoobQUI::Licensing
 
     def admin(actor : Actor) : Nil
       raise Failure.new(403, "admin_required") unless actor.role == "admin" && !actor.restricted
+    end
+
+    # A row of the audit log for a money-moving call an administrator made (checkout, billing portal). Stores that keep no
+    # audit log do nothing.
+    def record_billing(actor : Actor, action : String, detail : String) : Nil
     end
   end
 

@@ -4327,6 +4327,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "password": {},
                       "token": {}
                     },
                     "type": "string"
@@ -18015,6 +18016,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "password": {},
                       "token": {}
                     },
                     "type": "string"
@@ -31695,6 +31697,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "password": {},
                       "token": {}
                     },
                     "type": "string"

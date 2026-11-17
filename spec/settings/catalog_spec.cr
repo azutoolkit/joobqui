@@ -107,7 +107,7 @@ describe JoobQUI::Settings::Catalog do
     # The sender defaults to this server's own address, never the vendor's.
     entry("SMTP_FROM").default.should be_nil
     # The settings read for every request or message are the only live ones.
-    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
+    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL JOOBQUI_TRUSTED_PROXIES SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
     %w[JOOBQUI_SECRETS_KEY SESSION_SECRET JOOBQUI_PAYLOAD_KEYS JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS].each { |name| Catalog[name]?.should be_nil }
     %w[DATABASE_URL REDIS_URL REDIS_PASS SMTP_PASSWORD JOOBQUI_OIDC_CLIENT_SECRET JOOBQUI_SDK_TOKEN].each { |name| entry(name).secret?.should be_true }
   end

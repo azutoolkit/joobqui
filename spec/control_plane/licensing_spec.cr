@@ -7,6 +7,12 @@ module PaidLicenseSpec
   alias CP = JoobQUI::ControlPlane
   alias T = JoobQPro::Tenancy
 
+  class LostAuditLedger < L::Ledger
+    def record_billing(actor : L::Actor, action : String, detail : String) : Nil
+      raise DB::Error.new("audit table gone")
+    end
+  end
+
   class FakeLimiter < CP::RateLimiter
     property enabled = true
 
@@ -89,6 +95,16 @@ module PaidLicenseSpec
     end
   end
 
+  # A mailer that takes `delay` to deliver, to see whether a caller waits for it.
+  class SlowMailer < CapturingMailer
+    property delay : Time::Span = 3.seconds
+
+    def deliver(to : String, subject : String, html_body : String, text_body : String? = nil) : Nil
+      sleep delay
+      super
+    end
+  end
+
   def self.token_in(html : String) : String
     html.match(/#token=([0-9a-f]{64})/).not_nil![1]
   end
@@ -105,7 +121,7 @@ module PaidLicenseSpec
   end
 
   def self.subscription
-    JSON.parse({id: "sub_paid", customer: "cus_paid", status: "active", livemode: false, current_period_end: (Time.utc + 30.days).to_unix, items: {data: [{price: {id: "price_selfhost"}, quantity: 1}]}, latest_invoice: {paid: true, status: "paid", amount_paid: 2000, charge: {paid: true, refunded: false, disputed: false}, lines: {data: [{period: {end: (Time.utc + 30.days).to_unix}}]}}}.to_json)
+    JSON.parse({id: "sub_paid", customer: "cus_paid", status: "active", livemode: false, current_period_end: (Time.utc + 30.days).to_unix, items: {data: [{price: {id: "price_selfhost"}, quantity: 1}]}, latest_invoice: {paid: true, status: "paid", amount_paid: 2000, charge: {paid: true, refunded: false, disputed: false}, lines: {data: [{price: {id: "price_selfhost"}, period: {end: (Time.utc + 30.days).to_unix}}]}}}.to_json)
   end
 end
 
@@ -200,6 +216,25 @@ describe "Smart Token specification and offline verification" do
     tampered = smart_token + "tamper"
     expect_raises(JoobQUI::Licensing::Failure, "invalid_license_token") do
       JoobQUI::Licensing::SmartToken.parse(tampered, public_pem)
+    end
+  end
+end
+
+describe "Licence verification keys" do
+  it "refuses a licence whose key id is not in the ring, but still reads one with no key id" do
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    claims = JoobQUI::Licensing::EntitlementClaims.new(
+      iss: "https://control.example.com", org: UUID.random.to_s, cid: UUID.random.to_s, origin: "https://queues.example",
+      tier: "enterprise", max_users: 0, max_deployments: 10, sso_allowed: true,
+      iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix
+    )
+    secret = Random::Secure.hex(32)
+    ring = {"current" => rsa.public_key.to_pem}
+
+    JoobQUI::Licensing::SmartToken.parse(JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem, "current"), ring).secret.should eq(secret)
+    JoobQUI::Licensing::SmartToken.parse(JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem), ring).secret.should eq(secret)
+    expect_raises(JoobQUI::Licensing::Failure, "invalid_license_token") do
+      JoobQUI::Licensing::SmartToken.parse(JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem, "retired"), ring)
     end
   end
 end
@@ -316,6 +351,25 @@ describe "Control-plane billing configuration" do
     PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_PRO_MONTHLY_PRICE" => "price_x"}).should be_true
   end
 
+  it "counts a caller that rotates the first X-Forwarded-For entry as one client" do
+    context = ->(value : String) do
+      request = HTTP::Request.new("POST", "/auth/login")
+      request.headers["X-Forwarded-For"] = value
+      request.remote_address = Socket::IPAddress.new("10.0.0.9", 443)
+      HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+    end
+    saved = PL::CP::ClientAddress.header
+    begin
+      PL::CP::ClientAddress.header = "X-Forwarded-For"
+      PL::CP::ClientAddress.of(context.call("1.2.3.4, 203.0.113.50")).should eq("203.0.113.50")
+      buckets = Hash(String, Int32).new(0)
+      301.times { |i| buckets[PL::CP::ClientAddress.of(context.call("198.51.#{i // 200}.#{i % 200 + 1}, 203.0.113.50"))] += 1 }
+      buckets.should eq({"203.0.113.50" => 301}) # one bucket: the sign-in limit of 300 per 5 minutes stops the 301st
+    ensure
+      PL::CP::ClientAddress.header = saved
+    end
+  end
+
   it "keys rate limits on the proxy's client header only when it holds an address" do
     context = ->(value : String?) do
       request = HTTP::Request.new("POST", "/auth/signup")
@@ -328,7 +382,8 @@ describe "Control-plane billing configuration" do
       PL::CP::ClientAddress.header = nil
       PL::CP::ClientAddress.of(context.call("203.0.113.7")).should eq("10.0.0.9")
       PL::CP::ClientAddress.header = "True-Client-IP"
-      PL::CP::ClientAddress.of(context.call("203.0.113.7, 10.1.1.1")).should eq("203.0.113.7")
+      PL::CP::ClientAddress.of(context.call("203.0.113.7")).should eq("203.0.113.7")
+      PL::CP::ClientAddress.of(context.call("203.0.113.7, 10.1.1.1")).should eq("10.0.0.9") # a list in a one-address header is not believed
       PL::CP::ClientAddress.of(context.call("not-an-address")).should eq("10.0.0.9")
       PL::CP::ClientAddress.of(context.call(nil)).should eq("10.0.0.9")
     ensure
@@ -419,8 +474,11 @@ describe "Stripe paid evidence and webhook authenticity" do
   describe "subscriptions with yearly plans and extra-deployment items" do
     prices = {"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1", "enterprise_yearly" => "price_entyearly1", "pro_extra_deployment_monthly" => "price_extramonthly1", "pro_extra_deployment_yearly" => "price_extrayearly1"}
     item = ->(price : String, quantity : Int32) { JSON.parse({price: {id: price}, quantity: quantity}.to_json) }
+    # The paid invoice covers the same prices the subscription's items name, for the whole period.
     with_items = ->(value : JSON::Any, items : Array(JSON::Any)) do
       value.as_h["items"] = JSON::Any.new({"data" => JSON::Any.new(items)})
+      lines = items.compact_map { |entry| entry["price"]?.try { |price| JSON.parse({price: price, period: {end: value["current_period_end"]}}.to_json) } }
+      value["latest_invoice"].as_h["lines"] = JSON::Any.new({"data" => JSON::Any.new(lines)})
       value
     end
     evidence = ->(value : JSON::Any) { PL::L::StripeGateway.new(PL::HTTP.new(value), prices, "https://console.example", false).subscription("sub_paid") }
@@ -430,6 +488,24 @@ describe "Stripe paid evidence and webhook authenticity" do
         paid = evidence.call(with_items.call(PL.subscription, [item.call(price, 1)]))
         {paid.eligible, paid.tier}.should eq({true, "pro"})
       end
+    end
+
+    it "does not license a plan the paid invoice did not cover" do
+      # Pro yearly was paid; a portal plan switch left the subscription on Enterprise yearly (same interval, so the period and
+      # the paid invoice stayed): no Enterprise limits for a Pro payment.
+      switched = with_items.call(PL.subscription, [item.call("price_entyearly1", 1)])
+      switched["latest_invoice"]["lines"]["data"].as_a.first.as_h["price"] = JSON.parse({id: "price_proyearly1"}.to_json)
+      paid = evidence.call(switched)
+      {paid.eligible, paid.tier}.should eq({false, "pro"})
+
+      # The same when the paid line names no price at all.
+      unnamed = with_items.call(PL.subscription, [item.call("price_entyearly1", 1)])
+      unnamed["latest_invoice"]["lines"]["data"].as_a.first.as_h.delete("price")
+      evidence.call(unnamed).eligible.should be_false
+
+      # An invoice that covers the plan the subscription is on still licenses it, with that tier.
+      covered = evidence.call(with_items.call(PL.subscription, [item.call("price_entyearly1", 1)]))
+      {covered.eligible, covered.tier}.should eq({true, "enterprise"})
     end
 
     it "keeps a subscription licensed when extra-deployment items ride on it, in either order" do
@@ -571,6 +647,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   ENV["DATABASE_URL"] = url
   ENV["JOOBQUI_METRICS_TOKEN"] = "m" * 32
   describe "Paid deployments and SaaS authorization against PostgreSQL" do
+    before_all { JoobQUI::Api::Background.inline = true }
+    after_all { JoobQUI::Api::Background.inline = false }
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PL::CP::Migrations.run(db)
     box = PL::CP::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
@@ -592,6 +670,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     limiter = PL::FakeLimiter.new
     directory = PL::CP::ConsoleDirectory.new(PL::CP::PostgresOrganizationsReader.new(db))
     Spec.after_suite { db.close }
+
+    it "acknowledges a refund event that names no customer, so Stripe stops retrying it" do
+      # A guest payment has no customer: failing it (400) makes Stripe retry for days and finally disable the endpoint.
+      event = JSON.parse({id: "evt_#{UUID.random.to_s.delete('-')}", type: "charge.refunded", data: {object: {refunded: true, customer: nil}}}.to_json)
+      billing.event(event)
+      ledger.event_seen?(event["id"].as_s).should be_true
+    end
 
     it "denies unpaid organizations and viewers, and binds client credentials to one organization" do
       expect_raises(PL::L::Failure, "paid_license_required") { ledger.register(actor, "https://queues.example") }
@@ -812,6 +897,45 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "team", "180"], stdout: IO::Memory.new, err: IO::Memory.new).should eq(1)
     end
 
+    it "audits a checkout and a billing-portal call by the administrator who made it, and nothing for a refused one" do
+      sold = state.organizations.create("audited-#{UUID.random}", "Audited")
+      state.organizations.grant(sold.id, account, PL::T::Role::Admin)
+      shop = PL::Gateway.new
+      shop.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      shop.eligible = false
+      sales = PL::L::Billing.new(ledger, shop)
+      buyer = actor.copy_with(organization_id: sold.id)
+      audit = -> { db.query_all("SELECT actor, action, outcome FROM control_audit WHERE organization_id=$1 AND action LIKE 'billing.%' AND actor LIKE 'account:%' ORDER BY id", sold.id, as: {String, String, String}) }
+
+      expect_raises(PL::L::Failure, "admin_required") { sales.checkout(buyer.copy_with(role: "viewer"), "key-viewer", "pro", "monthly") }
+      audit.call.should be_empty
+      sales.checkout(buyer, "key-audited", "pro", "monthly")
+      sales.portal(buyer)
+      audit.call.should eq([{"account:#{account}", "billing.checkout", "pro_monthly"}, {"account:#{account}", "billing.portal", "opened"}])
+    end
+
+    it "keeps granted extra deployments when a Pro licence is granted again, and audits the command-line user" do
+      grown = state.organizations.create("regrant-#{UUID.random}", "Regrant")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(grown.id, customer)
+      sub = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro"))
+      ledger.platform_set_extra_deployments(grown.id, 2, "cli:platform:spec")
+
+      previous = ENV["USER"]?
+      ENV["USER"] = "ops.alice"
+      begin
+        PL::CP::CLI.run(["platform:grant-license", grown.id.to_s, "pro", "30"], stdout: IO::Memory.new).should eq(0)
+        PL::CP::CLI.run(["platform:pro-key-ttl", grown.id.to_s, "9"], stdout: IO::Memory.new).should eq(0)
+      ensure
+        previous ? (ENV["USER"] = previous) : ENV.delete("USER")
+      end
+
+      db.query_one("SELECT max_deployments FROM billing_accounts WHERE organization_id=$1", grown.id, as: Int32).should eq(PL::L::Tier::Pro.default_max_deployments + 2)
+      actors = db.query_all("SELECT DISTINCT actor FROM control_audit WHERE organization_id=$1 AND action IN ('license.override', 'platform.pro_key_ttl')", grown.id, as: String)
+      actors.should eq(["cli:platform:ops.alice"])
+    end
+
     it "refuses customer self-service sign-up unless JOOBQUI_SIGNUP_POLICY is open" do
       closed = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db))
       closed.signup_open?.should be_false
@@ -870,14 +994,44 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       html.should contain("/ui/?recovery=verify#token=")
       html.should contain("Verify email address")
       mailer.texts.first.not_nil!.should contain("/ui/?recovery=verify#token=#{PL.token_in(html)}")
-      recovery.verify(PL.token_in(html))
+      # The link only completes with the password the account was made with: someone who followed it for an address a
+      # stranger signed up with does not hold that password, so nothing is activated, and the link stays usable.
+      expect_raises(PL::CP::ApiFailure, "verification_password_invalid") { recovery.verify(PL.token_in(html), "Not-the-password-9876!") }
+      expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(new_email, new_password, nil, "127.0.0.1") }
+      recovery.verify(PL.token_in(html), new_password)
       cookie, body = login.call(new_email, new_password, nil, "127.0.0.1")
       JSON.parse(body)["organization_id"].as_s.should eq(new_org.to_s)
-      expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.verify(PL.token_in(html)) }
+      expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.verify(PL.token_in(html), new_password) }
 
-      expect_raises(PL::CP::ApiFailure, "email_already_registered") do
-        login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
+      # An address that already has an account answers as a new one does (nothing tells the caller), makes nothing, and the
+      # owner is told by mail.
+      login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
+      db.query_one("SELECT count(*) FROM accounts WHERE email=$1", new_email, as: Int64).should eq(1)
+      db.query_one("SELECT count(*) FROM organizations WHERE name=$1", "Another Company", as: Int64).should eq(0)
+      mailer.sent.size.should eq(2)
+      mailer.sent.last[0].should eq(new_email)
+      mailer.sent.last[1].should eq("You already have a JoobQ account")
+      mailer.sent.last[2].should_not contain("token=")
+    end
+
+    it "does not make a caller wait for the mail, whether or not the address has an account" do
+      JoobQUI::Api::Background.inline = false
+      mailer = PL::SlowMailer.new
+      recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+      known, resent = Array.new(2) { "known-#{UUID.random}@example.test" }
+      {known, resent}.each { |address| login.signup(address, "knownuser", "StrongSecretPassw0rd!", "Known Company", nil, "127.0.0.2") }
+      timed = ->(work : ->) { started = Time.instant; work.call; Time.instant - started }
+      {
+        "sign-up, new address"      => -> { login.signup("new-#{UUID.random}@example.test", "newuser", "StrongSecretPassw0rd!", "New Company", nil, "127.0.0.3") },
+        "sign-up, existing address" => -> { login.signup(known, "again", "StrongSecretPassw0rd!", "Again Company", nil, "127.0.0.4") },
+        "resend, existing address"  => -> { recovery.request_link(resent, "reset") },
+        "resend, unknown address"   => -> { recovery.request_link("nobody-#{UUID.random}@example.test", "reset") },
+      }.each do |name, work|
+        timed.call(work).should be < 2.seconds, "#{name} waited for the mail" # the mail takes 3 s; signing up itself hashes a password
       end
+    ensure
+      JoobQUI::Api::Background.inline = true
     end
 
     it "mails a reset link to an unverified account, and using it sets the password and verifies the email" do
@@ -1045,6 +1199,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       refused = IO::Memory.new
       PL::CP::CLI.run(["platform:extra-deployments", cli_org.id.to_s, "101"], stdout: IO::Memory.new, err: refused).should eq(1)
       refused.to_s.should contain("invalid_extra_deployments")
+    end
+
+    it "does not let the operator CLI add an account whose address was never verified" do
+      cli_org = state.organizations.create("cli-verify-#{UUID.random}", "CLI verify")
+      email = "cli-unverified-#{UUID.random}@example.test"
+      db.exec("INSERT INTO accounts(email,username,password_hash,active,email_verified) VALUES($1,'pending','unused',true,false)", email)
+      err = IO::Memory.new
+      PL::CP::CLI.run(["member-add", cli_org.id.to_s, email, "pending", "viewer"], stdout: IO::Memory.new, err: err).should eq(1)
+      err.to_s.should contain("not verified")
+      db.query_one("SELECT count(*) FROM organization_memberships WHERE organization_id=$1", cli_org.id, as: Int64).should eq(0)
     end
 
     it "bounds the extra deployments a tier takes: Pro the ledger's 100 (no commercial cap), Enterprise none" do
@@ -1290,6 +1454,43 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       limiter.enabled = false
       expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, password, org.id.to_s, "127.0.0.1") }
       limiter.enabled = true
+    end
+
+    it "does not let one address lock the owner of an account out of signing in from another" do
+      real = PL::CP::PostgresRateLimits.new(db)
+      login = PL::CP::PasswordLogin.new(db, real, directory, PL::CP::PostgresBrowserSessions.new(db))
+      email = db.query_one("SELECT email FROM accounts WHERE id=$1", account, as: String)
+      stranger = "198.51.100.#{Random.rand(1..250)}-#{UUID.random}"
+      5.times { expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(email, "wrong-guess", org.id.to_s, stranger) } }
+      expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, "wrong-guess", org.id.to_s, stranger) }
+      expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, password, org.id.to_s, stranger) }
+
+      _, body = login.call(email, password, org.id.to_s, "203.0.113.#{Random.rand(1..250)}-#{UUID.random}")
+      JSON.parse(body)["account_id"].as_i64.should eq(account)
+    end
+
+    it "counts an IPv6 caller by its /64 network, so a fresh address from the same network does not reset the limit" do
+      PL::CP::PasswordLogin.network("203.0.113.9").should eq("203.0.113.9")
+      PL::CP::PasswordLogin.network("2001:db8:1:2:aaaa:bbbb:cccc:dddd").should eq(PL::CP::PasswordLogin.network("2001:db8:1:2::7"))
+      PL::CP::PasswordLogin.network("2001:db8:1:2::7").should_not eq(PL::CP::PasswordLogin.network("2001:db8:1:3::7"))
+      PL::CP::PasswordLogin.network("not-an-address").should eq("not-an-address")
+
+      real = PL::CP::PostgresRateLimits.new(db)
+      login = PL::CP::PasswordLogin.new(db, real, directory, PL::CP::PostgresBrowserSessions.new(db))
+      email = db.query_one("SELECT email FROM accounts WHERE id=$1", account, as: String)
+      net = "2001:db8:#{Random.rand(1..60000).to_s(16)}:#{Random.rand(1..60000).to_s(16)}"
+      5.times { |i| expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(email, "wrong-guess", org.id.to_s, "#{net}::#{i + 1}") } }
+      expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, "wrong-guess", org.id.to_s, "#{net}:9::9") }
+    end
+
+    it "still hands the administrator the Stripe address when the audit row cannot be written" do
+      sold = state.organizations.create("lost-audit-#{UUID.random}", "Lost audit")
+      state.organizations.grant(sold.id, account, PL::T::Role::Admin)
+      shop = PL::Gateway.new
+      shop.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      shop.eligible = false
+      sales = PL::L::Billing.new(PL::LostAuditLedger.new(db), shop)
+      sales.checkout(actor.copy_with(organization_id: sold.id), "key-lost", "pro", "monthly").should start_with("https://")
     end
 
     it "connects a self-hosted server by device code: licence once, reconnect rotates, self-disable" do

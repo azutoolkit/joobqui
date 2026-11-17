@@ -7,12 +7,13 @@ form with their plan chosen). Give your email, a user name (3 to 100 characters)
 organization's name (1 to 200 characters).
 
 Signing up makes your account and a new organization, with you as its admin, and mails you a verification link, valid
-for 24 hours. You cannot sign in until you have followed it. The new organization has no licence yet: buy one on
+for 24 hours. You cannot sign in until you have followed it and entered the password you chose when you signed up
+(a stranger who signed up with your address cannot be activated by your following the link; a reset link also verifies it). The new organization has no licence yet: buy one on
 **Deployments & licensing** ([Licences and deployments](./deployments.md)).
 
 ::: info
 Self-service sign-up can be closed by the portal (then the form answers `403 sign_up_closed`). An email that already has
-an account answers `409 email_already_registered`: sign in instead, or reset the password.
+an account answers `202` like a new address does, and mails its owner that the account exists: sign in instead, or reset the password. Mail is sent after the answer, so the answer's timing does not tell either.
 :::
 
 ## Sign in

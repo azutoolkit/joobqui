@@ -20,9 +20,11 @@ What to back up, what to do when something is lost, which secrets can be rotated
 
 Deploying a licensed self-hosted server from scratch (Compose with the bundled PostgreSQL and Redis, the setup page, connecting, first admin, first SDK worker) is [docs/how-to/deploy-licensed-self-hosted.md](docs/how-to/deploy-licensed-self-hosted.md); `deploy/selfhosted.compose.yml` (its only input is `POSTGRES_PASSWORD` in `deploy/.env`) and `deploy/selfhosted.env.example` (optional overrides only) are its files. There is no licence key to set. Until the server has a licence its setup page offers **Sign in with JoobQ**: the server asks the portal (app.joobq.io) for a device code, shows a short user code on the page and in its log, and an admin of an organization with a paid self-hosted licence approves it on the portal's **Connect a server** page (`/ui/connect`), which shows the server's declared name and address, the address the request came from and its version. Only approve a code your own server shows you. The server polls the portal, and only then does the portal register the deployment (or reconnect the active one at that address, which then stops being licensed); the server saves the licence and a key pair of its own (its check-ins are signed with it) in its encrypted settings file in `JOOBQUI_DATA_DIR`. Without a browser near the server: `bin/joobqui-selfhosted connect --url https://jobs.example.com` prints the code and waits. Unattended installs: create an enrollment token on the portal's licensing page and start the server with `JOOBQUI_ENROLLMENT_TOKEN` (a secret; single use and 24 hours by default) and `JOOBQUI_PUBLIC_URL`; with `DATABASE_URL` and `REDIS_*` in the environment too, no wizard is shown. Every connect, reconnect, enrollment and token creation is mailed to the organization's admins. It checks in every 15 minutes (7 days of grace when the portal cannot be reached after a successful check-in). An organization admin disconnects a server by disabling it on the portal's licensing page. Members of the organization sign in to the console with **Sign in with JoobQ** (their portal role); local accounts keep working beside it. Run `--worker` processes with the same `/data` volume and environment: they read the saved settings, licence included. A worker on another host needs neither: make a join token in Settings → Workers and start it with only `JOOBQUI_URL` and `JOOBQUI_JOIN_TOKEN` (or `_FILE`); it fetches the Redis connection, the payload keys and the licence from the server over HTTPS and follows them, and stops (drained, exit 1) within about a minute and a half of the token being revoked, longer if many workers share one address (see **Join workers** below). The token gives Redis and payload-key access: after revoking a leaked one, change the Redis password and the payload keys. SDK workers reach the server through `/api/v1/sdk` with `JOOBQUI_SDK_TOKEN`, which is checked before the licence: they keep running while a lapsed licence makes the console answer `402`.
 
+**Client address (every rate limit).** Behind a proxy, name the header that carries one address and that the proxy overwrites on every request: `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP` on Fly, `CF-Connecting-IP` behind Cloudflare or Render, `X-Real-IP` behind nginx or Caddy that set it. A header that holds a list is believed only for `X-Forwarded-For`, and then the caller is the entry `JOOBQUI_TRUSTED_PROXIES` places from the right (default 1: the proxy appends the address it saw), never the first, which the caller writes. A server that can be reached without the proxy must leave the header unset, or callers choose their own address; a production start warns when it is unset or when the proxy count is not 1 to 10.
+
 **Join workers** (`Api::Resources::WorkerJoin`, `GET /api/v1/worker-join/config`). Limits are per client address (`JOOBQUI_CLIENT_IP_HEADER` when set, else the socket peer; IPv6 counted per /64), shared by every instance through Redis: 20 refused tokens a minute (a working token is checked first and never refused by that count), and 300 lookups of well-formed tokens a minute, checked before PostgreSQL is asked. A worker asks once a minute and every 10 seconds while it confirms a change (three equal answers), so 300 a minute is room for some 50 workers confirming at once behind one address; over it the answer is `429` with `Retry-After` and the worker waits that long. Anything else sending from the workers' address (a broken worker, a scan through the same NAT) uses the same 300, so it can delay their refreshes and with them the moment a revoked token stops them. Over plain HTTP the bundle is refused (`403 https_required`) unless the socket's peer is on the server's own host and the request carries no `Forwarded`, `X-Forwarded-*` or client address header (a proxy on the same host forwards someone else). Behind a TLS proxy the server believes `X-Forwarded-Proto: https` (its first value) only when `JOOBQUI_CLIENT_IP_HEADER` is set, so that proxy must overwrite `X-Forwarded-Proto` on every request, never pass on a client's; `Forwarded` is never read. The bundle carries the server's Redis connection as it is: a join worker on another host needs a Redis reachable from there (the Compose file's bundled Redis is on an internal network and is not), protected by its own password and TLS (`rediss://`, `REDIS_TLS`) since it is then reachable over a network; set `REDIS_URL` or `REDIS_HOST` (and `REDIS_CA_FILE`, never sent) on the worker when it reaches Redis by another address.
 
-**First start without configuration.** Started with no saved settings and none of `DATABASE_URL`, `REDIS_URL` or `REDIS_HOST`, or with no licence yet, the web process runs a setup wizard instead of the server: it prints a one-time code in its log, the admin opens the server, enters the code and the public address, chooses **Sign in with JoobQ** and has the code approved on the portal, then enters Redis and PostgreSQL (a server configured by its environment skips this part), and the server saves them (with secrets it generates) encrypted in `JOOBQUI_DATA_DIR` (`/data` in the image; mount a volume there) and restarts into the server. Variables in the environment always win over what was saved. A Redis-only deployment on the default localhost Redis sets none of those names: give it `JOOBQUI_SETUP=off`. Run the wizard with one instance; the wizard page is plain HTTP, so open it through your TLS proxy or from a trusted network. Back up `/data` with the database: losing `joobqui.conf` (or its key, `joobqui.key` or `JOOBQUI_BOOTSTRAP_KEY`) loses the generated secrets, and with them second factors, notification channel secrets and sealed job payloads, the licence and the installation key (connect again to get them back: a reconnect replaces the old credentials). With `JOOBQUI_SETUP=off` a server without a licence refuses to start and says how to connect it.
+**First start without configuration.** Started with no saved settings and none of `DATABASE_URL`, `REDIS_URL` or `REDIS_HOST`, or with no licence yet, the web process runs a setup wizard instead of the server: it prints a one-time code in its log, the admin opens the server, enters the code and the public address, chooses **Sign in with JoobQ** and has the code approved on the portal, then enters Redis and PostgreSQL (a server configured by its environment skips this part), and the server saves them (with secrets it generates) encrypted in `JOOBQUI_DATA_DIR` (`/data` in the image; mount a volume there) and restarts into the server. Variables in the environment always win over what was saved. A Redis-only deployment on the default localhost Redis sets none of those names: give it `JOOBQUI_SETUP=off`. Run the wizard with one instance; the wizard page is plain HTTP, so open it through your TLS proxy or from a trusted network. Back up `/data` with the database: losing `joobqui.conf` (or its key, `joobqui.key` or `JOOBQUI_BOOTSTRAP_KEY`) loses the generated secrets, and with them second factors, notification channel secrets and sealed job payloads, the licence and the installation key (connect again to get them back: an admin first disables the old server on the licensing page, because a reconnect with another key is refused while the deployment is active). With `JOOBQUI_SETUP=off` a server without a licence refuses to start and says how to connect it.
 
 `fly.toml` defines two processes: `web` (`./joobqui`, the only one with the HTTP service and the health check) and `worker` (`./joobqui --worker`, queue jobs and the YAML schedules; a second, billed machine: `fly scale count web=1 worker=1`).
 
@@ -78,7 +80,7 @@ Sessions themselves are not stored on the server: they are encrypted, signed coo
 
 ## Backup and restore
 
-**The data volume (`/data`, `JOOBQUI_DATA_DIR`).** It holds `joobqui.conf`, the bootstrap file the setup page and the Settings page write (encrypted: the connections, the public address, the licence and the server's installation key, and the secrets the server generated: `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`), and `joobqui.key`, its key, unless `JOOBQUI_BOOTSTRAP_KEY` is set. Back the directory up with the database, at the same time; if you keep `JOOBQUI_BOOTSTRAP_KEY` outside, back it up separately (the file is useless without it). Restore both together, with the server stopped. Without the key the server stops at start (`... exists but its key is missing` or `... cannot be opened with this key`); if the key cannot be found, empty the directory and run the setup page again: the licence comes back by reconnecting (Sign in with JoobQ, approved as a reconnect), but the generated secrets are new, so everyone signs in again and the sealed channel secrets, settings secrets and two-factor secrets saved before cannot be opened (re-enter them; reset the second factors). Jobs sealed with the lost payload key cannot be run (they go to the dead letters).
+**The data volume (`/data`, `JOOBQUI_DATA_DIR`).** It holds `joobqui.conf`, the bootstrap file the setup page and the Settings page write (encrypted: the connections, the public address, the licence and the server's installation key, and the secrets the server generated: `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`), and `joobqui.key`, its key, unless `JOOBQUI_BOOTSTRAP_KEY` is set. Back the directory up with the database, at the same time; if you keep `JOOBQUI_BOOTSTRAP_KEY` outside, back it up separately (the file is useless without it). Restore both together, with the server stopped. Without the key the server stops at start (`... exists but its key is missing` or `... cannot be opened with this key`); if the key cannot be found, empty the directory and run the setup page again: the licence comes back by connecting again (an admin disables the old server on the licensing page first, then Sign in with JoobQ), but the generated secrets are new, so everyone signs in again and the sealed channel secrets, settings secrets and two-factor secrets saved before cannot be opened (re-enter them; reset the second factors). Jobs sealed with the lost payload key cannot be run (they go to the dead letters).
 
 **Postgres.** Use `pg_dump` (or your provider's snapshots and point-in-time recovery):
 
@@ -129,7 +131,7 @@ Every self-hosted process reads the `settings` table at start (after the bootstr
 `DATABASE_URL`; skipped until the first migration made the table) and fills each variable the environment leaves unset.
 The environment always wins: a value there shows as locked in the console. A save increments the Redis key
 `joobqui:settings:version`; every web instance polls it every 2 seconds and reloads the live settings (`SMTP_*`,
-`JOOBQUI_CLIENT_IP_HEADER`, `JOOBQUI_SDK_TOKEN`, `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`). Everything else waits for a restart:
+`JOOBQUI_CLIENT_IP_HEADER`, `JOOBQUI_TRUSTED_PROXIES`, `JOOBQUI_SDK_TOKEN`, `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`). Everything else waits for a restart:
 each instance compares what is saved with what it started with and shows "Restart to apply" until it restarts.
 `POST /api/v1/settings/restart` restarts only the instance that answers (graceful stop in the shutdown order, then the
 process executes itself again); restart the others one at a time, or roll the deployment. To undo a bad saved value
@@ -422,8 +424,8 @@ on and never change it. Do these steps in order, **before** the Blueprint change
    invalidates every licence key sold, losing the other two makes sealed values unreadable.
 4. **Client address header.** Set `JOOBQUI_CLIENT_IP_HEADER=CF-Connecting-IP` and prove it with
    `script/probe-client-address` (proven on 2026-11-10: Render's edge answers 403 to a request that carries its own
-   `CF-Connecting-IP`, and sends the header on every other request). Never name `X-Forwarded-For`: Render appends to
-   the value a visitor sends, and the portal reads the first one. Render does not document the header, so run the probe
+   `CF-Connecting-IP`, and sends the header on every other request). Do not name `X-Forwarded-For` here: Render appends to
+   the value a visitor sends, and a list is read from the right (`JOOBQUI_TRUSTED_PROXIES`, default 1), which only fits a chain you know. Render does not document the header, so run the probe
    again after a change on Render's side; unset, every visitor shares the sign-up and login rate limits.
 5. **Check:** `joobqui-control-plane doctor` in the Shell prints `"identity":"configured"`, the issuer, and `billing`;
    `https://app.joobq.io/auth/capabilities` answers `"recovery":true`; the bootstrap admin can sign in.
@@ -441,7 +443,9 @@ In the Stripe dashboard:
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
-- **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices, no
+- **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices (the
+  licence follows the plan the paid invoice covers, so a subscription switched to another plan, such as Enterprise, is not licensed
+  for it until an invoice for that plan is paid; keep Enterprise out of the portal's switch list), no
   quantity change (an add-on is never changed by the customer). A subscription that carries an add-on is switched
   between monthly and yearly by an operator, with its add-on, in one step: the portal reads mixed intervals as unlicensed; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (drafts
   pending legal review).
@@ -594,14 +598,16 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   (`X-JoobQ-Timestamp`, `X-JoobQ-Nonce`, `X-JoobQ-Signature`; 5 minutes either way of the portal's clock, nonces kept per
   deployment). A refused signature answers `401 signature_required | signature_invalid | signature_replayed |
   signature_clock_skew`; the server follows the portal's `Date` once on a clock skew. Servers connected by an older
-  version have no key and keep checking in with the secret alone until they reconnect. This protects a deployment secret
+  version have no key and keep checking in with the secret alone until an admin disables them on the licensing page and they connect again (a reconnect that adds a key to an active deployment is refused like any other key change). This protects a deployment secret
   that leaked on its own (logs, Redis or its backups, environment dumps) from being used for check-ins; a full copy of
   `/data` copies the key too. Only the heartbeat and self-disable are signed: the deployment secret alone still
   authenticates the server at `/oauth/token` and `/oauth/introspect` (sign-in of its users), so a leaked secret must still
   be replaced by reconnecting the server. A server can disconnect itself with `joobqui-selfhosted disconnect --yes` (`--force` also removes the local licence
   when the portal answers 401 or 404, and says so).
   A server with a key is never moved back to the secret alone (a reconnect without a key answers
-  `422 installation_key_required`).
+  `422 installation_key_required`), and an active deployment never swaps its key: a reconnect with another key answers
+  `409 installation_key_mismatch` and the approved code is spent, so it cannot replace a running server later either. To move a server to a new key (a lost data
+  volume), an admin disables the old deployment on the licensing page first; the same key reconnects as before.
 - **Copy signals.** Each check-in counts the deployment's distinct installations of the last hour (the instance id is a
   random id saved once in the bootstrap file, so restarts and replicas sharing the volume are one installation;
   `--worker` processes do not check in) and its source networks (IPv4 /24, IPv6 /48). Above the licence's soft instance
@@ -713,6 +719,31 @@ is about telling them, then restoring before a restarted server or the 7 days bi
   run). Tell customers not to restart their console servers during a portal outage.
 - "Sign in with JoobQ" and connecting a new server need the portal; a local session already signed in keeps working.
 
+### Alert catalogue
+
+The table above says which signal each alert reads; this one is what to type into the monitor or the log store. `Seen`
+is what the code exposes today: **yes** (a direct signal), **proxy** (an indirect one: a request log or a query), **no**
+(nothing: see "Gaps"). Severity and who is paged are the owner's (`[OWNER: severity scale]` is the one in
+`docs/runbooks/incident-template.md`); nothing here names a person.
+
+| ID | Alert | Condition (copy this) | Source | Seen | Severity | Paged |
+|---|---|---|---|---|---|---|
+| P1 | Portal down | `GET https://app.joobq.io/health/ready`, expect `200` and body containing `"ready"`; fail after `[OWNER: N]` in a row at `[OWNER: M]` minutes, from `[OWNER: 2 or more regions]` | uptime monitor | yes | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P2 | Website down | `GET https://joobq.io`, follow redirects, expect `200` | uptime monitor | yes | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P3 | Readiness failing (database unreachable) | `GET https://app.joobq.io/health/live` is `200` while `/health/ready` is `503` (body `"unavailable"`) for `[OWNER: duration]`; or `joobqui_control_ready == 0` | a second uptime check on `/health/live` (the two together tell "process up, database not" from "portal down"); `/metrics` | yes | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P4 | Redis unreachable | Not applicable: the portal has no Redis (`render.yaml`). A customer's Redis is the customer's | none | n/a | none | none |
+| P5 | 5xx rate | In the log store: `event = "http_request" AND level = "error"` (the request log writes this line for every 5xx and nothing else at `error`), count per `[OWNER: window]` above `[OWNER: count or share]`. Render's own HTTP request log and metrics give the rate by status and path | log store, Render | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P6 | Stripe webhook deliveries failing | Stripe dashboard, Developers, Webhooks, the endpoint `https://app.joobq.io/billing/stripe/webhook`: any failed delivery; and `SELECT count(*) FROM control_audit WHERE action = 'billing.verification' AND outcome = 'unavailable' AND created_at > now() - interval '1 hour'` above `[OWNER: count]` | Stripe, a scheduled query | yes (Stripe), proxy (the portal) | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P7 | Maintenance re-read not running (6 h) | The staleness query (above) returns more than `0` for `[OWNER: duration]`; its 7 hour margin is the 6 hour age plus one hour. Also any log line with `"event":"maintenance_failed"` (stderr) | a scheduled query, log store | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P8 | Check-in error rate | Render's request log for `POST /v1/licensing/heartbeat`: share of non-2xx above `[OWNER: share]` for `[OWNER: duration]`; or the silent-deployments query (above) where `silent` is more than `[OWNER: share]` of `enabled` | Render, a scheduled query | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P9 | Certificate expiry | The uptime monitor's certificate check on `app.joobq.io`, `joobq.io` and `www.joobq.io`: fewer than `[OWNER: days]` left | uptime monitor | yes (external only) | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P10 | Signing key or secret missing at start | A failed deploy on Render (the previous version keeps serving), or a log line matching `configuration_error` or `licensing_configuration_error`; and a line containing `Pro tokens will not be issued` (the Pro key does not stop the start). By hand after each secret change: `joobqui-control-plane doctor` in the Render Shell must exit `0` | Render deploy notification, log store | proxy | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+| P11 | Backup failed or too old | See "Backups and recovery for the portal" | `[OWNER: where]` | no | `[OWNER: decide]` <!-- OWNER: decide --> | `[OWNER: decide]` <!-- OWNER: decide --> |
+
+Not observable today, so only a proxy exists (listed in "Gaps"): a counter of 5xx (P5), of check-ins by outcome (P8),
+of webhook outcomes (P6), the last success of the maintenance pass (P7), `doctor` run on a schedule and its coverage of
+`JOOBQUI_SECRETS_KEY` and the Pro key (P10). Do not scrape a metric by those names: none exists.
+
 ### Gaps
 
 No signal exists today for these; each needs code or a scheduled job before its alert can be more than a proxy:
@@ -726,6 +757,23 @@ No signal exists today for these; each needs code or a scheduled job before its 
 - **Grace across a restart:** a customer server restarted during an outage has no grace (it is held in memory), which
   weakens the "7 days" promise.
 - **Status page:** none exists yet, and neither the website footer nor the Terms link to one.
+
+**Proposed follow-ups (not implemented; each is a code change with its own spec, none is needed to go live).** In order of
+what they would replace:
+1. *Maintenance last success* (P7): `Maintenance#start` (`src/services/control_plane/maintenance.cr`) records the time of
+   each pass that ends without an exception and `MetricsEndpoint#call` (`src/endpoints/control_plane/health_endpoint.cr`)
+   prints it as a gauge, so the alert reads "no pass for 15 minutes" instead of running a query. `Billing#reconcile_stale`
+   (`src/services/licensing/billing.cr`) already returns how many subscriptions it re-read; it could be logged when above 0.
+2. *Request counters by class of status* (P5, P8): `RequestLog#call` (`src/handlers/control_plane/http.cr`) knows the status of
+   every request; a counter per status class (no path, no label with an id) on `/metrics` removes the dependency on
+   Render's request log. A per-route counter for `POST /v1/licensing/heartbeat` and `POST /billing/stripe/webhook` needs the
+   route name there, which the log deliberately omits.
+3. *`doctor` coverage* (P10): the private `doctor` in `src/cli/control_plane_cli.cr` could read `JOOBQUI_SECRETS_KEY` and the
+   Pro signing key, and run as a Render cron job whose failure notifies.
+4. *Webhook outcome line* (P6): one log line per verified or refused webhook (outcome code only) next to the
+   `billing.verification` audit row written in `Ledger` (`src/services/licensing/ledger.cr`).
+5. *Grace across a restart*: persist the time of the last successful check-in (today in the process's memory in
+   `src/services/licensing/client.cr`), so a restart during an outage keeps its grace.
 
 ### Status page
 
@@ -748,6 +796,59 @@ Wording, to adapt per incident:
   work: sign-in, new purchases, connecting new servers.]` Next update by `[time]`."
 - **Resolved:** "The portal is back since `[time UTC]`. Servers renew at their next check-in (within 15 minutes, or at
   once with `./joobqui license:refresh`). `[If purchases or renewals were delayed: what happens to them.]`"
+
+**States.** An incident moves through *Investigating*, *Identified*, *Monitoring*, *Resolved* (the wording above); work
+announced ahead is *Scheduled maintenance*, then *In progress*, then *Completed*. Each component shows *Operational*,
+*Degraded performance*, *Partial outage* or *Major outage*, whichever names the provider offers. Use *Partial outage*
+when some customers are hit (one component, or some servers), *Major outage* when the portal answers nobody. Never
+publish a number you have not measured (customers affected, minutes down) while the incident is open.
+
+Per component, add one sentence to the first post (all keep the "workers keep running" sentence):
+- **Licence check-in:** "Servers may fail to renew their licence. A console that checked in before keeps working for up
+  to 7 days."
+- **Stripe webhooks:** "Purchases and renewals are being processed late. Licences update when they arrive; nobody loses
+  access because of the delay."
+- **Sign-in:** "Signing in to the portal and 'Sign in with JoobQ' fail. Servers already signed in are not affected."
+- **Website:** "The website and the documentation are not answering. The portal and your servers are not affected."
+- **Scheduled maintenance:** "On `[date, window UTC]` the portal will be unavailable for up to `[OWNER: measured
+  duration]`. Servers and workers keep running; do not restart console servers during the window."
+
+**Links.** Footer (`site.footer` in `website/src/data/site.config.ts`), column `[OWNER: which]`, link text `System
+status`, to `[OWNER: status page address]`. Terms (`website/src/legal/terms-of-service.md`, section 10, next to
+Support; a legal text, so change it through `website/LEGAL_REVIEW.md`): "Current and past incidents are published at
+[System status](`[OWNER: address]`)." The Terms already say there is no uptime guarantee and no service credits; the
+status page states facts and promises nothing, and its text must not say otherwise.
+
+### Owner checklist
+
+Everything below needs an account the code cannot reach. Fill the blanks once; the rest is decided above.
+
+- [ ] **Uptime monitor** (any provider that checks from two or more regions, keyword matching, certificate expiry, and
+  email plus phone or SMS). Account: `<owner to fill>`. Create:
+  - `https://app.joobq.io/health/ready`: method `GET`, expect status `200`, keyword `"ready"`, interval
+    `<owner to fill>`, down after `<owner to fill>` failures in a row (P1, P3).
+  - `https://app.joobq.io/health/live`: method `GET`, expect `200`, same interval (P3: lets a page say "database" or "portal").
+  - `https://joobq.io`: method `GET`, follow redirects, expect `200` (P2).
+  - Certificate expiry on `app.joobq.io`, `joobq.io`, `www.joobq.io`, warn at `<owner to fill>` days (P9).
+  - Recipients: `<owner to fill>` (email), `<owner to fill>` (phone). Who is paged and in what order: `<!-- OWNER: decide -->`.
+- [ ] **Logs that outlive a restart:** Render log stream to `<owner to fill>` (service `joobqui-control-plane`); retention
+  `<owner to fill>`. Then create the alerts P5, P7 (`maintenance_failed`), P10 (`configuration_error`,
+  `licensing_configuration_error`, `Pro tokens will not be issued`) on the lines in the catalogue.
+- [ ] **Metrics:** scrape `https://app.joobq.io/metrics` with `Authorization: Bearer <JOOBQUI_METRICS_TOKEN>` (the
+  value Render generated) into `<owner to fill>`; the only series is `joobqui_control_ready`; alert when it is `0`.
+- [ ] **Scheduled queries** (P6 audit rows, P7 staleness, P8 silent deployments): run read-only against
+  `joobqui-control-db` from `<owner to fill>` every `<owner to fill>` minutes, notify `<owner to fill>`.
+- [ ] **Stripe:** Dashboard, Developers, Webhooks, the endpoint `https://app.joobq.io/billing/stripe/webhook`: confirm
+  failed-delivery emails go to `<owner to fill>`.
+- [ ] **Render:** notifications for a failed deploy and an unhealthy service go to `<owner to fill>` (where the setting lives is Render's).
+- [ ] **Status page** at `<owner to fill>` with the five components above, subscribers by email enabled, fed by the uptime
+  monitor where the provider allows it. Then the two links under "Links" (a website change and a Terms change).
+- [ ] **Decisions, written above in place of the markers:** severity scale `<!-- OWNER: decide -->`; paged people and tool
+  `<!-- OWNER: decide -->`; time to acknowledge and to the first status post `<!-- OWNER: decide -->`; hours covered
+  `<!-- OWNER: decide -->`.
+- [ ] **Done when** (the issue's test): stop the portal on staging; a page arrives within the failure window you set, the
+  status page shows the incident, and the resolved post goes out when it is started again. Record the measured times
+  here: `<owner to fill>`.
 
 ## Backups and recovery for the portal
 
@@ -863,6 +964,8 @@ fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_
 
 `SMTP_USERNAME` must not be empty and `SMTP_HOST` must not be `smtp.example.com`, or the mailer treats mail as not configured (anonymous relays are not supported). Without them the console starts, logs a warning, and the reset and verification pages say that mail cannot be sent.
 
+The self-hosted verification link asks for the password chosen at sign-up (a wrong one leaves the link usable), so an account made with someone else's address cannot be activated by that person following the link. Its owner uses **Forgot password** instead: a reset link also reaches an account still waiting for confirmation, confirms the address and replaces the squatter's password (an account an administrator switched off gets none). An administrator who activates a waiting account keeps the sign-up password: reset it first if the address may have been taken.
+
 Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. `SMTP_FROM` and `SMTP_FROM_NAME` default to `noreply@joobq.io` and `JoobQ`.
 
 ## Worker on Fly
@@ -899,7 +1002,7 @@ Passwords remain bcrypt. `POST /auth/login` returns the existing identity or a s
 
 Personal factor management lives at `/auth/mfa`, `/setup`, `/enable`, `/disable`, and `/recovery-codes`. It requires a human browser session. Tenant administrators cannot reset another person's global password or factor. Platform operators can reset passwords with `account-password` and reset a factor with `account-mfa-reset ACCOUNT_ID`; account changes revoke old/new sessions, licensed children and owned clients in the same database transaction. Password reset preserves the second factor.
 
-Optional SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME[_FILE]`, `SMTP_PASSWORD[_FILE]`, `SMTP_FROM`) enable `/auth/password/forgot`, `/auth/password/reset`, `/auth/email/resend`, and `/auth/email/verify`. Recovery links carry tokens in the URL fragment; tokens are stored only as hashes and consumed transactionally. A reset link is also mailed to an account whose email is not verified yet; following it sets the password and marks the email verified, since the link proves the inbox. A verify link is used as soon as it is opened. Every request answers the same whether or not the address has an account, and each address gets at most 3 links per 15 minutes. Signup (`POST /auth/accounts` and the portal's `POST /auth/signup`) stays closed (`403`) unless `JOOBQUI_SIGNUP_POLICY=open` is explicitly configured with SMTP; without Authly it is always closed, and the console shows its sign-up link only when `/auth/capabilities` says `sign_up: "open"`. A newly verified account receives no organization membership automatically.
+Optional SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME[_FILE]`, `SMTP_PASSWORD[_FILE]`, `SMTP_FROM`) enable `/auth/password/forgot`, `/auth/password/reset`, `/auth/email/resend`, and `/auth/email/verify`. Recovery links carry tokens in the URL fragment; tokens are stored only as hashes and consumed transactionally. A reset link is also mailed to an account whose email is not verified yet; following it sets the password and marks the email verified, since the link proves the inbox. A verify link asks for the password chosen at sign-up (a wrong one leaves the link usable), so someone who signed up with another person's address cannot be activated by that person following the link. Every request answers the same whether or not the address has an account, and each address gets at most 3 links per 15 minutes. Signup (`POST /auth/accounts` and the portal's `POST /auth/signup`) stays closed (`403`) unless `JOOBQUI_SIGNUP_POLICY=open` is explicitly configured with SMTP; without Authly it is always closed, and the console shows its sign-up link only when `/auth/capabilities` says `sign_up: "open"`. A newly verified account receives no organization membership automatically.
 
 Configure external providers in an operator-managed JSON file selected by `JOOBQUI_SSO_PROVIDERS_FILE`:
 

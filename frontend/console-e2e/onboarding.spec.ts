@@ -33,9 +33,11 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
 
   const token = 'a'.repeat(64)
   await page.goto(`${base}?recovery=verify#token=${token}`)
-  // Opening the verify link verifies at once: no form, no choice of action.
+  // The verify link asks for the password chosen at sign-up, and sends it with the token.
+  await page.getByLabel('Your password').fill('a-long-test-password')
+  await page.getByRole('button', { name: 'Verify email address' }).click()
   await expect(page.getByText('Email verified. Sign in to continue.')).toBeVisible()
-  expect(verified).toMatchObject({ token })
+  expect(verified).toMatchObject({ token, password: 'a-long-test-password' })
   await page.getByLabel('Email', { exact: true }).fill('ada@example.test')
   await page.getByLabel('Password', { exact: true }).fill('a-long-test-password')
   await page.getByRole('button', { name: 'Open portal' }).click()
@@ -121,8 +123,10 @@ test('a used verify link says so and offers to request a new one', async ({ page
   await shell(page, () => false)
   await page.route('**/auth/email/verify', r => r.fulfill({ status: 422, json: { error: { code: 'invalid_recovery_token' } } }))
   await page.goto(`${base}?recovery=verify#token=${'c'.repeat(64)}`)
+  await page.getByLabel('Your password').fill('a-long-test-password')
+  await page.getByRole('button', { name: 'Verify email address' }).click()
   await expect(page.getByText('This link expired or was used. Request a new link.')).toBeVisible()
-  await page.getByRole('button', { name: 'Request a new link' }).click()
+  await page.getByRole('button', { name: /Request a new link|Request a reset link/ }).click()
   await expect(page.getByLabel('Recovery action')).toHaveValue('forgot')
 })
 

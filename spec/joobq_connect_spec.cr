@@ -178,8 +178,8 @@ describe JoobQUI::Bootstrap::JoobQConnect do
   end
 
   it "explains a refused reconnect instead of saying the portal could not be reached" do
-    {"deployment_already_connected" => "enrollment token for this exact address", "installation_key_required" => "original data volume"}.each do |code, hint|
-      JC.portal({"/v1/licensing/enroll" => JC.error(code == "deployment_already_connected" ? 409 : 422, code)}) do |url, _|
+    {"deployment_already_connected" => "enrollment token for this exact address", "installation_key_required" => "original data volume", "installation_key_mismatch" => "disable the old server"}.each do |code, hint|
+      JC.portal({"/v1/licensing/enroll" => JC.error(code == "installation_key_required" ? 422 : 409, code)}) do |url, _|
         ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).enroll("jq_enroll_x", "https://q.example", "", "k") }
         ex.code.should eq(code)
         ex.message.to_s.should contain(hint)

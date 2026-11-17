@@ -36,37 +36,18 @@ module JoobQUI::Api::Endpoints::SaasAuth
     end
   end
 
+  # What anyone may read about how this server signs people in. The entitlements (tier, seats, the live user count, the
+  # expiry) are the operator's: they are on the Settings page and `license:status`, never in this public answer.
   struct LicenseStatusView
     include JSON::Serializable
 
     getter shared_login : Bool
     getter issuer : String
     getter configured : Bool
-    getter eligible : Bool
-    getter status : String
-    getter tier : String
-    getter max_users : Int32
-    getter active_users : Int32
-    getter sso_allowed : Bool
-    getter paid_until : String?
-    getter source : String
     # "Sign in with JoobQ" is offered: the server is connected with a verified licence.
     getter joobq_sign_in : Bool
 
-    def initialize(
-      @shared_login : Bool,
-      @issuer : String,
-      @configured : Bool,
-      @eligible : Bool = true,
-      @status : String = "active",
-      @tier : String = "pro",
-      @max_users : Int32 = 0,
-      @active_users : Int32 = 0,
-      @sso_allowed : Bool = false,
-      @paid_until : String? = nil,
-      @source : String = "env",
-      @joobq_sign_in : Bool = false,
-    )
+    def initialize(@shared_login : Bool, @issuer : String, @configured : Bool, @joobq_sign_in : Bool = false)
     end
   end
 
@@ -78,31 +59,10 @@ module JoobQUI::Api::Endpoints::SaasAuth
 
     def call : Json(LicenseStatusView)
       header "Cache-Control", "no-store"
-      if verifier = @verifier
-        Json.new(
-          LicenseStatusView.new(
-            shared_login: false,
-            issuer: @settings.issuer,
-            configured: true,
-            eligible: verifier.eligible?,
-            status: verifier.status,
-            tier: verifier.tier,
-            max_users: verifier.max_users,
-            active_users: verifier.active_users_count,
-            sso_allowed: verifier.sso_allowed?,
-            paid_until: verifier.paid_until.try(&.to_rfc3339),
-            source: verifier.source,
-            joobq_sign_in: @settings.verified?
-          )
-        )
+      if @verifier
+        Json.new(LicenseStatusView.new(shared_login: false, issuer: @settings.issuer, configured: true, joobq_sign_in: @settings.verified?))
       else
-        Json.new(
-          LicenseStatusView.new(
-            shared_login: true,
-            issuer: @settings.issuer,
-            configured: true
-          )
-        )
+        Json.new(LicenseStatusView.new(shared_login: true, issuer: @settings.issuer, configured: true))
       end
     end
   end

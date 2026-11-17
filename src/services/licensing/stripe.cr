@@ -153,9 +153,16 @@ module JoobQUI::Licensing
       if invoice = value["latest_invoice"]?.try(&.as_h?)
         if charge = invoice["charge"]?.try(&.as_h?)
           paid_lines = invoice["lines"]?.try(&.["data"].as_a?) || [] of JSON::Any
-          paid_period = paid_lines.any? { |line| (line["period"]?.try { |period| period["end"]?.try(&.as_i64?) } || 0_i64) >= until_time.to_unix }
+          # The plan the paid invoice covers for this period (an add-on's line does not count). The licence follows it, not
+          # the subscription's current item: a plan switch keeps the period and the paid invoice, so the item can name a
+          # dearer plan than the one that was paid for.
+          paid_price = paid_lines.compact_map do |line|
+            next unless (line["period"]?.try { |period| period["end"]?.try(&.as_i64?) } || 0_i64) >= until_time.to_unix
+            line["price"]?.try(&.["id"]?.try(&.as_s?)).try { |id| id if valid_price?(id) }
+          end.first?
           if licensed
-            tier = tier_for_price(licensed["price"]["id"].as_s) || tier
+            paid_period = !paid_price.nil? && paid_price == licensed["price"]["id"].as_s
+            tier = tier_for_price(paid_price || licensed["price"]["id"].as_s) || tier
             eligible = state == "active" &&
                        value["livemode"].as_bool == @live &&
                        invoice["paid"]?.try(&.as_bool?) == true &&
@@ -165,6 +172,9 @@ module JoobQUI::Licensing
                        charge["refunded"]?.try(&.as_bool?) == false &&
                        charge["disputed"]?.try(&.as_bool?) == false &&
                        paid_period
+            # (The tier of this arrears path and of the renewing one below comes from the current item; the ledger grants
+            # grace and the renewal margin only to a row that is already active on this subscription, which a plan switch's
+            # own update event ends, so a switch cannot reach the dearer limits through them.)
             # A renewal that failed: the subscription is past_due, nothing was refunded or disputed. The ledger may
             # keep access for the grace period (JOOBQUI_BILLING_GRACE_DAYS) counted from the period start.
             in_arrears = state == "past_due" &&

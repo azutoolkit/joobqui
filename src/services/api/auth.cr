@@ -178,8 +178,9 @@ module JoobQUI::Api
       raise Forbidden.new("Resetting passwords is not available here.", "reset_disabled")
     end
 
-    # Activates the account a verification link was mailed to. `Invalid` when the token is unknown, used or expired.
-    def verify_email(token : String) : Nil
+    # Activates the account a verification link was mailed to, once *password* is the one the account was made with.
+    # `Invalid` when the token is unknown, used or expired, or the password is not the account's.
+    def verify_email(token : String, password : String) : Nil
       raise Forbidden.new("Confirming email addresses is not available here.", "verify_disabled")
     end
   end

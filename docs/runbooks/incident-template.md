@@ -49,6 +49,13 @@ First post (adapt):
 > days; please do not restart your console servers until this is resolved. Signing in with JoobQ, connecting new
 > servers and purchases may fail meanwhile. Next update by [time UTC].
 
+Per component (Licence check-in, Stripe webhooks, Sign-in, Website, Scheduled maintenance), add the one-sentence variant
+from `OPERATIONS.md`, "Status page", to the first post; keep the sentences about workers and restarts.
+
+Count the days. A console server's 7-day grace runs from its own last successful check-in, so consoles begin to lock
+about 7 days after the outage began (at once for a server restarted during it). From day 5, say in every update how many
+days of grace remain and what is being done.
+
 Reply to a customer who writes in: the same facts, their deployment's last check-in time if you can see it, and the
 status page link. Never send a secret, a token or another customer's data.
 

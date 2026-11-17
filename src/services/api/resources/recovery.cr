@@ -73,8 +73,8 @@ module JoobQUI::Api::Resources
       raise ex
     end
 
-    def verify(token : String) : Nil
-      @credentials.verify_email(token)
+    def verify(token : String, password : String) : Nil
+      @credentials.verify_email(token, password)
     end
 
     private def slow_down(req : Request) : Nil

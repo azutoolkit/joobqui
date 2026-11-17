@@ -78,10 +78,26 @@ describe JoobQUI::AccountRecovery do
       mailer.sent.should be_empty
       token_keys.call.should be_empty
 
-      make.call(false) # not active until confirmed
+      switched_off = make.call(true)
+      JoobQUI::AccountService.new.update(switched_off.id.not_nil!, {:active => "false"})
       recovery.call.request_reset(email)
       mailer.sent.should be_empty
       token_keys.call.should be_empty
+    end
+
+    it "lets the owner of an address still waiting for confirmation reset its password, which activates the account and ends the old password" do
+      # Someone else signed up with this address and a password of their own; its owner cannot verify with that password
+      # (the link asks for it), so the way in is a reset: the link proves the inbox and the password becomes theirs.
+      make.call(false)
+      recovery.call.request_reset(email)
+      token = token_of.call(mailer.sent.first[2])
+
+      recovery.call.reset_password(token, "Owner-N3w!pass")
+
+      account = JoobQUI::AccountRecord.find_by!(email: email)
+      {account.active, account.email_verified}.should eq({true, true})
+      account.authenticate("Owner-N3w!pass").should be_true
+      account.authenticate("Passw0rd!old1").should be_false
     end
 
     it "says in the log that no email was sent when SMTP is not configured, and never logs the token" do
@@ -223,12 +239,39 @@ describe JoobQUI::AccountRecovery do
       link.should start_with("https://queues.example.com/ui/verify#token=")
       ApiSpec.store.redis.pttl(token_keys.call.first).as(Int64).should be_close(24 * 3600 * 1000, 5_000)
 
-      recovery.call.verify_email(token_of.call(link))
+      recovery.call.verify_email(token_of.call(link), "Passw0rd!old1")
 
       confirmed = JoobQUI::AccountRecord.find_by!(email: email)
       confirmed.active.should be_true
       confirmed.email_verified.should be_true
-      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(link)) }
+      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(link), "Passw0rd!old1") }
+    end
+
+    it "activates nothing for someone who does not know the sign-up password, and keeps the link usable" do
+      # Someone signed up with another person's address and a password of their own: the owner following the mailed link
+      # does not know it, so the link must not hand the account over.
+      account = make.call(false)
+      recovery.call.send_verification(account)
+      token = token_of.call(mailer.sent.first[2])
+
+      expect_raises(JoobQUI::AccountRecovery::WrongPassword) { recovery.call.verify_email(token, "Another-Passw0rd!") }
+      expect_raises(JoobQUI::AccountRecovery::WrongPassword) { recovery.call.verify_email(token, "") }
+      pending = JoobQUI::AccountRecord.find_by!(email: email)
+      {pending.active, pending.email_verified}.should eq({false, false})
+
+      recovery.call.verify_email(token, "Passw0rd!old1")
+      confirmed = JoobQUI::AccountRecord.find_by!(email: email)
+      {confirmed.active, confirmed.email_verified}.should eq({true, true})
+    end
+
+    it "answers a password too long for bcrypt like a wrong one, and keeps the link usable" do
+      account = make.call(false)
+      recovery.call.send_verification(account)
+      token = token_of.call(mailer.sent.first[2])
+
+      expect_raises(JoobQUI::AccountRecovery::WrongPassword) { recovery.call.verify_email(token, "x" * 73) }
+      recovery.call.verify_email(token, "Passw0rd!old1")
+      JoobQUI::AccountRecord.find_by!(email: email).active.should be_true
     end
 
     it "lets only one of many simultaneous tries use the link" do
@@ -237,7 +280,7 @@ describe JoobQUI::AccountRecovery do
       token = token_of.call(mailer.sent.first[2])
       answers = Channel(Bool).new
 
-      10.times { spawn { answers.send((recovery.call.verify_email(token); true)) rescue answers.send(false) } }
+      10.times { spawn { answers.send((recovery.call.verify_email(token, "Passw0rd!old1"); true)) rescue answers.send(false) } }
 
       Array.new(10) { answers.receive }.count(true).should eq(1)
     end
@@ -247,7 +290,7 @@ describe JoobQUI::AccountRecovery do
       recovery.call.send_verification(account)
       JoobQUI::AccountService.new.update(account.id.not_nil!, {:active => "false"})
 
-      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(mailer.sent.first[2])) }
+      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(mailer.sent.first[2]), "Passw0rd!old1") }
       JoobQUI::AccountRecord.find_by!(email: email).active.should be_false
     end
 
@@ -291,7 +334,7 @@ describe JoobQUI::AccountRecovery do
       recovery.call.resend_verification("nobody-#{tag}@example.com")
 
       mailer.sent.map { |kind, to, _| {kind, to} }.should eq([{"verify", email}])
-      recovery.call.verify_email(token_of.call(mailer.sent.first[2]))
+      recovery.call.verify_email(token_of.call(mailer.sent.first[2]), "Passw0rd!old1")
       recovery.call.resend_verification(email) # confirmed now
       mailer.sent.size.should eq(1)
       account.email_verified.should be_false # the value read before confirming
@@ -318,7 +361,7 @@ describe JoobQUI::AccountRecovery do
       fresh.username.should eq("other#{tag}")
       expect_raises(JoobQUI::AccountRecovery::InvalidToken) do # the old link points at a row that is gone
         recovery.call.send_verification(old)
-        recovery.call.verify_email(token_of.call(mailer.sent.last[2]))
+        recovery.call.verify_email(token_of.call(mailer.sent.last[2]), "Passw0rd!old1")
       end
     end
 
@@ -338,7 +381,7 @@ describe JoobQUI::AccountRecovery do
       recovery.call.send_verification(account)
       JoobQUI::AccountRecord.update!(account.id!, email_verified: true) # what the switch-off records
 
-      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(mailer.sent.first[2])) }
+      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(mailer.sent.first[2]), "Passw0rd!old1") }
 
       JoobQUI::AccountRecord.find_by!(email: email).active.should be_false
     end
@@ -384,7 +427,7 @@ describe JoobQUI::AccountRecovery do
 
       expect_raises(JoobQUI::Api::Invalid, /not valid or has expired/) { credentials.reset_password("0" * 64, "Brand-N3w!pass") }
       expect_raises(JoobQUI::Api::Invalid, /uppercase/) { credentials.reset_password("0" * 64, "weakpass1!") }
-      expect_raises(JoobQUI::Api::Invalid, /not valid or has expired/) { credentials.verify_email("0" * 64) }
+      expect_raises(JoobQUI::Api::Invalid, /not valid or has expired/) { credentials.verify_email("0" * 64, "Passw0rd!old1") }
     end
   end
 end

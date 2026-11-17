@@ -19,7 +19,8 @@ describe JoobQUI::ControlPlane::RecoveryMail do
     mail.html.should contain("Verify email address")
     mail.html.should contain("<strong>24 hours</strong>")
     mail.html.should contain("Confirm your email to finish setting up JoobQ.")
-    mail.html.should contain("No account is activated without this link.")
+    mail.html.should contain("No account is activated without this link and its password.")
+    mail.html.should contain("You will be asked for the password you chose when you signed up.")
     mail.text.should contain("This link expires in 24 hours and can be used once.")
   end
 
@@ -33,6 +34,16 @@ describe JoobQUI::ControlPlane::RecoveryMail do
     mail.html.should contain("Changing your password signs you out of every other session.")
     mail.html.should contain("Never share this link with anyone.")
     mail.text.should contain("This link expires in 30 minutes and can be used once.")
+  end
+
+  it "words the account-exists email, which carries a sign-in link and no token" do
+    mail = Mail.render("exists", "https://app.joobq.io/ui/", "ada@example.com", "support@joobq.io")
+    mail.subject.should eq("You already have a JoobQ account")
+    mail.html.should contain("You already have an account</h1>")
+    mail.html.should contain(">Sign in</a>")
+    mail.html.should_not contain("token=")
+    mail.text.should contain("ada@example.com")
+    mail.text.should contain("Nothing was changed on your account.")
   end
 
   it "puts the link in the button, the Outlook button, the fallback and the text part" do

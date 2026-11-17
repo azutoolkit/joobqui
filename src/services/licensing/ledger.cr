@@ -82,6 +82,10 @@ module JoobQUI::Licensing
       @db.query_one?("SELECT manual_override FROM billing_accounts WHERE organization_id=$1", org, as: Bool) == true
     end
 
+    def record_billing(actor : Actor, action : String, detail : String) : Nil
+      @db.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, $3, $4)", actor.organization_id, "account:#{actor.account_id}", action, detail)
+    end
+
     def platform_admin?(account_id : Int64) : Bool
       @db.query_one?("SELECT platform_admin FROM accounts WHERE id=$1", account_id, as: Bool) == true
     end

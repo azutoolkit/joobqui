@@ -169,6 +169,7 @@ module JoobQUI::Bootstrap
       "invalid_installation_key"     => "The portal refused this server's installation key.",
       "deployment_already_connected" => "A server is already connected at this address. To replace it with this one, create an enrollment token for this exact address on the licensing page (or connect with a code from the setup page).",
       "installation_key_required"    => "The server at this address signs its check-ins with a key this server does not have. Reconnect from the server that keeps the original data volume, or disable the old server on the licensing page first.",
+      "installation_key_mismatch"    => "A server with a different key is running at this address. Reconnect from the server that keeps the original data volume, or disable the old server on the licensing page first.",
       "signature_clock_skew"         => "This server's clock is too far from the portal's. Fix its time (NTP), then try again.",
       "too_many_pending_requests"    => "Too many connect requests from this network. Wait ten minutes.",
       "rate_limited"                 => "The portal asked to slow down. Try again in a minute.",

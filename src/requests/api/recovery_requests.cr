@@ -11,6 +11,6 @@ module JoobQUI::Api::Endpoints::Recovery
 
   struct VerifyRequest
     include Contract
-    AdminBody.fields token
+    AdminBody.fields token, password
   end
 end

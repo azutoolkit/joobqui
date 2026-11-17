@@ -38,14 +38,14 @@ describe('recovery in the live driver', () => {
 
     await api.recovery.requestReset('a@b.c')
     await api.recovery.resetPassword('tok', 'Passw0rd!x')
-    await api.recovery.verifyEmail('tok')
+    await api.recovery.verifyEmail('tok', 'Passw0rd!x')
     await api.recovery.resendVerification('a@b.c')
     const created = await api.accounts.create('a@b.c', 'ada', 'Passw0rd!x')
 
     expect(calls).toEqual([
       ['POST', '/api/v1/password/forgot', { email: 'a@b.c' }],
       ['POST', '/api/v1/password/reset', { token: 'tok', password: 'Passw0rd!x' }],
-      ['POST', '/api/v1/email/verify', { token: 'tok' }],
+      ['POST', '/api/v1/email/verify', { token: 'tok', password: 'Passw0rd!x' }],
       ['POST', '/api/v1/email/resend', { email: 'a@b.c' }],
       ['POST', '/api/v1/accounts', { email: 'a@b.c', username: 'ada', password: 'Passw0rd!x' }],
     ])
@@ -59,7 +59,7 @@ describe('recovery in the mock driver', () => {
 
     await expect(api.recovery.requestReset('a@b.c')).resolves.toBeUndefined()
     await expect(api.recovery.resetPassword('tok', 'Passw0rd!x')).resolves.toBeUndefined()
-    await expect(api.recovery.verifyEmail('tok')).resolves.toBeUndefined()
+    await expect(api.recovery.verifyEmail('tok', 'Passw0rd!x')).resolves.toBeUndefined()
     await expect(api.recovery.resendVerification('a@b.c')).resolves.toBeUndefined()
     await expect(api.accounts.create(' A@B.c ', 'ada', 'Passw0rd!x')).resolves.toEqual({ user: 'a@b.c', verification_required: false })
   })

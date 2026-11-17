@@ -6,8 +6,10 @@ Background: `OPERATIONS.md` ("Stripe"), `docs/control-plane/stripe-test-runbook.
 `docs/site/licensing/manage.md` (what customers read).
 
 Every command below runs in the service's Shell as `joobqui-control-plane <command>`. The `platform:*` commands and
-`billing:attach-customer` write a `control_audit` row with actor `cli:platform`; `member-add` writes one with actor
+`billing:attach-customer` write a `control_audit` row with actor `cli:platform:<operating system user>` (for example `cli:platform:alice`); `member-add` writes one with actor
 `deployment-operator`, action `membership.grant`; `doctor` writes nothing.
+A customer administrator's Checkout and billing-portal calls write a row too (actor `account:<id>`, action `billing.checkout` with the plan key,
+or `billing.portal`), so a payment that nobody remembers starting can be traced to a sign-in.
 
 ## 0. Tools
 
@@ -95,7 +97,7 @@ Beyond 100 deployments it is a custom quote.
 
 | Command | Use it to | Example |
 |---|---|---|
-| `platform:grant-license ORG TIER [DAYS]` | Give `pro` or `enterprise` by hand. `DAYS` 1 to 36500, default 365, counted from now. Sets the tier's default limits (enterprise: 100 deployments), `manual_override = true`. Rerun it to renew (it resets `paid_until`). Audit `license.override`, outcome the tier | `platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365` |
+| `platform:grant-license ORG TIER [DAYS]` | Give `pro` or `enterprise` by hand. `DAYS` 1 to 36500, default 365, counted from now. Sets the tier's default limits (enterprise: 100 deployments), `manual_override = true`. Rerun it to renew (it resets `paid_until`; extra deployments granted to a Pro organization are kept). Audit `license.override`, outcome the tier | `platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365` |
 | `platform:clear-override ORG` | End a manual grant; Stripe evidence decides again, and with no subscription there is no licence. Audit `platform.license.clear_override`, outcome `success` or `unchanged` | `platform:clear-override 2f6c1b0e-...` |
 | `billing:attach-customer ORG CUSTOMER_ID` | Record the Stripe customer that bills an organization made outside Checkout, replacing the `manual:<org>` placeholder. Refused when another organization holds it (`customer_already_attached`). Audit `billing.customer.attach` | `billing:attach-customer 2f6c1b0e-... cus_QxY12AbCdEf34` |
 | `platform:pro-key-ttl ORG DAYS` | Lifetime of newly issued Pro keys for one customer, 1 to 3650, or `default` to clear. Keys already issued keep their expiry. Audit `platform.pro_key_ttl` | `platform:pro-key-ttl 2f6c1b0e-... 30` |

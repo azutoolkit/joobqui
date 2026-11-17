@@ -97,6 +97,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       rows.any? { |r| r["action"].as_s == "access.role:#{member}:viewer->operator" }.should be_true
     end
 
+    it "does not add an account whose address was never verified" do
+      email = "unverified-#{UUID.random}@example.test"
+      pending = ControlPlaneSpec.account(db, "pending", email)
+      db.exec("UPDATE accounts SET email_verified=false WHERE id=$1", pending)
+      client.put("/v1/tenant/access/#{pending}", headers: headers, body: {email: email, role: "viewer"}.to_json).status_code.should eq(422)
+      state.organizations.membership(org.id, pending).should be_nil
+      db.exec("UPDATE accounts SET email_verified=true WHERE id=$1", pending)
+      client.put("/v1/tenant/access/#{pending}", headers: headers, body: {email: email, role: "viewer"}.to_json).status_code.should eq(200)
+    end
+
     it "stores and lists the role an admin gives a member, and ends its sessions when it is demoted" do
       member_row = ->(page : String) { JSON.parse(page)["items"].as_a.find! { |r| r["id"].as_s == member.to_s } }
       client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "operator"}.to_json).status_code.should eq(200)

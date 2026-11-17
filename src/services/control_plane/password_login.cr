@@ -15,7 +15,7 @@ module JoobQUI::ControlPlane
     def call(email : String, password : String, organization : String?, peer : String) : {String, String}
       email = email.strip.downcase
       raise ApiFailure.new(401, "invalid_credentials") unless (1..254).includes?(email.bytesize) && (1..72).includes?(password.bytesize)
-      raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("login:peer:#{Digest::SHA256.hexdigest(peer)}", 300, 300) && @limiter.allow?("login:email:#{Digest::SHA256.hexdigest(email)}", 5, 300)
+      raise ApiFailure.new(429, "rate_limited") unless allowed?(email, peer)
       row = Records::Account.on(@db).where { CQL.raw("lower(email) = ?", email) }.first
       hash = row ? row.password_hash : DUMMY
       verified = begin
@@ -32,6 +32,27 @@ module JoobQUI::ControlPlane
         raise ApiFailure.new(401, "mfa_required", JSON.parse({challenge: challenge, expires_in: 300}.to_json))
       end
       finish(account, organization, locked: false)
+    end
+
+    # A caller may try an address 5 times in 5 minutes. The count is per caller (an IPv6 caller is its /64 network, which
+    # one subscriber controls whole) and address, so a stranger who guesses at an address locks out only their own network;
+    # the limit on the address as a whole is higher and caps what many callers together can guess: 20 tries in 5 minutes,
+    # about 5,700 a day. The worst case: a stranger with five networks uses that up and the owner waits out the window.
+    private def allowed?(email : String, peer : String) : Bool
+      @limiter.allow?("login:peer:#{Digest::SHA256.hexdigest(peer)}", 300, 300) &&
+        @limiter.allow?("login:pair:#{Digest::SHA256.hexdigest("#{PasswordLogin.network(peer)}|#{email}")}", 5, 300) &&
+        @limiter.allow?("login:email:#{Digest::SHA256.hexdigest(email)}", 20, 300)
+    end
+
+    # The caller's network: an IPv4 address as it is, an IPv6 one cut to its first 64 bits.
+    def self.network(peer : String) : String
+      return peer unless peer.includes?(':')
+      halves = peer.split("::", 2)
+      left = halves[0].split(':').reject(&.empty?)
+      right = halves.size == 2 ? halves[1].split(':').reject(&.empty?) : [] of String
+      groups = left + Array.new({8 - left.size - right.size, 0}.max, "0") + right
+      return peer unless groups.size == 8 && groups.all? { |group| group.to_i?(16) }
+      groups[0, 4].map { |group| group.to_i(16).to_s(16) }.join(':') + "::/64"
     end
 
     def signup(
@@ -66,20 +87,23 @@ module JoobQUI::ControlPlane
 
       account_id = 0_i64
       org_id = UUID.empty
+      # Hashed before the address is looked up, so an address with an account takes as long as a new one.
+      password_hash = Crypto::Bcrypt::Password.create(password).to_s
+      registered = false
 
       @db.transaction do |tx|
         c = tx.connection
         c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
 
         if c.query_one?("SELECT id FROM accounts WHERE email=$1", email, as: Int64)
-          raise ApiFailure.new(409, "email_already_registered")
+          registered = true
+          next
         end
 
         if c.query_one?("SELECT id FROM organizations WHERE slug=$1", slug, as: UUID)
           slug = "#{slug[0..45]}-#{Random::Secure.hex(3)}"
         end
 
-        password_hash = Crypto::Bcrypt::Password.create(password).to_s
         # Unverified until the mailed link is followed: login (`call`, `finish`) refuses it until then. No billing
         # row: the organization has no licence until Checkout (or a platform grant) gives it one.
         account_id = c.query_one(
@@ -94,7 +118,8 @@ module JoobQUI::ControlPlane
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'account.signup', 'success')", org_id, "account:#{account_id}")
       end
 
-      recovery.request_link(email, "verify")
+      # The answer is the same for an address that has an account: its owner is told by mail, the caller is not.
+      registered ? recovery.notify_exists(email) : recovery.request_link(email, "verify")
     end
 
     # *locked* ties the session to the organization it opens in; *environment* keeps a session's environment scope.

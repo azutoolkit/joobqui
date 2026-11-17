@@ -83,7 +83,7 @@ module JoobQUI
     # Mails the link that confirms the address of a new account.
     def deliver_email_verification(email : String, username : String, link : String) : Nil
       deliver(to: email, subject: "Confirm your JoobQ email address", html_body: build_link_body(username,
-        "Confirm this address to activate your JoobQ account. The link works once and expires in 24 hours.",
+        "Confirm this address to activate your JoobQ account. The link works once and expires in 24 hours; you will be asked for the password you chose when you signed up.",
         "Confirm email address", link,
         "If you did not create an account, ignore this message."))
     end

@@ -13,21 +13,21 @@ organization can use **Sign in with JoobQ** on a connected server and gets the s
 
 1. Open [app.joobq.io/ui/](https://app.joobq.io/ui/) and choose to sign up.
 2. Give your email, a user name (3 to 100 characters), a password (12 to 72 bytes) and your organization's name.
-3. Follow the verification link in the mail. It is valid for 24 hours, and you cannot sign in before.
+3. Follow the verification link in the mail and enter the password you chose when you signed up. It is valid for 24 hours, and you cannot sign in before. (Someone who signed up with your address cannot be activated by your following the link: they chose a password you do not know. Ignore the mail, or use **Forgot password**, whose link also verifies the address.)
 
 The sign-up form links the [Terms of Service](https://www.joobq.io/terms) and the [Privacy Policy](https://www.joobq.io/privacy): creating an account means you agree to the Terms and acknowledge the Policy.
 
 Signing up makes your account and a new organization with you as its admin. The organization has no licence yet:
 [buy one](./manage.md#buy-a-licence).
 
-An email that already has an account answers `409 email_already_registered`: sign in, or reset the password.
+Signing up with an email that already has an account answers exactly as a new address does (`202`, so the form cannot be used to find out who has an account); the owner of the account gets an email saying so, with a link to sign in.
 
 ## Sign in
 
 Sign in with your email and password. With two-factor authentication on, the portal then asks for a code from your
 authenticator app, or a recovery code.
 
-- Five failed sign-ins for one email within five minutes are refused (`429 rate_limited`).
+- Five sign-in attempts for one email from one address within five minutes are refused (`429 rate_limited`). Another address is not affected by them; the same email from all addresses together is limited to 20 attempts in five minutes.
 - A forgotten password: use the reset link on the sign-in form. The mailed link lasts 30 minutes.
 - When your organization has its own single sign-on, a session opened through it works in that organization only.
 

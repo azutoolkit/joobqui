@@ -122,6 +122,24 @@ describe "Mandatory shared login and license enforcement" do
     expect_raises(LS::L::Failure) { LS::L::LoginState.new(other).finish(cookie, params["state"]) }
   end
 
+  it "asks the portal once about a credential it says is not active, however often it is presented" do
+    remote = LS::Remote.new
+    settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
+    http = LS::HTTP.new(remote.identity(remote.token).not_nil!)
+    http.active = false
+    reader = LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys)
+    stranger = Random::Secure.hex(32) # well formed, unknown to the portal: what anyone can put in a joobqui.saas cookie
+    5.times { reader.identity(stranger).should be_nil }
+    http.calls.should eq(1)
+    reader.identity(Random::Secure.hex(32)).should be_nil
+    http.calls.should eq(2)
+    # A refusal that is not a verdict (the portal unreachable) is not remembered.
+    http.failed = true
+    other = Random::Secure.hex(32)
+    2.times { expect_raises(LS::L::Failure) { reader.identity(other) } }
+    http.calls.should eq(4)
+  end
+
   it "verifies Authly RS256 JWTs against JWKS and binds paid assertions to issuer, deployment, subject and expiry" do
     remote = LS::Remote.new
     identity = remote.identity(remote.token).not_nil!
@@ -490,13 +508,13 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       client.post("/api/v1/accounts", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
       client.get("/api/v1/queues").status_code.should eq(200)
 
-      # License endpoint returns shared_login: false and tier entitlements
+      # The licence endpoint is public: it says how sign-in works and nothing about the entitlements (tier, seats, live
+      # user count, expiry), which would also cost a database count per anonymous call.
       lic_resp = client.get("/api/v1/license")
       lic_resp.status_code.should eq(200)
       lic_body = JSON.parse(lic_resp.body)
       lic_body["shared_login"].as_bool.should be_false
-      lic_body["tier"].as_s.should eq("starter")
-      lic_body["max_users"].as_i.should eq(5)
+      lic_body.as_h.keys.sort.should eq(%w[configured issuer joobq_sign_in shared_login])
 
       # Starter tier blocks OIDC SSO with 402 sso_upgrade_required
       sso_resp = client.get("/api/v1/auth/oidc/start")

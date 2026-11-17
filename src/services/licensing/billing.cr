@@ -52,7 +52,9 @@ module JoobQUI::Licensing
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
       raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
-      @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
+      url = @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
+      audit(actor, "billing.checkout", plan.key)
+      url
     end
 
     # Enterprise is sold yearly only; every other tier defaults to monthly.
@@ -60,10 +62,20 @@ module JoobQUI::Licensing
       tier.strip.downcase == "enterprise" ? "yearly" : "monthly"
     end
 
+    # The row is written after the gateway answered, so a database error is logged and the administrator still gets the
+    # address Stripe made (a retry of a checkout returns the same session through its idempotency key).
+    private def audit(actor : Actor, action : String, detail : String) : Nil
+      @ledger.record_billing(actor, action, detail)
+    rescue ex : DB::Error
+      Log.error(exception: ex) { "billing_audit_lost #{action}" }
+    end
+
     def portal(actor : Actor) : String
       @ledger.admin(actor)
       customer = @ledger.customer(actor.organization_id) || raise Failure.new(404, "billing_account_not_found")
-      @gateway.portal(customer)
+      url = @gateway.portal(customer)
+      audit(actor, "billing.portal", "opened")
+      url
     end
 
     def event(event : JSON::Any) : Nil
@@ -80,7 +92,8 @@ module JoobQUI::Licensing
       elsif type == "charge.dispute.created"
         customer = @gateway.customer_for_charge(object["charge"].as_s)
       elsif type == "charge.refunded" && object["refunded"]?.try(&.as_bool?) == true
-        customer = object["customer"].as_s
+        # A guest payment has no customer: nothing to reconcile, and an error would make Stripe retry it for ever.
+        customer = object["customer"]?.try(&.as_s?)
       end
       # The store serializes canonical reads with other events and reconciliation
       # for the same customer. An older in-flight read cannot overwrite a newer one.

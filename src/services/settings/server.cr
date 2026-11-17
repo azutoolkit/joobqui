@@ -53,7 +53,10 @@ module JoobQUI::Settings
 
   # Applies the live settings now and whenever another instance saves (the version key changes).
   def self.watch_live(admin : Admin, redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Live::Watcher
-    Live.on_change { Api::Request.client_ip_header = Live.value("JOOBQUI_CLIENT_IP_HEADER").try(&.strip.presence) }
+    Live.on_change do
+      Api::Request.client_ip_header = Live.value("JOOBQUI_CLIENT_IP_HEADER").try(&.strip.presence)
+      ClientIp.proxies = ClientIp.count(Live.value("JOOBQUI_TRUSTED_PROXIES"))
+    end
     Live.watch(-> { redis.get(Live::VERSION_KEY) }, admin.reload)
   end
 end

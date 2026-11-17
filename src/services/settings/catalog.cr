@@ -136,6 +136,8 @@ module JoobQUI::Settings
         "How long a console session lasts, counted from sign-in.", default: "60", min: 5_i64, max: 1440_i64),
       Entry.new("JOOBQUI_CLIENT_IP_HEADER", Group::Access, "Client address header", Kind::String, Storage::Database, Apply::Live,
         "The header your reverse proxy sets to the caller's address (such as X-Real-IP). Every rate limit counts clients by it. Set it only when clients cannot reach the server without the proxy." + LIVE_WEB),
+      Entry.new("JOOBQUI_TRUSTED_PROXIES", Group::Access, "Proxies before the server", Kind::Int, Storage::Database, Apply::Live,
+        "How many reverse proxies append to X-Forwarded-For, when that is the client address header: the caller is the entry that many places from the right. Ignored for a header that holds one address (Fly-Client-IP, X-Real-IP)." + LIVE_WEB, default: "1", min: 1_i64, max: 10_i64),
       Entry.new("JOOBQUI_API_TOKENS", Group::Access, "Environment API tokens", Kind::List, Storage::Database, Apply::Restart,
         "SHA-256 hashes of bearer tokens for scripts, each optionally :viewer, :operator (default) or :admin. Tokens made on the Access page need nothing here."),
 
