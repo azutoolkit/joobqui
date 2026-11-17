@@ -33,6 +33,11 @@ defmodule JoobQ.Worker.Gateway do
     }
   end
 
+  @doc "Settles up to 100 leases with their outcomes (`POST /sdk/tasks/ack`); each item carries its `token`."
+  @spec ack(Config.t(), [map()]) :: Transport.result()
+  def ack(config, items),
+    do: post(config, "/tasks/ack", %{"worker_id" => config.worker_id, "items" => items})
+
   @doc """
   The milliseconds one worker call may take: the poll's wait at the gateway and a sixth of a lease, so a renewal
   that hangs ends well inside the lease (10 seconds with the defaults).
