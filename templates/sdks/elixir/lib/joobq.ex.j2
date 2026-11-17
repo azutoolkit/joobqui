@@ -68,11 +68,10 @@ defmodule JoobQ do
   end
 
   # A wrong queue or job type raises; the event names only a string one.
-  defp text(value) when is_binary(value), do: value
-  defp text(_value), do: nil
+  defp text(value), do: JoobQ.Telemetry.label(value)
 
   defp enqueued({:ok, answer}) when is_map(answer),
-    do: %{result: :ok, status: answer["status"], jid: answer["jid"], reason: nil}
+    do: %{result: :ok, status: text(answer["status"]), jid: text(answer["jid"]), reason: nil}
 
   defp enqueued({:ok, _answer}), do: %{result: :ok, status: nil, jid: nil, reason: nil}
 

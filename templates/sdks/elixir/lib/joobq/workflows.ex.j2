@@ -198,7 +198,7 @@
   # `[:joobq, :workflow, *]` around a call: the instance, the call and a name (the workflow's, the signal's, ...).
   @spec call(atom(), atom(), term(), function()) :: {:ok, term()} | {:error, JoobQ.Error.t()}
   def call(instance, call, name, fun) do
-    metadata = %{instance: instance, call: call, name: if(is_binary(name), do: name)}
+    metadata = %{instance: instance, call: call, name: JoobQ.Telemetry.label(name)}
 
     JoobQ.Telemetry.span([:joobq, :workflow], metadata, fn ->
       result = fun.()

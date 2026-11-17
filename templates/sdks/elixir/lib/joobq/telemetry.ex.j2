@@ -58,10 +58,22 @@
   end
 
   @doc false
+  # A name as an event carries it: valid UTF-8, no control characters, at most 200 code points; nil for anything
+  # that is not a string. A name is given before it is checked, so an event never carries more than this of it.
+  @spec label(term()) :: String.t() | nil
+  def label(value) when is_binary(value), do: JoobQ.Worker.Outcome.clean(value, 200)
+  def label(_value), do: nil
+
+  @doc false
   # A leased job's metadata: never its payload, context or lease token.
   @spec job(JoobQ.Job.t()) :: map()
   def job(job) do
-    %{instance: job.instance, queue: job.queue, job_type: job.type, jid: job.jid}
+    %{
+      instance: job.instance,
+      queue: label(job.queue),
+      job_type: label(job.type),
+      jid: label(job.jid)
+    }
     |> Map.put(:attempt, job.attempt)
   end
 
