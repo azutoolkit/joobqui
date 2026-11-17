@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:30 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:45 UTC.
 
 ## Waiting on a decision
 
@@ -35,17 +35,18 @@ Steps not started:
 - It owns `templates/sdks/**`, `sdks/**`, `src/services/sdk_generator.cr`, `examples/conformance/**`, `examples/quickstart/elixir`, `script/sdk-*`, the SDK workflows and the Elixir docs pages. This session owns `website/**`, pricing, copy, the rest of `docs/site` and this file
 - Nobody bumps `shard.yml`'s version, the SDK version or the `joobq` / `joobq_pro` pins until the 0.7.0 decision
 - Master is fast-forward only; each session tells the other before it pushes there
+- Its work (15:28 UTC): everything under #109 (worker-side workflows, conformance and CI wiring, Hex, README), then the version sync and JoobQ 0.7.0 once the owner confirms the scope; it is writing a read-only plan for that
 - Agreed by it (15:23 UTC): it reports the merge commit, package and registry status, minimum Elixir/OTP and the supported features when the SDK merges, and `workflows: true` waits for that; Elixir examples keep the region names `job-sealed`, `job-retry`, `job-delay`, `batch`, `wf-saga`; this session edits `docs/site/index.md` and `docs/site/develop/index.md` for Elixir after the merge; it does not push to master without the owner's consent
 
 ## Follow-ups (no decision needed, not done yet)
 
-- [ ] **CI run 295 on master (`da75456`) was still queued at 15:21 UTC.** It only adds this file to what run 293 tested; look once more
+- [ ] **Workflow runs for the push that put the Features note on master**: check Website and CI
 - [ ] **Elixir is on the site but not available.** The SDK is only on `claude/zen-maxwell-52li42` (not master) and `joobq_ex` is not on Hex. The site says "new", "not on Hex yet" and "jobs only". When the SDK merges: re-read its README (it has since gained schedules, batches, rate limits and workflow starts; worker-side workflows still missing) and update `website/src/data/languages.ts` (`workflows`), the Elixir tab in `sdks.ts`, and the notes that say "jobs only"
 - [ ] **The SDK install guide does not list Elixir** (`docs/site/develop/index.md`), and the docs still say "nine languages" (`docs/site/index.md`, the VitePress description). The Free card's button lands on that guide. Belongs with the Elixir SDK merge
 - [ ] **Elixir has no example worker**, so it has no tab in the Languages page's first-worker, cross-language and workflow sections. Add `examples/quickstart/elixir` and conformance regions, then a `SOURCES` entry in `website/src/lib/samples.mjs`
 - [ ] **Retry copy when JoobQ 0.7 is adopted.** The site says "exponential backoff"; 0.7.0 waits a random time between 1 second and the exponential ceiling. Correct for 0.5.6 today; update `features.ts`, `comparison.ts` and `showcase.ts` with the upgrade
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **Some Features samples read like tests.** They are cut from the conformance workers and contain harness calls (`Conf.report(...)`). Cleaner regions, or application-style examples that are also run, would read better
+- [ ] **Harness-free samples for the Features page (needs a decision on size).** The page now says what the `report` calls are (`a30847b`). Removing them needs application-style example programs that the SDK suite also runs, in nine languages: region markers cannot do it, because some handlers (the sealed job) have no body but `report`. The SDK session declined it as outside #109
 - [ ] **`sales@joobq.io`** is the Enterprise button's address; `site.config.ts` carries a TODO to confirm the mailbox exists
 - [ ] **Support per tier** is undecided (`TODO(#61)` in `pricing.ts`, pinned by a test)
 
@@ -56,3 +57,4 @@ Steps not started:
 - Features examples and screenshots, the Languages worker tour, the SDK version banner: on master (`d22a9a0`)
 - JoobQ README: no execution timeout, deduplication or throughput figure claimed: on JoobQ's master (`63e81d9`)
 - CI passed on master for the merge (`b760e0a`, run 293), which includes the mailed "View Plans" link spec; Website and Docs passed for `88ee6f1`, Website for `927f038`; JoobQ's CI passed for `63e81d9`
+- The Features page says what the `report` calls in its samples are, with a test that keeps the sentence true (`a30847b`)
