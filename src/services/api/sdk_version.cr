@@ -6,21 +6,23 @@ module JoobQUI::Api::SdkVersion
   HEADER     = "X-JoobQ-SDK"
   MAX_HEADER = 64
   FORMAT     = /\A([a-z]{2,16})\/([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})\z/
+  NUMBERED   = /\A([0-9]{1,9})\.([0-9]{1,9})(\.[0-9]{1,9})?\z/
 
   # `{language, version}`, or nil for an absent or garbled header.
   def self.parse(header : String?) : {String, String}?
-    return nil if header.nil? || header.bytesize > MAX_HEADER
+    return nil if header.nil? || header.bytesize > MAX_HEADER # a cost guard: FORMAT alone refuses anything longer
+    return nil unless header.ascii_only?                      # invalid UTF-8 would make the match raise
     FORMAT.match(header).try { |m| {m[1], m[2]} }
   end
 
-  # Whether the SDK's MAJOR.MINOR is below the server's (the patch does not count). Both are `X.Y.Z`.
+  # Whether the SDK's MAJOR.MINOR is below the server's (the patch does not count). False when either is not `X.Y[.Z]`.
   def self.older_minor?(sdk : String, server : String) : Bool
-    (minor_of(sdk) <=> minor_of(server)) < 0
+    mine, theirs = minor_of(sdk), minor_of(server)
+    !!(mine && theirs && (mine <=> theirs) < 0)
   end
 
-  private def self.minor_of(version : String) : {Int32, Int32}
-    major, minor = version.split('.')
-    {major.to_i, minor.to_i}
+  private def self.minor_of(version : String) : {Int32, Int32}?
+    NUMBERED.match(version).try { |m| {m[1].to_i, m[2].to_i} }
   end
 
   # Remembers which (language, version) pairs were already warned about, so each is logged once per process. Bounded:
@@ -31,12 +33,21 @@ module JoobQUI::Api::SdkVersion
     def initialize
       @seen = Set({String, String}).new
       @lock = Sync::Mutex.new
+      @announced = false
     end
 
     def first_time?(language : String, version : String) : Bool
       @lock.synchronize do
         next false if @seen.size >= CAP
         !!@seen.add?({language, version})
+      end
+    end
+
+    # True exactly once, the first time it is asked after the cap is reached, so the caller can say warnings stopped.
+    def saturated_announcement? : Bool
+      @lock.synchronize do
+        next false if @announced || @seen.size < CAP
+        @announced = true
       end
     end
 

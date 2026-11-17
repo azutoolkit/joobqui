@@ -21,7 +21,14 @@ describe JoobQUI::Api::SdkVersion do
       end
     end
 
-    it "refuses long input" do
+    it "refuses invalid UTF-8 and non-ASCII characters without raising" do
+      JoobQUI::Api::SdkVersion.parse(String.new(Bytes[0x70, 0x79, 0xff, 0x2f, 0x30])).should be_nil
+      JoobQUI::Api::SdkVersion.parse(String.new(Bytes[0x70, 0x79, 0x2f, 0x30, 0x2e, 0x37, 0x2e, 0xc0])).should be_nil
+      JoobQUI::Api::SdkVersion.parse("python/0.7.0\u00e9").should be_nil
+    end
+
+    # The format is at most 46 bytes, so MAX_HEADER (64) only spares the regex a long input: a cost guard.
+    it "refuses a header of 65 bytes or more" do
       JoobQUI::Api::SdkVersion.parse("python/#{"1" * 5000}.0.0").should be_nil
       JoobQUI::Api::SdkVersion.parse("a" * 10_000).should be_nil
     end
@@ -47,6 +54,15 @@ describe JoobQUI::Api::SdkVersion do
     it "compares numbers, not text" do
       JoobQUI::Api::SdkVersion.older_minor?("0.9.0", "0.10.0").should be_true
     end
+
+    it "accepts X.Y and is false for anything that is not numbered" do
+      JoobQUI::Api::SdkVersion.older_minor?("0.6", "0.7").should be_true
+      JoobQUI::Api::SdkVersion.older_minor?("0.6.0", "0.7").should be_true
+      ["1", "", "a.b.c", "0..1", "1.x", "-1.0.0"].each do |bad|
+        JoobQUI::Api::SdkVersion.older_minor?(bad, "0.7.0").should be_false
+        JoobQUI::Api::SdkVersion.older_minor?("0.6.0", bad).should be_false
+      end
+    end
   end
 
   describe JoobQUI::Api::SdkVersion::Warner do
@@ -67,7 +83,18 @@ describe JoobQUI::Api::SdkVersion do
       warner.size.should eq 256
     end
 
-    it "counts each pair once across fibers" do
+    it "announces once that it is full" do
+      warner = JoobQUI::Api::SdkVersion::Warner.new
+      255.times { |i| warner.first_time?("python", "0.#{i}.0") }
+      warner.saturated_announcement?.should be_false
+      warner.first_time?("python", "0.255.0")
+      warner.saturated_announcement?.should be_true
+      warner.first_time?("python", "9.9.9").should be_false
+      warner.saturated_announcement?.should be_false
+    end
+
+    # Under CRYSTAL_WORKERS=1 nothing yields inside the lock, so this checks interleaved callers, not the mutex itself.
+    it "counts each pair once when fibers interleave" do
       warner = JoobQUI::Api::SdkVersion::Warner.new
       firsts = Channel(Bool).new(400)
       done = Channel(Nil).new
