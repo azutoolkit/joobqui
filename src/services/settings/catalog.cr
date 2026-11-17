@@ -183,7 +183,7 @@ module JoobQUI::Settings
       Entry.new("JOOBQUI_SDK_TOKEN", Group::Security, "SDK gateway token", Kind::Secret, Storage::Database, Apply::Live,
         "The bearer token every SDK worker and producer sends to /api/v1/sdk/*. Unset, the gateway answers 503. Changing it stops the workers that still send the old one." + LIVE_WEB),
       Entry.new("JOOBQUI_SDK_MIN_VERSION", Group::Security, "Oldest SDK served", Kind::String, Storage::Database, Apply::Live,
-        "X.Y.Z: an SDK that names an older version in X-JoobQ-SDK is refused with 426 sdk_too_old. Empty: every SDK is served (older ones are only logged). SDKs that send no version are always served." + LIVE_WEB),
+        "X.Y.Z: an SDK that names an older version in X-JoobQ-SDK is refused with 426 sdk_too_old. Empty: every SDK is served (older ones are only logged). SDKs that send no version are always served. Upgrade or drain the workers first: a refused worker cannot complete, fail or heartbeat its tasks, so they expire and run again. Raise it only on a minor release." + LIVE_WEB),
       Entry.new("JOOBQUI_ALLOW_ENV_TOKEN_ADMIN", Group::Security, "Environment admin tokens manage access", Kind::Bool, Storage::Database, Apply::Live,
         "Lets an admin token from the environment create tokens and change or erase users. A risk: leave it off unless you need it." + LIVE_WEB, default: "false"),
       Entry.new("JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS", Group::Security, "Run unsealed encrypted-class jobs", Kind::Bool, Storage::Database, Apply::Restart,

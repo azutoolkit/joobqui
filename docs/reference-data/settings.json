@@ -546,7 +546,7 @@
       "secret": false,
       "worker": false,
       "default": null,
-      "help": "X.Y.Z: an SDK that names an older version in X-JoobQ-SDK is refused with 426 sdk_too_old. Empty: every SDK is served (older ones are only logged). SDKs that send no version are always served. Applies within seconds on every web instance; --worker processes pick it up when they restart."
+      "help": "X.Y.Z: an SDK that names an older version in X-JoobQ-SDK is refused with 426 sdk_too_old. Empty: every SDK is served (older ones are only logged). SDKs that send no version are always served. Upgrade or drain the workers first: a refused worker cannot complete, fail or heartbeat its tasks, so they expire and run again. Raise it only on a minor release. Applies within seconds on every web instance; --worker processes pick it up when they restart."
     },
     {
       "name": "JOOBQUI_ALLOW_ENV_TOKEN_ADMIN",
