@@ -10,6 +10,7 @@
   use GenServer
 
   alias JoobQ.Worker.{Acker, Gateway, Poller, Redact, Registrar}
+  alias JoobQ.Worker.Supervisor, as: Workers
 
   @deregister 5_000
 
@@ -37,12 +38,19 @@
   def handle_info(_message, config), do: {:noreply, config}
 
   @impl true
-  def terminate(_reason, config), do: Redact.safely(fn -> drain(config) end, :ok)
+  def terminate(:shutdown, config), do: Redact.safely(fn -> drain(config) end, :ok)
+  def terminate({:shutdown, _why}, config), do: Redact.safely(fn -> drain(config) end, :ok)
+  # A crash of the drainer itself is no stop of the worker.
+  def terminate(_crash, _config), do: :ok
 
   defp drain(config) do
-    deadline = now() + config.drain_timeout
-    Poller.drain(config.name, left(deadline))
-    Acker.drain(config.name, left(deadline))
+    # Without the worker's supervisor there is nothing to drain (it is being restarted, or gone).
+    if config.name |> Workers.name() |> Process.whereis() do
+      deadline = now() + config.drain_timeout
+      Poller.drain(config.name, left(deadline))
+      Acker.drain(config.name, left(deadline))
+    end
+
     Registrar.stop(config.name)
     Gateway.deregister(config)
     :ok

@@ -86,4 +86,40 @@ defmodule JoobQ.Worker.DrainTest do
     ref = Process.monitor(job)
     assert_receive {:DOWN, ^ref, :process, ^job, _reason}, 1_000
   end
+
+  test "a crash of the heartbeater or the registrar restarts it alone: polls go on, no deregister" do
+    bypass = Bypass.open()
+    test_pid = self()
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      send(test_pid, :polled)
+      Process.sleep(50)
+      Plug.Conn.resp(conn, 200, ~s({"tasks":[]}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/w-1/deregister", fn conn ->
+      send(test_pid, :deregistered)
+      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"stopped","ttl_ms":0}))
+    end)
+
+    name = TestGateway.start_worker(bypass, except: [:poll, :deregister])
+
+    for process <- ["Heartbeater", "Registrar"] do
+      pid = Process.whereis(Module.concat(name, process))
+      Process.exit(pid, :kill)
+      Process.sleep(100)
+      assert Process.whereis(Module.concat(name, process)) not in [nil, pid]
+      flush_polls()
+      assert_receive :polled, 1_000
+      refute_received :deregistered
+    end
+  end
+
+  defp flush_polls do
+    receive do
+      :polled -> flush_polls()
+    after
+      0 -> :ok
+    end
+  end
 end

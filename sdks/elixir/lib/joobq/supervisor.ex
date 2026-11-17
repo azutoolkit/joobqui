@@ -45,20 +45,19 @@ defmodule JoobQ.Supervisor do
     pools = %{default: [size: config.pool_size, conn_max_idle_time: @conn_max_idle_time]}
     finch = {Finch, name: JoobQ.Config.finch(config.name), pools: pools}
 
-    # A process restarts with the ones started after it, which depend on it.
-    Supervisor.init([finch | worker(config)], strategy: :rest_for_one)
+    # Each restarts alone: the others reach the pool by its name, and only the instance's own stop drains the worker.
+    Supervisor.init([finch | worker(config)], strategy: :one_for_one)
   end
 
   @doc false
   # The worker's processes, in start order: they stop in the reverse order, the drainer first (`JoobQ.Worker.Drainer`).
+  # Those that hold leases are under a supervisor of their own, so a restart of one of them never drains the worker.
   @spec worker(JoobQ.Config.t()) :: [Supervisor.child_spec() | {module(), term()}]
   def worker(config) do
     if JoobQ.Config.worker?(config),
       do: [
-        {JoobQ.Worker.Acker, config},
-        {JoobQ.Worker.Poller, config},
-        {JoobQ.Worker.Heartbeater, config},
         {JoobQ.Worker.Registrar, config},
+        {JoobQ.Worker.Supervisor, config},
         {JoobQ.Worker.Drainer, config}
       ],
       else: []
