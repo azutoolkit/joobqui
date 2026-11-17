@@ -10,6 +10,7 @@
   # How long a poll waits at the gateway for a task to arrive.
   @poll_wait 5_000
   @max_backoff 5_000
+  @deregister_bound 5_000
 
   @doc "Registers the worker, or renews its registration."
   @spec register(Config.t()) :: Transport.result()
@@ -36,12 +37,21 @@
     }
   end
 
-  @doc "Deregisters the worker (`POST /sdk/workers/:id/deregister`), waiting at most 5 seconds."
+  @doc "The longest a deregistration takes, waiting for a connection included."
+  @spec deregister_bound() :: pos_integer()
+  def deregister_bound, do: @deregister_bound
+
+  @doc "Deregisters the worker (`POST /sdk/workers/:id/deregister`), giving up after `deregister_bound/0`."
   @spec deregister(Config.t()) :: Transport.result()
   def deregister(config) do
-    path = "/workers/" <> URI.encode_www_form(config.worker_id) <> "/deregister"
-    route = [timeout: 5_000, route: "/workers/:id/deregister"]
-    Transport.request(config.name, :post, path, %{}, route)
+    path = "/workers/" <> URI.encode(config.worker_id, &URI.char_unreserved?/1) <> "/deregister"
+    opts = [timeout: @deregister_bound, route: "/workers/:id/deregister"]
+    task = Task.async(fn -> Transport.request(config.name, :post, path, %{}, opts) end)
+
+    case Task.yield(task, @deregister_bound) || Task.shutdown(task, :brutal_kill) do
+      {:ok, result} -> result
+      _late -> {:error, JoobQ.Error.transport(:timeout)}
+    end
   end
 
   @doc "Long-polls for up to `max` tasks of the worker's queues (`POST /sdk/tasks/poll`)."

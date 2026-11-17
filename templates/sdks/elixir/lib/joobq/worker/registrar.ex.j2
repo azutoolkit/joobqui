@@ -4,39 +4,51 @@
   # Registers the worker (`POST /sdk/workers/register`) when the instance starts and again every 10 seconds: its
   # heartbeat on the Workers page. A failed call is made again after `Gateway.backoff/1`; the first failure of a run
   # is logged once (without it a worker with a wrong token would sit idle and say nothing).
+  #
+  # When the instance stops, it deregisters the worker (`terminate/2`, so after a registration under way: none can
+  # follow the deregistration). It stops after the drainer and the worker's processes, so the outcomes are sent by
+  # then. Its shutdown allows a registration under way, the pool's wait for a connection and the deregistration.
 
   use GenServer
 
   require Logger
 
-  alias JoobQ.Worker.Gateway
+  alias JoobQ.Worker.{Gateway, Redact}
 
   @every 10_000
+  @pool_wait 5_000
+
+  @doc false
+  def child_spec(config) do
+    shutdown = Gateway.timeout(config) + @pool_wait + Gateway.deregister_bound() + 1_000
+    %{id: __MODULE__, start: {__MODULE__, :start_link, [config]}, shutdown: shutdown}
+  end
 
   @spec start_link(JoobQ.Config.t()) :: GenServer.on_start()
   def start_link(config),
     do: GenServer.start_link(__MODULE__, config, name: Module.concat(config.name, Registrar))
 
-  @doc "Registers no more: the worker is about to deregister."
-  @spec stop(atom()) :: :ok | :timeout
-  def stop(name) do
-    GenServer.call(Module.concat(name, Registrar), :stop, 1_000)
-  catch
-    :exit, _reason -> :timeout
+  @impl true
+  def init(config) do
+    # Trapping exits is what makes the instance's stop call `terminate/2`.
+    Process.flag(:trap_exit, true)
+    {:ok, {config, nil}, {:continue, :register}}
   end
-
-  @impl true
-  def init(config), do: {:ok, {config, nil}, {:continue, :register}}
-
-  @impl true
-  def handle_call(:stop, _from, {config, _backoff}), do: {:reply, :ok, {config, :stopped}}
 
   @impl true
   def handle_continue(:register, state), do: {:noreply, register(state)}
 
   @impl true
-  def handle_info(:register, {_config, :stopped} = state), do: {:noreply, state}
   def handle_info(:register, state), do: {:noreply, register(state)}
+  def handle_info(_late, state), do: {:noreply, state}
+
+  @impl true
+  def terminate(:shutdown, {config, _backoff}), do: deregister(config)
+  def terminate({:shutdown, _why}, {config, _backoff}), do: deregister(config)
+  # A crash is no stop of the worker: the registrar restarts and registers again.
+  def terminate(_crash, _state), do: :ok
+
+  defp deregister(config), do: Redact.safely(fn -> Gateway.deregister(config) end, :ok)
 
   defp register({config, backoff}) do
     result = Gateway.register(config)

@@ -115,6 +115,37 @@ defmodule JoobQ.Worker.DrainTest do
     end
   end
 
+  test "a registration under way at the stop ends before the deregistration, and none follows it" do
+    bypass = Bypass.open()
+    test_pid = self()
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
+      Process.sleep(500)
+      send(test_pid, :registered)
+      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/w-1/deregister", fn conn ->
+      send(test_pid, :deregistered)
+      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"stopped","ttl_ms":0}))
+    end)
+
+    name = TestGateway.start_worker(bypass, except: [:register, :deregister])
+    Process.sleep(100)
+    assert stop_supervised(name) == :ok
+
+    first =
+      receive do
+        message -> message
+      after
+        1_000 -> :nothing
+      end
+
+    assert first == :registered
+    assert_receive :deregistered, 1_000
+    refute_receive :registered, 300
+  end
+
   defp flush_polls do
     receive do
       :polled -> flush_polls()

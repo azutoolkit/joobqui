@@ -29,7 +29,8 @@ defmodule JoobQ.Config do
     * `:ack_linger`: milliseconds an outcome waits for others to share its call, 5 by default.
     * `:ack_buffer`: outcomes waiting for their call before handlers wait, `4 * concurrency` by default.
     * `:lease_ttl_ms`: a lease's lifetime, renewed every third of it, 1 000 to 300 000, 30 000 by default.
-    * `:drain_timeout`: milliseconds a stopping worker has to finish, 30 000 by default.
+    * `:drain_timeout`: milliseconds a stopping worker has to run what it holds and send the outcomes, 30 000 by
+      default; then it deregisters (see the README for the whole bound of a stop).
   """
 
   @derive {Inspect, except: [:token]}

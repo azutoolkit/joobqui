@@ -31,9 +31,11 @@ children = [
 - **Middleware** (`JoobQ.Middleware`): `call(job, next, opts)` around every run, the first listed outermost; the
   job it gets has no lease token.
 - **Stopping**: when the instance stops (the application shuts down, on SIGTERM too, or `Supervisor.stop/1`) the
-  worker stops polling, runs what it holds, sends the outcomes, then deregisters, within `:drain_timeout` (30 s by
-  default) and 5 s more for the deregistration. A job not settled by then is left to its lease: the gateway queues
-  it again when the lease expires, with one retry used.
+  worker stops polling, runs what it holds and sends the outcomes within `:drain_timeout` (30 s by default), then
+  deregisters, after a registration under way and within 5 s. At most a stop takes `:drain_timeout` + 1 s, plus a
+  registration under way (a sixth of `:lease_ttl_ms` + 5 s) and 5 s for a connection, plus 5 s: 52 s with the
+  defaults. A job not settled by then is left to its lease: the gateway queues it again when the lease expires,
+  with one retry used. A process of the worker that crashes restarts alone, without a drain.
 - **Error reports**: a failed job sends its error's class, a cleaned message (valid UTF-8, no control characters,
   at most 4 000 code points; standard exceptions that quote the job's data send their class only) and, for a
   raise, an exit or a throw, up to 50 stack frames (module, function, arity, file and line, never the arguments). A

@@ -3,23 +3,21 @@
   @moduledoc false
   # Stops the worker in order when its instance stops. It is the worker's last child, so it is stopped first, while
   # the others still run: the poller stops polling and runs what it holds (buffered jobs too; the heartbeater still
-  # renews their leases), the acker sends every outcome, both within `:drain_timeout`; then the registrar stops and
-  # the worker deregisters (at most 5 s more). Whatever is not settled by then is left to its lease: the gateway
-  # queues it again when it expires, with one retry used. A stop never raises and never takes longer than that.
+  # renews their leases), the acker sends every outcome, both within `:drain_timeout`. The registrar, which stops
+  # after them, deregisters the worker. Whatever is not settled by then is left to its lease: the gateway queues it
+  # again when it expires, with one retry used. A drain never raises and never takes longer than `:drain_timeout`.
 
   use GenServer
 
-  alias JoobQ.Worker.{Acker, Gateway, Poller, Redact, Registrar}
+  alias JoobQ.Worker.{Acker, Poller, Redact}
   alias JoobQ.Worker.Supervisor, as: Workers
-
-  @deregister 5_000
 
   @doc false
   def child_spec(config) do
     %{
       id: __MODULE__,
       start: {__MODULE__, :start_link, [config]},
-      shutdown: config.drain_timeout + @deregister + 1_000
+      shutdown: config.drain_timeout + 1_000
     }
   end
 
@@ -51,8 +49,6 @@
       Acker.drain(config.name, left(deadline))
     end
 
-    Registrar.stop(config.name)
-    Gateway.deregister(config)
     :ok
   end
 
