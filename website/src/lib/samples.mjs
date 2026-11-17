@@ -36,6 +36,7 @@ export const SOURCES = [
   { id: 'java', lang: 'java', conformance: 'examples/conformance/java/Worker.java', quickstart: 'examples/quickstart/java/WelcomeWorker.java' },
   { id: 'php', lang: 'php', conformance: 'examples/conformance/php/worker.php', quickstart: 'examples/quickstart/php/worker.php' },
   { id: 'dotnet', lang: 'csharp', conformance: 'examples/conformance/dotnet/Program.cs', quickstart: 'examples/quickstart/dotnet/Program.cs' },
+  { id: 'elixir', lang: 'elixir', conformance: 'examples/conformance/elixir/worker.ex', quickstart: 'examples/quickstart/elixir/worker.exs' },
 ];
 
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');

@@ -8,7 +8,8 @@
 //   repository tagged by .github/workflows/sdks-publish.yml). Not on a registry yet: Java (Maven Central), PHP
 //   (Packagist) and .NET (NuGet); their tabs copy the SDK from sdks/<lang>/ and reference it by path, as
 //   examples/polyglot-demo/ does for every SDK. Elixir (`joobq_ex`, Elixir 1.16+) is new: it is not on Hex yet
-//   (hex.pm answered 404 on 2026-11-17) and runs jobs only; its tab shows the `mix.exs` line of its README.
+//   (hex.pm answered 404 on 2026-11-17); its tab shows the git dependency of docs/site/develop/elixir.md, whose
+//   tag v0.1.1 the next release creates.
 // Add a registry command (pip install, ...) only after the package is really there; the install lines are the ones in
 // templates/sdks/<lang>/README.md.j2.
 
@@ -247,14 +248,14 @@ var client = new JoobQClient(
     id: 'elixir',
     label: 'Elixir',
     badge: 'New · via JoobQUI gateway',
-    caption: 'The package `joobq_ex` (Elixir 1.16 or newer; on `finch`, `jason` and `telemetry`). New: it enqueues and runs jobs; workflows, batches and schedules come in a later release. Not on Hex yet.',
+    caption: 'The package `joobq_ex` (Elixir 1.16 or newer; on `finch`, `jason` and `telemetry`). Not on Hex yet: it installs from the joobqui repository as a git dependency, pinned to your server’s release tag. The repository has no `v0.1.1` tag yet, so until the next release use a path dependency on a checkout.',
     files: [
       {
         filename: 'mix.exs',
         lang: 'elixir',
         code: `defp deps do
   [
-    {:joobq_ex, "~> 0.1.1"}
+    {:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.1.1"}
   ]
 end`,
       },
