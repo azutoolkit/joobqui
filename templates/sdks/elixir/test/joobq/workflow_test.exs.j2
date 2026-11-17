@@ -329,5 +329,78 @@
       assert_raise ArgumentError, ~r/#{says}/, bad
     end
   end
+
+  test "groups and scopes carry their children, groups named by their position in the enclosing list" do
+    ok = &reserve/2
+
+    nodes =
+      new("w")
+      |> step("a", ok)
+      |> parallel(fn wf ->
+        wf |> step("b", ok) |> sequence(fn wf -> step(wf, "c", ok, after: ["b"]) end)
+      end)
+      |> scope("pay", [timeout_ms: 5_000], fn wf -> step(wf, "d", ok, input: output("c")) end)
+      |> scope("audit", [non_cancellable: true], &timer(&1, "e", for_ms: 1))
+      |> to_blueprint()
+      |> Map.fetch!("nodes")
+
+    assert [_a, parallel, pay, audit] = nodes
+
+    assert %{"name" => "parallel_2", "kind" => "parallel", "children" => [_b, sequence]} =
+             parallel
+
+    assert %{"name" => "sequence_2", "children" => [%{"name" => "c", "after" => ["b"]}]} =
+             sequence
+
+    assert %{
+             "name" => "pay",
+             "kind" => "scope",
+             "timeout_ms" => 5_000,
+             "children" => [%{"name" => "d"}]
+           } = pay
+
+    assert audit == %{
+             "name" => "audit",
+             "kind" => "scope",
+             "non_cancellable" => true,
+             "children" => [hd(audit["children"])]
+           }
+
+    refute Map.has_key?(pay, "non_cancellable")
+  end
+
+  test "group names, scopes, depth and node counts are checked" do
+    wf = new("w")
+    ok = &reserve/2
+    one = fn wf -> step(wf, "x#{wf.count}", ok) end
+    # Each level puts its group at another position, so the generated names differ.
+    nest = fn levels ->
+      Enum.reduce(1..levels, one, fn i, inner ->
+        fn wf -> 1..i |> Enum.reduce(wf, &step(&2, "l#{i}_#{&1}", ok)) |> sequence(inner) end
+      end)
+    end
+
+    big = Enum.reduce(1..499, wf, &step(&2, "s#{&1}", ok))
+
+    for {bad, says} <- [
+          {fn -> wf |> step("parallel_2", &reserve/2) |> parallel(one) end,
+           "parallel_2: the name is used twice"},
+          {fn -> parallel(wf, fn wf -> parallel(wf, one) end) end,
+           "parallel_1: the name is used twice"},
+          {fn -> parallel(wf, & &1) end, "no nodes"},
+          {fn -> parallel(wf, fn _ -> :ok end) end, "must return"},
+          {fn -> sequence(wf, nest.(7)) end, "8 levels"},
+          {fn -> scope(wf, "a", &scope(&1, "b", one)) end, "do not nest"},
+          {fn -> scope(wf, "a", [non_cancellable: true, timeout_ms: 5], one) end,
+           "no timeout_ms"},
+          {fn -> scope(wf, "a", [timeout_ms: 0], one) end, "timeout_ms"},
+          {fn -> scope(wf, "a.b", one) end, "scope"},
+          {fn -> step(big, "last", &reserve/2) |> step("over", &reserve/2) end, "500 nodes"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+
+    assert sequence(wf, nest.(6))
+  end
 end
 {% endraw %}

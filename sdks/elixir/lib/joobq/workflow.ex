@@ -28,7 +28,10 @@ defmodule JoobQ.Workflow do
             queries: %{},
             changes: %{},
             names: MapSet.new(),
-            leaves: MapSet.new()
+            leaves: MapSet.new(),
+            count: 0,
+            depth: 1,
+            in_scope: false
 
   @type t :: %__MODULE__{}
 
@@ -165,6 +168,49 @@ defmodule JoobQ.Workflow do
   end
 
   @doc """
+  A group whose nodes run at the same time; `fun` adds them to the workflow it is given and returns it. It is named
+  `parallel_<n>`, `n` being its position in the enclosing list.
+  """
+  @spec parallel(t(), (t() -> t())) :: t()
+  def parallel(%__MODULE__{} = wf, fun),
+    do: group(wf, "parallel", "parallel_#{length(wf.nodes) + 1}", fun, %{})
+
+  @doc "A group whose nodes run one after the other, named `sequence_<n>` (see `parallel/2`)."
+  @spec sequence(t(), (t() -> t())) :: t()
+  def sequence(%__MODULE__{} = wf, fun),
+    do: group(wf, "sequence", "sequence_#{length(wf.nodes) + 1}", fun, %{})
+
+  @doc """
+  A cancellation scope `id` around the nodes `fun` adds: `timeout_ms:` cancels them when it passes,
+  `non_cancellable: true` shields them from the run's cancellation (and takes no `timeout_ms:`). Scopes do not nest.
+  """
+  @spec scope(t(), String.t(), keyword(), (t() -> t())) :: t()
+  def scope(%__MODULE__{} = wf, id, opts \\ [], fun) do
+    Config.check_keys!(opts, [:timeout_ms, :non_cancellable])
+
+    unless is_binary(id) and Regex.match?(@id, id),
+      do: invalid!(wf, "a scope", "the id is not letters, digits, _ and -")
+
+    if wf.in_scope, do: invalid!(wf, id, "scopes do not nest")
+    shielded = Keyword.get(opts, :non_cancellable, false)
+    unless is_boolean(shielded), do: invalid!(wf, id, "non_cancellable: true or false")
+
+    if shielded and opts[:timeout_ms] != nil,
+      do: invalid!(wf, id, "a non_cancellable scope takes no timeout_ms")
+
+    fields = if shielded, do: %{"non_cancellable" => true}, else: %{}
+    timeout = ms!(wf, "#{id}, timeout_ms", opts[:timeout_ms], 1)
+
+    group(
+      wf,
+      "scope",
+      id,
+      fun,
+      if(timeout, do: Map.put(fields, "timeout_ms", timeout), else: fields)
+    )
+  end
+
+  @doc """
   A step's retry policy, applied by the engine: `attempts:` (3, 1..100), `initial_ms:` (1000), `backoff:` (2.0,
   1..10), `maximum_ms:` (30000) and `non_retryable:`, the exceptions (modules) or error class names not retried.
   """
@@ -281,16 +327,39 @@ defmodule JoobQ.Workflow do
   @doc "A reference to the input of the update being handled, or to `key` in it."
   def update_input(key \\ nil), do: Ref.update_input(key)
 
-  @doc "A reference given as a path (`\"signals.approve\"` or `\"${updates.rename}\"`)."
+  @doc "A reference given as a path, such as `signals.approve` or `${updates.rename}`."
   def ref(path), do: Ref.ref(path)
 
   defp add(wf, node, name) do
+    if wf.count >= 500, do: invalid!(wf, name, "a workflow has at most 500 nodes")
+    leaves = MapSet.put(wf.leaves, name)
+
     %{
       wf
       | nodes: wf.nodes ++ [node],
         names: MapSet.put(wf.names, name),
-        leaves: MapSet.put(wf.leaves, name)
+        leaves: leaves,
+        count: wf.count + 1
     }
+  end
+
+  defp group(wf, kind, name, fun, fields) do
+    name = node_name!(wf, name)
+
+    unless is_function(fun, 1),
+      do: invalid!(wf, name, "the #{kind} takes a 1-arity function of the workflow")
+
+    if wf.depth >= 8, do: invalid!(wf, name, "groups nest at most 8 levels deep")
+    if wf.count >= 500, do: invalid!(wf, name, "a workflow has at most 500 nodes")
+    inner = %{wf | nodes: [], depth: wf.depth + 1, in_scope: wf.in_scope or kind == "scope"}
+    sub = fun.(%{inner | names: MapSet.put(wf.names, name), count: wf.count + 1})
+
+    unless match?(%__MODULE__{}, sub) and sub.name == wf.name,
+      do: invalid!(wf, name, "the #{kind}'s function must return the workflow it was given")
+
+    if sub.nodes == [], do: invalid!(wf, name, "the #{kind} has no nodes")
+    node = Map.merge(fields, %{"name" => name, "kind" => kind, "children" => sub.nodes})
+    %{sub | nodes: wf.nodes ++ [node], depth: wf.depth, in_scope: wf.in_scope}
   end
 
   defp wire(node) do
@@ -500,6 +569,8 @@ defmodule JoobQ.Workflow do
   defp ms!(wf, option, _ms, min),
     do: invalid!(wf, option, "milliseconds, an integer #{min}..#{@year}")
 
+  @spec invalid!(t(), String.t(), String.t()) :: no_return()
   defp invalid!(wf, where, message), do: invalid!("workflow #{wf.name}, #{where}: #{message}")
+  @spec invalid!(String.t()) :: no_return()
   defp invalid!(message), do: raise(ArgumentError, "JoobQ workflow: " <> message)
 end
