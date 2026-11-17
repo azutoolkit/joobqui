@@ -155,6 +155,36 @@ defmodule JoobQ do
     end)
   end
 
+  @doc """
+  Creates a JoobQ Pro batch of `jobs` with its callbacks (`POST /sdk/batches`, see `JoobQ.Batches`):
+  `{:ok, %{"batch_id", "total", "jobs"}}`. Sent once: a `:transport` error MAY mean the batch was created.
+  `opts`: the batch's and `:name`, the instance.
+  """
+  @spec create_batch([tuple()], keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  def create_batch(jobs, opts \\ []) do
+    {instance, opts} = Keyword.pop(opts, :name, __MODULE__)
+    size = if is_list(jobs), do: length(jobs)
+
+    JoobQ.Telemetry.span([:joobq, :batch], %{instance: instance, size: size}, fn ->
+      body = JoobQ.Batches.body(jobs, opts)
+      result = JoobQ.Transport.request(instance, :post, "/batches", body)
+      {result, Map.put(answered(result), :batch_id, batch_id(result))}
+    end)
+  end
+
+  @doc """
+  The progress of the batch `id` (`GET /sdk/batches/:id`, JoobQ Pro): `{:ok, %{"status", "total", "pending",
+  "succeeded", "failed", ...}}`; an unknown id answers 404. `opts`: `:name`, the instance.
+  """
+  @spec get_batch(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  def get_batch(id, opts \\ []) when is_binary(id) do
+    [name: instance] = JoobQ.Config.check_keys!(Keyword.put_new(opts, :name, __MODULE__), [:name])
+    JoobQ.Transport.request(instance, :get, JoobQ.Batches.path(id), nil, route: "/batches/:id")
+  end
+
+  defp batch_id({:ok, %{"batch_id" => id}}) when is_binary(id), do: id
+  defp batch_id(_result), do: nil
+
   defp allowed({:ok, %{"allowed" => allowed}}) when is_boolean(allowed), do: allowed
   defp allowed(_result), do: nil
 

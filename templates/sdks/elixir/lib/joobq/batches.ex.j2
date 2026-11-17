@@ -20,6 +20,10 @@
   @callback_options [:context, :max_retries, :expires_ms, :timeout_ms]
   @member_refused [:unique_key, :unique_mode]
 
+  @doc "The path of the batch `id`, sent as one percent-encoded segment."
+  @spec path(String.t()) :: String.t()
+  def path(id), do: "/batches/" <> URI.encode(id, &URI.char_unreserved?/1)
+
   @doc "The body of `POST /sdk/batches`; raises `ArgumentError` naming what is wrong, never a value."
   @spec body([tuple()], keyword()) :: map()
   def body(jobs, opts) do

@@ -87,6 +87,25 @@ defmodule JoobQTest do
              JoobQ.rate_limit("t1", 5, 1_000, name: name)
   end
 
+  test "create_batch posts the batch once", %{bypass: bypass, name: name} do
+    answer = %{batch_id: "b-1", total: 1, jobs: [%{jid: "j1", queue: "mail", status: "enqueued"}]}
+    expect_post(bypass, "/batches", 201, answer)
+    jobs = [{"mail", "send", %{"to" => 1}}]
+
+    assert {:ok, %{"batch_id" => "b-1"}} =
+             JoobQ.create_batch(jobs, name: name, on_failure: {"mail", "alert"})
+
+    assert_received {:body, %{"jobs" => [%{"job_type" => "send"}], "on_failure" => %{}}}
+  end
+
+  test "get_batch reads a batch", %{bypass: bypass, name: name} do
+    Bypass.expect_once(bypass, "GET", "/api/v1/sdk/batches/b-1", fn conn ->
+      Plug.Conn.resp(conn, 200, ~s({"batch_id":"b-1","status":"pending","total":1}))
+    end)
+
+    assert {:ok, %{"status" => "pending"}} = JoobQ.get_batch("b-1", name: name)
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 

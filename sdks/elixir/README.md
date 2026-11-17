@@ -49,6 +49,13 @@ children = [
 it is idempotent by its name (`:every` takes `"30 seconds"`, `"5 minutes"`, ...; see `JoobQ.Schedules`). It fires on
 the server; editing, pausing and deleting schedules are done in the console.
 
+## Batches (JoobQ Pro)
+
+`JoobQ.create_batch(jobs, on_complete: {"mail", "report"}, context: %{"tenant" => "t1"})` creates, fills and seals a
+batch of 1 to 1000 jobs in one call; `JoobQ.get_batch(id)` reads its progress. The gateway enqueues the callbacks
+(`:on_failure` at the first dead member, `:on_complete` when all are counted, `:on_success` then too when none is
+dead), each exactly once; the SDK never does. See `JoobQ.Batches` for what a member and a callback may carry.
+
 ## Rate limits (JoobQ Pro)
 
 `JoobQ.rate_limit("tenant-1", 10, 60_000)` reserves one of 10 slots a minute for the key `"tenant-1"` on the gateway,
@@ -64,6 +71,7 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | `[:joobq, :enqueue, *]` | `instance`, `queue`, `job_type` | `result`, `status`, `jid`, `reason` |
 | `[:joobq, :schedule, *]` | `instance`, `schedule`, `queue`, `job_type` | `result`, `reason` |
 | `[:joobq, :rate_limit, *]` | `instance`, `limit`, `period_ms` (never the key) | `result`, `allowed`, `reason` |
+| `[:joobq, :batch, *]` | `instance`, `size` | `result`, `reason`, `batch_id` |
 | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 

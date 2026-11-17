@@ -23,6 +23,11 @@ defmodule JoobQ.BatchesTest do
     refute Map.has_key?(Batches.body([{"q", "t"}], []), "description")
   end
 
+  test "a batch id is one percent-encoded path segment" do
+    assert Batches.path("b-1") == "/batches/b-1"
+    assert Batches.path("a b/../c") == "/batches/a%20b%2F..%2Fc"
+  end
+
   test "what the gateway refuses is refused here, named without its value" do
     for {jobs, opts, wanted} <- [
           {[], [], ~r/1 to 1000/},
