@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Fail when a version carrier disagrees with shard.yml, the one source of the number (src/version.cr reads it).
+Usage: script/version-check [--root DIR] [--tag vX.Y.Z]. A carrier is a file and a one-group pattern (a JSON file: a
+key path); a missing file or a pattern matching nothing is drift too. Exit 0: all agree, 1: drift, 2: usage.
+"""
+import argparse, json, re, sys
+from pathlib import Path
+
+CARRIERS = [
+    ("sdks/python/pyproject.toml", r'^version = "([^"]+)"'),
+    ("sdks/python/joobq/__init__.py", r'^SDK_VERSION = "([^"]+)"'),
+    ("sdks/typescript/package.json", ["version"]),
+    ("sdks/typescript/src/index.ts", r"SDK_VERSION = '([^']+)'"),
+    ("sdks/ruby/joobq.gemspec", r'spec\.version\s*=\s*"([^"]+)"'),
+    ("sdks/ruby/lib/joobq.rb", r'SDK_VERSION = "([^"]+)"'),
+    ("sdks/rust/Cargo.toml", r'^version = "([^"]+)"'),
+    ("sdks/rust/src/lib.rs", r'SDK_VERSION: &str = "([^"]+)"'),
+    ("sdks/java/pom.xml", r"<artifactId>joobq</artifactId>\s*<version>([^<]+)</version>"),
+    ("sdks/java/src/main/java/io/joobq/JoobQClient.java", r'SDK_VERSION = "([^"]+)"'),
+    ("sdks/dotnet/JoobQ.csproj", r"<Version>([^<]+)</Version>"),
+    ("sdks/dotnet/JoobQClient.cs", r'const string Version = "([^"]+)"'),
+    ("sdks/elixir/mix.exs", r'^\s*@version "([^"]+)"'),
+    ("sdks/elixir/lib/joobq.ex", r'@sdk_version "([^"]+)"'),
+    ("sdks/go/joobq.go", r'const SDKVersion = "([^"]+)"'),
+    ("sdks/php/src/JoobQClient.php", r"const SDK_VERSION = '([^']+)'"),
+    ("openapi/joobq-sdk.openapi.json", ["info", "version"]),
+    ("frontend/package.json", ["version"]),
+    ("website/src/data/site.config.ts", r"\bsdk: '([^']+)'"),
+]
+
+
+def found(path: Path, where) -> list[str]:
+    text = path.read_text()
+    if isinstance(where, str):
+        return re.findall(where, text, re.M)
+    value = json.loads(text)
+    for key in where:
+        value = value.get(key) if isinstance(value, dict) else None
+    return [] if value is None else [str(value)]
+
+
+def problems(root: Path, expected: str) -> list[str]:
+    out = []
+    for name, where in CARRIERS:
+        path = root / name
+        values = found(path, where) if path.is_file() else []
+        if not values:
+            out.append(f"{name}: no version found")
+        out += [f"{name}: {v} (expected {expected})" for v in values if v != expected]
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--tag", help="a release tag vX.Y.Z that must equal the version")
+    args = parser.parse_args()
+    shard = args.root / "shard.yml"
+    match = re.search(r"^version:\s*(\S+)", shard.read_text(), re.M) if shard.is_file() else None
+    if not match:
+        print("shard.yml: no version found", file=sys.stderr)
+        return 1
+    expected = match.group(1)
+    issues = problems(args.root, expected)
+    if args.tag is not None and args.tag != f"v{expected}":
+        issues.append(f"tag {args.tag}: shard.yml says v{expected}")
+    for issue in issues:
+        print(f"DRIFT {issue}", file=sys.stderr)
+    print(f"version {expected}: {len(CARRIERS)} carriers checked, {len(issues)} problems")
+    return 1 if issues else 0
+
+
+sys.exit(main())
