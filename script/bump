@@ -4,7 +4,7 @@ Usage: script/bump X.Y.Z [--root DIR] [--dry-run] [--force] [--generate]. Rewrit
 carrier of script/version_carriers.py (never sdks/ or openapi/: generated), prints how to regenerate those, with
 --generate runs it, then ends with script/version-check's status. Exit 2: bad usage, 1: failure or drift.
 """
-import argparse, hashlib, re, shutil, subprocess, sys
+import argparse, hashlib, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -44,19 +44,30 @@ def plan(root: Path, version: str) -> dict[str, str]:
     return texts
 
 
+# Per file, sorted: len(relpath)|relpath NUL len(content)|content|mode, so no two trees share a byte stream; a
+# symlink's content is its target. Dependency and build directories (SKIPPED) are not the generator's output.
+SKIPPED = {"node_modules", "target", "__pycache__", ".git"}
+
+
 def tree_digest(directory: Path) -> str:
     digest = hashlib.sha256()
-    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
-        digest.update(str(path.relative_to(directory)).encode() + path.read_bytes())
+    files = []
+    for base, dirs, names in os.walk(directory):
+        dirs[:] = [d for d in dirs if d not in SKIPPED]
+        files += [Path(base, name) for name in names]
+    for path in sorted(files, key=lambda p: str(p.relative_to(directory))):
+        rel, mode = str(path.relative_to(directory)).encode(), path.lstat().st_mode
+        data = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
+        digest.update(b"%d|%s\0%d|%s|%o" % (len(rel), rel, len(data), data, mode))
     return digest.hexdigest()
 
 
 def generate(root: Path) -> None:
-    if shutil.which("shards"):
-        run(["shards", "build", "joobqui-selfhosted"], root)
+    """Build first (it bakes the new VERSION in), then regenerate with that binary only, never a stale one."""
+    run(["shards", "build", "joobqui-selfhosted"], root)
     binary = root / BINARY
     if not binary.is_file():
-        return print(f"bump: --generate skipped: no {BINARY}")
+        die(f"--generate: no {BINARY} after the build", 1)
     run([str(binary), "sdk:generate"], root)
     first = tree_digest(root / "sdks")
     run([str(binary), "sdk:generate"], root)
@@ -77,7 +88,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=HERE.parent)
     parser.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
     parser.add_argument("--force", action="store_true", help="accept the version shard.yml already has")
-    parser.add_argument("--generate", action="store_true", help="run the generated-file steps when the tools exist")
+    parser.add_argument("--generate", action="store_true", help="run the generated-file steps (stops when shards or the binary is missing)")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
         die(f"{args.version!r} is not X.Y.Z (digits only)")
@@ -86,6 +97,8 @@ def main() -> int:
         die("shard.yml: no version found", 1)
     if current == args.version and not args.force:
         die(f"shard.yml already says {current} (--force to rewrite anyway)")
+    if args.generate and not args.dry_run and not shutil.which("shards"):
+        die("--generate needs shards on PATH to build the binary (a stale one would bake in the old version)", 1)
     texts = plan(args.root, args.version)
     for name, text in texts.items():
         print(f"{'would rewrite' if args.dry_run else 'rewrite'} {name}")

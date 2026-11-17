@@ -11,11 +11,11 @@ end
 
 describe "script/version-check" do
   it "passes when every carrier agrees with shard.yml" do
-    version_fixture { |root| check(root)[0].should eq 0 }
+    VersionFixture.tree { |root| check(root)[0].should eq 0 }
   end
 
   it "exits 1 naming each drifted file, and only those" do
-    version_fixture({"sdks/go/joobq.go" => "1.2.2", "openapi/joobq-sdk.openapi.json" => "9.9.9", "docs/site/develop/elixir.md" => "0.0.1", "examples/quickstart/elixir/worker.exs" => "0.1.0"}) do |root|
+    VersionFixture.tree({"sdks/go/joobq.go" => "1.2.2", "openapi/joobq-sdk.openapi.json" => "9.9.9", "docs/site/develop/elixir.md" => "0.0.1", "examples/quickstart/elixir/worker.exs" => "0.1.0"}) do |root|
       code, error = check(root)
       code.should eq 1
       %w[sdks/go/joobq.go openapi/joobq-sdk.openapi.json docs/site/develop/elixir.md examples/quickstart/elixir/worker.exs].each { |file| error.should contain file }
@@ -24,14 +24,14 @@ describe "script/version-check" do
   end
 
   it "fails when a carrier is missing" do
-    version_fixture do |root|
+    VersionFixture.tree do |root|
       File.delete(File.join(root, "sdks/rust/Cargo.toml"))
       check(root)[1].should contain "sdks/rust/Cargo.toml: no version found"
     end
   end
 
   it "names a carrier that is not valid JSON, and a drifted prose copy" do
-    version_fixture({"docs/site/develop/elixir-and-oban.md" => "0.0.9"}) do |root|
+    VersionFixture.tree({"docs/site/develop/elixir-and-oban.md" => "0.0.9"}) do |root|
       File.write(File.join(root, "frontend/package.json"), "{ not json")
       error = check(root)[1]
       error.should contain "frontend/package.json: no version found"
@@ -40,7 +40,7 @@ describe "script/version-check" do
   end
 
   it "requires --tag to equal v plus the version" do
-    version_fixture do |root|
+    VersionFixture.tree do |root|
       check(root, ["--tag", "v1.2.3"])[0].should eq 0
       check(root, ["--tag", "v1.2.4"]).should eq({1, "DRIFT tag v1.2.4: shard.yml says v1.2.3\n"})
     end
