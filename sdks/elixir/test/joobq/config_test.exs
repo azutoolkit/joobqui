@@ -68,6 +68,24 @@ defmodule JoobQ.ConfigTest do
     end
   end
 
+  test "a workflow's task queue is polled, once, beside the queues given" do
+    flows = [JoobQ.Workflow.new("a"), JoobQ.Workflow.new("b", task_queue: "mail")]
+    config = Config.new!(@base ++ [queues: ["mail"], workflows: flows])
+    assert config.queues == ["mail", "workflows"]
+    assert config.workflows == flows
+    assert Config.worker?(Config.new!(@base ++ [workflows: flows]))
+    refute Config.worker?(Config.new!(@base))
+
+    for bad <- [[JoobQ.Workflow.new("a"), JoobQ.Workflow.new("a")], ["s3cr3t"], %{a: 1}] do
+      error =
+        assert_raise ArgumentError, ~r/:workflows/, fn ->
+          Config.new!(@base ++ [workflows: bad])
+        end
+
+      refute error.message =~ "s3cr3t"
+    end
+  end
+
   test "inspect leaves the token out" do
     config = Config.new!(url: "https://x", token: "s3cr3t-token")
     refute inspect(config) =~ "s3cr3t-token"

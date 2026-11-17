@@ -19,6 +19,8 @@ defmodule JoobQ.Config do
     * `:queues`: the queues the worker takes jobs from, a list of names, `[]` (a producer only) by default.
     * `:workers`: the modules that `use JoobQ.Worker` and run the jobs, `[]` by default; a job of a type none of them
       handles goes to the dead letter queue.
+    * `:workflows`: the workflows (`JoobQ.Workflow`) whose steps the worker runs, `[]` by default; each one's
+      `task_queue` is added to `:queues`, and its blueprint is registered when the worker starts.
     * `:middleware`: what wraps every job's run, `JoobQ.Middleware` modules or `{module, opts}`, the first
       listed outermost, `[]` by default.
     * `:worker_id`: the worker's id on the Workers page, `"<host>-<os pid>-<name>"` by default.
@@ -45,6 +47,7 @@ defmodule JoobQ.Config do
     pool_size: 50,
     queues: [],
     workers: [],
+    workflows: [],
     middleware: [],
     concurrency: 4,
     service: nil,
@@ -65,6 +68,7 @@ defmodule JoobQ.Config do
           worker_id: String.t(),
           queues: [String.t()],
           workers: [module()],
+          workflows: [JoobQ.Workflow.t()],
           middleware: [{module(), term()}],
           concurrency: pos_integer(),
           service: String.t() | nil,
@@ -77,7 +81,17 @@ defmodule JoobQ.Config do
         }
 
   @keys [:name, :url, :token, :request_timeout, :pool_size, :allow_insecure] ++
-          [:queues, :workers, :middleware, :worker_id, :concurrency, :service, :team, :prefetch] ++
+          [
+            :queues,
+            :workers,
+            :workflows,
+            :middleware,
+            :worker_id,
+            :concurrency,
+            :service,
+            :team,
+            :prefetch
+          ] ++
           [:ack_linger, :ack_buffer, :lease_ttl_ms, :drain_timeout]
 
   @middleware_rule "a list of JoobQ.Middleware modules or {module, opts}"
@@ -110,8 +124,14 @@ defmodule JoobQ.Config do
   defp worker_options(opts, name) do
     concurrency = integer(opts, :concurrency, 4, 1, 1000)
 
+    workflows =
+      option(opts, :workflows, [], &workflows?/1, "a list of JoobQ.Workflow with distinct names")
+
+    queues = option(opts, :queues, [], &queues?/1, "a list of names of 1 to 128 characters")
+
     [
-      queues: option(opts, :queues, [], &queues?/1, "a list of names of 1 to 128 characters"),
+      queues: Enum.uniq(queues ++ Enum.map(workflows, & &1.task_queue)),
+      workflows: workflows,
       workers: option(opts, :workers, [], &workers?/1, "a list of modules that use JoobQ.Worker"),
       middleware: middleware(opts),
       worker_id: option(opts, :worker_id, nil, &worker_id?/1, "a string of 1 to 200 characters"),
@@ -264,6 +284,11 @@ defmodule JoobQ.Config do
   defp with_opts(module), do: {module, []}
 
   defp workers?(value), do: is_list(value) and Enum.all?(value, &JoobQ.Worker.worker?/1)
+
+  defp workflows?(value) do
+    proper_list?(value) and Enum.all?(value, &is_struct(&1, JoobQ.Workflow)) and
+      length(Enum.uniq_by(value, & &1.name)) == length(value)
+  end
 
   defp queues?(value) do
     is_list(value) and
