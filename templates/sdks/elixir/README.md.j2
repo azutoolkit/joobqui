@@ -86,7 +86,7 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | `[:joobq, :enqueue, *]` | `instance`, `queue`, `job_type` | `result`, `status`, `jid`, `reason` |
 | `[:joobq, :schedule, *]` | `instance`, `schedule`, `queue`, `job_type` | `result`, `reason` |
 | `[:joobq, :rate_limit, *]` | `instance`, `limit`, `period_ms` (never the key) | `result`, `allowed`, `reason` |
-| `[:joobq, :batch, *]` | `instance`, `size` | `result`, `reason`, `batch_id` |
+| `[:joobq, :batch, *]` | `instance`, `size` (`create_batch/2`; `get_batch/2` has only `:request`) | `result`, `reason`, `batch_id` |
 | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
@@ -94,6 +94,11 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 `:exception` adds `kind` and `error_class` only. None of JoobQ's own events carries a payload, an output, a lease
 token or the SDK token. Finch's own `[:finch, ...]` events carry the request (the token in its headers, the body):
 do not forward those to a sink you do not trust.
+
+## Raising variants
+
+`enqueue!/4` and `enqueue_many!/2` raise the error instead of answering it; the other calls (schedules, rate limits,
+batches, workflows) answer `{:ok, answer}` or `{:error, %JoobQ.Error{}}` only.
 
 ## Retries and limits
 

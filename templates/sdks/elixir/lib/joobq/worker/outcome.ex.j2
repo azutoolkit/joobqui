@@ -144,11 +144,11 @@
   def unknown(job_type),
     do: fail("JoobQ.UnknownJob", "no worker in :workers handles #{describe(job_type)}", false)
 
-  @doc "The outcome of a workflow task (`kind` activity, compensation or update): not implemented yet here."
+  @doc "The outcome of a workflow task (`kind` activity, compensation or update): not implemented yet in this branch."
   @spec unsupported(term(), term()) :: map()
   def unsupported(kind, name) do
     message =
-      "#{describe(kind)} task #{describe(name)}: workflow tasks are not implemented yet in this SDK"
+      "#{describe(kind)} task #{describe(name)}: workflow tasks are not implemented yet in this branch"
 
     fail("JoobQ.UnsupportedTask", message, true)
   end
