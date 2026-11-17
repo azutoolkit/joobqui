@@ -3,6 +3,7 @@ defmodule JoobQ.Worker.DrainTest do
   use ExUnit.Case, async: false
 
   alias JoobQ.TestGateway
+  alias JoobQ.Worker.Poller
 
   defmodule Held do
     use JoobQ.Worker, queue: "mail", job_type: "held"
@@ -151,41 +152,73 @@ defmodule JoobQ.Worker.DrainTest do
     bypass = Bypass.open()
     test_pid = self()
     polls = TestGateway.counter()
+    renewals = TestGateway.counter()
 
     # Two jobs: the first ends during the drain (a poll would follow it without the drain), the second holds it.
-    short =
-      %{@task | "lease_token" => "lease-s", "id" => "js"} |> Map.put("payload", %{"hold" => 300})
-
-    tasks = [short, Map.put(@task, "payload", %{"hold" => 1_200})]
+    short = %{@task | "lease_token" => "lease-s", "id" => "js"}
+    long = Map.put(@task, "payload", %{"hold" => 1_500})
+    tasks = [Map.put(short, "payload", %{"hold" => 300}), long]
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
-      send(test_pid, {:polled, System.monotonic_time(:millisecond)})
       answer = if TestGateway.tick(polls) == 0, do: tasks, else: []
       if answer == [], do: Process.sleep(100)
       Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
     end)
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/heartbeat", fn conn ->
-      send(test_pid, {:renewed, System.monotonic_time(:millisecond)})
+      TestGateway.tick(renewals)
       Plug.Conn.resp(conn, 200, ~s({"leases":[]}))
     end)
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      {body, conn} = TestGateway.read_json(conn)
+      for item <- body["items"], do: send(test_pid, {:acked, item["token"]})
       Plug.Conn.resp(conn, 200, ~s({"results":[]}))
     end)
 
-    opts = [workers: [Held], lease_ttl_ms: 1_500, except: [:poll, :heartbeat]]
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/w-1/deregister", fn conn ->
+      send(test_pid, :deregistered)
+      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"stopped","ttl_ms":0}))
+    end)
+
+    opts = [workers: [Held], lease_ttl_ms: 1_500, except: [:poll, :heartbeat, :deregister]]
     name = TestGateway.start_worker(bypass, opts)
-    assert_receive {:started, _job}, 2_000
-    stopping = System.monotonic_time(:millisecond)
+    assert_receive {:started, _first}, 2_000
+    assert_receive {:started, _second}, 2_000
+
+    # The drain begins, as a stop begins it; counted from the moment the poller is draining.
+    spawn(fn -> Poller.drain(name, 5_000) end)
+    poller = Process.whereis(Module.concat(name, "Poller"))
+    assert wait_until(fn -> :sys.get_state(poller).draining != nil end)
+    # A poll started before the drain may still reach the gateway (the drain ends it): let it.
+    Process.sleep(100)
+    polled = :atomics.get(polls, 1)
+    renewed = :atomics.get(renewals, 1)
+
+    Process.sleep(600)
+    assert :atomics.get(polls, 1) == polled
+    assert :atomics.get(renewals, 1) > renewed
+
+    # The held job still runs; its outcome goes out before the deregistration.
     assert stop_supervised(name) == :ok
+    assert "lease-d" in acked_before_deregister([])
+  end
 
-    {:messages, messages} = Process.info(self(), :messages)
-    assert Enum.any?(for {:renewed, at} <- messages, do: at > stopping)
+  defp acked_before_deregister(tokens) do
+    receive do
+      {:acked, token} -> acked_before_deregister([token | tokens])
+      :deregistered -> tokens
+    after
+      2_000 -> flunk("no deregistration")
+    end
+  end
 
-    # The stamp is taken before the stop reaches the poller: one poll may start in between (a poll follows the last
-    # at once); the drain ends it, and no other may start. Polling on while draining starts one every 100 ms.
-    assert length(for {:polled, at} <- messages, at >= stopping, do: at) <= 1
+  defp wait_until(check, tries \\ 100) do
+    cond do
+      check.() -> true
+      tries == 0 -> false
+      true -> Process.sleep(10) && wait_until(check, tries - 1)
+    end
   end
 
   defp flush_polls do
