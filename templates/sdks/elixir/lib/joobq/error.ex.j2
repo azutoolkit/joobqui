@@ -13,6 +13,8 @@
   before the connection broke. A retry is safe only with a `unique_key` (`JoobQ.Job`).
   """
 
+  alias JoobQ.Worker.Outcome
+
   defexception [:reason, :status, :code, :message, :details, :request_id]
 
   @max_message 300
@@ -104,7 +106,7 @@
 
   # The gateway's code goes into log lines: one line of at most 100 characters, the status's code when it is not text.
   defp code(code, _status) when is_binary(code) and code != "",
-    do: code |> String.replace(~r/\s+/, " ") |> JoobQ.Worker.Outcome.clean(100)
+    do: code |> String.replace(~r/\s+/, " ") |> Outcome.clean(100)
 
   defp code(_code, nil), do: "unknown"
   defp code(_code, status), do: "http_#{status}"

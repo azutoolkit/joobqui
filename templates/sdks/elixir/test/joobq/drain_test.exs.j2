@@ -69,7 +69,9 @@
   test "a job that outlasts :drain_timeout is left to its lease; the stop still ends and deregisters" do
     Process.register(self(), :joobq_drain_test)
     bypass = TestGateway.open()
-    gateway(bypass, self(), TestGateway.counter(), 10_000)
+
+    # The job holds 2 s, well past the 300 ms drain, and is gone soon after the test (no 10 s handler left behind).
+    gateway(bypass, self(), TestGateway.counter(), 2_000)
 
     name =
       TestGateway.start_worker(bypass,

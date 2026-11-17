@@ -297,7 +297,8 @@ defmodule JoobQ.Config do
     true
   rescue
     error in ArgumentError ->
-      raise ArgumentError, "JoobQ option :workflows: " <> Exception.message(error)
+      message = "JoobQ option :workflows: " <> Exception.message(error)
+      reraise ArgumentError, [message: message], __STACKTRACE__
   end
 
   defp queues?(value) do
