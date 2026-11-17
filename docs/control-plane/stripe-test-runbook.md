@@ -92,7 +92,7 @@ Use the monthly organization from section 1 (`ORG`). Its slot count is 1.
    `JOOBQUI_ENROLLMENT_TOKEN` (see `docs/how-to/get-a-licence-and-connect.md`). The first connects. The second fails with
    `deployment_limit_reached` (HTTP 409).
 2. **Add the add-on item in Stripe.** Dashboard > Customers > the customer > its subscription > Update subscription >
-   Add product: *JoobQ Pro: extra production deployment*, the **monthly** price, quantity `1`. Stripe bills every item of
+   Add product: *JoobQ Pro: extra deployment*, the **monthly** price, quantity `1`. Stripe bills every item of
    a subscription on one interval, so a yearly subscription takes the yearly add-on price.
 3. Wait for the webhook (or run any portal action). **Expected:** the page still says **Paid license active** and
    `tier` is still `pro`: a Pro item plus an add-on item of the same interval is licensed. (If it turns unpaid, the

@@ -3,10 +3,12 @@
 // All money is whole cents (integers), never floating point; impossible input throws RangeError, unusable text parses to null.
 const MAX_CENTS = 10_000_000_000; // $100,000,000
 const MAX_COUNT = 100_000;
+/** The largest figure `roi` reports; past it the result is `{ tooLarge: true }` (no figures), so nothing overflows. */
+export const MAX_RESULT_CENTS = Number.MAX_SAFE_INTEGER;
 
 /** "85" -> 8500, "1,200" -> 120000, "$1.005" -> 101 (half up). Anything that is not a usable amount -> null. */
 export function parseAmount(text) {
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(String(text).trim().replace(/^\$/, '').replace(/,/g, ''));
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(String(text).trim().replace(/^\$/, '').trim().replace(/,/g, ''));
   if (!match) return null;
   const [, dollars, fraction = ''] = match;
   const digits = fraction.padEnd(3, '0');
@@ -27,8 +29,9 @@ const assertPrice = (name, cents) => {
 };
 
 /**
- * Monthly figures in cents for what the visitor entered; null when there is nothing to compare.
- * `net` is positive when moving to JoobQ saves money; `netYearly` is the same over twelve months at the billed price.
+ * Monthly figures in cents for what the visitor entered; null when there is nothing to compare, and `{ tooLarge: true }`
+ * (no figures) when any figure would pass MAX_RESULT_CENTS. `net` is positive when moving to JoobQ saves money;
+ * `netYearly` is the same over twelve months at the billed price.
  */
 export function roi({ licenceCents, containers, containerCents, containersAfter, billing }, { monthlyCents, yearlyCents }) {
   assertPrice('monthlyCents', monthlyCents);
@@ -45,7 +48,11 @@ export function roi({ licenceCents, containers, containerCents, containersAfter,
   const joobqCost = yearly ? Math.round(yearlyCents / 12) : monthlyCents;
   const net = licenceSaved + computeSaved - joobqCost;
   const netYearly = 12 * (licenceSaved + computeSaved) - (yearly ? yearlyCents : 12 * monthlyCents);
-  return { licenceSaved, computeBefore, computeAfter, computeSaved, joobqCost, net, netYearly };
+  const figures = { licenceSaved, computeBefore, computeAfter, computeSaved, joobqCost, net, netYearly };
+  // Checked on every figure plus the yearly gross, the largest intermediate (12 * savings).
+  const checked = [...Object.values(figures), 12 * (licenceSaved + computeSaved)];
+  if (checked.some((cents) => Math.abs(cents) > MAX_RESULT_CENTS)) return { tooLarge: /** @type {const} */ (true) };
+  return { tooLarge: /** @type {const} */ (false), ...figures };
 }
 
 const dollars = (cents) => {

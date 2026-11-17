@@ -73,7 +73,7 @@ export const faq: FaqItem[] = [
     // src/services/licensing/ledger_connect.cr (every connected console is a deployment), catalog/pricing.json, the Terms 2.3.
     question: 'What does one licence cover?',
     answer: [
-      'One deployment: one self-hosted JoobQUI server and everything behind it, with unlimited console accounts, workers, queues, jobs and SDK languages. Nothing is metered.',
+      'One deployment: one self-hosted JoobQUI installation. On Pro it may run up to 2 server instances at once (replicas, a blue/green switch); Enterprise sets no instance limit. Console accounts, workers, queues and jobs are unlimited, all 8 SDK languages are included, and nothing is billed by usage.',
       'Every connected server counts as a deployment, a staging server included. Further deployments are added to a Pro subscription at a lower price each; an organisation with many of them is what Enterprise is for.',
     ],
   },

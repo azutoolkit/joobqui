@@ -116,7 +116,7 @@ Any future expiry, any CVC, any postal code.
       server for each with `JOOBQUI_ENROLLMENT_TOKEN` (see `docs/how-to/get-a-licence-and-connect.md`). The first
       connects; the second fails with `deployment_limit_reached` (HTTP 409).
 - [ ] **Add the add-on in Stripe.** Customers > the customer > its subscription > Update subscription > Add product:
-      *JoobQ Pro: extra production deployment*, the **monthly** price, quantity `1` (a yearly subscription takes the
+      *JoobQ Pro: extra deployment*, the **monthly** price, quantity `1` (a yearly subscription takes the
       yearly add-on price).
 - [ ] After the webhook, the page still shows **Paid license active** and `tier` is still `pro`. If it turns unpaid,
       the `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_*_PRICE` variable is missing or the interval differs.

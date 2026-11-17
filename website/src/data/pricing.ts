@@ -6,7 +6,8 @@ import { signUpUrl } from './site.config';
 const facts = pricingFacts(catalog);
 
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
-// (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 10 / SSO).
+// (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 100 / SSO;
+// `default_max_instances`: Pro 2 instances per deployment at once, Enterprise unlimited).
 // Pro is a monthly or a yearly Stripe price the portal sells (the catalog holds the amounts and the lookup keys);
 // extra Pro deployments are added by hand. Enterprise is billed annually and sold by contact (`self_serve: false` in the
 // catalog; its button writes to sales). Pro's buttons open the portal's sign-up with the plan and billing period chosen.
@@ -107,7 +108,7 @@ export const pricing: PricingTier[] = [
 export const licenceTerms = [
   'Pro monthly or yearly through Stripe, Enterprise yearly by contract; billed in advance, taxes added where they apply.',
   'No key to paste: each server connects itself with Sign in with JoobQ and fetches its licence.',
-  'Seats, deployments and SSO are the limits the licence enforces, nothing hidden.',
+  'Seats, deployments, server instances (2 per deployment on Pro) and SSO are the licence’s limits, nothing hidden.',
   'Cancel any time: the licence runs to the end of the paid period.',
   'An unreachable portal does not end a paid period for up to 7 days after the last check-in.',
   'A 14-day JoobQ Pro trial key, once per organization, from the portal.',

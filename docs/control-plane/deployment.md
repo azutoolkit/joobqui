@@ -64,7 +64,7 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | `JOOBQUI_STRIPE_WEBHOOK_SECRET` (or `_FILE`) | Stripe webhook signing secret (`whsec_...`) for `POST /billing/stripe/webhook` |
 | `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE` | Stripe Price ID of **Pro, monthly** (unlimited active users, 1 deployment, no SSO) |
 | `JOOBQUI_STRIPE_PRO_YEARLY_PRICE` | Stripe Price ID of **Pro, yearly** |
-| `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` | Stripe Price ID of **Enterprise, yearly** (unlimited users, 10 deployments, OIDC SSO). Unset: Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
+| `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` | Stripe Price ID of **Enterprise, yearly** (unlimited users, 100 deployments, OIDC SSO). Unset: Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
 | `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE` | Optional. The price of an extra Pro deployment, so a subscription that carries it stays licensed. Never sold in Checkout: an operator adds it to the subscription and runs `platform:extra-deployments` (below). Each needs the Pro price of the same interval |
 | `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default) or `false` (with `sk_test_`/`rk_test_` keys) |
 | `JOOBQUI_BILLING_GRACE_DAYS` | `7` (0 to 30): a renewal that failed keeps the licence active this many days from the unpaid period's start |

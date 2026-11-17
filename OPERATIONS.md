@@ -527,7 +527,7 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
   ```
 - The migration cannot be undone by `down`: the rows stay Pro.
 
-**Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:
+**Extra deployments (Pro, added by hand).** A Pro licence covers one deployment (every connected server counts, staging included). For each extra one:
 1. Set the matching `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_*_PRICE` variable first: an add-on whose price is not
    configured is an unknown item and the subscription would license nothing. In the Stripe dashboard, add the *extra deployment* price (`pro_extra_deployment_monthly` for a monthly
    subscription, `pro_extra_deployment_yearly` for a yearly one: Stripe bills every item of a subscription on one
@@ -545,7 +545,7 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
 3. The grant survives renewals, plan switches within Pro and a cancelled subscription; run the command with `0` to
    remove it when the add-on ends. For a tier other than Pro the command accepts only `0`.
 4. Extras ride only on Pro. When a subscription moves to Enterprise, the next Stripe event or re-read clears them:
-   `extra_deployments` becomes 0, `max_deployments` exactly Enterprise's 10, and one `platform.extra_deployments` audit
+   `extra_deployments` becomes 0, `max_deployments` exactly Enterprise's 100, and one `platform.extra_deployments` audit
    row (actor `stripe`, outcome `n->0`) is written; nothing is written when there were none. An Enterprise customer
    who needs more than 10 gets a custom quote, a deliberate separate arrangement (the platform override), not an extras grant.
 

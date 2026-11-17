@@ -21,26 +21,30 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
 
     <form class="roi card mx-auto mt-10 grid max-w-4xl gap-8 p-6 md:grid-cols-2" data-roi data-prices={JSON.stringify(prices)} novalidate>
       <div class="grid content-start gap-5">
-        <label class="roi-field">
-          <span>Queue licences you pay today</span>
-          <span class="roi-input"><i>$</i><input name="licence" inputmode="decimal" autocomplete="off" placeholder="0" /><i>/ month</i></span>
-          <small>Commercial job-queue or workflow licences, all languages together.</small>
-        </label>
-        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
-          <label class="roi-field">
-            <span>Worker containers today</span>
-            <span class="roi-input"><input name="containers" inputmode="numeric" autocomplete="off" placeholder="0" /></span>
-          </label>
-          <label class="roi-field">
-            <span>Monthly cost of each</span>
-            <span class="roi-input"><i>$</i><input name="containerCost" inputmode="decimal" autocomplete="off" placeholder="0" /></span>
-          </label>
+        <div class="roi-field">
+          <label for="roi-licence">Queue licences you pay today</label>
+          <span class="roi-input"><i>$</i><input id="roi-licence" name="licence" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="roi-licence-hint" /><i>/ month</i></span>
+          <small id="roi-licence-hint">Commercial job-queue or workflow licences, all languages together.</small>
+          <small id="roi-licence-error" class="roi-error" hidden>Enter a number</small>
         </div>
-        <label class="roi-field">
-          <span>Worker containers on JoobQ</span>
-          <span class="roi-input"><input name="containersAfter" inputmode="numeric" autocomplete="off" placeholder="same as today" /></span>
-          <small>Leave empty to compare licences only. Lower it only by what you have measured.</small>
-        </label>
+        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+          <div class="roi-field">
+            <label for="roi-containers">Worker containers today</label>
+            <span class="roi-input"><input id="roi-containers" name="containers" inputmode="numeric" autocomplete="off" placeholder="0" /></span>
+            <small id="roi-containers-error" class="roi-error" hidden>Enter a number</small>
+          </div>
+          <div class="roi-field">
+            <label for="roi-containerCost">Monthly cost of each</label>
+            <span class="roi-input"><i>$</i><input id="roi-containerCost" name="containerCost" inputmode="decimal" autocomplete="off" placeholder="0" /></span>
+            <small id="roi-containerCost-error" class="roi-error" hidden>Enter a number</small>
+          </div>
+        </div>
+        <div class="roi-field">
+          <label for="roi-containersAfter">Worker containers on JoobQ</label>
+          <span class="roi-input"><input id="roi-containersAfter" name="containersAfter" inputmode="numeric" autocomplete="off" placeholder="same as today" aria-describedby="roi-containersAfter-hint" /></span>
+          <small id="roi-containersAfter-hint">Leave empty to compare licences only. Lower it only by what you have measured.</small>
+          <small id="roi-containersAfter-error" class="roi-error" hidden>Enter a number</small>
+        </div>
         <fieldset class="roi-billing">
           <legend>JoobQ Pro billing</legend>
           <label><input type="radio" name="billing" value="yearly" checked /> Yearly, {pro.yearly}</label>
@@ -48,14 +52,14 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
         </fieldset>
       </div>
 
-      <div class="roi-result grid content-start gap-4" aria-live="polite">
+      <div class="roi-result grid content-start gap-4">
         <p class="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-faint">Per month</p>
         <dl class="grid gap-2 text-sm">
           <div><dt>Licences you stop paying</dt><dd data-out="licenceSaved">$0</dd></div>
           <div><dt>Compute you stop paying</dt><dd data-out="computeSaved">$0</dd></div>
-          <div><dt>JoobQ Pro, one deployment</dt><dd data-out="joobqCost">$0</dd></div>
+          <div><dt data-out="joobqLabel">JoobQ Pro, one deployment (billed {pro.yearly} yearly)</dt><dd data-out="joobqCost">$0</dd></div>
         </dl>
-        <p class="roi-net" data-tone="empty">
+        <p class="roi-net" data-tone="empty" aria-live="polite" aria-atomic="true">
           <span data-out="netLabel">Enter a cost to see the difference</span>
           <strong class="display" data-out="net"></strong>
         </p>
@@ -72,6 +76,7 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
   .roi-field { display: grid; min-width: 0; align-content: start; gap: 0.4rem; font-size: 0.875rem; }
   .roi > div { min-width: 0; }
   .roi-field small { color: var(--faint); font-size: 0.75rem; }
+  .roi-field small.roi-error { color: var(--err); }
   .roi-input { display: flex; align-items: center; gap: 0.4rem; border: 1px solid var(--line-strong); border-radius: 0.5rem; padding: 0 0.7rem; background: var(--bg); }
   .roi-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
   .roi-input i { color: var(--faint); font-style: normal; font-size: 0.8rem; white-space: nowrap; }
@@ -99,13 +104,20 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
   document.querySelectorAll<HTMLFormElement>('[data-roi]').forEach((form) => {
     const prices = JSON.parse(form.dataset.prices!);
     const out = (name: string) => form.querySelector<HTMLElement>(`[data-out="${name}"]`)!;
+    const yearlyLabel = out('joobqLabel').textContent!;
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
 
-    // An empty box is "not entered"; text that is not a number is marked and ignored.
+    // An empty box is "not entered"; text that is not a number is marked, explained and ignored.
     const read = (name: string, parse: (text: string) => number | null) => {
       const input = field(name);
       const value = parse(input.value);
-      input.setAttribute('aria-invalid', String(input.value.trim() !== '' && value === null));
+      const invalid = input.value.trim() !== '' && value === null;
+      const hint = form.querySelector(`#roi-${name}-hint`) ? `roi-${name}-hint` : '';
+      input.setAttribute('aria-invalid', String(invalid));
+      form.querySelector<HTMLElement>(`#roi-${name}-error`)!.hidden = !invalid;
+      const describedBy = [hint, invalid ? `roi-${name}-error` : ''].filter(Boolean).join(' ');
+      if (describedBy) input.setAttribute('aria-describedby', describedBy);
+      else input.removeAttribute('aria-describedby');
       return value;
     };
 
@@ -123,6 +135,14 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
       );
       const net = form.querySelector<HTMLElement>('.roi-net')!;
       out('joobqCost').textContent = formatNet(billing === 'yearly' ? Math.round(prices.yearlyCents / 12) : prices.monthlyCents).text;
+      out('joobqLabel').textContent = billing === 'yearly' ? yearlyLabel : 'JoobQ Pro, one deployment';
+      if (result?.tooLarge) {
+        net.dataset.tone = 'empty';
+        out('licenceSaved').textContent = out('computeSaved').textContent = '—';
+        out('netLabel').textContent = 'Too large to compare';
+        out('net').textContent = out('netYearly').textContent = '';
+        return;
+      }
       if (!result) {
         net.dataset.tone = 'empty';
         out('licenceSaved').textContent = out('computeSaved').textContent = '$0';

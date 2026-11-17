@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatNet, parseAmount, parseCount, roi } from '../src/lib/roi.mjs';
+import { formatNet, MAX_RESULT_CENTS, parseAmount, parseCount, roi } from '../src/lib/roi.mjs';
 
 const prices = { monthlyCents: 14900, yearlyCents: 149000 };
 const base = { licenceCents: 27000, containers: 6, containerCents: 8500, containersAfter: 6, billing: 'yearly' };
 
 test('parseAmount reads dollars as whole cents', () => {
-  const cases = [['85', 8500], ['85.5', 8550], ['1,200', 120000], [' $99 ', 9900], ['1.005', 101], ['1.004', 100], ['100000000', 10000000000]];
+  const cases = [['85', 8500], ['85.5', 8550], ['1,200', 120000], [' $99 ', 9900], ['$ 50', 5000], ['1.005', 101], ['1.004', 100], ['100000000', 10000000000]];
   for (const [text, cents] of cases) assert.equal(parseAmount(text), cents, text);
 });
 
@@ -31,7 +31,7 @@ test('roi is null when nothing was entered', () => {
 test('yearly billing: 270.00 licence, 6 containers at 85.00, kept at 6', () => {
   // joobqCost = round(149000 / 12) = 12417; net = 27000 + 0 - 12417 = 14583; netYearly = 12 * 27000 - 149000 = 175000
   assert.deepEqual(roi(base, prices), {
-    licenceSaved: 27000, computeBefore: 51000, computeAfter: 51000, computeSaved: 0, joobqCost: 12417, net: 14583, netYearly: 175000,
+    tooLarge: false, licenceSaved: 27000, computeBefore: 51000, computeAfter: 51000, computeSaved: 0, joobqCost: 12417, net: 14583, netYearly: 175000,
   });
 });
 
@@ -67,6 +67,24 @@ test('roi refuses an unknown billing value and bad prices', () => {
     assert.throws(() => roi(base, { ...prices, monthlyCents: bad }), RangeError);
     assert.throws(() => roi(base, { ...prices, yearlyCents: bad }), RangeError);
   }
+});
+
+test('roi answers tooLarge, with no figures, when a figure would pass MAX_RESULT_CENTS', () => {
+  assert.equal(MAX_RESULT_CENTS, Number.MAX_SAFE_INTEGER);
+  // The largest accepted input: 100,000 containers at $100,000,000, all consolidated away, plus a $100,000,000 licence.
+  // computeSaved = 1e15 is safe, but netYearly = 12 * (1e10 + 1e15) is not.
+  const huge = { licenceCents: 10_000_000_000, containers: 100_000, containerCents: 10_000_000_000, containersAfter: 0 };
+  for (const billing of ['monthly', 'yearly']) {
+    assert.deepEqual(roi({ ...huge, billing }, prices), { tooLarge: true }, billing);
+  }
+});
+
+test('the largest accepted input that stays safe still gets figures', () => {
+  // computeBefore = computeAfter = 1e15 (safe), computeSaved = 0, netYearly = 12 * 1e10 - 149000
+  const r = roi({ licenceCents: 10_000_000_000, containers: 100_000, containerCents: 10_000_000_000, containersAfter: 100_000, billing: 'yearly' }, prices);
+  assert.equal(r.tooLarge, false);
+  assert.equal(r.netYearly, 120_000_000_000 - 149000);
+  assert.doesNotThrow(() => formatNet(r.netYearly));
 });
 
 test('formatNet prints the absolute amount with a tone', () => {

@@ -84,18 +84,18 @@ takes 0 to 100 for Pro, the ledger's sanity bound, and refuses a larger N with `
 `platform:extra-deployments ORG 0`, then remove the item in Stripe. Tell the customer first: servers beyond the new
 limit stop renewing, newest first, and their consoles answer `402`. The grant survives renewals, plan switches within
 Pro and a cancelled subscription, so on a cancellation run `... ORG 0` too. A move to Enterprise clears them by itself
-(`max_deployments` becomes 10, audit `platform.extra_deployments` by `stripe`, outcome `n->0`); remove the Stripe item.
+(`max_deployments` becomes 100, audit `platform.extra_deployments` by `stripe`, outcome `n->0`); remove the Stripe item.
 
 ## 3. Enterprise
 
-Enterprise is <!--price:enterprise.yearly-->$9,000<!--/price--> a year, billed annually: unlimited seats, 10 deployments, single sign-on, no instance limit.
-Beyond 10 deployments it is a custom quote.
+Enterprise is <!--price:enterprise.yearly-->$9,000<!--/price--> a year, billed annually: unlimited seats, 100 deployments, single sign-on, no instance limit.
+Beyond 100 deployments it is a custom quote.
 
 ### 3.1 Commands
 
 | Command | Use it to | Example |
 |---|---|---|
-| `platform:grant-license ORG TIER [DAYS]` | Give `pro` or `enterprise` by hand. `DAYS` 1 to 36500, default 365, counted from now. Sets the tier's default limits (enterprise: 10 deployments), `manual_override = true`. Rerun it to renew (it resets `paid_until`). Audit `license.override`, outcome the tier | `platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365` |
+| `platform:grant-license ORG TIER [DAYS]` | Give `pro` or `enterprise` by hand. `DAYS` 1 to 36500, default 365, counted from now. Sets the tier's default limits (enterprise: 100 deployments), `manual_override = true`. Rerun it to renew (it resets `paid_until`). Audit `license.override`, outcome the tier | `platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365` |
 | `platform:clear-override ORG` | End a manual grant; Stripe evidence decides again, and with no subscription there is no licence. Audit `platform.license.clear_override`, outcome `success` or `unchanged` | `platform:clear-override 2f6c1b0e-...` |
 | `billing:attach-customer ORG CUSTOMER_ID` | Record the Stripe customer that bills an organization made outside Checkout, replacing the `manual:<org>` placeholder. Refused when another organization holds it (`customer_already_attached`). Audit `billing.customer.attach` | `billing:attach-customer 2f6c1b0e-... cus_QxY12AbCdEf34` |
 | `platform:pro-key-ttl ORG DAYS` | Lifetime of newly issued Pro keys for one customer, 1 to 3650, or `default` to clear. Keys already issued keep their expiry. Audit `platform.pro_key_ttl` | `platform:pro-key-ttl 2f6c1b0e-... 30` |
@@ -105,7 +105,7 @@ Beyond 10 deployments it is a custom quote.
 A manual licence is not updated by Stripe events or maintenance. A customer with a subscription who is granted by
 hand stays as granted until `platform:clear-override`.
 
-### 3.2 Beyond 10 deployments
+### 3.2 Beyond 100 deployments
 
 `platform:grant-license` has no deployments argument, and `platform:extra-deployments` refuses Enterprise. The only
 way to set `max_deployments` is the platform override, `PATCH /v1/platform/organizations/ORG/license` (a platform admin
@@ -118,7 +118,7 @@ call is covered by `spec/control_plane/licensing_spec.cr`.
 
 ### 3.3 From "Talk to us" to a licence
 
-1. **Quote.** Agree users (unlimited), deployments (10, or more), term and price. The standard price is <!--price:enterprise.yearly-->$9,000<!--/price--> a year.
+1. **Quote.** Agree users (unlimited), deployments (100, or more), term and price. The published price starts at <!--price:enterprise.yearly-->$9,000<!--/price--> a year.
 2. **Order form.** Send it for signature; keep the signed copy with the Stripe customer.
 3. **Organization.** The only commands that create an organization are the portal's sign-up and `bootstrap`. Never use
    `bootstrap` for a customer: it makes the account a platform admin and gives a 100-deployment manual Enterprise
@@ -154,7 +154,7 @@ call is covered by `spec/control_plane/licensing_spec.cr`.
 
    From then on `manual_override = true` and Stripe events are ignored. For a custom price (not the configured
    Enterprise price) always license by hand: an unknown price licenses nothing.
-8. **Check.** Billing query: `tier = enterprise`, `state = active`, `max_deployments = 10`, `paid_until` set, and
+8. **Check.** Billing query: `tier = enterprise`, `state = active`, `max_deployments = 100`, `paid_until` set, and
    `manual_override` true only if you granted by hand. Audit: `billing.customer.attach`, then a
    `billing.subscription:sub_...` row (outcome `active`) or `license.override`.
 9. **Renewal.** The portal sends no renewal mail (its notices are connect, reconnect, enrollment, token and
