@@ -4,8 +4,8 @@ A client for the JoobQ SDK gateway of a self-hosted JoobQUI server: enqueue jobs
 deadlines, idempotency keys and fields the gateway seals, one at a time (`JoobQ.enqueue/4`, `enqueue_async/4`) or up
 to 500 in one call (`enqueue_many/2`), and run them in the application with `use JoobQ.Worker` and the instance's
 `:queues` and `:workers` options (`JoobQ.Config`); register job schedules, use JoobQ Pro batches and rate limits, and
-start and talk to workflow runs. Worker-side workflows (blueprints, and activity, compensation and update tasks)
-are not implemented yet in this branch.
+start and talk to workflow runs, and build workflows whose steps the worker runs (`JoobQ.Workflow`, the
+instance's `:workflows` option).
 JoobQUI version {{ version }}; an SDK talks to a server of its own version or later.
 
 - Requirements: Elixir 1.16 or newer; depends on `finch`, `jason` and `telemetry`.
@@ -54,15 +54,49 @@ the server; editing, pausing and deleting schedules are done in the console.
 
 ## Workflows (JoobQ Pro)
 
-The joobq-pro engine conducts every run of a registered blueprint. From a producer: `JoobQ.start_workflow(name,
+The joobq-pro engine conducts every run of a registered blueprint: it retries, waits, compensates and keeps the
+run's state; a worker only runs steps. `JoobQ.Workflow` builds and registers workflows, `JoobQ.Workflows` starts runs
+and talks to them.
+
+```elixir
+import JoobQ.Workflow
+
+checkout =
+  new("checkout", task_queue: "workflows")
+  |> step("reserve", &Shop.reserve/2,
+    input: %{sku: input("sku")},
+    retry: retry(attempts: 3, non_retryable: [Shop.OutOfStock]),
+    compensate: compensation(&Shop.release/2))
+  |> parallel(fn wf -> wf |> step("charge", &Shop.charge/2) |> step("receipt", &Shop.receipt/2, after: ["charge"]) end)
+  |> wait_for("approval", signal: "approve", timeout_ms: 60_000)
+  |> query("total", output("charge", "amount"))
+
+children = [{JoobQ, url: url, token: token, workflows: [checkout]}]
+```
+
+- **Steps are jobs**: a handler is `fn input, job -> ... end` (or `&Mod.fun/2`), answering what `perform/1`
+  answers; it runs once per attempt inside the instance's middleware, with the job's context and its
+  `[:joobq, :job, *]` span (`task_kind` `"activity"`, `"compensation"` or `"update"`). Its input is the `input:`
+  spec with each reference (`input/1`, `output/2`, `ref/1`) replaced by the value it names, the run's input when
+  there is none. The worker sets no timer of its own: the engine enforces `timeout_ms` and `heartbeat_ms` (call
+  `JoobQ.Job.heartbeat/1` more often than that). A task for a step no workflow in `:workflows` has fails without
+  retries (`JoobQ.UnknownActivity`).
+- **Registration**: when the worker starts, before it registers itself, it sends each blueprint; a refused one
+  (4xx) is logged with the gateway's code and message and not sent again, one that met a 5xx is sent again with the
+  next registration. The gateway versions a blueprint by its structure and references only: changing a literal or
+  an input mapping of a step (what the handler gets around the references) changes neither its hash nor its
+  version, so runs in flight pick the change up.
+- **Building** raises `ArgumentError` naming the workflow, the node and the option, never a value; a step may only
+  read steps declared before it. `inspect/1` of a workflow shows its name, version and task queue only. An
+  update's `message:` is static text stored in the blueprint: never put data in it.
+- **Not retried**: a raised exception whose module is listed in the step's `non_retryable:` (as `inspect/1`
+  prints it, e.g. `Shop.OutOfStock`), and `JoobQ.NonRetryable`.
+
+From a producer: `JoobQ.start_workflow(name,
 input, id: "order-1")`, `signal_workflow/4`, `update_workflow/4`, `query_workflow/3`,
 `upsert_workflow_attributes/2`, and the reads `describe_workflow/2`, `workflow_result/2` and `workflow_history/2`
 (`JoobQ.Workflows`). Each is sent once; a run id is one percent-encoded path segment and stays out of telemetry.
 
-Worker-side workflows are not implemented yet in this branch: do not put an Elixir worker on a workflow blueprint's
-`task_queue`. A workflow task it leases is failed as `JoobQ.UnsupportedTask`, retryable: the engine retries the step
-by its retry policy (perhaps on another worker), and once its attempts are used the step fails, and with it the run
-(after its compensations).
 
 ## Batches (JoobQ Pro)
 
