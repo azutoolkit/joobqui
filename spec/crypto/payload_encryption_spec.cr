@@ -69,7 +69,7 @@ end
 # change them under it.
 private def stop(worker : JoobQ::Worker(SealedSpecJob)) : Nil
   worker.terminate
-  stopped = eventually { !worker.running? && ApiSpec.store.redis.llen("joobq:processing:default") == 0 }
+  stopped = eventually { !worker.running? && ApiSpec.store.processing_queue_size("default") == 0 }
   stopped.should be_true
 end
 
@@ -311,6 +311,17 @@ describe "payload encryption" do
         %(Job payload could not be decrypted: Billing::ChargeJob.card_token: the sealed value is damaged),
         %(Job payload could not be decrypted: Billing::ChargeJob.password is not encrypted and plain payloads are not allowed),
       ].each { |message| JoobQUI::Api::JobPayload.redact_text(message).should eq(message) }
+
+      # joobq 0.7 ends the message with its diagnostic code (`JoobQ::Coded`): the same shapes with that suffix
+      [
+        %(Job payload could not be decrypted: ChargeJob.card_token: the sealed value is damaged [JQ-401] https://joobq.io/errors/JQ-401),
+        %(Job payload could not be decrypted: ChargeJob.api_key could not be opened: wrong key, other class or property, or altered [JQ-401] https://joobq.io/errors/JQ-401),
+        %(Job payload could not be decrypted: ChargeJob.token is not a sealed value [JQ-401] https://joobq.io/errors/JQ-401),
+        %(Job payload could not be decrypted: ChargeJob.password was sealed with key "a1", which is not configured [JQ-401] https://joobq.io/errors/JQ-401),
+        %(Job payload could not be decrypted: Billing::ChargeJob.password is not encrypted and plain payloads are not allowed [JQ-401] https://joobq.io/errors/JQ-401),
+      ].each { |message| JoobQUI::Api::JobPayload.redact_text(message).should eq(message) }
+      suffixed = "Job payload could not be decrypted: x.y could not be opened: wrong key; password=hunter2 [JQ-401] https://joobq.io/errors/JQ-401"
+      JoobQUI::Api::JobPayload.redact_text(suffixed).should_not contain("hunter2")
 
       # only those exact shapes: a text that merely begins like one is masked as any other text
       trick = "Job payload could not be decrypted: x.y could not be opened: wrong key; password=hunter2"
