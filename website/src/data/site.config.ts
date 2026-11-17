@@ -3,6 +3,7 @@
 
 import legalDocs from '../legal/docs.json';
 import { languageCount, sdkNames, sdkNamesOr } from './languages';
+import { repositoryVersions } from '../lib/versions.mjs';
 
 export interface NavLink {
   label: string;
@@ -100,11 +101,10 @@ export const site: SiteConfig = {
   controlPlaneLogin: 'Licence portal',
   // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
   contactUrl: 'mailto:sales@joobq.io',
-  // The releases joobqui itself runs on, from its shard.lock: joobq 0.5.6 (`crystal: ">= 1.22.0"`) and joobq_pro 0.4.4
-  // (`crystal: ">= 1.22.0"`, needs joobq ">= 0.5.6, < 0.6.0", so 0.5.6 and not a later joobq). crystal is that floor
-  // (joobqui itself builds with >= 1.22.2). Checked on 2026-11-17.
-  // sdk is the version every SDK in sdks/ carries (sdks/python/pyproject.toml and the others; one number for all).
-  versions: { core: '0.5.6', pro: '0.4.4', crystal: '1.22.0', sdk: '0.1.1' },
+  // core and pro are the joobq and joobq_pro releases joobqui is built on (shard.lock); sdk is joobqui's own version
+  // (shard.yml), which every SDK in sdks/ carries. All three are read from those files at build time
+  // (src/lib/versions.mjs). crystal is the floor joobq and joobq_pro declare (joobqui itself builds with >= 1.22.2).
+  versions: { ...repositoryVersions, crystal: '1.22.0' },
   products: [
     { id: 'oss', name: 'JoobQ' },
     { id: 'pro', name: 'JoobQ Pro' },
@@ -123,7 +123,7 @@ export const site: SiteConfig = {
   navCta: { label: 'Get Started', href: '/docs/quickstart.html' },
   announcement: {
     enabled: true,
-    // {sdk} is drawn as "v0.1.1". The typed workflow DSL is still what joobq-pro's README calls "an additive authoring
+    // {sdk} is drawn as "v" and the version. The typed workflow DSL is still what joobq-pro's README calls "an additive authoring
     // preview" (available since v0.2.2).
     text: 'JoobQ SDKs updated to {sdk}. Typed workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',

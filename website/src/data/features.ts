@@ -1,3 +1,4 @@
+import { retry } from './retry';
 import { languageCount, jobsOnlyNote } from './languages';
 
 // The three-pillar ecosystem strip and the feature grid. Every claim here is backed by the
@@ -74,7 +75,7 @@ export const pillars: Pillar[] = [
     summary: 'Redis-backed job queues, native to Crystal, with typed jobs and nothing else to run.',
     points: [
       'Typed `JoobQ::Job` structs, per-queue workers and throttles',
-      'Exponential-backoff retries and a dead-letter set',
+      `${retry.Adjective} retries and a dead-letter set`,
       'Delayed, recurring and cron jobs',
       'AES-256-GCM `encrypted_property` job fields',
       'A REST management API, off by default, behind bearer tokens',
@@ -129,7 +130,7 @@ export const featureSections: FeatureSection[] = [
         edition: 'oss',
         icon: 'repeat',
         title: 'Retries and dead letters',
-        body: 'Three retries by default with exponential backoff; exhausted jobs move to the dead-letter set with their error context, ready to redrive. Delivery is at least once: after a crash a job can run again, so write jobs that are safe to repeat.',
+        body: `Three retries by default with ${retry.noun}; exhausted jobs move to the dead-letter set with their error context, ready to redrive. Delivery is at least once: after a crash a job can run again, so write jobs that are safe to repeat.`,
       },
       {
         edition: 'oss',

@@ -8,6 +8,7 @@
 // is recorded as `METHOD /path` with the path as its target, and the outcome is success, failure or denied.
 // Compensation is the engine's own work: it is in the run's history, never an audit row (no one called the API).
 
+import { retry } from './retry';
 export type SimStepTone = 'activity' | 'signal' | 'compensation';
 
 export interface SimStep {
@@ -66,7 +67,7 @@ export const workflowContrast = {
   job: {
     label: 'Fire-and-forget job',
     steps: ['enqueue', 'perform', 'retry · backoff', 'dead letter'],
-    body: 'A job is one unit of work: it is retried with exponential backoff, then kept in the dead-letter set with its error. Undoing what earlier jobs already did is left to your code.',
+    body: `A job is one unit of work: it is retried with ${retry.noun}, then kept in the dead-letter set with its error. Undoing what earlier jobs already did is left to your code.`,
   },
   workflow: {
     label: 'Durable workflow',

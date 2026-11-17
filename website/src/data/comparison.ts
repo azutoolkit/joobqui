@@ -1,3 +1,4 @@
+import { retry } from './retry';
 import { languageCount, jobsOnlySdks } from './languages';
 
 // The edition comparison table. A cell is `true` (included), `false` (not included), a short string (included, with a
@@ -69,7 +70,7 @@ export const comparison: ComparisonGroup[] = [
       // gateway requeues a task whose lease expires). Keep it the first row of the group.
       { feature: 'Delivery', oss: 'At least once', pro: 'At least once', console: 'At least once, SDK tasks under a lease' },
       { feature: 'Typed jobs, Redis queues, per-queue workers', oss: true, pro: true, console: 'Pause, resume, clear, resize' },
-      { feature: 'Retries with exponential backoff', oss: true, pro: true, console: 'Retry and delete jobs' },
+      { feature: `Retries with ${retry.noun}`, oss: true, pro: true, console: 'Retry and delete jobs' },
       { feature: 'Dead-letter set and redrive', oss: true, pro: true, console: 'Bulk redrive and purge' },
       { feature: 'Delayed, recurring and cron jobs', oss: true, pro: true, console: 'Pause, resume, run now' },
       // joobqui sdk_gateway.cr (claim_tasks, queue_throttle): only queues defined in the server's own JoobQ config.
