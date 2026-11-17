@@ -124,22 +124,23 @@
       %{"after_seq" => after_seq, "limit" => limit}
     end
 
-    case get(instance, :history, id, "/history", query) do
-      {:ok, %{"items" => items}} when is_list(items) -> {:ok, items}
-      {:ok, _other} -> {:error, JoobQ.Error.bad_response(200)}
-      error -> error
-    end
+    get(instance, :history, id, "/history", query, &items/1)
   end
 
+  defp items({:ok, %{"items" => items}}) when is_list(items), do: {:ok, items}
+  defp items({:ok, _other}), do: {:error, JoobQ.Error.bad_response(200)}
+  defp items(error), do: error
+
   # Checks and calls inside the span, as every call here does: what is refused is an `:exception` event.
-  defp get(instance, call, id, suffix, query) do
+  defp get(instance, call, id, suffix, query, answer \\ & &1) do
     call(instance, call, nil, fn ->
       params = query.()
       wait = params["wait_ms"]
       query_string = if params == %{}, do: "", else: "?" <> URI.encode_query(params)
       target = path(id, suffix) <> query_string
       opts = [route: "/workflows/:id" <> suffix] ++ waiting(instance, wait)
-      Transport.request(instance, :get, target, nil, opts)
+      # The answer is read inside the span, so its :stop says what the call answers.
+      answer.(Transport.request(instance, :get, target, nil, opts))
     end)
   end
 

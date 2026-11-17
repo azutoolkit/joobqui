@@ -167,6 +167,21 @@ defmodule JoobQTest do
     assert URI.decode_query(query) == %{"after_seq" => "7", "limit" => "50"}
   end
 
+  test "a history without items is an error, in its span too", %{bypass: bypass, name: name} do
+    id = "joobq-history-#{name}"
+    :ok = :telemetry.attach(id, [:joobq, :workflow, :stop], &__MODULE__.forward/4, {self(), name})
+    on_exit(fn -> :telemetry.detach(id) end)
+
+    Bypass.expect_once(bypass, "GET", "/api/v1/sdk/workflows/r1/history", fn conn ->
+      Plug.Conn.resp(conn, 200, ~s({"other":[]}))
+    end)
+
+    assert {:error, %JoobQ.Error{reason: :bad_response}} =
+             JoobQ.workflow_history("r1", name: name)
+
+    assert_received {:event, [:joobq, :workflow, :stop], %{call: :history, result: :error}}
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 

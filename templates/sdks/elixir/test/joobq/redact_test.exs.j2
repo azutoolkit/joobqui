@@ -70,6 +70,14 @@
     # A guarded callback's stop keeps its class and frames.
     {:stop, stop, _state} = Redact.guard(%{}, fn -> raise "boom" end)
     assert {:crashed, RuntimeError, [_frame | _more]} = Redact.reason(stop)
+
+    # Any process may stop with that shape: it is rebuilt, not trusted.
+    hostile = {:crashed, @secret, [{Acker, :pick, [@secret], [file: ~c"a.ex", line: 1]}, @secret]}
+
+    assert Redact.reason(hostile) ==
+             {:crashed, :redacted, [{Acker, :pick, 1, [file: ~c"a.ex", line: 1]}, :redacted]}
+
+    assert Redact.reason({:crashed, :x, [1 | 2]}) == {:crashed, :x, :redacted}
     assert Redact.safely(fn -> raise @secret end, :failed) == :failed
     assert Redact.safely(fn -> exit(@secret) end, :failed) == :failed
 

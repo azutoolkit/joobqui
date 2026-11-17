@@ -39,8 +39,12 @@ defmodule JoobQ.Worker.Redact do
 
   @doc "A crash reason without terms: an exception as its class, a stack frame's arguments as their count."
   @spec reason(term()) :: term()
-  # A guarded callback's stop: already without terms.
-  def reason({:crashed, tag, frames}) when is_list(frames), do: {:crashed, tag, frames}
+  # A guarded callback's stop, rebuilt all the same: any process can stop with a reason of that shape.
+  def reason({:crashed, tag, frames}) when is_list(frames) do
+    if JoobQ.Config.proper_list?(frames),
+      do: {:crashed, error_tag(tag), Enum.map(frames, &frame/1)},
+      else: {:crashed, error_tag(tag), :redacted}
+  end
 
   def reason({error, stacktrace}) when is_list(stacktrace),
     do: {error_tag(error), Enum.map(stacktrace, &frame/1)}
