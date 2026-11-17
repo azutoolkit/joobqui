@@ -12,6 +12,8 @@ defmodule JoobQ.TestGateway do
     poll: {"/tasks/poll", 100, ~s({"tasks":[]})}
   }
 
+  @settle_ms 250
+
   def start_worker(bypass, opts \\ []) do
     {except, opts} = Keyword.pop(opts, :except, [])
 
@@ -25,6 +27,11 @@ defmodule JoobQ.TestGateway do
     name = :"joobq_#{System.unique_integer([:positive])}"
     url = "http://localhost:#{bypass.port}"
     base = [name: name, url: url, token: "t0ken", queues: ["mail"], worker_id: "w-1"]
+
+    # on_exit callbacks run last-registered first: this one runs after the worker has stopped and before Bypass's own
+    # check, so a handler still answering a request in flight finishes first (Bypass 2.1 can crash its application when
+    # it is shut down with a handler still running, which fails the next test).
+    ExUnit.Callbacks.on_exit(fn -> Process.sleep(@settle_ms) end)
     ExUnit.Callbacks.start_supervised!({JoobQ, Keyword.merge(base, opts)})
     name
   end
