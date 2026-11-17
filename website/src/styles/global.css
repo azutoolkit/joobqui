@@ -156,6 +156,8 @@
     scroll-behavior: smooth;
     scroll-padding-top: 5rem;
     background: var(--bg);
+    /* The drifting glows (.orb) are transformed past the page's edge: clip them, so a phone cannot pan sideways. */
+    overflow-x: clip;
   }
   body {
     background: var(--bg);

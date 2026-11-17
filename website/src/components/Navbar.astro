@@ -14,6 +14,11 @@ const tagged = (text: string) =>
     const key = part.match(/^\{(core|pro|crystal|sdk)\}$/)?.[1] as keyof typeof versions | undefined;
     return key ? { tag: key === 'sdk' ? `v${versions[key]}` : versions[key] } : { text: part };
   });
+// A tag directly before punctuation loses its right margin, so "v1.2.3." does not read "v1.2.3 .".
+const tagClass = (list: ReturnType<typeof tagged>, i: number) => {
+  const next = list[i + 1];
+  return next && 'text' in next && /^[.,;:!?)]/.test(next.text ?? '') ? 'version-tag version-tag-tight' : 'version-tag';
+};
 // The first sentence always shows; the rest only from the sm breakpoint, so the pill stays on one line on a phone.
 const cut = announcement.text.indexOf('. ');
 const parts = tagged(cut === -1 ? announcement.text : announcement.text.slice(0, cut + 1));
@@ -33,9 +38,9 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
             New
           </span>
           <span class="text-muted">
-            {parts.map((p) => ('tag' in p ? <span class="version-tag">{p.tag}</span> : p.text))}
+            {parts.map((p, i) => ('tag' in p ? <span class={tagClass(parts, i)}>{p.tag}</span> : p.text))}
             {more.length > 0 && (
-              <span class="hidden md:inline">{more.map((p) => ('tag' in p ? <span class="version-tag">{p.tag}</span> : p.text))}</span>
+              <span class="hidden md:inline">{more.map((p, i) => ('tag' in p ? <span class={tagClass(more, i)}>{p.tag}</span> : p.text))}</span>
             )}
           </span>
           {announcement.href && (
@@ -133,6 +138,9 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
     font-family: var(--font-mono);
     font-size: 0.72rem;
     color: var(--ink);
+  }
+  .version-tag-tight {
+    margin-inline-end: 0;
   }
   .nav-link {
     position: relative;
