@@ -68,16 +68,14 @@
     end
   end
 
-  defp job_body(queue, job_type, payload, opts, context) do
-    opts =
-      if context, do: Keyword.update(opts, :context, context, &merge(context, &1)), else: opts
+  defp job_body(queue, job_type, payload, opts, nil),
+    do: JoobQ.Job.body(queue, job_type, payload, opts)
 
+  # The batch's context under the job's own, whose keys win.
+  defp job_body(queue, job_type, payload, opts, context) do
+    opts = Keyword.update(opts, :context, context, &JoobQ.Context.merge(context, &1))
     JoobQ.Job.body(queue, job_type, payload, opts)
   end
-
-  # The job's own context wins; one that is not a map is left for `JoobQ.Job.body/4` to refuse.
-  defp merge(context, own) when is_map(own), do: Map.merge(context, own)
-  defp merge(_context, own), do: own
 
   defp shape!({queue, job_type}), do: {queue, job_type, %{}, []}
   defp shape!({queue, job_type, payload}), do: {queue, job_type, payload, []}

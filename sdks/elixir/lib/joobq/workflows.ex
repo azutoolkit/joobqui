@@ -176,7 +176,7 @@ defmodule JoobQ.Workflows do
 
     %{"name" => text!(:workflow, name), "input" => input}
     |> put("id", opts[:id] && id!(opts[:id]))
-    |> put("context", map!(:context, opts[:context]))
+    |> put("context", context(map!(:context, opts[:context])))
     |> put("search_attributes", map!(:search_attributes, opts[:search_attributes]))
     |> put("build", opts[:build] && text!(:build, opts[:build]))
   end
@@ -242,6 +242,14 @@ defmodule JoobQ.Workflows do
     if is_integer(value) and value >= min and value <= max,
       do: value,
       else: invalid!(key, "an integer from #{min} to #{max}", value)
+  end
+
+  # The running job's context, if any, under the start's own (`JoobQ.Context`).
+  defp context(own) do
+    case JoobQ.Context.merge(JoobQ.Context.current(), own) do
+      empty when map_size(empty) == 0 -> nil
+      context -> context
+    end
   end
 
   defp map!(_key, nil), do: nil

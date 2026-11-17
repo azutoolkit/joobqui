@@ -29,6 +29,8 @@ children = [
 
 - **Jobs**: a module that does `use JoobQ.Worker, queue: "mail"` and implements `perform/1` (`JoobQ.Worker`); it
   answers `:ok`, `{:ok, output}` or `{:error, reason}`; `JoobQ.NonRetryable` skips the retries.
+- **Context**: inside `perform/1`, what the handler enqueues, batches or starts carries the job's context under its
+  own (`JoobQ.Context`); a process the handler spawns does not.
 - **Middleware** (`JoobQ.Middleware`): `call(job, next, opts)` around every run, the first listed outermost; the
   job it gets has no lease token.
 - **Stopping**: when the instance stops (the application shuts down, on SIGTERM too, or `Supervisor.stop/1`) the

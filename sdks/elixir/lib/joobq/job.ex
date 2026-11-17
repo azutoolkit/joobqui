@@ -143,6 +143,7 @@ defmodule JoobQ.Job do
 
     opts
     |> JoobQ.Config.check_keys!(@options)
+    |> JoobQ.Context.carry()
     |> Enum.reject(fn {_key, value} -> value == nil end)
     |> schedule()
     |> Enum.reduce(base, fn {key, value}, body ->

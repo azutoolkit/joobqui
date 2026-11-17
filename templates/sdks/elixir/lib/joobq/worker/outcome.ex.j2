@@ -58,7 +58,10 @@
   def run(module, job, middleware \\ [], ended \\ nil) do
     metadata = Telemetry.job(job)
     started = Telemetry.start([:joobq, :job], metadata)
+    # The job's context, carried on to what the handler enqueues or starts (`JoobQ.Context`).
+    JoobQ.Context.put(job.context)
     {outcome, raised} = attempt(module, job, middleware)
+    JoobQ.Context.clear()
 
     # `ended` (an `:atomics`, from the poller) decides who ends the span: this run, or the poller that stops it
     # at its `:timeout`; never both.
