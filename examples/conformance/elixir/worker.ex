@@ -602,4 +602,141 @@ defmodule Conformance.Workflows do
   end
 
   # endregion wf-timeout
+
+  # region wf-only-if
+  def cond do
+    wf("cond")
+    |> step("check", &Steps.check/2)
+    |> step("skipped", &Steps.ok/2, only_if: output("check", "go"))
+    |> step("ran", &Steps.ok/2, only_if: output("check", "yes"))
+  end
+
+  # endregion wf-only-if
+
+  # region wf-child
+  def parent do
+    wf("parent")
+    |> step("pre", &Steps.pre/2)
+    |> child("kid", "conf-steps-#{Conformance.lang()}", input: %{x: output("pre", "x")})
+  end
+
+  # endregion wf-child
+
+  # region wf-continue-as-new
+  def loop do
+    wf("loop")
+    |> step("count", &Steps.count/2, input: %{n: input("n")})
+    |> continue_as_new(input: %{n: output("count", "n")}, only_if: output("count", "more"))
+  end
+
+  # endregion wf-continue-as-new
+
+  # region wf-wait-compensation
+  def waitsaga do
+    wf("waitsaga")
+    |> timer("hold", for_ms: 300, compensate: compensation(&Steps.release_hold/2, input: output("hold")))
+    |> step("charge", &Steps.charge/2)
+  end
+
+  # endregion wf-wait-compensation
+
+  # region wf-scope
+  def scoped do
+    wf("scoped")
+    |> scope("optional", fn wf -> step(wf, "long", &Steps.long_step/2, heartbeat_ms: 5_000) end)
+    |> step("after", &Steps.ok/2)
+  end
+
+  def shield do
+    wf("shield")
+    |> step("charge", &Steps.charge/2)
+    |> scope("cleanup", [non_cancellable: true], fn wf -> step(wf, "tidy", &Steps.ok/2) end)
+  end
+
+  # endregion wf-scope
+
+  # region wf-update
+  def upd do
+    wf("upd")
+    |> wait_for("hold", signal: "go", timeout_ms: 60_000)
+    |> update("rename", &Steps.rename/2, validate: update_input("name"), message: "name is required")
+    |> update("echo", result: %{got: update_input()})
+  end
+
+  # endregion wf-update
+
+  # region wf-change-gate
+  def gated do
+    wf("gated")
+    |> change("fmt", max: 2)
+    |> step("old_way", &Steps.ok/2, gate: gate("fmt", max: 1))
+    |> step("new_way", &Steps.ok/2, gate: gate("fmt", min: 2))
+  end
+
+  # endregion wf-change-gate
+
+  @doc "Every workflow of the suite."
+  def all do
+    [steps(), retries(), saga(), parallel(), signal(), timer(), resume(), overlap(), query(), blueprint()] ++
+      [after_flow(), nonretry(), heartbeat(), deadline(), cond(), parent(), loop(), waitsaga(), scoped(), shield()] ++
+      [upd(), gated()]
+  end
+end
+
+defmodule Conformance.Application do
+  @moduledoc false
+  use Application
+
+  alias Conformance.{M1, M2}
+
+  @jobs [
+    Conformance.ContextJob,
+    Conformance.RetryJob,
+    Conformance.DeadJob,
+    Conformance.ExhaustJob,
+    Conformance.SealedJob,
+    Conformance.ProduceJob,
+    Conformance.RunatJob,
+    Conformance.ProduceRunatJob,
+    Conformance.OptJob,
+    Conformance.ProduceOptionsJob,
+    Conformance.SchedJob,
+    Conformance.RegisterSchedJob,
+    Conformance.RateLimitJob,
+    Conformance.UniqueSlowJob,
+    Conformance.ProduceUniqueJob,
+    Conformance.ReenqueueUniqueJob,
+    Conformance.BatchMemberJob,
+    Conformance.ProduceBatchJob,
+    Conformance.BatchDoneJob,
+    Conformance.SlowJob,
+    Conformance.WfClientJob,
+    Conformance.WfUpdateJob,
+    Conformance.MwJob,
+    Conformance.MwSkipJob
+  ]
+
+  @impl Application
+  def start(_type, _args) do
+    Conformance.Traces.new()
+
+    # region worker
+    worker = [
+      url: System.fetch_env!("JOOBQ_GATEWAY_URL"),
+      token: System.fetch_env!("JOOBQ_SDK_TOKEN"),
+      worker_id: System.fetch_env!("CONF_WORKER_ID"),
+      queues: [Conformance.queue(), Conformance.wf_queue()],
+      workers: @jobs,
+      workflows: Conformance.Workflows.all(),
+      # What the test suite sets on its worker; the harness chooses the lease TTL (CONF_LEASE_TTL_MS).
+      concurrency: 8,
+      service: "conformance-#{Conformance.lang()}",
+      lease_ttl_ms: String.to_integer(System.get_env("CONF_LEASE_TTL_MS", "30000")),
+      # Test suite only: the two middlewares of worker_middleware, the first listed outermost.
+      middleware: [M1, M2]
+    ]
+
+    Supervisor.start_link([{JoobQ, worker}], strategy: :one_for_one, name: Conformance.Supervisor)
+    # endregion worker
+  end
 end
