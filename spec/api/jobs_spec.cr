@@ -4,9 +4,10 @@ private def waiting(count : Int32, queue = "default") : Array(String)
   Array.new(count) { ApiSpec.store.enqueue(ApiSpecJob.new(queue)) }
 end
 
-private def processing(queue = "default") : String
+# A claimed job: in JoobQ's shared (pre-0.6) list by default, or in an owner's list or the SDK gateway's.
+private def processing(queue = "default", list = "joobq:processing:#{queue}") : String
   job = ApiSpecJob.new(queue)
-  ApiSpec.store.redis.lpush("joobq:processing:#{queue}", job.to_json)
+  ApiSpec.store.redis.lpush(list, job.to_json)
   job.jid.to_s
 end
 
@@ -44,15 +45,15 @@ describe "job API" do
     waiting(1, "mailers")
 
     first = ApiSpec.get("/api/v1/queues/default/jobs?limit=2")
-    jids(first).should eq(ids.reverse.first(2)) # workers take from the tail, so the newest push runs first
+    jids(first).should eq(ids.first(2)) # producers push to the tail and workers take the head: oldest first
     first["total"].as_i.should eq(5)
     first["items"][0]["state"].as_s.should eq("waiting")
     first["items"][0]["queue"].as_s.should eq("default")
-    first["items"][0]["job"]["jid"].as_s.should eq(ids.last)
+    first["items"][0]["job"]["jid"].as_s.should eq(ids.first)
 
     second = ApiSpec.get("/api/v1/queues/default/jobs?limit=2&cursor=#{first["next_cursor"].as_s}")
     last = ApiSpec.get("/api/v1/queues/default/jobs?limit=2&cursor=#{second["next_cursor"].as_s}")
-    (jids(first) + jids(second) + jids(last)).should eq(ids.reverse)
+    (jids(first) + jids(second) + jids(last)).should eq(ids)
     last["next_cursor"].raw.should be_nil
 
     ApiSpec.get("/api/v1/queues/ghost/jobs").status.should eq(404)
@@ -91,6 +92,18 @@ describe "job API" do
     (jids(one) + jids(two)).sort.should eq([a, b, c].sort)
   end
 
+  it "lists, counts and finds the jobs of every processing list: owners' (JoobQ 0.6+) and SDK leases" do
+    owned = processing("default", "joobq:processing:default:host-1:42")
+    leased = processing("default", JoobQUI::Api::Resources::SdkGateway::PROCESSING_PREFIX + "default")
+    shared = processing("default")
+    processing("default-2", "joobq:processing:default-2:host-1:42") # another queue whose name starts the same
+
+    reply = ApiSpec.get("/api/v1/jobs?state=processing&queue=default")
+    jids(reply).sort.should eq([owned, leased, shared].sort)
+    reply["total"].as_i.should eq(3)
+    {owned, leased}.each { |jid| ApiSpec.get("/api/v1/jobs/#{jid}")["state"].as_s.should eq("processing") }
+  end
+
   it "needs a known state, a queue for waiting jobs, and points to /dlq for dead ones" do
     ApiSpec.get("/api/v1/jobs").status.should eq(422)
     ApiSpec.get("/api/v1/jobs?state=nonsense").status.should eq(422)
@@ -114,11 +127,11 @@ describe "job API" do
     missing["error"]["details"]["searched_all"].as_bool.should be_true
   end
 
-  it "searches lists from the tail, where workers take from, so what a list shows first is found first" do
+  it "searches lists from the head, where workers take from, so what a list shows first is found first" do
     # Far more entries than the search may read, pushed after the target: the target is the next to run.
-    filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
-    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.lpush("default", slice) }
     target = waiting(1).first
+    filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
+    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.rpush("default", slice) }
 
     jids(ApiSpec.get("/api/v1/queues/default/jobs?limit=1")).should eq([target])
     ApiSpec.get("/api/v1/jobs/#{target}")["state"].as_s.should eq("waiting")
@@ -127,8 +140,8 @@ describe "job API" do
   it "stops searching at the cap, says so, and does not call a job it never reached missing" do
     filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
     target = %({"jid":"deep-1","queue":"default"})
-    ApiSpec.store.redis.lpush("default", target) # the head: the last place a search from the tail reaches
-    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.rpush("default", slice) }
+    ApiSpec.store.redis.rpush("default", target) # the tail: the last place a search from the head reaches
+    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.lpush("default", slice) }
 
     reply = ApiSpec.get("/api/v1/jobs/deep-1")
     reply.status.should eq(404)

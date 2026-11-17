@@ -4,8 +4,8 @@ module JoobQUI::Api
   #
   # Redis has no index by jid, so finding a job means reading the list or set it is in. Every such read is bounded:
   # `SEARCH_CAP` entries per request, read `SCAN_CALL` at a time by a Lua script that returns only the matches, so no
-  # call blocks Redis for long and no payload leaves it unless it matched. Nothing here uses KEYS or SCAN; processing
-  # lists are read by name, from the queues the catalog knows.
+  # call blocks Redis for long and no payload leaves it unless it matched. Nothing here uses KEYS; a queue's processing
+  # lists are found by SCAN (`processing_keys`), as JoobQ finds them, from the queues the catalog knows.
   class JobBrowser
     SEARCH_CAP     = 20_000
     PLACE_CAP      =  5_000 # what one place of several may use, so a huge set cannot starve the others
@@ -15,11 +15,11 @@ module JoobQUI::Api
 
     DELAYED    = JoobQ::RedisStore::DELAYED_SET
     DEAD       = JoobQ::DeadLetterQueue::KEY
-    PROCESSING = "joobq:processing" # the store keeps this one private: "joobq:processing:<queue>"
+    PROCESSING = "joobq:processing" # the store keeps this one private: "joobq:processing:<queue>[:<owner>]"
     RETRY_LOCK = "joobq:retry_lock" # "joobq:retry_lock:<jid>", which the store sets while a job retries
 
     # Reads `ARGV[3]` entries from position `ARGV[2]` of the key and returns {entries read, 1 if that was the end,
-    # the entries whose jid is among ARGV[4..]}. Lists are read from the tail, where workers take from; sets
+    # the entries whose jid is among ARGV[4..]}. Lists are read from the head, where workers take from; sets
     # ascending (delayed) or newest first (dead), as they are listed.
     SCAN = <<-LUA
       local kind = ARGV[1]
@@ -31,7 +31,7 @@ module JoobQUI::Api
       local from, count = tonumber(ARGV[2]), tonumber(ARGV[3])
       local chunk
       if kind == 'list' then
-        chunk = redis.call('LRANGE', KEYS[1], -(from + count), -(from + 1))
+        chunk = redis.call('LRANGE', KEYS[1], from, from + count - 1)
       elseif kind == 'zrev' then
         chunk = redis.call('ZREVRANGE', KEYS[1], from, from + count - 1)
       else
@@ -98,20 +98,19 @@ module JoobQUI::Api
       end
     end
 
-    # Next to run first: workers take from the tail of the list (BRPOPLPUSH), and new jobs are pushed on to it.
+    # Next to run first: producers push to the tail and workers take the head (JoobQ 0.6+, BLMOVE ... LEFT).
     private def waiting(queue : String, offset : Int32, count : Int32) : Array(Views::Job)
-      members = @redis.lrange(queue, -(offset + count), -(offset + 1)).map(&.to_s).reverse!
+      members = @redis.lrange(queue, offset, offset + count - 1).map(&.to_s)
       members.compact_map { |member| Views::Job.from(member, JobState::Waiting, queue) }
     end
 
-    # Most recently claimed first.
+    # Most recently claimed first, list by list.
     private def processing(queue : String?, offset : Int32, count : Int32) : Array(Views::Job)
       rows = [] of Views::Job
       skip = offset
-      (queue ? [queue] : @catalog.names).each do |name|
+      processing_places(queue).each do |key, name|
         break if rows.size >= count
 
-        key = "#{PROCESSING}:#{name}"
         length = @redis.llen(key).to_i
         (skip -= length; next) if skip >= length
 
@@ -155,10 +154,34 @@ module JoobQUI::Api
     private def total(state : JobState, queue : String?) : Int64?
       case state
       in .waiting?          then @redis.llen(queue.not_nil!)
-      in .processing?       then (queue ? [queue] : @catalog.names).sum(0_i64) { |name| @redis.llen("#{PROCESSING}:#{name}") }
+      in .processing?       then processing_places(queue).sum(0_i64) { |key, _| @redis.llen(key) }
       in .delayed?          then @redis.zcard(DELAYED)
       in .retrying?, .dead? then nil
       end
+    end
+
+    # `{key, queue}` of every processing list of `queue`, or of every known queue.
+    private def processing_places(queue : String?) : Array({String, String})
+      (queue ? [queue] : @catalog.names).flat_map { |name| processing_keys(name).map { |key| {key, name} } }
+    end
+
+    # A queue's processing lists: JoobQ's shared (pre-0.6) list, each owner's (`<shared>:<owner>`), and the tasks SDK
+    # workers hold. A known queue's shared list whose name starts the same (`default:x`) is not an owner's list.
+    private def processing_keys(name : String) : Array(String)
+      shared = "#{PROCESSING}:#{name}"
+      others = @catalog.names.map { |other| "#{PROCESSING}:#{other}" }.to_set
+      keys = [] of String
+      cursor = 0_i64
+      loop do
+        reply = @redis.scan(cursor, match: "#{shared.gsub(/[*?\[\]\\]/) { |c| "\\#{c}" }}*", count: 500)
+        cursor = reply[0].as(String).to_i64
+        reply[1].as(Array).each do |key|
+          key = key.as(String)
+          keys << key if key == shared || (key.starts_with?("#{shared}:") && !others.includes?(key))
+        end
+        break if cursor == 0
+      end
+      keys.sort! << Resources::SdkGateway::PROCESSING_PREFIX + name
     end
 
     private def scored(raw : Array) : Array({String, Int64})
@@ -178,7 +201,7 @@ module JoobQUI::Api
     # a place was not read to its end.
     def find(jid : String) : {Found?, Bool}
       names = @catalog.names
-      places = names.map { |name| Place.new(JobState::Processing, "#{PROCESSING}:#{name}", "list", name) }
+      places = processing_places(nil).map { |key, name| Place.new(JobState::Processing, key, "list", name) }
       places << Place.new(JobState::Delayed, DELAYED, "zset", nil)
       places << Place.new(JobState::Dead, DEAD, "zrev", nil)
       names.each { |name| places << Place.new(JobState::Waiting, name, "list", name) }
@@ -196,7 +219,7 @@ module JoobQUI::Api
     private def locate_in(state : JobState, queue : String?, jids : Array(String)) : {Array(Found), Bool}
       places = case state
                in .waiting?             then [Place.new(state, queue.not_nil!, "list", queue)]
-               in .processing?          then (queue ? [queue] : @catalog.names).map { |name| Place.new(state, "#{PROCESSING}:#{name}", "list", name) }
+               in .processing?          then processing_places(queue).map { |key, name| Place.new(state, key, "list", name) }
                in .delayed?, .retrying? then [Place.new(state, DELAYED, "zset", nil)]
                in .dead?                then [Place.new(state, DEAD, "zrev", nil)]
                end
@@ -329,7 +352,8 @@ module JoobQUI::Api
     end
 
     private def delete_found(found : Found, tally : Tally) : Nil
-      removed = found.state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(found.state.processing? ? "#{PROCESSING}:#{found.queue}" : found.queue, 1, found.member)
+      # never a processing job: `delete` refuses those before it gets here
+      removed = found.state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(found.queue, 1, found.member)
       removed == 1 ? (tally.succeeded += 1) : tally.conflicted << found.jid
     end
 
