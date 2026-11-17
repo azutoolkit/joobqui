@@ -274,3 +274,116 @@ defmodule Conformance.WfUpdateJob do
 end
 
 # endregion wf-update-client
+
+defmodule Conformance.UniqueSlowJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.uniqueslow"
+
+  @impl JoobQ.Worker
+  def perform(job) do
+    Process.sleep(2_000)
+    Conformance.report("uniqueslow", job.payload, %{n: job.payload["n"]})
+  end
+end
+
+# region job-unique-mode
+defmodule Conformance.ProduceUniqueJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.produce_unique"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: p}) do
+    opts = [unique_key: "um-#{p["probe"]}", unique_mode: :until_executed]
+    {:ok, _first} = Conformance.enqueue("conf.uniqueslow", %{probe: p["probe"], n: 1}, opts)
+    {:ok, _second} = Conformance.enqueue("conf.uniqueslow", %{probe: p["probe"], n: 2}, opts)
+    Conformance.report("produce_unique", p)
+  end
+end
+
+# endregion job-unique-mode
+
+defmodule Conformance.ReenqueueUniqueJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.reenqueue_unique"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: p}) do
+    opts = [unique_key: "um-#{p["probe"]}", unique_mode: :until_executed]
+    {:ok, _third} = Conformance.enqueue("conf.uniqueslow", %{probe: p["probe"], n: 3}, opts)
+    Conformance.report("reenqueue_unique", p)
+  end
+end
+
+defmodule Conformance.SlowJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.slow"
+
+  @impl JoobQ.Worker
+  def perform(job) do
+    Process.sleep(job.payload["ms"] || 2_500)
+    Conformance.report("slow", job.payload)
+  end
+end
+
+# region middleware
+# Outer middleware: runs first, reports what ran inside it and the output it got back.
+defmodule Conformance.M1 do
+  @behaviour JoobQ.Middleware
+
+  @impl JoobQ.Middleware
+  def call(%JoobQ.Job{type: type} = job, next, _opts) when type in ["conf.mw", "conf.mw_skip"] do
+    Conformance.Traces.add(job.jid, "m1")
+    returned = next.()
+    output = with {:ok, output} <- returned, do: output
+    Conformance.report("mw", job.payload, %{trace: Conformance.Traces.of(job.jid), output: output})
+    returned
+  end
+
+  def call(_job, next, _opts), do: next.()
+end
+
+# Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next.
+defmodule Conformance.M2 do
+  @behaviour JoobQ.Middleware
+
+  @impl JoobQ.Middleware
+  def call(%JoobQ.Job{type: "conf.mw_skip"} = job, _next, _opts) do
+    Conformance.Traces.add(job.jid, "m2")
+    {:ok, %{skipped: true}}
+  end
+
+  def call(%JoobQ.Job{type: "conf.mw"} = job, next, _opts) do
+    Conformance.Traces.add(job.jid, "m2")
+    with {:ok, output} <- next.(), do: {:ok, %{wrapped: output}}
+  end
+
+  def call(_job, next, _opts), do: next.()
+end
+
+# endregion middleware
+
+defmodule Conformance.MwJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.mw"
+
+  @impl JoobQ.Worker
+  def perform(job) do
+    Conformance.Traces.add(job.jid, "handler")
+    {:ok, %{x: 1}}
+  end
+end
+
+defmodule Conformance.MwSkipJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.mw_skip"
+
+  # Must never run: M2 does not call next.
+  @impl JoobQ.Worker
+  def perform(job) do
+    Conformance.report("mw_skip_ran", job.payload)
+    {:ok, %{ran: true}}
+  end
+end
+
+# region wf-non-retryable-error
+# A failure the `nonretry` workflow lists as non-retryable: a top-level module, so its name (the error class the
+# worker reports and the engine matches) is exactly "CardDeclined".
+defmodule CardDeclined do
+  defexception message: "card declined"
+end
+
+# endregion wf-non-retryable-error
