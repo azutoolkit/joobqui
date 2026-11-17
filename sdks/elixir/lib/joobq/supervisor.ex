@@ -49,13 +49,17 @@ defmodule JoobQ.Supervisor do
     Supervisor.init([finch | worker(config)], strategy: :rest_for_one)
   end
 
-  defp worker(config) do
+  @doc false
+  # The worker's processes, in start order: they stop in the reverse order, the drainer first (`JoobQ.Worker.Drainer`).
+  @spec worker(JoobQ.Config.t()) :: [Supervisor.child_spec() | {module(), term()}]
+  def worker(config) do
     if JoobQ.Config.worker?(config),
       do: [
         {JoobQ.Worker.Acker, config},
         {JoobQ.Worker.Poller, config},
         {JoobQ.Worker.Heartbeater, config},
-        {JoobQ.Worker.Registrar, config}
+        {JoobQ.Worker.Registrar, config},
+        {JoobQ.Worker.Drainer, config}
       ],
       else: []
   end

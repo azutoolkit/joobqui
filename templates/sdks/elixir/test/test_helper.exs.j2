@@ -4,12 +4,15 @@
 defmodule JoobQ.TestGateway do
   # A Bypass gateway for the worker's calls, then a worker instance started on it: registration and renewals answer
   # at once, a poll after 100 ms with no task (a long poll that found nothing). A test stubs or expects the calls it
-  # is about itself, before it starts the worker, and names them in `except:` (`:register`, `:heartbeat`, `:poll`).
+  # is about itself, before it starts the worker, and names them in `except:` (`:register`, `:heartbeat`, `:poll`,
+  # `:deregister`: a worker deregisters when the test stops it).
 
   @answers %{
     register: {"/workers/register", 0, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000})},
     heartbeat: {"/tasks/heartbeat", 0, ~s({"leases":[]})},
-    poll: {"/tasks/poll", 100, ~s({"tasks":[]})}
+    poll: {"/tasks/poll", 100, ~s({"tasks":[]})},
+    deregister:
+      {"/workers/w-1/deregister", 0, ~s({"worker_id":"w-1","status":"stopped","ttl_ms":0})}
   }
 
   @settle_ms 250

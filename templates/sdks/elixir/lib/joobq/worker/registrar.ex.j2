@@ -17,13 +17,25 @@
   def start_link(config),
     do: GenServer.start_link(__MODULE__, config, name: Module.concat(config.name, Registrar))
 
+  @doc "Registers no more: the worker is about to deregister."
+  @spec stop(atom()) :: :ok | :timeout
+  def stop(name) do
+    GenServer.call(Module.concat(name, Registrar), :stop, 1_000)
+  catch
+    :exit, _reason -> :timeout
+  end
+
   @impl true
   def init(config), do: {:ok, {config, nil}, {:continue, :register}}
+
+  @impl true
+  def handle_call(:stop, _from, {config, _backoff}), do: {:reply, :ok, {config, :stopped}}
 
   @impl true
   def handle_continue(:register, state), do: {:noreply, register(state)}
 
   @impl true
+  def handle_info(:register, {_config, :stopped} = state), do: {:noreply, state}
   def handle_info(:register, state), do: {:noreply, register(state)}
 
   defp register({config, backoff}) do

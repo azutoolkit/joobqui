@@ -32,6 +32,17 @@ defmodule JoobQ.Worker.Acker do
     :exit, _reason -> :error
   end
 
+  @doc """
+  Sends every outcome queued now, and answers once none is left or `timeout` passed (`:timeout`): the worker's
+  drain, after its handlers are done.
+  """
+  @spec drain(atom(), timeout()) :: :ok | :timeout
+  def drain(name, timeout) do
+    GenServer.call(Module.concat(name, Acker), :drain, timeout)
+  catch
+    :exit, _reason -> :timeout
+  end
+
   @impl true
   def init(config) do
     # Its mailbox holds outcomes (lease tokens, payloads), which a crash report lists: a sensitive
@@ -46,7 +57,8 @@ defmodule JoobQ.Worker.Acker do
       limit: Acks.max_batch(),
       linger: nil,
       retry: nil,
-      backoff: nil
+      backoff: nil,
+      draining: nil
     }
 
     {:ok, state}
@@ -55,6 +67,9 @@ defmodule JoobQ.Worker.Acker do
   @impl true
   def handle_call(message, from, state),
     do: Redact.guard(state, fn -> call(message, from, state) end)
+
+  defp call(:drain, from, state),
+    do: {:noreply, %{state | draining: from, linger: :due} |> flush() |> drained()}
 
   defp call({:settle, item}, from, state) do
     if :queue.len(state.queue) < state.config.ack_buffer,
@@ -67,11 +82,12 @@ defmodule JoobQ.Worker.Acker do
 
   defp info({ref, result}, %{sending: {ref, batch}} = state) do
     Process.demonitor(ref, [:flush])
-    {:noreply, %{state | sending: nil} |> answered(batch, result) |> admit() |> flush()}
+    state = %{state | sending: nil} |> answered(batch, result) |> admit() |> flush()
+    {:noreply, drained(state)}
   end
 
   defp info(:linger, state), do: {:noreply, flush(%{state | linger: :due})}
-  defp info(:retry, state), do: {:noreply, flush(%{state | retry: nil})}
+  defp info(:retry, state), do: {:noreply, %{state | retry: nil} |> flush() |> drained()}
   defp info(_message, state), do: {:noreply, state}
 
   Redact.format_status(fn state ->
@@ -81,6 +97,19 @@ defmodule JoobQ.Worker.Acker do
   end)
 
   defp queue(state, item), do: %{state | queue: :queue.in(item, state.queue)}
+
+  # A drain waiting for the queue to empty is answered once nothing is queued, waiting or being sent.
+  defp drained(%{draining: {_pid, _tag} = from} = state) do
+    if :queue.is_empty(state.queue) and :queue.is_empty(state.waiting) and state.sending == nil and
+         state.retry == nil do
+      GenServer.reply(from, :ok)
+      %{state | draining: :done}
+    else
+      state
+    end
+  end
+
+  defp drained(state), do: state
 
   defp flush(state) do
     busy = state.sending != nil or state.retry != nil

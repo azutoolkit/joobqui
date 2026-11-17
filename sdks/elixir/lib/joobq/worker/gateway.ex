@@ -36,6 +36,14 @@ defmodule JoobQ.Worker.Gateway do
     }
   end
 
+  @doc "Deregisters the worker (`POST /sdk/workers/:id/deregister`), waiting at most 5 seconds."
+  @spec deregister(Config.t()) :: Transport.result()
+  def deregister(config) do
+    path = "/workers/" <> URI.encode_www_form(config.worker_id) <> "/deregister"
+    route = [timeout: 5_000, route: "/workers/:id/deregister"]
+    Transport.request(config.name, :post, path, %{}, route)
+  end
+
   @doc "Long-polls for up to `max` tasks of the worker's queues (`POST /sdk/tasks/poll`)."
   @spec poll(Config.t(), pos_integer()) :: Transport.result()
   def poll(config, max) do

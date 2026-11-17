@@ -10,7 +10,7 @@ defmodule JoobQ.Worker.Poller do
   # handler process that dies anyway (killed, a linked process crashed) or outlives its worker's `:timeout` fails its
   # task. The outcome is then settled with the acker by a task of its own, which keeps the slot until the acker takes
   # it (back-pressure). The poller owns the lease table and the handlers' supervisor: if it stops, its handlers stop
-  # and its leases are no longer renewed (left to expire). Stopping with a drain, and deregistering, come in M2b.
+  # and its leases are no longer renewed (left to expire). `drain/2` is how the worker stops (`JoobQ.Worker.Drainer`).
   # Workflow steps (`kind` other than `"job"`) come in M3; until then one is failed like a job type no worker has.
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
   # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
@@ -38,6 +38,28 @@ defmodule JoobQ.Worker.Poller do
   @spec startable(non_neg_integer(), non_neg_integer(), pos_integer()) :: non_neg_integer()
   def startable(buffered, running, concurrency), do: max(0, min(buffered, concurrency - running))
 
+  @doc """
+  Stops polling (a poll under way is ended: what it might have leased is left to its lease) and answers once every
+  job held, buffered or running, has run and its outcome is with the acker, or `timeout` passed (`:timeout`).
+  """
+  @spec drain(atom(), timeout()) :: :ok | :timeout
+  def drain(name, timeout) do
+    GenServer.call(Module.concat(name, Poller), :drain, timeout)
+  catch
+    :exit, _reason -> :timeout
+  end
+
+  @impl true
+  def handle_call(message, from, state),
+    do: Redact.guard(state, fn -> call(message, from, state) end)
+
+  defp call(:drain, from, state) do
+    if is_reference(state.retry), do: Process.cancel_timer(state.retry)
+    if state.poll, do: Process.demonitor(state.poll, [:flush])
+    if state.poll_pid, do: Task.Supervisor.terminate_child(state.handlers, state.poll_pid)
+    {:noreply, drained(%{state | draining: from, poll: nil, poll_pid: nil, retry: nil})}
+  end
+
   @impl true
   def init(config) do
     # Its mailbox holds poll answers (lease tokens, payloads), which a crash report lists: a sensitive
@@ -54,8 +76,10 @@ defmodule JoobQ.Worker.Poller do
       buffer: :queue.new(),
       running: %{},
       poll: nil,
+      poll_pid: nil,
       retry: nil,
-      backoff: nil
+      backoff: nil,
+      draining: nil
     }
 
     {:ok, state, {:continue, :poll}}
@@ -101,7 +125,7 @@ defmodule JoobQ.Worker.Poller do
     %{state | buffer: :queue.len(state.buffer), running: map_size(state.running)}
   end)
 
-  defp poll(%{poll: nil, retry: nil} = state) do
+  defp poll(%{poll: nil, retry: nil, draining: nil} = state) do
     held = :queue.len(state.buffer) + map_size(state.running)
 
     case room(state.config.concurrency + state.config.prefetch, held) do
@@ -112,7 +136,7 @@ defmodule JoobQ.Worker.Poller do
         config = state.config
         poll = fn -> {max, Redact.safely(fn -> Gateway.poll(config, max) end, @crashed)} end
         task = Task.Supervisor.async_nolink(state.handlers, poll)
-        %{state | poll: task.ref}
+        %{state | poll: task.ref, poll_pid: task.pid}
     end
   end
 
@@ -176,9 +200,21 @@ defmodule JoobQ.Worker.Poller do
 
     case run.phase do
       :perform -> settle(state, run.job, outcome(run, result))
-      :settle -> state |> settled(run.job, result) |> start() |> poll()
+      :settle -> state |> settled(run.job, result) |> start() |> poll() |> drained()
     end
   end
+
+  # A drain is answered once nothing is buffered or running (settling included).
+  defp drained(%{draining: {_pid, _tag} = from} = state) do
+    if map_size(state.running) == 0 and :queue.is_empty(state.buffer) do
+      GenServer.reply(from, :ok)
+      %{state | draining: :done}
+    else
+      state
+    end
+  end
+
+  defp drained(state), do: state
 
   defp settled(state, _job, {:ok, :ok}), do: state
 
