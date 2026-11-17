@@ -12,9 +12,11 @@ defmodule JoobQ.Worker.Outcome do
   #   * for an exit, only the exit reason's kind (`killed`, `shutdown`, an exception's class), never its terms;
   #   * the `reason` of `{:error, reason}` and the value of a throw, inspected: what the handler chose to return.
   #
-  # Stack frames (`stack_frames`, `raw_stacktrace`) come in M2b.
+  # A raise, an exit or a throw also sends its stack frames, without their arguments (`JoobQ.Worker.Frames`).
 
   require Logger
+
+  alias JoobQ.Worker.Frames
 
   @max_class 200
   @max_message 4_000
@@ -52,7 +54,8 @@ defmodule JoobQ.Worker.Outcome do
   def run(module, job) do
     job |> module.perform() |> returned() |> encodable(job)
   catch
-    kind, reason -> caught(kind, Exception.normalize(kind, reason, __STACKTRACE__))
+    kind, reason ->
+      caught(kind, Exception.normalize(kind, reason, __STACKTRACE__), __STACKTRACE__)
   end
 
   @doc "The outcome of what `perform/1` returned."
@@ -68,6 +71,11 @@ defmodule JoobQ.Worker.Outcome do
       false
     )
   end
+
+  @doc "`caught/2` with the report of `stacktrace`, where the raise, the exit or the throw happened."
+  @spec caught(:error | :exit | :throw, term(), list()) :: map()
+  def caught(kind, reason, stacktrace),
+    do: kind |> caught(reason) |> Map.merge(Frames.report(stacktrace))
 
   @doc "The outcome of a raise (`:error`), an exit or a throw."
   @spec caught(:error | :exit | :throw, term()) :: map()
