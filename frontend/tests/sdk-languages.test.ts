@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { SDK_LANGUAGE_META, highlightCode } from '../utils/code-highlight'
 
@@ -10,6 +10,13 @@ const workersPage = readFileSync(new URL('../pages/workers/index.vue', import.me
 describe('the console knows every generated SDK', () => {
   it('has highlighter metadata for each directory of sdks/', () => {
     for (const lang of sdkDirs) expect(Object.keys(SDK_LANGUAGE_META), lang).toContain(lang)
+  })
+
+  it('points each SDK to a polyglot demo file that exists', () => {
+    for (const lang of sdkDirs) {
+      const file = SDK_LANGUAGE_META[lang as keyof typeof SDK_LANGUAGE_META].file
+      expect(existsSync(new URL(`../../${file}`, import.meta.url)), `${lang}: ${file}`).toBe(true)
+    }
   })
 
   it('offers each SDK, and Crystal, on the workers page with a snippet', () => {
