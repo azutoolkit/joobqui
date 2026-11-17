@@ -75,7 +75,8 @@ defmodule JoobQ.Telemetry do
       instance: job.instance,
       queue: label(job.queue),
       job_type: label(job.type),
-      jid: label(job.jid)
+      jid: label(job.jid),
+      task_kind: label(job.kind || "job")
     }
     |> Map.put(:attempt, job.attempt)
   end

@@ -11,8 +11,9 @@ defmodule JoobQ.Worker.Poller do
   # task. The outcome is then settled with the acker by a task of its own, which keeps the slot until the acker takes
   # it (back-pressure). The poller owns the lease table and the handlers' supervisor: if it stops, its handlers stop
   # and its leases are no longer renewed (left to expire). `drain/2` is how the worker stops (`JoobQ.Worker.Drainer`).
-  # Workflow tasks (`kind` other than `"job"`: activity, compensation, update) are not implemented yet in this branch:
-  # one is failed as `JoobQ.UnsupportedTask`, retryable, so the engine retries the step by its policy.
+  # A workflow task (`kind` activity, compensation or update) runs the handler `JoobQ.Workflow.Activities` has under
+  # its activity name (`type`), with no `:timeout` of the worker's: the engine times the step out (`timeout_ms`,
+  # `heartbeat_ms`). An activity no workflow in `:workflows` has, or another kind, fails without retries.
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
   # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
 
@@ -70,10 +71,16 @@ defmodule JoobQ.Worker.Poller do
     {:ok, handlers} = Task.Supervisor.start_link()
     workers = Map.new(config.workers, &{&1.__joobq_worker__().job_type, &1})
 
+    activities =
+      config.workflows
+      |> Enum.map(&JoobQ.Workflow.Activities.of/1)
+      |> Enum.reduce(%{}, &Map.merge/2)
+
     state = %{
       config: config,
       handlers: handlers,
       workers: workers,
+      activities: activities,
       buffer: :queue.new(),
       running: %{},
       poll: nil,
@@ -183,23 +190,38 @@ defmodule JoobQ.Worker.Poller do
     Enum.reduce(:queue.to_list(jobs), %{state | buffer: buffer}, &perform/2)
   end
 
-  defp perform(%{kind: kind} = job, state) when kind not in ["job", nil],
-    do: settle(state, job, Outcome.unsupported(kind, job.type))
-
-  defp perform(job, state) do
-    case Map.fetch(state.workers, job.type) do
-      {:ok, worker} ->
-        ended = :atomics.new(1, [])
-        args = [worker, job, state.config.middleware, ended]
-        task = Task.Supervisor.async_nolink(state.handlers, Outcome, :run, args)
-        timer = timer(worker.__joobq_worker__().timeout, task.ref)
-        run = %{pid: task.pid, job: job, phase: :perform, timer: timer, timed_out: false}
-        run = Map.merge(run, %{started: System.monotonic_time(), ended: ended})
-        %{state | running: Map.put(state.running, task.ref, run)}
-
-      :error ->
-        settle(state, job, Outcome.unknown(job.type))
+  # Dispatch by the task's kind, compared as a string (a name from the gateway never becomes an atom).
+  defp perform(%{kind: kind} = job, state) when kind in ["activity", "compensation", "update"] do
+    case Map.fetch(state.activities, job.type) do
+      {:ok, step} -> run(state, job, step, :infinity)
+      :error -> settle(state, job, Outcome.unknown_activity(kind, job.type))
     end
+  end
+
+  defp perform(%{kind: kind} = job, state) when kind in ["job", nil] do
+    case Map.fetch(state.workers, job.type) do
+      {:ok, worker} -> run(state, job, worker, worker.__joobq_worker__().timeout)
+      :error -> settle(state, job, Outcome.unknown(job.type))
+    end
+  end
+
+  defp perform(job, state), do: settle(state, job, Outcome.unknown_activity(job.kind, job.type))
+
+  defp run(state, job, handler, timeout) do
+    ended = :atomics.new(1, [])
+    args = [handler, job, state.config.middleware, ended]
+    task = Task.Supervisor.async_nolink(state.handlers, Outcome, :run, args)
+
+    run = %{
+      pid: task.pid,
+      job: job,
+      phase: :perform,
+      timer: timer(timeout, task.ref),
+      timed_out: false
+    }
+
+    run = Map.merge(run, %{started: System.monotonic_time(), ended: ended})
+    %{state | running: Map.put(state.running, task.ref, run)}
   end
 
   defp timer(:infinity, _ref), do: nil

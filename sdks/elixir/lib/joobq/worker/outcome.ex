@@ -51,10 +51,16 @@ defmodule JoobQ.Worker.Outcome do
   ]
 
   @doc """
-  Runs `module.perform(job)` inside `middleware` (`{module, opts}`, the first outermost) and answers its outcome;
-  nothing it raises, exits or throws escapes.
+  Runs `module.perform(job)`, or `fun.(job)` for a workflow step (`JoobQ.Workflow.Activities`), inside `middleware`
+  (`{module, opts}`, the first outermost) and answers its outcome; nothing it raises, exits or throws escapes.
   """
-  @spec run(module(), JoobQ.Job.t(), [{module(), term()}], :atomics.atomics_ref() | nil) :: map()
+  @spec run(
+          module() | (JoobQ.Job.t() -> term()),
+          JoobQ.Job.t(),
+          [{module(), term()}],
+          :atomics.atomics_ref() | nil
+        ) ::
+          map()
   def run(module, job, middleware \\ [], ended \\ nil) do
     metadata = Telemetry.job(job)
     started = Telemetry.start([:joobq, :job], metadata)
@@ -83,7 +89,7 @@ defmodule JoobQ.Worker.Outcome do
     outcome =
       middleware
       |> Enum.reverse()
-      |> Enum.reduce(fn -> module.perform(job) end, &wrap(&1, &2, visible))
+      |> Enum.reduce(fn -> invoke(module, job) end, &wrap(&1, &2, visible))
       |> apply([])
       |> returned()
       |> encodable(job)
@@ -94,6 +100,9 @@ defmodule JoobQ.Worker.Outcome do
       error = Exception.normalize(kind, reason, __STACKTRACE__)
       {caught(kind, error, __STACKTRACE__), kind}
   end
+
+  defp invoke(fun, job) when is_function(fun, 1), do: fun.(job)
+  defp invoke(module, job), do: module.perform(job)
 
   defp wrap({middleware, opts}, next, job), do: fn -> middleware.call(job, next, opts) end
 
@@ -144,14 +153,18 @@ defmodule JoobQ.Worker.Outcome do
   def unknown(job_type),
     do: fail("JoobQ.UnknownJob", "no worker in :workers handles #{describe(job_type)}", false)
 
-  @doc "The outcome of a workflow task (`kind` activity, compensation or update): not implemented yet in this branch."
-  @spec unsupported(term(), term()) :: map()
-  def unsupported(kind, name) do
-    message =
-      "#{describe(kind)} task #{describe(name)}: workflow tasks are not implemented yet in this branch"
-
-    fail("JoobQ.UnsupportedTask", message, true)
-  end
+  @doc """
+  The outcome of a workflow task (`kind` activity, compensation or update) no workflow in `:workflows` has: not
+  retried, as a job no worker handles. It names the task's kind and activity only.
+  """
+  @spec unknown_activity(term(), term()) :: map()
+  def unknown_activity(kind, name),
+    do:
+      fail(
+        "JoobQ.UnknownActivity",
+        "no workflow in :workflows has the #{describe(kind)} task #{describe(name)}",
+        false
+      )
 
   @doc "`text` as the gateway takes it: valid UTF-8, no control characters but newline and tab, `max` code points."
   @spec clean(String.t(), pos_integer()) :: String.t()

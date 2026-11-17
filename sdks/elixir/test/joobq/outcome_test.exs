@@ -159,6 +159,25 @@ defmodule JoobQ.Worker.OutcomeTest do
     assert %{"retryable" => false, "error_message" => "closed"} = returned
   end
 
+  test "a workflow step runs as a function of the job, inside the middleware, with the job's span" do
+    job = %JoobQ.Job{
+      jid: "j",
+      queue: "workflows",
+      type: "shop/charge",
+      kind: "activity",
+      payload: %{"n" => 2}
+    }
+
+    step = fn job -> {:ok, job.payload["n"] * 2} end
+    assert Outcome.run(step, job) == %{"outcome" => "complete", "output" => 4}
+
+    assert %{"error_class" => "RuntimeError", "retryable" => true} =
+             Outcome.run(fn _job -> raise "no" end, job)
+
+    assert JoobQ.Telemetry.job(job).task_kind == "activity"
+    assert JoobQ.Telemetry.job(%{job | kind: nil}).task_kind == "job"
+  end
+
   test "a return that is none of the callback's is a failure that is not retried" do
     assert %{"error_class" => "JoobQ.BadReturn", "retryable" => false} =
              Outcome.returned({:snooze, 5})
@@ -169,10 +188,10 @@ defmodule JoobQ.Worker.OutcomeTest do
     assert %{"error_class" => "JoobQ.UnknownJob", "retryable" => false} = Outcome.unknown("nope")
 
     assert %{
-             "error_class" => "JoobQ.UnsupportedTask",
-             "retryable" => true,
+             "error_class" => "JoobQ.UnknownActivity",
+             "retryable" => false,
              "error_message" => message
-           } = Outcome.unsupported("activity", "checkout/charge")
+           } = Outcome.unknown_activity("activity", "checkout/charge")
 
     assert message =~ "activity" and message =~ "checkout/charge"
 
