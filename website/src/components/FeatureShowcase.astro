@@ -2,25 +2,30 @@
 import { ArrowRight } from '@lucide/astro';
 import CodeTabs from './CodeTabs.astro';
 import Shot from './Shot.astro';
-import { featureShowcase } from '../data/showcase';
+import { featureShowcase, type Showcase } from '../data/showcase';
 import { inlineCode, withPeriod } from '../lib/text';
 import { url } from '../lib/url';
 
-// The Features page's examples: each row pairs the code of a feature with the console page that shows it running.
-const title = withPeriod(featureShowcase.title);
+// A page's examples: each row pairs the code of a feature with the console page that shows it running. The Features
+// page shows featureShowcase; the Workflows page passes workflowShowcase.
+interface Props {
+  showcase?: Showcase;
+}
+const { showcase = featureShowcase } = Astro.props;
+const title = withPeriod(showcase.title);
 ---
 
 <section id="examples" class="section container-x" aria-labelledby="examples-title">
-  <p class="eyebrow">{featureShowcase.eyebrow}</p>
+  <p class="eyebrow">{showcase.eyebrow}</p>
   <h2 id="examples-title" class="h2 mt-4 max-w-3xl">
     {title.text}<span class="text-accent">{title.period}</span>
   </h2>
-  <p class="lede mt-4 max-w-3xl">{featureShowcase.intro}</p>
-  <p class="copy mt-3 max-w-3xl text-sm text-muted" set:html={inlineCode(featureShowcase.note)} />
+  <p class="lede mt-4 max-w-3xl">{showcase.intro}</p>
+  <p class="copy mt-3 max-w-3xl text-sm text-muted" set:html={inlineCode(showcase.note)} />
 
   <div class="mt-14 space-y-20">
     {
-      featureShowcase.rows.map((row, i) => (
+      showcase.rows.map((row, i) => (
         <article class="grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
           <div class:list={['min-w-0', i % 2 === 1 && 'lg:order-2']}>
             <p class:list={['eyebrow', row.tone === 'pro' && 'eyebrow-pro']}>{row.eyebrow}</p>
@@ -28,6 +33,7 @@ const title = withPeriod(featureShowcase.title);
             <p class="copy mt-3 leading-relaxed text-muted" set:html={inlineCode(row.body)} />
             <div class="mt-6">
               <CodeTabs examples={row.examples} id={row.id} label={`${row.eyebrow}: code`} />
+              {row.without && <p class="copy mt-3 text-sm text-muted" set:html={inlineCode(row.without)} />}
             </div>
           </div>
           <div class:list={['min-w-0 lg:pt-10', i % 2 === 1 && 'lg:order-1']}>

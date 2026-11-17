@@ -54,8 +54,7 @@ Pick a language: the choice holds on every page of this site.
 <!--@include: ./snippets/job-define.md-->
 
 Then a worker connects to the server's SDK gateway with the origin and the SDK token and long-polls for tasks:
-[SDKs: install and connect](/develop/). Elixir has a page of its own, [Elixir](/develop/elixir), and one for choosing
-between it and Oban, [JoobQ's Elixir SDK and Oban](/develop/elixir-and-oban).
+[SDKs: install and connect](/develop/) has the install steps for every language.
 
 <p class="jq-eyebrow">The console</p>
 

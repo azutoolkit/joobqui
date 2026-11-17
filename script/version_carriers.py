@@ -27,10 +27,6 @@ CARRIERS = [
     ("examples/quickstart/elixir/worker.exs", TAG_PIN),
     ("docs/site/develop/index.md", TAG_PIN),
     ("docs/site/develop/index.md", HEX_PIN),
-    ("docs/site/develop/elixir.md", TAG_PIN),
-    ("docs/site/develop/elixir.md", HEX_PIN),
-    ("docs/site/develop/elixir.md", r"\(the SDK is (\d[^)\n]*)\)"),
-    ("docs/site/develop/elixir-and-oban.md", r"Young: (\d[^,\n]*),"),
     # website/**: no carrier. The site reads shard.yml and shard.lock at build time (website/src/lib/versions.mjs) and its
     # own test fails when a version literal is typed under website/src.
 ]

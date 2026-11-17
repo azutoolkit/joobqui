@@ -114,7 +114,19 @@ export interface FeatureRow {
   /** Unique on the page: prefixes the tab ids. */
   id: string;
   examples: CodeExample[];
+  /** Shown under the tabs: why a language has no tab, or what the tabs of a mixed row are. */
+  without?: string;
   shot: ShotRef;
+}
+
+/** A page's examples section (FeatureShowcase.astro). */
+export interface Showcase {
+  eyebrow: string;
+  title: string;
+  intro: string;
+  /** A line under the intro, with `code` spans. */
+  note: string;
+  rows: FeatureRow[];
 }
 
 export const featureShowcase = {
@@ -122,7 +134,7 @@ export const featureShowcase = {
   title: 'The code you write, and what you see when it runs',
   intro: `Samples are cut from the conformance workers, which run against a real server in ${SOURCES.length} languages. Screenshots are the JoobQUI console with sample data.`,
   /** The samples are test programs: say what their harness call is (tests/showcase-copy.test.mjs). */
-  note: 'A `report` call in a sample is the test suite recording what the handler received. Your handler does its own work there.',
+  note: 'A `report` call in a sample (`Report` in .NET) is the test suite recording what the handler received. Your handler does its own work there.',
   rows: [
     {
       id: 'ex-typed',
@@ -130,7 +142,7 @@ export const featureShowcase = {
       tone: 'accent',
       title: 'A job is a struct the compiler checks',
       body: 'Properties are typed and arguments travel as JSON. A field marked `encrypted_property` (`encrypted_fields` in the SDKs) is sealed with AES-256-GCM before it is stored, and the console shows it as `[encrypted]`.',
-      examples: regionTabs(['job-sealed'], 'A job with a sealed field.', 'oss', ['crystal', 'python', 'typescript', 'go']),
+      examples: regionTabs(['job-sealed'], 'A job with a sealed field.', 'oss'),
       shot: { name: 'jobs', alt: 'The console’s Jobs page: a table of jobs with their queue, state, attempts and arguments.', caption: 'Jobs page: what is waiting, delayed, retrying or running.' },
     },
     {
@@ -139,7 +151,7 @@ export const featureShowcase = {
       tone: 'accent',
       title: 'Fail, back off, try again; then park it',
       body: `A transient error is retried with ${retry.noun}. A non-retryable error, or the last attempt, moves the job to the dead-letter set with its error, where it can be inspected and redriven. Delivery is at least once, so write jobs that are safe to repeat.`,
-      examples: regionTabs(['job-retry'], 'One job fails twice and then succeeds; another raises a non-retryable error and is dead-lettered.', 'oss', ['crystal', 'python', 'typescript', 'ruby', 'go']),
+      examples: regionTabs(['job-retry'], 'One job fails twice and then succeeds; another raises a non-retryable error and is dead-lettered.', 'oss'),
       shot: { name: 'dead-letters', alt: 'The console’s Dead letters page: failed jobs with their error class, message and stack trace, and Retry and Delete actions.', caption: 'Dead letters page: the error, its stack trace, retry or delete.' },
     },
     {
@@ -148,7 +160,7 @@ export const featureShowcase = {
       tone: 'accent',
       title: 'Run it later, or on a schedule',
       body: '`delay(for:)` in Crystal and a delay option in the SDKs run a job later; cron and interval schedules are declared in code and can be paused, resumed or run now from the console.',
-      examples: regionTabs(['job-delay'], 'A job enqueued to run 1.5 seconds later.', 'oss', ['crystal', 'python', 'typescript', 'ruby']),
+      examples: regionTabs(['job-delay'], 'A job enqueued to run 1.5 seconds later.', 'oss'),
       shot: { name: 'schedules', alt: 'The console’s Schedules page: recurring jobs with their cron expression, next run and Pause and Run now actions.', caption: 'Schedules page: next run, pause, resume, run now.' },
     },
     {
@@ -166,6 +178,7 @@ export const featureShowcase = {
           product: 'oss',
           files: [{ filename: 'config', lang: 'crystal', code: `JoobQ.configure do\n  queue "my_queue", 10, MyJob, {limit: 100, period: 1.minute}\nend` }],
         },
+        ...regionTabs(['rate-limit'], 'From a handler: a named rate limit of two calls a minute, asked three times (JoobQ Pro).', 'pro'),
         {
           id: 'api',
           label: 'Console API',
@@ -180,6 +193,7 @@ export const featureShowcase = {
           ],
         },
       ],
+      without: 'A queue throttle is set on the queue, in Crystal or from the console. The SDK tabs show the other limit, a named rate limit a handler asks for (JoobQ Pro); Crystal calls `JoobQPro::RateLimiter` for it.',
       shot: { name: 'queues', alt: 'The console’s Queues page: one card per queue with its waiting, running and dead counts, a concurrency slider, and Pause and Clear buttons.', caption: 'Queues page: pause, resume, clear and concurrency per queue.' },
     },
     {
@@ -188,8 +202,56 @@ export const featureShowcase = {
       tone: 'pro',
       title: 'Fan out a batch, watch the latency',
       body: 'JoobQ Pro adds batches whose callbacks run as ordinary jobs when the members finish, latency percentiles and alert rules. The overview charts throughput and p50, p95 and p99 live.',
-      examples: regionTabs(['batch'], 'A batch of three jobs with completion callbacks, and the callback reading the batch’s result.', 'pro', ['python', 'typescript', 'ruby', 'go']),
+      examples: regionTabs(['batch'], 'A batch of three jobs with completion callbacks, and the callback reading the batch’s result.', 'pro'),
+      without: 'Crystal has no tab: it runs Pro batches on the shard, with `JoobQPro::Batch`, not through the gateway.',
       shot: { name: 'overview', alt: 'The console’s Overview page: throughput and latency charts, queue backlog and busy workers.', caption: 'Overview page: throughput, latency percentiles, backlog.' },
+    },
+  ] satisfies FeatureRow[],
+};
+
+// ---------------------------------------------------------------- Workflows page
+
+export const workflowShowcase = {
+  eyebrow: 'See it work',
+  title: 'A workflow in your language, and its run in the console',
+  intro: `Each sample is a workflow as the conformance workers declare it, in ${SOURCES.length} languages: the suite starts it against a real server and checks its history. Screenshots are the JoobQUI console with sample data.`,
+  note: 'Crystal declares a workflow with the JoobQ Pro DSL and runs it on the engine. An SDK declares a blueprint; the server’s engine conducts it and sends each step to a worker as its own task. Both need a JoobQ Pro key.',
+  rows: [
+    {
+      id: 'wf-ex-steps',
+      eyebrow: 'Steps',
+      tone: 'pro',
+      title: 'Declare the steps, and what flows between them',
+      body: 'A step names its handler and takes its input from the run’s input or from an earlier step’s output. The engine runs a step when the steps it reads have completed, and the Workflows page lists every run with its status, search attributes and progress.',
+      examples: regionTabs(['wf-steps'], 'Two steps: the second reads the first one’s output.', 'pro'),
+      shot: { name: 'workflow-runs', alt: 'The console’s Workflows page, Runs tab: a table of runs with status, workflow name, id, search attributes, a progress bar, start time and duration.', caption: 'Workflows page: every run, filtered by status, build or attribute.' },
+    },
+    {
+      id: 'wf-ex-parallel',
+      eyebrow: 'Fan out and join',
+      tone: 'pro',
+      title: 'Run steps side by side, then join',
+      body: 'A `parallel` group starts its steps together; the step after it waits for all of them and reads each one’s output. A run’s Graph tab draws the steps and their dependencies with the state each is in.',
+      examples: regionTabs(['wf-parallel'], 'Two steps in parallel, then a step that reads both outputs.', 'pro'),
+      shot: { name: 'workflow-graph', alt: 'A workflow run in the console, Graph tab: three extract steps completed in parallel, a transform step running, and two later steps pending.', caption: 'A run’s graph: completed, running and pending steps.' },
+    },
+    {
+      id: 'wf-ex-wait',
+      eyebrow: 'Signals and timers',
+      tone: 'pro',
+      title: 'Wait for a person, or for the clock',
+      body: 'A `wait_for` step parks the run until a signal arrives or its timeout passes, and the signal’s payload is its output; a timer step waits a set time. Nothing holds a worker meanwhile. From a run’s page an operator sends the signal, queries the run, cancels or replays it.',
+      examples: regionTabs(['wf-signal', 'wf-timer'], 'A step, a wait for the signal `approve` (60 seconds at most), then a step that reads who approved; and a three-second timer.', 'pro'),
+      shot: { name: 'workflow-timeline', alt: 'A workflow run’s page in the console: buttons to Signal, Query, Cancel, Terminate, Continue as new, Replay, Migrate and Send update, its search attributes, and the Timeline tab with one bar per step.', caption: 'A run’s page: its actions, and the timeline of its steps.' },
+    },
+    {
+      id: 'wf-ex-saga',
+      eyebrow: 'Sagas',
+      tone: 'pro',
+      title: 'Undo what was done when a later step fails',
+      body: 'A step can name a compensation. When a later step fails for good, the engine runs the compensations of the completed steps, newest first. Every scheduling, start, completion, failure and compensation is an event in the run’s history, which the History tab lists with its payloads.',
+      examples: regionTabs(['wf-saga'], 'Reserve, then charge; the reservation is released if the charge fails.', 'pro'),
+      shot: { name: 'workflow-history', alt: 'A workflow run in the console, History tab: twelve numbered events (Workflow Started, Step Scheduled, Step Started, Step Completed) with their step, time and a Payload link.', caption: 'A run’s history: one row per event, with its payload.' },
     },
   ] satisfies FeatureRow[],
 };

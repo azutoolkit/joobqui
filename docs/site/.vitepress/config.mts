@@ -15,8 +15,6 @@ const develop = [
   { text: 'Schedules', link: '/develop/schedules' },
   { text: 'Alerts', link: '/develop/alerts' },
   { text: 'Comparisons', link: '/develop/comparisons' },
-  { text: 'Elixir', link: '/develop/elixir' },
-  { text: 'Elixir and Oban', link: '/develop/elixir-and-oban' },
 ]
 const workflows = [
   { text: 'Durable workflows', link: '/develop/workflows/' },

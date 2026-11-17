@@ -8,7 +8,7 @@ interface Props {
   shot: ShotRef;
 }
 const { shot } = Astro.props;
-const images = import.meta.glob<ImageMetadata>('../../../docs/site/public/screenshots/{jobs,dead-letters,schedules,queues,overview}-*.webp', { eager: true, import: 'default' });
+const images = import.meta.glob<ImageMetadata>('../../../docs/site/public/screenshots/{jobs,dead-letters,schedules,queues,overview,workflow-runs,workflow-graph,workflow-timeline,workflow-history}-*.webp', { eager: true, import: 'default' });
 const find = (theme: 'dark' | 'light'): ImageMetadata => {
   const key = Object.keys(images).find((path) => path.endsWith(`/${shot.name}-${theme}.webp`));
   if (!key) throw new Error(`Shot: no screenshot ${shot.name}-${theme}.webp in docs/site/public/screenshots`);

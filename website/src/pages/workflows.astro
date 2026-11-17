@@ -2,9 +2,11 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FeatureGrid from '../components/FeatureGrid.astro';
 import WorkflowsVisual from '../components/WorkflowsVisual.astro';
+import FeatureShowcase from '../components/FeatureShowcase.astro';
 import PageCta from '../components/PageCta.astro';
 import { featureSections } from '../data/features';
 import { page } from '../data/pages';
+import { workflowShowcase } from '../data/showcase';
 
 const meta = page('workflows');
 const workflows = featureSections.find((s) => s.id === 'workflows')!;
@@ -14,5 +16,6 @@ const workflows = featureSections.find((s) => s.id === 'workflows')!;
   <FeatureGrid section={workflows} page>
     <WorkflowsVisual />
   </FeatureGrid>
+  <FeatureShowcase showcase={workflowShowcase} />
   <PageCta slug="workflows" />
 </BaseLayout>

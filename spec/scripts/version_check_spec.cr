@@ -15,10 +15,10 @@ describe "script/version-check" do
   end
 
   it "exits 1 naming each drifted file, and only those" do
-    VersionFixture.tree({"sdks/go/joobq.go" => "1.2.2", "openapi/joobq-sdk.openapi.json" => "9.9.9", "docs/site/develop/elixir.md" => "0.0.1", "examples/quickstart/elixir/worker.exs" => "0.1.0"}) do |root|
+    VersionFixture.tree({"sdks/go/joobq.go" => "1.2.2", "openapi/joobq-sdk.openapi.json" => "9.9.9", "docs/site/develop/index.md" => "0.0.1", "examples/quickstart/elixir/worker.exs" => "0.1.0"}) do |root|
       code, error = check(root)
       code.should eq 1
-      %w[sdks/go/joobq.go openapi/joobq-sdk.openapi.json docs/site/develop/elixir.md examples/quickstart/elixir/worker.exs].each { |file| error.should contain file }
+      %w[sdks/go/joobq.go openapi/joobq-sdk.openapi.json docs/site/develop/index.md examples/quickstart/elixir/worker.exs].each { |file| error.should contain file }
       error.should_not contain "sdks/php"
     end
   end
@@ -30,12 +30,12 @@ describe "script/version-check" do
     end
   end
 
-  it "names a carrier that is not valid JSON, and a drifted prose copy" do
-    VersionFixture.tree({"docs/site/develop/elixir-and-oban.md" => "0.0.9"}) do |root|
+  it "names a carrier that is not valid JSON, and a drifted docs pin" do
+    VersionFixture.tree({"docs/site/develop/index.md" => "0.0.9"}) do |root|
       File.write(File.join(root, "frontend/package.json"), "{ not json")
       error = check(root)[1]
       error.should contain "frontend/package.json: no version found"
-      error.should contain "docs/site/develop/elixir-and-oban.md: 0.0.9"
+      error.should contain "docs/site/develop/index.md: 0.0.9"
     end
   end
 
