@@ -7,6 +7,7 @@ module JoobQUI::Api::SdkVersion
   MAX_HEADER = 64
   FORMAT     = /\A([a-z]{2,16})\/([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})\z/
   NUMBERED   = /\A([0-9]{1,9})\.([0-9]{1,9})(\.[0-9]{1,9})?\z/
+  TRIPLE     = /\A([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})\z/
 
   # `{language, version}`, or nil for an absent or garbled header.
   def self.parse(header : String?) : {String, String}?
@@ -19,6 +20,17 @@ module JoobQUI::Api::SdkVersion
   def self.older_minor?(sdk : String, server : String) : Bool
     mine, theirs = minor_of(sdk), minor_of(server)
     !!(mine && theirs && (mine <=> theirs) < 0)
+  end
+
+  # Whether the SDK's whole X.Y.Z is below *minimum*. False without a minimum, or when either is not exactly `X.Y.Z`.
+  def self.below?(sdk : String, minimum : String?) : Bool
+    mine, floor = triple_of(sdk), minimum.try { |m| triple_of(m) }
+    !!(mine && floor && (mine <=> floor) < 0)
+  end
+
+  private def self.triple_of(version : String) : {Int32, Int32, Int32}?
+    return nil unless version.ascii_only? # invalid UTF-8 (a setting from the environment) would make the match raise
+    TRIPLE.match(version).try { |m| {m[1].to_i, m[2].to_i, m[3].to_i} }
   end
 
   private def self.minor_of(version : String) : {Int32, Int32}?

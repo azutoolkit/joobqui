@@ -65,6 +65,30 @@ describe JoobQUI::Api::SdkVersion do
     end
   end
 
+  describe ".below?" do
+    it "compares the whole X.Y.Z, as numbers" do
+      JoobQUI::Api::SdkVersion.below?("0.7.0", "0.7.1").should be_true
+      JoobQUI::Api::SdkVersion.below?("0.6.9", "0.7.0").should be_true
+      JoobQUI::Api::SdkVersion.below?("0.9.9", "0.10.0").should be_true
+      JoobQUI::Api::SdkVersion.below?("1.99.99", "2.0.0").should be_true
+    end
+
+    it "is false for an equal or newer SDK" do
+      JoobQUI::Api::SdkVersion.below?("0.7.0", "0.7.0").should be_false
+      JoobQUI::Api::SdkVersion.below?("0.7.1", "0.7.0").should be_false
+      JoobQUI::Api::SdkVersion.below?("0.10.0", "0.9.9").should be_false
+    end
+
+    it "is false when there is no minimum or either side is not X.Y.Z" do
+      JoobQUI::Api::SdkVersion.below?("0.6.0", nil).should be_false
+      ["", "0.7", "0.7.0.1", "v0.7.0", "0.7.x", "0.7.0-rc1", " 0.7.0", "0.7.0\n", "١.٠.٠"].each do |bad|
+        JoobQUI::Api::SdkVersion.below?("0.0.1", bad).should be_false
+        JoobQUI::Api::SdkVersion.below?(bad, "9.9.9").should be_false
+      end
+      JoobQUI::Api::SdkVersion.below?("0.0.1", String.new(Bytes[0x31, 0x2e, 0xff, 0x2e, 0x30])).should be_false
+    end
+  end
+
   describe JoobQUI::Api::SdkVersion::Warner do
     it "says first time once per pair" do
       warner = JoobQUI::Api::SdkVersion::Warner.new
