@@ -67,6 +67,7 @@ defmodule JoobQ.WorkerTest do
       "max_retries" => 5,
       "payload" => %{"to" => "a@b.c"},
       "context" => %{"tenant_id" => "t1"},
+      "checkpoints" => %{"reserve" => %{"card" => "4242-cp"}},
       "lease_until_ms" => 1_000
     }
 
@@ -79,6 +80,9 @@ defmodule JoobQ.WorkerTest do
     refute inspect(job) =~ "lease-s3cr3t"
     refute inspect(job) =~ "a@b.c"
     refute inspect(job) =~ "t1"
+    assert job.checkpoints == %{"reserve" => %{"card" => "4242-cp"}}
+    refute inspect(job) =~ "4242-cp"
     assert JoobQ.Job.leased(Map.delete(task, "context"), JoobQ).context == %{}
+    assert JoobQ.Job.leased(Map.delete(task, "checkpoints"), JoobQ).checkpoints == %{}
   end
 end

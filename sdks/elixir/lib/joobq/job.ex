@@ -5,7 +5,9 @@ defmodule JoobQ.Job do
   `POST /sdk/jobs` that `JoobQ.enqueue/4` sends.
 
   A leased job has its `jid`, `queue`, `type` (the job type), `payload` (decoded JSON, string keys), `context` (the
-  request context the producer attached), `attempt` (1 on the first run) and `max_retries`.
+  request context the producer attached), `attempt` (1 on the first run) and `max_retries`. A workflow step's job
+  also has its `kind` (`"activity"`, `"compensation"` or `"update"`), `workflow_id`, `step_id` and `checkpoints` (the
+  outputs of the run's completed steps, by step name).
 
   The options of an enqueue follow. Options left out (or nil) are not sent, and the gateway applies its defaults.
 
@@ -28,8 +30,9 @@ defmodule JoobQ.Job do
     * `:encrypt_fields`: payload fields the gateway seals before it stores the job (atoms or strings).
   """
 
-  # The payload and context can hold sealed fields the gateway opened: `inspect/1` leaves them out with the token.
-  @derive {Inspect, except: [:lease_token, :payload, :context]}
+  # The payload, context and checkpoints (a workflow step's earlier outputs) can hold sealed fields the gateway
+  # opened: `inspect/1` leaves them out with the token.
+  @derive {Inspect, except: [:lease_token, :payload, :context, :checkpoints]}
   defstruct [
     :jid,
     :queue,
@@ -44,7 +47,8 @@ defmodule JoobQ.Job do
     :step_id,
     :instance,
     payload: %{},
-    context: %{}
+    context: %{},
+    checkpoints: %{}
   ]
 
   @type t :: %__MODULE__{
@@ -61,7 +65,8 @@ defmodule JoobQ.Job do
           step_id: String.t() | nil,
           instance: atom(),
           payload: term(),
-          context: map()
+          context: map(),
+          checkpoints: map()
         }
 
   alias JoobQ.Worker.{Gateway, Leases}
@@ -105,7 +110,8 @@ defmodule JoobQ.Job do
       step_id: task["step_id"],
       instance: instance,
       payload: task["payload"],
-      context: task["context"] || %{}
+      context: task["context"] || %{},
+      checkpoints: task["checkpoints"] || %{}
     }
   end
 
