@@ -24,8 +24,6 @@ module VersionFixture
     "frontend/package.json"                             => %({"version": "%V%"}),
     "examples/quickstart/elixir/worker.exs"             => %(tag: "v%V%"),
     "docs/site/develop/index.md"                        => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
-    "docs/site/develop/elixir.md"                       => %(tag: "v%V%" and {:joobq_ex, "~> %V%"} (the SDK is %V%)),
-    "docs/site/develop/elixir-and-oban.md"              => "| Young: %V%, not yet on Hex |",
   }
 
   # A tree with every carrier at 1.2.3 (or what `drift` says), yielded as its root.

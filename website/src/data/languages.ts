@@ -4,7 +4,7 @@
 // - Crystal: the joobq / joobq_pro shards, straight on Redis.
 // - The others: the SDKs in joobqui's sdks/<lang>/ (SdkGenerator::LANGUAGES), which talk to the SDK gateway of a
 //   self-hosted JoobQUI server (/api/v1/sdk).
-// `workflows: false` marks an SDK that runs jobs only (none today: Elixir's sdks/elixir/README.md and docs/site/develop/elixir.md cover
+// `workflows: false` marks an SDK that runs jobs only (none today: Elixir's sdks/elixir/README.md covers
 // schedules, batches, rate limits and workflows). No file here imports another data file: site.config.ts reads this one.
 
 export interface Language {

@@ -61,10 +61,12 @@ const escape = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 
 function stub(path, target) {
   const href = escape(target);
-  const dir = join(out, path.replace(/^\/docs\/?/, ''));
-  mkdirSync(dir, { recursive: true });
+  // An old URL that ended in .html (a page the site once served under that name) gets a file of that name.
+  const local = join(out, path.replace(/^\/docs\/?/, ''));
+  const file = local.endsWith('.html') ? local : join(local, 'index.html');
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
-    join(dir, 'index.html'),
+    file,
     `<!doctype html>
 <html lang="en">
 <head>

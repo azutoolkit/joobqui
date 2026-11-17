@@ -2,7 +2,7 @@
 
 ## Connect a worker in a new language
 
-1. Install the SDK from its registry, or for Java, PHP, .NET and Elixir take it from `sdks/<language>/` ([SDKs: install and connect](/develop/), [Elixir](/develop/elixir)).
+1. Install the SDK from its registry, or for Java, PHP, .NET and Elixir take it from `sdks/<language>/` ([SDKs: install and connect](/develop/)).
 2. Give the worker `JOOBQ_GATEWAY_URL` (the server's origin) and the SDK token the server has in `JOOBQUI_SDK_TOKEN`.
 3. Register your jobs and workflows, then start it; it appears on the **Workers** page once it has registered.
 4. Enqueue a job from the console's API or a producer and watch it complete on the **Jobs** page.

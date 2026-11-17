@@ -8,7 +8,7 @@
 //   repository tagged by .github/workflows/sdks-publish.yml). Not on a registry yet: Java (Maven Central), PHP
 //   (Packagist) and .NET (NuGet); their tabs copy the SDK from sdks/<lang>/ and reference it by path, as
 //   examples/polyglot-demo/ does for every SDK. Elixir (`joobq_ex`, Elixir 1.16+) is new: it is not on Hex yet
-//   (hex.pm answered 404 on 2026-11-17); its tab shows the git dependency of docs/site/develop/elixir.md, whose
+//   (hex.pm answered 404 on 2026-11-17); its tab shows the git dependency of docs/site/develop/index.md, whose
 //   tag is the server's release tag (v + site.versions.sdk), which does not exist before the first tagged release.
 // Add a registry command (pip install, ...) only after the package is really there; the install lines are the ones in
 // templates/sdks/<lang>/README.md.j2.
