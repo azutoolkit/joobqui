@@ -221,17 +221,20 @@ jobs:
       - name: Verify official tooling
         run: scripts/azu version
 
-  # The console, both builds of it (self-hosted and control plane): one job instead of one in each of two workflows.
   # One number for the server, the console, the SDKs and the hand-written install pins: shard.yml is the source and
-  # script/version-check fails when anything else disagrees (script/bump will write them all). The publish jobs wait for it.
+  # script/version-check fails when anything else disagrees. The publish jobs wait for it. docs.yml and website.yml run
+  # it too, because a docs-only push skips this workflow.
   version:
     name: one version everywhere
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: script/version-check
 
+  # The console, both builds of it (self-hosted and control plane): one job instead of one in each of two workflows.
   console:
     name: console (types, unit tests, builds, browser)
     needs: plan
@@ -380,7 +383,7 @@ jobs:
           cache-to: type=gha,scope=selfhosted,mode=max
       - name: Verify the self-hosted image (version, user, health check)
         run: |
-          expected=$(sed -n 's/^version: *//p' shard.yml)
+          expected=$(awk '/^version:/{print $2; exit}' shard.yml)
           docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q joobq/health/check
@@ -427,7 +430,8 @@ jobs:
           cache-from: type=gha,scope=selfhosted
       - name: Verify the image (version, user, health check)
         run: |
-          docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'
+          expected=$(awk '/^version:/{print $2; exit}' shard.yml)
+          docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' "$LOCAL_IMAGE")" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' "$LOCAL_IMAGE" | grep -q joobq/health/check
       - name: Boot smoke (an empty /data opens the setup page)
