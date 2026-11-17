@@ -33,13 +33,13 @@ describe "SDK gateway D1 correctness" do
     # The job is simultaneously out of the queue, in the processing list, and leased — never in a gap where a crash
     # could drop it (the old LPOP-then-LPUSH left exactly such a gap).
     ApiSpec.store.queue_size("atomic-q").should eq(0)
-    redis.llen("joobq:processing:atomic-q").should eq(1)
+    redis.llen(Gateway::PROCESSING_PREFIX + "atomic-q").should eq(1)
     redis.zcard(Gateway::LEASES).should eq(1)
 
     # The worker "crashes" (never acks). The expired lease is returned to the queue: the job is recovered, not lost.
     gateway.reap_expired_leases(Time.utc.to_unix_ms + 120_000).should eq(1)
     ApiSpec.store.queue_size("atomic-q").should eq(1)
-    redis.llen("joobq:processing:atomic-q").should eq(0)
+    redis.llen(Gateway::PROCESSING_PREFIX + "atomic-q").should eq(0)
   end
 
   it "re-enqueues a failed job through the delayed set with exponential backoff, not straight back onto the queue" do

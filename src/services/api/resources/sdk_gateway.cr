@@ -3,8 +3,12 @@ module JoobQUI::Api::Resources
   # Exposes ONLY Producer + Worker Execution operations (zero management routes: pause, resume, redrive,
   # cancel, terminate, and concurrency resizing happen exclusively in `/ui/` and are enforced here).
   class SdkGateway
-    LEASE_PREFIX  = "joobqui:sdk:lease:"
-    ACTIVE_PREFIX = "joobqui:sdk:active:"
+    LEASE_PREFIX = "joobqui:sdk:lease:"
+    # A leased task's in-flight copy (`<prefix><queue>`). Outside JoobQ's `joobq:processing:` lists on purpose: JoobQ
+    # 0.6+ returns those to their queue when no live JoobQ owner holds them, which would run a leased task twice. An
+    # expired lease is queued again by the gateway's sweeper alone, from the lease record.
+    PROCESSING_PREFIX = "joobqui:sdk:processing:"
+    ACTIVE_PREFIX     = "joobqui:sdk:active:"
     # Open leases by deadline (token => lease_until_ms): the sweeper queues a task again once its lease has passed.
     LEASES = "joobqui:sdk:leases"
     # How long a lease's record outlives its deadline, so the sweeper can still read it.
@@ -1058,7 +1062,7 @@ module JoobQUI::Api::Resources
       # The script always returns an array (never a Redis nil reply, which JoobQ::RedisPool#eval cannot cast): `[]`
       # for an empty queue, `[raw]` for a malformed task (left in processing), `[raw, lease_json]` for a claim.
       result = @redis.eval(CLAIM,
-        [queue, "joobq:processing:#{queue}", LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
+        [queue, PROCESSING_PREFIX + queue, LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
         [token, worker_id, now.to_s, until_ms.to_s, (lease_ttl_ms + LEASE_GRACE_MS).to_s])
       return nil unless result.is_a?(Array)
       return nil if result.empty? # empty queue
@@ -1201,7 +1205,8 @@ module JoobQUI::Api::Resources
       @redis.pipelined do |pipe|
         pipe.del(LEASE_PREFIX + lease.lease_token)
         pipe.zrem(LEASES, lease.lease_token)
-        pipe.lrem("joobq:processing:#{lease.queue}", 1, lease.raw_job)
+        pipe.lrem(PROCESSING_PREFIX + lease.queue, 1, lease.raw_job)
+        pipe.lrem("joobq:processing:#{lease.queue}", 1, lease.raw_job) # a lease claimed before joobq 0.7
       end
       remaining = @redis.decr(ACTIVE_PREFIX + lease.queue)
       @redis.del(ACTIVE_PREFIX + lease.queue) if remaining < 0
