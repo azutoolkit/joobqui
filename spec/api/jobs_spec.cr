@@ -128,7 +128,15 @@ describe "job API" do
     processing("mailers")
     before = scan_calls
     ApiSpec.get("/api/v1/jobs?state=processing")["total"].as_i.should eq(2)
-    (scan_calls - before).should eq(1)
+    few = scan_calls - before
+    # Eight more queues in the catalog must not add a SCAN: the cost no longer grows with their number.
+    8.times do |i|
+      ApiSpec.store.redis.hset(JoobQUI::Api::ObservedQueues::STATS, "extra-#{i}", "1") # a queue the catalog now knows
+      processing("extra-#{i}")
+    end
+    before = scan_calls
+    ApiSpec.get("/api/v1/jobs?state=processing")["total"].as_i.should eq(10)
+    (scan_calls - before).should eq(few)
   end
 
   it "needs a known state, a queue for waiting jobs, and points to /dlq for dead ones" do

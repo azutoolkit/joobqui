@@ -1206,7 +1206,8 @@ module JoobQUI::Api::Resources
         pipe.del(LEASE_PREFIX + lease.lease_token)
         pipe.zrem(LEASES, lease.lease_token)
         pipe.lrem(PROCESSING_PREFIX + lease.queue, 1, lease.raw_job)
-        # TEMPORARY, for leases claimed before joobq 0.7: remove in the release after the first one on 0.7 (after 0.1.1).
+        # TEMPORARY: settles leases that a gateway before 0.7.0 (joobqui 0.1.x on joobq 0.5) claimed into JoobQ's shared
+        # joobq:processing:<queue>. Remove in the first release after 0.7.0.
         pipe.lrem("joobq:processing:#{lease.queue}", 1, lease.raw_job)
       end
       remaining = @redis.decr(ACTIVE_PREFIX + lease.queue)

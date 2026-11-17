@@ -65,7 +65,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
 | `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine definition each version was compiled into |
-| `joobqui:sdk:processing:<queue>`, `joobqui:sdk:processing:wf_activities:<queue>` | the in-flight copy of every task an SDK worker holds, of a job and of an engine step. Outside `joobq:processing:` on purpose: JoobQ's recovery never sees them, the gateway's sweeper recovers them from the lease record |
+| `joobqui:sdk:processing:<queue>`, `joobqui:sdk:processing:wf_activities:<task queue>` | the in-flight copy of every task an SDK worker holds, of a job and of an engine step. Outside `joobq:processing:` on purpose: JoobQ's recovery never sees them, the gateway's sweeper recovers them from the lease record |
 | `joobqui:sdk:lease:<token>`, `joobqui:sdk:leases`, `joobqui:sdk:active:<queue>` | SDK task leases: one record per lease (kept 10 minutes past its deadline, so the sweeper can still read it), the open leases by deadline (the sweeper queues a task again once its lease has passed), the number of active leases per queue (the desired concurrency is checked against it) |
 | `joobqui:sdk:batch:<id>`, `joobqui:sdk:batch:<id>:members`, `joobqui:sdk:batch:<id>:outcomes` | Pro batches (`POST /api/v1/sdk/batches`): the record (counts, each callback's job document and whether it fired, `created_at`, `finished_at`), the member jids, each counted member's outcome (`completed` or `dead`). Kept at least 30 days after the creation and after the last outcome, longer when a member is due later; the only copy of the callbacks that have not fired |
 | `joobqui:sdk:wf_context:<run id>` | the request context an SDK workflow run was started with, which every step of the run (and of its continued and child runs) sees (90 days) |
@@ -289,14 +289,18 @@ Existing migrations: `add_role_to_accounts` (old accounts become operators, the 
 This release moves to JoobQ 0.7.1 and joobq-pro 0.5. Every `--worker` process and every joobq-pro `Worker` is a JoobQ
 process; so is the web process (its conductor).
 
-1. Stop every old process first: the 0.5 workers and the old web instances (the SDK gateway). An old worker registers
-   no heartbeat, so a 0.7 process cannot tell it is alive; an old gateway keeps its leases in JoobQ's lists.
-2. Wait until no SDK lease is open and the lists old processes held are empty: `ZCARD joobqui:sdk:leases` is 0, and
-   `joobq:processing:wf_activities:*` and the `joobq:processing:<queue>` of every queue SDK workers serve hold nothing
-   (`LLEN`). Otherwise the first 0.7 process recovers them as a dead process's jobs and puts them back on their queue
-   while the old worker still runs them: the job runs twice. Delivery is at least once in any case, so give jobs with
-   side effects a dedupe key.
-3. Start the new processes, server first.
+1. Stop the SDK workers (the processes that use the SDKs) and let them report what they hold to the OLD server, which
+   keeps running: a lease settles only through a gateway call (complete, fail, ack) or the old gateway's sweeper, which
+   takes back an expired lease.
+2. Wait until no SDK lease is open: `ZCARD joobqui:sdk:leases` is 0.
+3. Stop every old process: the 0.5 workers, the joobq-pro `Worker`s and the old web instances (the SDK gateway). An old
+   worker registers no heartbeat, so a 0.7 process cannot tell it is alive.
+4. Check that the lists the old processes held are empty:
+   `redis-cli --scan --pattern 'joobq:processing:*' | xargs -r -n1 redis-cli llen` prints only zeros. Otherwise the
+   first 0.7 process recovers a non-empty list as a dead process's jobs and puts them back on their queue while an old
+   worker may still run them: the job runs twice. Delivery is at least once in any case, so give jobs with side effects
+   a dedupe key.
+5. Start the new processes, server first.
 
 What else changes: coded JoobQ errors end with ` [JQ-n] <url>` (`[JQ-401] https://joobq.io/errors/JQ-401`), in logs and
 in the error text the console shows; job lists are first in, first out, and the console lists waiting and processing
