@@ -9,7 +9,7 @@ defmodule JoobQ.TelemetryTest do
               suffix <- [:start, :stop, :exception],
               do: prefix ++ [suffix]
 
-  @job_keys [:attempt, :instance, :jid, :job_type, :queue]
+  @job_keys [:attempt, :instance, :jid, :job_type, :queue, :task_kind]
 
   defmodule Handler do
     def perform(%{payload: %{"do" => "ok"}}), do: {:ok, %{"output" => "OUTPUTSECRET"}}

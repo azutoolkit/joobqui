@@ -22,6 +22,7 @@ defmodule JoobQ.Worker.Poller do
   require Logger
 
   alias JoobQ.Telemetry
+  alias JoobQ.Workflow.Activities
   alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome, Redact}
 
   require Redact
@@ -73,7 +74,7 @@ defmodule JoobQ.Worker.Poller do
 
     activities =
       config.workflows
-      |> Enum.map(&JoobQ.Workflow.Activities.of/1)
+      |> Enum.map(&Activities.of/1)
       |> Enum.reduce(%{}, &Map.merge/2)
 
     state = %{

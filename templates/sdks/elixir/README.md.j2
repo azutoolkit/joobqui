@@ -87,7 +87,7 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | `[:joobq, :schedule, *]` | `instance`, `schedule`, `queue`, `job_type` | `result`, `reason` |
 | `[:joobq, :rate_limit, *]` | `instance`, `limit`, `period_ms` (never the key) | `result`, `allowed`, `reason` |
 | `[:joobq, :batch, *]` | `instance`, `size` (`create_batch/2`; `get_batch/2` has only `:request`) | `result`, `reason`, `batch_id` |
-| `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
+| `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt`, `task_kind` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 
