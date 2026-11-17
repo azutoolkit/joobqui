@@ -3,64 +3,12 @@
 Usage: script/version-check [--root DIR] [--tag vX.Y.Z]. A carrier is a file and a one-group pattern (a JSON file: a
 key path); a missing file or a pattern matching nothing is drift too. Exit 0: all agree, 1: drift, 2: usage.
 """
-import argparse, json, re, sys
+import argparse, sys
 from pathlib import Path
 
-TAG_PIN = r'tag: "v([^"\n]+)"'
-HEX_PIN = r'\{:joobq_ex, "~> (\d[^"\n]*)"\}'
-CARRIERS = [
-    ("sdks/python/pyproject.toml", r'^version = "([^"\n]+)"'),
-    ("sdks/python/joobq/__init__.py", r'^SDK_VERSION = "([^"\n]+)"'),
-    ("sdks/typescript/package.json", ["version"]),
-    ("sdks/typescript/src/index.ts", r"SDK_VERSION = '([^'\n]+)'"),
-    ("sdks/ruby/joobq.gemspec", r'spec\.version\s*=\s*"([^"\n]+)"'),
-    ("sdks/ruby/lib/joobq.rb", r'SDK_VERSION = "([^"\n]+)"'),
-    ("sdks/rust/Cargo.toml", r'^version = "([^"\n]+)"'),
-    ("sdks/rust/src/lib.rs", r'SDK_VERSION: &str = "([^"\n]+)"'),
-    ("sdks/java/pom.xml", r"<artifactId>joobq</artifactId>\s*<version>([^<\n]+)</version>"),
-    ("sdks/java/src/main/java/io/joobq/JoobQClient.java", r'SDK_VERSION = "([^"\n]+)"'),
-    ("sdks/dotnet/JoobQ.csproj", r"<Version>([^<\n]+)</Version>"),
-    ("sdks/dotnet/JoobQClient.cs", r'const string Version = "([^"\n]+)"'),
-    ("sdks/elixir/mix.exs", r'^\s*@version "([^"\n]+)"'),
-    ("sdks/elixir/lib/joobq.ex", r'@sdk_version "([^"\n]+)"'),
-    ("sdks/go/joobq.go", r'const SDKVersion = "([^"\n]+)"'),
-    ("sdks/php/src/JoobQClient.php", r"const SDK_VERSION = '([^'\n]+)'"),
-    ("openapi/joobq-sdk.openapi.json", ["info", "version"]),
-    ("frontend/package.json", ["version"]),
-    ("website/src/data/site.config.ts", r"\bsdk: '([^'\n]+)'"),
-    ("examples/quickstart/elixir/worker.exs", TAG_PIN),
-    ("docs/site/develop/index.md", TAG_PIN),
-    ("docs/site/develop/index.md", HEX_PIN),
-    ("docs/site/develop/elixir.md", TAG_PIN),
-    ("docs/site/develop/elixir.md", HEX_PIN),
-    ("docs/site/develop/elixir.md", r"\(the SDK is (\d[^)\n]*)\)"),
-    ("docs/site/develop/elixir-and-oban.md", r"Young: (\d[^,\n]*),"),
-    ("website/src/data/sdks.ts", TAG_PIN),
-]
-
-
-def found(path: Path, where) -> list[str]:
-    try:
-        text = path.read_text()
-        if isinstance(where, str):
-            return re.findall(where, text, re.M)
-        value = json.loads(text)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return []  # unreadable counts as "no version found", named in the report
-    for key in where:
-        value = value.get(key) if isinstance(value, dict) else None
-    return [] if value is None else [str(value)]
-
-
-def problems(root: Path, expected: str) -> list[str]:
-    out = []
-    for name, where in CARRIERS:
-        path = root / name
-        values = found(path, where) if path.is_file() else []
-        if not values:
-            out.append(f"{name}: no version found")
-        out += [f"{name}: {v} (expected {expected})" for v in values if v != expected]
-    return out
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from version_carriers import CARRIERS, problems, shard_version
 
 
 def main() -> int:
@@ -68,12 +16,10 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--tag", help="a release tag vX.Y.Z that must equal the version")
     args = parser.parse_args()
-    shard = args.root / "shard.yml"
-    match = re.search(r"^version:\s*(\S+)", shard.read_text(), re.M) if shard.is_file() else None
-    if not match:
+    expected = shard_version(args.root)
+    if not expected:
         print("shard.yml: no version found", file=sys.stderr)
         return 1
-    expected = match.group(1)
     issues = problems(args.root, expected)
     if args.tag is not None and args.tag != f"v{expected}":
         issues.append(f"tag {args.tag}: shard.yml says v{expected}")

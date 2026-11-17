@@ -67,6 +67,8 @@ jobs:
           git fetch --no-tags origin master
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master \
             || { echo "::error::$GITHUB_SHA is not on master: publish only from a commit already on master"; exit 1; }
+      - name: Every version carrier agrees with shard.yml
+        run: script/version-check
       - id: version
         name: The SDKs agree on one version (and the tag names it)
         env:

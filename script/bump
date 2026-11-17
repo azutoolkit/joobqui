@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Set the version everywhere: the only way to change the number.
+Usage: script/bump X.Y.Z [--root DIR] [--dry-run] [--force] [--generate]. Rewrites shard.yml and every hand-written
+carrier of script/version_carriers.py (never sdks/ or openapi/: generated), prints how to regenerate those, with
+--generate runs it (and stops when shards or the built binary is missing), then ends with script/version-check's
+status. Exit 2: bad usage, 1: failure or drift. --root must be a checkout you trust: --generate compiles and runs its
+code. Two bumps at once on one checkout are not supported.
+"""
+import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from version_carriers import CARRIERS, generated, rewrite, shard_version
+
+SHARD = ("shard.yml", r"^version:\s*(\S+)")
+BINARY = "bin/joobqui-selfhosted"
+STEPS = [
+    "shards build joobqui-selfhosted      # the version is read from shard.yml at compile time",
+    f"{BINARY} sdk:generate   # twice: the second run must change nothing",
+    f"{BINARY} sdk:openapi",
+    "script/version-check",
+]
+
+
+def die(message: str, code: int = 2) -> None:
+    print(f"bump: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def plan(root: Path, version: str) -> dict[str, str]:
+    """The new text of every hand-written carrier file, shard.yml last, or a refusal naming the first one that cannot
+    take it. Files are read as UTF-8 with their line endings kept (newline="")."""
+    names = dict.fromkeys(name for name, _ in [*CARRIERS, SHARD] if not generated(name))
+    texts = {}
+    for name in names:
+        path = root / name
+        if path.is_symlink():
+            die(f"{name}: is a symlink, refusing to write through it", 1)
+        text = path.read_text(encoding="utf-8", newline="") if path.is_file() else None
+        for carrier, where in [SHARD, *CARRIERS]:
+            if carrier != name:
+                continue
+            text, count = rewrite(text, where, version) if text is not None else (None, 0)
+            if not count:
+                die(f"{name}: no version found to replace", 1)
+        texts[name] = text
+    return texts
+
+
+def write(path: Path, text: str) -> None:
+    """A temporary file in the same directory, then os.replace: a reader sees the old file or the new one."""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=path.parent, delete=False) as temp:
+        try:
+            temp.write(text)
+            temp.close()
+            os.chmod(temp.name, path.stat().st_mode & 0o7777)
+            os.replace(temp.name, path)
+        except BaseException:
+            os.unlink(temp.name)
+            raise
+
+
+# Per file, sorted: len(relpath)|relpath NUL len(content)|content|mode, so no two trees share a byte stream; a
+# symlink's content is its target. Dependency and build directories (SKIPPED) are not the generator's output.
+SKIPPED = {"node_modules", "target", "__pycache__", ".git"}
+
+
+def tree_digest(directory: Path) -> str:
+    digest = hashlib.sha256()
+    files = []
+    for base, dirs, names in os.walk(directory):
+        dirs[:] = [d for d in dirs if d not in SKIPPED]
+        files += [Path(base, name) for name in names]
+    for path in sorted(files, key=lambda p: str(p.relative_to(directory))):
+        rel, mode = str(path.relative_to(directory)).encode(), path.lstat().st_mode
+        data = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
+        digest.update(b"%d|%s\0%d|%s|%o" % (len(rel), rel, len(data), data, mode))
+    return digest.hexdigest()
+
+
+def generate(root: Path) -> None:
+    """Build first (it bakes the new VERSION in), then regenerate with that binary only, never a stale one."""
+    run(["shards", "build", "joobqui-selfhosted"], root)
+    binary = root / BINARY
+    if not binary.is_file():
+        die(f"--generate: no {BINARY} after the build", 1)
+    run([str(binary), "sdk:generate"], root)
+    first = tree_digest(root / "sdks")
+    run([str(binary), "sdk:generate"], root)
+    if tree_digest(root / "sdks") != first:
+        die("sdk:generate is not stable: the second run changed sdks/", 1)
+    run([str(binary), "sdk:openapi"], root)
+
+
+def run(command: list[str], root: Path) -> None:
+    print(f"bump: {' '.join(command)}")
+    if subprocess.run(command, cwd=root).returncode:
+        die(f"{' '.join(command)} failed", 1)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("version", help="X.Y.Z")
+    parser.add_argument("--root", type=Path, default=HERE.parent)
+    parser.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
+    parser.add_argument("--force", action="store_true", help="accept the version shard.yml already has")
+    parser.add_argument("--generate", action="store_true",
+                        help="build, then run the generated-file steps (stops when shards or the binary is missing)")
+    args = parser.parse_args()
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", args.version):
+        die(f"{args.version!r} is not X.Y.Z (ASCII digits, no leading zeros)")
+    current = shard_version(args.root)
+    if current is None:
+        die("shard.yml: no version found", 1)
+    if current == args.version and not args.force:
+        die(f"shard.yml already says {current} (--force to rewrite anyway)")
+    if args.generate and not args.dry_run and not shutil.which("shards"):
+        die("--generate needs shards on PATH to build the binary (a stale one would bake in the old version)", 1)
+    texts = plan(args.root, args.version)
+    for name, text in texts.items():
+        print(f"{'would rewrite' if args.dry_run else 'rewrite'} {name}")
+        if not args.dry_run:
+            write(args.root / name, text)  # shard.yml last: a failure part-way leaves it unbumped
+    print(f"{current} -> {args.version}. Generated files (sdks/, openapi/) are never edited by hand; next:")
+    print("\n".join(f"  {step}" for step in STEPS))
+    if args.dry_run:
+        return 0
+    if args.generate:
+        generate(args.root)
+    return subprocess.run([sys.executable, str(HERE / "version-check"), "--root", str(args.root)]).returncode
+
+
+sys.exit(main())
