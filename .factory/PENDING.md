@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 21:15 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 21:40 UTC.
 
 ## JoobQ 0.7.0 release (the Software Factory session's version-sync run)
 
@@ -53,3 +53,4 @@ Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the rand
 - Features rows show every language (`798c9b7`): ten tabs for sealed fields, retries and delays; the nine SDKs for batches (Crystal runs them on the shard, said on the row); the queues row adds the SDKs' named rate limit. Crystal has no tested batch or rate-limit sample in this repository, so it has no tab on those two
 - On master and live (`6e46015`, Website run 118 passed): the Pro pricing card without its top line, the two visual fixes, every language on the Features rows
 - Docs: an install guide for every language on `docs/site/develop/index.md`; the Elixir and Elixir-and-Oban pages removed, links and sidebar fixed, old addresses redirect (`7a6f9fd`). `script/version-check` now has 21 carriers. What those pages said beyond install (every Elixir call, telemetry, the Oban comparison) is no longer on the docs site; the SDK's README covers the calls, nothing covers the Oban comparison
+- Workflows page: four rows of examples in all ten languages with console screenshots, three of them new (`63abbb2`). The website's tests now require the regions `wf-steps`, `wf-parallel`, `wf-signal`, `wf-timer` and `wf-saga` in every conformance worker
