@@ -1,34 +1,20 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 20:00 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 20:35 UTC.
 
-## Waiting on a decision
+## JoobQ 0.7.0 release (the Software Factory session's version-sync run)
 
-| # | Item | What is needed |
-|---|------|----------------|
-| 1 | **JoobQ 0.7.0 upgrade.** According to the SDK session (18:01 UTC), the owner decided 0.7.0 everywhere in strict lockstep and that session carries it as its version-sync run, which waits for a JoobQ Pro release that accepts JoobQ 0.7.0. Not this session's work any more | Site and docs copy from this session once it lands (versions, retry wording) |
+The owner decided 0.7.0 everywhere in strict lockstep (the server and all nine SDKs, one tag `v0.7.0`), and that
+session carries it: `script/bump X.Y.Z` is the only way to change the number and `script/version-check` (in CI, the
+Website and Docs workflows too) verifies it. It waits for a JoobQ Pro release that accepts JoobQ 0.7.0. Master is
+still 0.1.1 with JoobQ 0.5.6 and JoobQ Pro 0.4.4, and the repository has no tag.
 
-## JoobQ 0.7.0 upgrade (stopped; nothing committed)
+What this session found before handing it over: JoobQ Pro type-checks against JoobQ 0.7.0 with its requirement
+widened to `>= 0.7.0, < 0.8.0`, but no test ran here (`libgmp` is not installed in this container).
 
-What is known:
-- JoobQUI pins `joobq = 0.5.6`; JoobQ Pro (0.4.6 on master, 0.4.4 in JoobQUI's lock) requires `joobq >= 0.5.6, < 0.6.0`.
-  So JoobQ Pro needs a release that accepts 0.7.0 before JoobQUI can move.
-- JoobQ Pro and its specs **type-check** against JoobQ 0.7.0 with the requirement widened to `>= 0.7.0, < 0.8.0`.
-  No test has run: the integration suite failed at link time (`libgmp` not installed in this container).
-- JoobQUI was not type-checked against 0.7.0 (the run was interrupted).
-- JoobQ 0.6 and 0.7 change behaviour JoobQUI depends on: queues are first in, first out; each process claims into
-  its own processing list (`joobq:processing:<queue>:<owner>`); `JoobQ.config.queues` is the one queue registry;
-  retries wait a random time; coded errors end with ` [JQ-n] <url>`; Redis 6.2+ is required.
-
-Steps not started:
-- [ ] Install `libgmp-dev` (or a test image) and run JoobQ Pro's suite against JoobQ 0.7.0; fix what fails
-- [ ] Release a JoobQ Pro version that accepts JoobQ 0.7.0 (its repository is also being changed by the pre-launch session: licence grace)
-- [ ] JoobQUI: `joobq = 0.7.0` and the new JoobQ Pro; type-check both programs; fix the SDK gateway, the Redis store and anything that reads processing lists
-- [ ] JoobQUI's Crystal suite (`script/ci-specs`, needs PostgreSQL and Redis, 9 to 11 GiB to compile) and the golden contract (`spec/golden/`)
-- [ ] JoobQUI `version: 0.7.0`; regenerate the SDKs (`sdk:generate`, twice: the second run must change nothing); SDK conformance
-- [ ] Docs and site: versions in `website/src/data/site.config.ts` (`core`, `pro`, `sdk`), the Crystal install tab, `docs/site/best-practices.md`, README and OPERATIONS upgrade notes (0.5 workers must be drained before 0.6+ recovery is relied on)
-- [ ] Publishing 0.7.0 SDKs to the registries is a separate, outward step: not to be done without being asked
+This session's part when the release is reported: the docs upgrade note and the Elixir caption (both under
+Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the randomized retry wording).
 
 ## Coordination with the Software Factory session (Elixir SDK, branch `claude/zen-maxwell-52li42`)
 
@@ -41,8 +27,7 @@ Steps not started:
 ## Follow-ups (no decision needed, not done yet)
 
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
-- [ ] **CI on master**: run 299 (`8334b47`) passed. Run 300 (`2ee244f`) was on its second attempt and run 301 (`0b8d20f`) queued at 19:55 UTC
-- [ ] **`script/version-check` on master reports two drifts in the website** (`site.config.ts`, `sdks.ts`), because it still expects typed versions there. The SDK session's adjusted check is on its branch, waiting for the owner's consent to push; CI is not affected (its spec uses fixtures). It also adds `shard.yml` and `shard.lock` to the Website workflow's paths; Render's build filter has them already (`0b8d20f`)
+- [ ] **CI on master**: runs 299 to 301 passed (301 is `0b8d20f`, the versions change). Run 302 (`7cfd4bc`, the version check wired into CI) was queued at 20:30 UTC
 - [ ] **Docs for the 0.7.0 release (drafted, not applied; nothing under `docs/site` can say this before the release).** `docs/site/operate/upgrading.md`, under "Order": "Coming from a server built on JoobQ 0.5: stop every `--worker` process of the old version before the first new process starts. From JoobQ 0.6 each process claims jobs into its own processing list and recovers only lists of processes that stopped answering; an old worker's jobs are in the shared list, which a new process does not recover." Then check against JoobQ's CHANGELOG at release time. `docs/site/develop/jobs.md` needs no change for retries: SDK jobs are re-enqueued by the gateway's own formula (`retry_delay_ms` in `src/services/api/resources/sdk_gateway.cr`, 2^attempt seconds up to an hour), not by JoobQ's retry middleware, unless the version-sync run changes that
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
@@ -63,3 +48,4 @@ Steps not started:
 - The website reads its versions from `shard.yml` and `shard.lock`, and words retries by the pinned JoobQ (`89abb4e`, on master): the 0.7.0 release changes the site with no edit
 - Website passed for `0b8d20f` (run 116): the versions change and the Render build filter are live
 - Features samples stay as tested code with the sentence explaining `report` (owner's decision, 19:58 UTC): no application-style examples, no filtering
+- `script/version-check` no longer reads the website and runs in CI (the SDK session, `7cfd4bc`): 25 carriers, 0 problems on master
