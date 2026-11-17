@@ -17,11 +17,14 @@ defmodule JoobQ.Transport do
 
   @type result :: {:ok, term()} | {:error, Error.t()}
 
-  @doc "Sends `body` (a term Jason encodes, or nil for no body) and answers the decoded JSON answer."
-  @spec request(atom(), :get | :post, String.t(), term()) :: result()
-  def request(name, method, path, body \\ nil) do
+  @doc """
+  Sends `body` (a term Jason encodes, or nil for no body) and answers the decoded JSON answer. `opts`: `:timeout`,
+  the milliseconds this call may take (`:request_timeout` of `JoobQ.Config` by default).
+  """
+  @spec request(atom(), :get | :post, String.t(), term(), keyword()) :: result()
+  def request(name, method, path, body \\ nil, opts \\ []) do
     case encode(body) do
-      {:ok, encoded} -> send_encoded(name, method, path, encoded)
+      {:ok, encoded} -> send_encoded(name, method, path, encoded, opts)
       error -> error
     end
   end
@@ -37,9 +40,10 @@ defmodule JoobQ.Transport do
   end
 
   @doc "Sends a body `encode/1` gave; raises `ArgumentError` when the instance `name` is not started."
-  @spec send_encoded(atom(), :get | :post, String.t(), iodata() | nil) :: result()
-  def send_encoded(name, method, path, encoded) do
+  @spec send_encoded(atom(), :get | :post, String.t(), iodata() | nil, keyword()) :: result()
+  def send_encoded(name, method, path, encoded, opts \\ []) do
     config = JoobQ.Supervisor.config(name)
+    timeout = Keyword.get(opts, :timeout, config.request_timeout)
     metadata = %{name: name, method: method, path: path}
 
     :telemetry.span([:joobq, :request], metadata, fn ->
@@ -54,8 +58,8 @@ defmodule JoobQ.Transport do
       {status, result} =
         request
         |> Finch.request(JoobQ.Config.finch(config.name),
-          receive_timeout: config.request_timeout,
-          request_timeout: config.request_timeout
+          receive_timeout: timeout,
+          request_timeout: timeout
         )
         |> outcome()
 

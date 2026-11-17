@@ -25,10 +25,46 @@
     assert_raise ArgumentError, ~r/:url/, fn -> Config.new!(url: "ftp://x", token: "t") end
     assert_raise ArgumentError, ~r/:token/, fn -> Config.new!(url: "https://x", token: " ") end
     assert_raise ArgumentError, ~r/:pool_size/, fn -> Config.new!(@base ++ [pool_size: 0]) end
-    assert_raise ArgumentError, fn -> Config.new!(@base ++ [queues: ["mail"]]) end
+    assert_raise ArgumentError, ~r/:queues/, fn -> Config.new!(@base ++ [queues: "mail"]) end
 
     for name <- [nil, true, false, "JoobQ"] do
       assert_raise ArgumentError, ~r/:name/, fn -> Config.new!(@base ++ [name: name]) end
+    end
+  end
+
+  test "a producer-only config runs no worker, and the worker options have the contract's defaults" do
+    refute Config.worker?(Config.new!(@base))
+    config = Config.new!(@base ++ [queues: ["mail"], concurrency: 8])
+    assert Config.worker?(config)
+    assert {config.prefetch, config.ack_buffer, config.ack_linger} == {4, 32, 5}
+    assert {config.lease_ttl_ms, config.drain_timeout} == {30_000, 30_000}
+    assert config.worker_id =~ ~r/-JoobQ\z/
+    assert Config.new!(@base ++ [queues: ["mail"], concurrency: 1]).prefetch == 1
+  end
+
+  test "keeps the worker options the caller gives" do
+    opts = [queues: ["a", "b"], worker_id: "w-1", service: "billing", team: "core", prefetch: 0]
+    config = Config.new!(@base ++ opts ++ [ack_buffer: 3, ack_linger: 0, lease_ttl_ms: 9_000])
+    assert {config.worker_id, config.service, config.team} == {"w-1", "billing", "core"}
+    assert {config.prefetch, config.ack_buffer, config.ack_linger} == {0, 3, 0}
+    assert config.lease_ttl_ms == 9_000
+  end
+
+  test "refuses a wrong worker option, naming it" do
+    for {key, value} <- [
+          queues: [""],
+          queues: [String.duplicate("q", 129)],
+          concurrency: 0,
+          concurrency: 1001,
+          prefetch: -1,
+          ack_buffer: 0,
+          lease_ttl_ms: 999,
+          worker_id: "",
+          service: 1,
+          drain_timeout: -1
+        ] do
+      message = ~r/#{inspect(key)}/
+      assert_raise ArgumentError, message, fn -> Config.new!(@base ++ [{key, value}]) end
     end
   end
 
@@ -41,11 +77,11 @@
   test "an unknown option is named without printing the others (the token)" do
     error =
       assert_raise ArgumentError, fn ->
-        Config.new!(url: "https://x", token: "s3cr3t-token", queues: ["default"])
+        Config.new!(url: "https://x", token: "s3cr3t-token", queue: ["default"])
       end
 
     refute error.message =~ "s3cr3t-token"
-    assert error.message =~ ":queues"
+    assert error.message =~ ":queue"
     assert_raise ArgumentError, ~r/keyword list/, fn -> Config.new!(["s3cr3t-token"]) end
   end
 

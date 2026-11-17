@@ -13,21 +13,62 @@ defmodule JoobQ.Config do
     * `:request_timeout`: milliseconds one gateway call may take, 60 000 by default.
     * `:pool_size`: kept-alive HTTP connections to the gateway, 50 by default.
     * `:allow_insecure`: `true` lets `:url` be `http://` on any host (development only), `false` by default.
+
+  The worker options; the instance runs a worker only when `:queues` is given:
+
+    * `:queues`: the queues the worker takes jobs from, a list of names, `[]` (a producer only) by default.
+    * `:worker_id`: the worker's id on the Workers page, `"<host>-<os pid>-<name>"` by default.
+    * `:concurrency`: jobs run at once, 1 to 1000, 4 by default.
+    * `:service`, `:team`: the service and team the Workers page shows, none by default.
+    * `:prefetch`: leases held beyond the free slots, so a finished handler finds its next job at once,
+      `max(1, div(concurrency, 2))` by default.
+    * `:ack_linger`: milliseconds an outcome waits for others to share its call, 5 by default.
+    * `:ack_buffer`: outcomes waiting for their call before handlers wait, `4 * concurrency` by default.
+    * `:lease_ttl_ms`: a lease's lifetime, renewed every third of it, 1 000 to 300 000, 30 000 by default.
+    * `:drain_timeout`: milliseconds a stopping worker has to finish, 30 000 by default.
   """
 
   @derive {Inspect, except: [:token]}
   @enforce_keys [:name, :url, :token]
-  defstruct [:name, :url, :token, request_timeout: 60_000, pool_size: 50]
+  defstruct [
+    :name,
+    :url,
+    :token,
+    :worker_id,
+    request_timeout: 60_000,
+    pool_size: 50,
+    queues: [],
+    concurrency: 4,
+    service: nil,
+    team: nil,
+    prefetch: 2,
+    ack_linger: 5,
+    ack_buffer: 16,
+    lease_ttl_ms: 30_000,
+    drain_timeout: 30_000
+  ]
 
   @type t :: %__MODULE__{
           name: atom(),
           url: String.t(),
           token: function(),
           request_timeout: pos_integer(),
-          pool_size: pos_integer()
+          pool_size: pos_integer(),
+          worker_id: String.t(),
+          queues: [String.t()],
+          concurrency: pos_integer(),
+          service: String.t() | nil,
+          team: String.t() | nil,
+          prefetch: non_neg_integer(),
+          ack_linger: non_neg_integer(),
+          ack_buffer: pos_integer(),
+          lease_ttl_ms: pos_integer(),
+          drain_timeout: non_neg_integer()
         }
 
-  @keys [:name, :url, :token, :request_timeout, :pool_size, :allow_insecure]
+  @keys [:name, :url, :token, :request_timeout, :pool_size, :allow_insecure] ++
+          [:queues, :worker_id, :concurrency, :service, :team, :prefetch] ++
+          [:ack_linger, :ack_buffer, :lease_ttl_ms, :drain_timeout]
 
   @url_rule "an https URL without user info, query or fragment (http only for a loopback host or with allow_insecure: true)"
 
@@ -36,9 +77,10 @@ defmodule JoobQ.Config do
   def new!(opts) when is_list(opts) do
     opts = check_keys!(opts, @keys)
     insecure = option(opts, :allow_insecure, false, &is_boolean/1, "a boolean")
+    name = option(opts, :name, JoobQ, &name?/1, "an atom other than nil, true or false")
 
     %__MODULE__{
-      name: option(opts, :name, JoobQ, &name?/1, "an atom other than nil, true or false"),
+      name: name,
       url: opts |> option(:url, nil, &url?(&1, insecure), @url_rule) |> String.trim_trailing("/"),
       token:
         opts
@@ -48,9 +90,40 @@ defmodule JoobQ.Config do
       request_timeout: option(opts, :request_timeout, 60_000, &positive?/1, "a positive integer"),
       pool_size: option(opts, :pool_size, 50, &positive?/1, "a positive integer")
     }
+    |> struct!(worker_options(opts, name))
   end
 
   def new!(opts), do: check_keys!(opts, @keys)
+
+  defp worker_options(opts, name) do
+    concurrency = integer(opts, :concurrency, 4, 1, 1000)
+
+    [
+      queues: option(opts, :queues, [], &queues?/1, "a list of names of 1 to 128 characters"),
+      worker_id: option(opts, :worker_id, nil, &worker_id?/1, "a string of 1 to 200 characters"),
+      concurrency: concurrency,
+      service: option(opts, :service, nil, &optional_text?/1, "a non-empty string"),
+      team: option(opts, :team, nil, &optional_text?/1, "a non-empty string"),
+      prefetch: integer(opts, :prefetch, max(1, div(concurrency, 2)), 0, 1000),
+      ack_linger: integer(opts, :ack_linger, 5, 0, 60_000),
+      ack_buffer: integer(opts, :ack_buffer, 4 * concurrency, 1, 100_000),
+      lease_ttl_ms: integer(opts, :lease_ttl_ms, 30_000, 1_000, 300_000),
+      drain_timeout: integer(opts, :drain_timeout, 30_000, 0, 3_600_000)
+    ]
+    |> Keyword.update!(:worker_id, &(&1 || default_worker_id(name)))
+  end
+
+  defp integer(opts, key, default, min, max),
+    do: option(opts, key, default, &between?(&1, min, max), "an integer from #{min} to #{max}")
+
+  @doc "Whether the instance described by `config` runs a worker: it has queues to take jobs from."
+  @spec worker?(t()) :: boolean()
+  def worker?(%__MODULE__{queues: queues}), do: queues != []
+
+  defp default_worker_id(name) do
+    {:ok, host} = :inet.gethostname()
+    String.slice("#{host}-#{System.pid()}-#{inspect(name)}", 0, 200)
+  end
 
   # The token lives in a closure, so it prints as `#Fun<...>` in `inspect/1` and in Erlang crash reports (`~p`),
   # which print the supervisor's start arguments and would show a plain string.
@@ -122,6 +195,14 @@ defmodule JoobQ.Config do
     do: is_binary(value) and Regex.match?(~r/\A[\x21-\x7E]+\z/, String.trim(value))
 
   defp positive?(value), do: is_integer(value) and value > 0
+  defp between?(value, min, max), do: is_integer(value) and value >= min and value <= max
+  defp optional_text?(value), do: value == nil or text?(value)
+  defp worker_id?(value), do: value == nil or (text?(value) and String.length(value) <= 200)
+
+  defp queues?(value) do
+    is_list(value) and
+      Enum.all?(value, &(text?(&1) and String.length(&1) <= 128))
+  end
 
   defp url?(value, insecure) do
     text?(value) and
