@@ -2,7 +2,7 @@
 """A loopback HTTP relay to the local development server's HTTPS address.
 
 `script/dev-console` serves the self-hosted console over TLS with a certificate from its own local authority. The
-polyglot demo runs workers in nine languages, each with its own way of trusting an authority (and Go, .NET and Java
+polyglot demo runs workers in ten languages, each with its own way of trusting an authority (and Go, .NET and Java
 ignore a CA file in the environment on some systems), so `script/polyglot-demo` gives them this relay instead: plain
 HTTP on 127.0.0.1, forwarded to the server with the local authority trusted. Local development only: it binds the
 loopback address and forwards whatever it is sent, credentials included.
