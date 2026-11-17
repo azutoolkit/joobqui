@@ -5,7 +5,7 @@ module JoobQUI::Api
   # Redis has no index by jid, so finding a job means reading the list or set it is in. Every such read is bounded:
   # `SEARCH_CAP` entries per request, read `SCAN_CALL` at a time by a Lua script that returns only the matches, so no
   # call blocks Redis for long and no payload leaves it unless it matched. Nothing here uses KEYS; a queue's processing
-  # lists are found by SCAN (`processing_keys`), as JoobQ finds them, from the queues the catalog knows.
+  # lists are found by one SCAN per request (`processing_places`), as JoobQ finds them, from the queues the catalog knows.
   class JobBrowser
     SEARCH_CAP     = 20_000
     PLACE_CAP      =  5_000 # what one place of several may use, so a huge set cannot starve the others
@@ -84,15 +84,16 @@ module JoobQUI::Api
       raise Invalid.new("queue is required for waiting jobs") if state.waiting? && queue.nil?
       return retrying(offset, limit) if state.retrying?
 
-      rows = fetch(state, queue, offset, limit + 1)
+      places = state.processing? ? processing_places(queue) : [] of {String, String} # read once for the rows and the total
+      rows = fetch(state, queue, places, offset, limit + 1)
       more = rows.size > limit
-      Views::JobPage.new(rows.first(limit), more ? Cursor.encode(offset + limit) : nil, total(state, queue), false)
+      Views::JobPage.new(rows.first(limit), more ? Cursor.encode(offset + limit) : nil, total(state, queue, places), false)
     end
 
-    private def fetch(state : JobState, queue : String?, offset : Int32, count : Int32) : Array(Views::Job)
+    private def fetch(state : JobState, queue : String?, places : Array({String, String}), offset : Int32, count : Int32) : Array(Views::Job)
       case state
       in .waiting?          then waiting(queue.not_nil!, offset, count)
-      in .processing?       then processing(queue, offset, count)
+      in .processing?       then processing(places, offset, count)
       in .delayed?          then delayed(offset, count)
       in .retrying?, .dead? then [] of Views::Job
       end
@@ -105,10 +106,10 @@ module JoobQUI::Api
     end
 
     # Most recently claimed first, list by list.
-    private def processing(queue : String?, offset : Int32, count : Int32) : Array(Views::Job)
+    private def processing(places : Array({String, String}), offset : Int32, count : Int32) : Array(Views::Job)
       rows = [] of Views::Job
       skip = offset
-      processing_places(queue).each do |key, name|
+      places.each do |key, name|
         break if rows.size >= count
 
         length = @redis.llen(key).to_i
@@ -151,37 +152,55 @@ module JoobQUI::Api
       Views::JobPage.new(rows, Cursor.encode(position + read), nil, true)
     end
 
-    private def total(state : JobState, queue : String?) : Int64?
+    private def total(state : JobState, queue : String?, places : Array({String, String})) : Int64?
       case state
       in .waiting?          then @redis.llen(queue.not_nil!)
-      in .processing?       then processing_places(queue).sum(0_i64) { |key, _| @redis.llen(key) }
+      in .processing?       then places.sum(0_i64) { |key, _| @redis.llen(key) }
       in .delayed?          then @redis.zcard(DELAYED)
       in .retrying?, .dead? then nil
       end
     end
 
-    # `{key, queue}` of every processing list of `queue`, or of every known queue.
+    # `{key, queue}` of every processing list of `queue`, or of every known queue, queue by queue: JoobQ's shared
+    # (pre-0.6) list and each owner's (`<shared>:<owner>`), sorted, then the tasks SDK workers hold. One SCAN pass
+    # finds JoobQ's lists; a key belongs to the longest known queue name it starts with, so the lists of a known queue
+    # `default:x` are not also counted for `default`.
     private def processing_places(queue : String?) : Array({String, String})
-      (queue ? [queue] : @catalog.names).flat_map { |name| processing_keys(name).map { |key| {key, name} } }
+      names = @catalog.names
+      wanted = queue ? [queue] : names
+      known = (names + wanted).to_set
+      keys = Hash(String, Array(String)).new { |hash, name| hash[name] = [] of String }
+      scan_processing(queue).each { |key| owner_queue(key, known).try { |name| keys[name] << key } }
+      wanted.flat_map do |name|
+        (keys[name]?.try(&.sort) || [] of String).push(Resources::SdkGateway::PROCESSING_PREFIX + name).map { |key| {key, name} }
+      end
     end
 
-    # A queue's processing lists: JoobQ's shared (pre-0.6) list, each owner's (`<shared>:<owner>`), and the tasks SDK
-    # workers hold. A known queue's shared list whose name starts the same (`default:x`) is not an owner's list.
-    private def processing_keys(name : String) : Array(String)
-      shared = "#{PROCESSING}:#{name}"
-      others = @catalog.names.map { |other| "#{PROCESSING}:#{other}" }.to_set
+    # Every key under `joobq:processing:` (`:<queue>` and what follows, when a queue is given).
+    private def scan_processing(queue : String?) : Array(String)
+      pattern = queue ? "#{PROCESSING}:#{queue.gsub(/[*?\[\]\\]/) { |c| "\\#{c}" }}*" : "#{PROCESSING}:*"
       keys = [] of String
       cursor = 0_i64
       loop do
-        reply = @redis.scan(cursor, match: "#{shared.gsub(/[*?\[\]\\]/) { |c| "\\#{c}" }}*", count: 500)
+        reply = @redis.scan(cursor, match: pattern, count: 500)
         cursor = reply[0].as(String).to_i64
-        reply[1].as(Array).each do |key|
-          key = key.as(String)
-          keys << key if key == shared || (key.starts_with?("#{shared}:") && !others.includes?(key))
-        end
+        reply[1].as(Array).each { |key| keys << key.as(String) }
         break if cursor == 0
       end
-      keys.sort! << Resources::SdkGateway::PROCESSING_PREFIX + name
+      keys
+    end
+
+    # The longest known queue name that is the key's whole name after `joobq:processing:` or starts it before a `:`.
+    private def owner_queue(key : String, known : Set(String)) : String?
+      rest = key.lchop("#{PROCESSING}:")
+      return rest if known.includes?(rest)
+
+      position = rest.size - 1
+      while position > 0 && (index = rest.rindex(':', position))
+        candidate = rest[0, index]
+        return candidate if known.includes?(candidate)
+        position = index - 1
+      end
     end
 
     private def scored(raw : Array) : Array({String, Int64})

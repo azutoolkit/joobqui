@@ -24,6 +24,11 @@ private def retrying(queue = "default") : String
   job.jid.to_s
 end
 
+# How many SCAN calls Redis has served so far (INFO commandstats).
+private def scan_calls : Int64
+  ApiSpec.store.redis.info("commandstats")["cmdstat_scan"]?.try(&.[/calls=(\d+)/, 1]?).try(&.to_i64) || 0_i64
+end
+
 private def dead(queue = "default") : String
   job = ApiSpecJob.new(queue)
   ApiSpec.store.move_to_dead_letter(job, queue)
@@ -102,6 +107,28 @@ describe "job API" do
     jids(reply).sort.should eq([owned, leased, shared].sort)
     reply["total"].as_i.should eq(3)
     {owned, leased}.each { |jid| ApiSpec.get("/api/v1/jobs/#{jid}")["state"].as_s.should eq("processing") }
+  end
+
+  it "gives a queue only its own lists when another known queue's name extends it (default and default:x)" do
+    browser = JoobQUI::Api::JobBrowser.new(ApiSpec.store.redis, JoobQUI::Api::StaticQueues.new({"default" => 1, "default:x" => 1}), JoobQ::DeadLetterQueue.new(ApiSpec.store.redis))
+    mine = processing("default", "joobq:processing:default:host-1:42")
+    theirs = processing("default:x", "joobq:processing:default:x:host-1:42")
+    shared = processing("default:x")
+
+    page = browser.page(JoobQUI::Api::JobState::Processing, "default", 0, 10)
+    page.items.map(&.jid).should eq([mine])
+    page.total.should eq(1)
+    every = browser.page(JoobQUI::Api::JobState::Processing, nil, 0, 10)
+    every.items.map(&.jid).sort.should eq([mine, theirs, shared].sort)
+    every.total.should eq(3)
+  end
+
+  it "reads the processing lists with one SCAN pass per request, whatever the number of queues" do
+    processing("default", "joobq:processing:default:host-1:42")
+    processing("mailers")
+    before = scan_calls
+    ApiSpec.get("/api/v1/jobs?state=processing")["total"].as_i.should eq(2)
+    (scan_calls - before).should eq(1)
   end
 
   it "needs a known state, a queue for waiting jobs, and points to /dlq for dead ones" do
