@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 19:45 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 20:00 UTC.
 
 ## Waiting on a decision
 
@@ -41,12 +41,11 @@ Steps not started:
 ## Follow-ups (no decision needed, not done yet)
 
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
-- [ ] **CI run 301 on master (`0b8d20f`) was pending at 19:37 UTC.** The last CI run that finished on master is run 297 (`1c9d871`); runs 298 to 300 were queued or superseded
+- [ ] **CI on master**: run 299 (`8334b47`) passed. Run 300 (`2ee244f`) was on its second attempt and run 301 (`0b8d20f`) queued at 19:55 UTC
 - [ ] **`script/version-check` on master reports two drifts in the website** (`site.config.ts`, `sdks.ts`), because it still expects typed versions there. The SDK session's adjusted check is on its branch, waiting for the owner's consent to push; CI is not affected (its spec uses fixtures). It also adds `shard.yml` and `shard.lock` to the Website workflow's paths; Render's build filter has them already (`0b8d20f`)
 - [ ] **Docs for the 0.7.0 release (drafted, not applied; nothing under `docs/site` can say this before the release).** `docs/site/operate/upgrading.md`, under "Order": "Coming from a server built on JoobQ 0.5: stop every `--worker` process of the old version before the first new process starts. From JoobQ 0.6 each process claims jobs into its own processing list and recovers only lists of processes that stopped answering; an old worker's jobs are in the shared list, which a new process does not recover." Then check against JoobQ's CHANGELOG at release time. `docs/site/develop/jobs.md` needs no change for retries: SDK jobs are re-enqueued by the gateway's own formula (`retry_delay_ms` in `src/services/api/resources/sdk_gateway.cr`, 2^attempt seconds up to an hour), not by JoobQ's retry middleware, unless the version-sync run changes that
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **Harness-free samples for the Features page (needs a decision on size).** The page now says what the `report` calls are (`a30847b`). Removing them needs application-style example programs that the SDK suite also runs, in nine languages: region markers cannot do it, because some handlers (the sealed job) have no body but `report`. The SDK session declined it as outside #109
 - [ ] **`sales@joobq.io`** is the Enterprise button's address; `site.config.ts` carries a TODO to confirm the mailbox exists
 - [ ] **Support per tier** is undecided (`TODO(#61)` in `pricing.ts`, pinned by a test)
 
@@ -63,3 +62,4 @@ Steps not started:
 - The Elixir site update is on master (`807a9b7`): Website passed (run 113). For the SDK merge (`1c9d871`): CI (run 297), Website, Docs and the Elixir SDK workflow passed
 - The website reads its versions from `shard.yml` and `shard.lock`, and words retries by the pinned JoobQ (`89abb4e`, on master): the 0.7.0 release changes the site with no edit
 - Website passed for `0b8d20f` (run 116): the versions change and the Render build filter are live
+- Features samples stay as tested code with the sentence explaining `report` (owner's decision, 19:58 UTC): no application-style examples, no filtering
