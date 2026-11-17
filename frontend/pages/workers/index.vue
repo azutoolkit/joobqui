@@ -12,8 +12,8 @@ onMounted(() => store.load())
 const filteredWorkers = computed(() => store.list.filter((w) => ns.matchesWorker(w)))
 const healthyFiltered = computed(() => filteredWorkers.value.filter((w) => !store.isStale(w)))
 
-type SdkLang = 'crystal' | 'python' | 'typescript' | 'ruby' | 'go' | 'rust' | 'java' | 'php' | 'dotnet'
-const SDK_LANGS: readonly SdkLang[] = ['crystal', 'python', 'typescript', 'ruby', 'go', 'rust', 'java', 'php', 'dotnet']
+type SdkLang = 'crystal' | 'python' | 'typescript' | 'ruby' | 'go' | 'rust' | 'java' | 'php' | 'dotnet' | 'elixir'
+const SDK_LANGS: readonly SdkLang[] = ['crystal', 'python', 'typescript', 'ruby', 'go', 'rust', 'java', 'php', 'dotnet', 'elixir']
 const selectedSdk = ref<SdkLang>('python')
 const sdkSnippets: Record<SdkLang, string> = {
   crystal: `struct FraudRiskAssessmentJob
@@ -151,6 +151,24 @@ var wf = Dsl.Workflow("PurchaseOrderReplenishmentWorkflow")
           retry: Dsl.RetryPolicy(attempts: 3, initialMs: 500),
           compensate: Dsl.Compensation((prev, ctx) => Erp.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", +2, "acme-us"), Dsl.Output("reconcile-sap-stock")))
     .Step("issue-supplier-po", (inp, ctx) => Task.FromResult<object?>(new { po_number = "PO-2026-991" }));`,
+  elixir: `defmodule Billing.ReconcileLedgerJob do
+  use JoobQ.Worker, queue: "ledger-elixir", job_type: "ledger.reconcile", max_retries: 3
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: payload}), do: Ledger.reconcile(payload["account_id"])
+end
+
+import JoobQ.Workflow
+
+settlement =
+  new("LedgerSettlementWorkflow", task_queue: "ledger-elixir")
+  |> step("lock-escrow", &Ledger.lock_escrow/2,
+    input: %{account_id: input("account_id")},
+    retry: retry(attempts: 3),
+    compensate: compensation(&Ledger.release_escrow/2))
+  |> step("credit-payout", &Ledger.credit_payout/2, input: %{escrow: output("lock-escrow", "escrow_id")})
+
+children = [{JoobQ, url: url, token: token, queues: ["ledger-elixir"], workers: [Billing.ReconcileLedgerJob], workflows: [settlement]}]`,
 }
 async function copySnippet() {
   try {

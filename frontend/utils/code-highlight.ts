@@ -8,6 +8,7 @@ export type SdkHighlightLang =
   | 'java'
   | 'php'
   | 'dotnet'
+  | 'elixir'
   | 'sh'
   | 'json'
 
@@ -37,6 +38,8 @@ export interface HighlightedLine {
 const KEYWORDS = new Set([
   // Shared / multi-language keywords
   'def',
+  'defp',
+  'defmodule',
   'class',
   'struct',
   'module',
@@ -281,6 +284,12 @@ export const SDK_LANGUAGE_META: Record<
     file: 'examples/polyglot-demo/dotnet/Program.cs',
     runtime: '.NET 9 C# · JoobQ.Sdk',
     badgeClass: 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300',
+  },
+  elixir: {
+    label: 'Elixir',
+    file: 'examples/polyglot-demo/elixir/app.exs',
+    runtime: 'Elixir 1.16 · joobq_ex',
+    badgeClass: 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300',
   },
   sh: {
     label: 'Shell',
