@@ -387,3 +387,113 @@ defmodule CardDeclined do
 end
 
 # endregion wf-non-retryable-error
+
+# The step handlers the workflows below share: `fn input, job -> ... end`, answering as perform/1 does.
+defmodule Conformance.Steps do
+  @moduledoc false
+
+  def ok(_input, _job), do: {:ok, %{ok: true}}
+
+  def branch(_input, _job), do: timed(1_500)
+  def timed(_input, _job), do: timed(300)
+
+  defp timed(ms) do
+    start = Conformance.now_ms()
+    Process.sleep(ms)
+    {:ok, %{start_ms: start, end_ms: Conformance.now_ms()}}
+  end
+
+  # region wf-heartbeat-activity
+  # Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
+  def beating(_input, %JoobQ.Job{attempt: 1}) do
+    Process.sleep(6_000)
+    {:ok, %{attempt: 1}}
+  end
+
+  def beating(_input, job) do
+    for _ <- 1..10 do
+      JoobQ.Job.heartbeat(job)
+      Process.sleep(200)
+    end
+
+    {:ok, %{attempt: job.attempt}}
+  end
+
+  # endregion wf-heartbeat-activity
+
+  # The `saga` and `waitsaga` workflows' failing step: a non-retryable error, so compensation runs at once.
+  def charge(_input, _job), do: raise(JoobQ.NonRetryable, "card declined")
+  def check(_input, _job), do: {:ok, %{go: false, yes: true}}
+  def pre(_input, _job), do: {:ok, %{x: 5}}
+
+  def count(%{n: n}, _job), do: {:ok, %{n: n + 1, more: n + 1 < 3}}
+  def release_hold(input, _job), do: {:ok, %{released_hold: input}}
+
+  # region wf-scope-activity
+  # Runs until its scope is cancelled: JoobQ.Job.heartbeat/1 answers true once a cancel was asked for.
+  def long_step(_input, job) do
+    Enum.reduce_while(1..150, {:ok, %{stopped: false}}, fn _, stopped ->
+      if JoobQ.Job.heartbeat(job) do
+        {:halt, {:ok, %{stopped: true}}}
+      else
+        Process.sleep(200)
+        {:cont, stopped}
+      end
+    end)
+  end
+
+  # endregion wf-scope-activity
+
+  # region wf-update-handler
+  # An update handler gets the update's input as the engine resolved it.
+  def rename(input, _job), do: {:ok, %{renamed: input["name"]}}
+  # endregion wf-update-handler
+end
+
+defmodule Conformance.Workflows do
+  @moduledoc false
+  import JoobQ.Workflow
+
+  alias Conformance.Steps
+
+  defp wf(kind, opts \\ []),
+    do: new("conf-#{kind}-#{Conformance.lang()}", [task_queue: Conformance.wf_queue()] ++ opts)
+
+  # region wf-steps
+  def steps do
+    wf("steps")
+    |> step("a", fn input, job -> {:ok, %{doubled: input.x * 2, tenant: job.context["tenant_id"]}} end,
+      input: %{x: input("x")}
+    )
+    |> step("b", fn input, _job -> {:ok, %{plus_one: input.v + 1}} end, input: %{v: output("a", "doubled")})
+  end
+
+  # endregion wf-steps
+
+  # region wf-retry
+  def retries do
+    # The engine retries the step: its attempt number counts the calls.
+    flaky = fn
+      _input, %JoobQ.Job{attempt: calls} when calls < 3 -> raise "flaky call #{calls}"
+      _input, job -> {:ok, %{calls: job.attempt}}
+    end
+
+    wf("retry") |> step("flaky", flaky, retry: retry(attempts: 3, initial_ms: 100))
+  end
+
+  # endregion wf-retry
+
+  # region wf-saga
+  def saga do
+    release = compensation(fn input, _job -> {:ok, %{released: input}} end, input: output("reserve", "reservation"))
+
+    wf("saga")
+    |> step("reserve", fn input, _job -> {:ok, %{reservation: "res-#{input.probe}"}} end,
+      input: %{probe: input("probe")},
+      compensate: release
+    )
+    |> step("charge", &Steps.charge/2)
+  end
+
+  # endregion wf-saga
+end
