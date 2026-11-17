@@ -17,6 +17,8 @@
   The worker options; the instance runs a worker only when `:queues` is given:
 
     * `:queues`: the queues the worker takes jobs from, a list of names, `[]` (a producer only) by default.
+    * `:workers`: the modules that `use JoobQ.Worker` and run the jobs, `[]` by default; a job of a type none of them
+      handles goes to the dead letter queue.
     * `:worker_id`: the worker's id on the Workers page, `"<host>-<os pid>-<name>"` by default.
     * `:concurrency`: jobs run at once, 1 to 1000, 4 by default.
     * `:service`, `:team`: the service and team the Workers page shows, none by default.
@@ -38,6 +40,7 @@
     request_timeout: 60_000,
     pool_size: 50,
     queues: [],
+    workers: [],
     concurrency: 4,
     service: nil,
     team: nil,
@@ -56,6 +59,7 @@
           pool_size: pos_integer(),
           worker_id: String.t(),
           queues: [String.t()],
+          workers: [module()],
           concurrency: pos_integer(),
           service: String.t() | nil,
           team: String.t() | nil,
@@ -67,7 +71,7 @@
         }
 
   @keys [:name, :url, :token, :request_timeout, :pool_size, :allow_insecure] ++
-          [:queues, :worker_id, :concurrency, :service, :team, :prefetch] ++
+          [:queues, :workers, :worker_id, :concurrency, :service, :team, :prefetch] ++
           [:ack_linger, :ack_buffer, :lease_ttl_ms, :drain_timeout]
 
   @url_rule "an https URL without user info, query or fragment (http only for a loopback host or with allow_insecure: true)"
@@ -100,6 +104,7 @@
 
     [
       queues: option(opts, :queues, [], &queues?/1, "a list of names of 1 to 128 characters"),
+      workers: option(opts, :workers, [], &workers?/1, "a list of modules that use JoobQ.Worker"),
       worker_id: option(opts, :worker_id, nil, &worker_id?/1, "a string of 1 to 200 characters"),
       concurrency: concurrency,
       service: option(opts, :service, nil, &optional_text?/1, "a non-empty string"),
@@ -198,6 +203,8 @@
   defp between?(value, min, max), do: is_integer(value) and value >= min and value <= max
   defp optional_text?(value), do: value == nil or text?(value)
   defp worker_id?(value), do: value == nil or (text?(value) and String.length(value) <= 200)
+
+  defp workers?(value), do: is_list(value) and Enum.all?(value, &JoobQ.Worker.worker?/1)
 
   defp queues?(value) do
     is_list(value) and
