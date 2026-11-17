@@ -1,4 +1,5 @@
 require "spec"
+require "log/spec"
 require "./api/route_support"
 require "../src/services/api"
 require "../src/cli/control_plane_cli"
@@ -330,6 +331,33 @@ describe "Mandatory shared login and license enforcement" do
     http.calls.should eq(calls)
     tick += 6.seconds
     expect_raises(LS::L::Failure, "license_service_unavailable") { reader.identity(jwt) }
+  end
+
+  it "names its version on authenticated SDK calls only, and warns once about an older SDK" do
+    remote = LS::Remote.new
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    claims = LS::L::EntitlementClaims.new(iss: "https://issuer.example", org: remote.organization_id.to_s, cid: remote.deployment_id.to_s,
+      origin: "https://queues.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
+      iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
+    keys = {"test" => rsa.public_key.to_pem}
+    settings = LS::L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: LS::L::SmartToken.mint(claims, "a" * 64, rsa.to_pem)), public_keys: keys)
+    app = Azu::App.new
+    app.router.get("/api/v1/sdk/probe", LS::Endpoint.new)
+    client = Azu::Testing::Client.new(app, [LS::L::LicensedGate.new(settings, LS::L::DeploymentVerifier.new(settings, public_keys: keys), remote)] of HTTP::Handler)
+    JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => "t" * 40} of String => String?)
+    begin
+      old = HTTP::Headers{"Authorization" => "Bearer #{"t" * 40}", "X-JoobQ-SDK" => "python/0.0.1"}
+      Log.capture("joobqui.api") do |logs|
+        2.times { client.get("/api/v1/sdk/probe", headers: old).headers["X-JoobQ-Server"]?.should eq(JoobQUI::VERSION) }
+        logs.@entries.count(&.message.includes?("SDK python 0.0.1")).should eq(1)
+      end
+      denied = client.get("/api/v1/sdk/probe", headers: HTTP::Headers{"Authorization" => "Bearer wrong"})
+      denied.status_code.should eq(401)
+      denied.headers["X-JoobQ-Server"]?.should be_nil
+    ensure
+      client.close
+      JoobQUI::Settings::Live.reset
+    end
   end
 end
 

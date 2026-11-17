@@ -200,8 +200,12 @@ module JoobQUI::Licensing
     private def note_sdk_version(context : HTTP::Server::Context) : Nil
       context.response.headers["X-JoobQ-Server"] = ::JoobQUI::VERSION
       language, version = Api::SdkVersion.parse(context.request.headers[Api::SdkVersion::HEADER]?) || return
-      return unless Api::SdkVersion.older_minor?(version, ::JoobQUI::VERSION) && SDK_WARNINGS.first_time?(language, version)
-      Api::Handler::Log.warn { "SDK #{Api.clean(language, 40)} #{Api.clean(version, 40)} is older than the server #{::JoobQUI::VERSION}: upgrade the SDK" }
+      return unless Api::SdkVersion.older_minor?(version, ::JoobQUI::VERSION)
+      if SDK_WARNINGS.first_time?(language, version)
+        Api::Handler::Log.warn { "SDK #{Api.clean(language, 40)} #{Api.clean(version, 40)} is older than the server #{::JoobQUI::VERSION}: upgrade the SDK" }
+      elsif SDK_WARNINGS.saturated_announcement?
+        Api::Handler::Log.warn { "too many distinct SDK versions seen: further SDK version warnings are suppressed" }
+      end
     end
 
     private def message(code)
