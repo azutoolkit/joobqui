@@ -30,6 +30,8 @@
   output, a lease token or the SDK token (Finch's own `[:finch, ...]` events carry the request, token included).
   """
 
+  alias JoobQ.Worker.Outcome
+
   @doc false
   @spec start([atom()], map()) :: integer()
   def start(prefix, metadata) do
@@ -62,7 +64,7 @@
   # A name as an event carries it: valid UTF-8, no control characters, at most 200 code points; nil for anything
   # that is not a string. A name is given before it is checked, so an event never carries more than this of it.
   @spec label(term()) :: String.t() | nil
-  def label(value) when is_binary(value), do: JoobQ.Worker.Outcome.clean(value, 200)
+  def label(value) when is_binary(value), do: Outcome.clean(value, 200)
   def label(_value), do: nil
 
   @doc false
