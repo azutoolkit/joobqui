@@ -15,7 +15,7 @@ test('the Features page says what the report calls in its samples are', () => {
 });
 
 // The Features rows (featureShowcase in showcase.ts) and the regions their tabs are cut from.
-const features = showcase.slice(showcase.indexOf('export const featureShowcase'));
+const features = showcase.slice(showcase.indexOf('export const featureShowcase'), showcase.indexOf('export const workflowShowcase'));
 const SHOWN = [...features.matchAll(/regionTabs\(\['([\w-]+)'\]/g)].map((m) => m[1]);
 
 test('the Features rows show every language, not a chosen few', () => {
@@ -37,4 +37,23 @@ test('every sample the Features rows show calls report', () => {
       if (code !== null) assert.match(code, /\breport\(/i, `${source.id} ${name}`);
     }
   }
+});
+
+// The Workflows page's rows (workflowShowcase): every language declares each of them.
+const workflows = showcase.slice(showcase.indexOf('export const workflowShowcase'));
+const WF_SHOWN = [...workflows.matchAll(/regionTabs\(\[([^\]]+)\]/g)].flatMap((m) => m[1].match(/[\w-]+/g));
+
+test('the Workflows rows show every language', () => {
+  assert.deepEqual(WF_SHOWN, ['wf-steps', 'wf-parallel', 'wf-signal', 'wf-timer', 'wf-saga']);
+  for (const name of WF_SHOWN) {
+    assert.deepEqual(SOURCES.filter((s) => regionOf(s.conformance, name) === null).map((s) => s.id), [], name);
+  }
+});
+
+test('every screenshot a showcase row names is one the Shot component copies', () => {
+  const shot = readFileSync(new URL('../src/components/Shot.astro', import.meta.url), 'utf8');
+  const copied = shot.match(/screenshots\/\{([^}]+)\}-\*\.webp/)[1].split(',');
+  const named = [...showcase.matchAll(/shot: \{ name: '([\w-]+)'/g)].map((m) => m[1]);
+  assert.ok(named.length >= 9);
+  for (const name of named) assert.ok(copied.includes(name), name);
 });

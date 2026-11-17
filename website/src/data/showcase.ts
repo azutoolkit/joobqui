@@ -119,6 +119,16 @@ export interface FeatureRow {
   shot: ShotRef;
 }
 
+/** A page's examples section (FeatureShowcase.astro). */
+export interface Showcase {
+  eyebrow: string;
+  title: string;
+  intro: string;
+  /** A line under the intro, with `code` spans. */
+  note: string;
+  rows: FeatureRow[];
+}
+
 export const featureShowcase = {
   eyebrow: 'See it work',
   title: 'The code you write, and what you see when it runs',
@@ -195,6 +205,53 @@ export const featureShowcase = {
       examples: regionTabs(['batch'], 'A batch of three jobs with completion callbacks, and the callback reading the batch’s result.', 'pro'),
       without: 'Crystal has no tab: it runs Pro batches on the shard, with `JoobQPro::Batch`, not through the gateway.',
       shot: { name: 'overview', alt: 'The console’s Overview page: throughput and latency charts, queue backlog and busy workers.', caption: 'Overview page: throughput, latency percentiles, backlog.' },
+    },
+  ] satisfies FeatureRow[],
+};
+
+// ---------------------------------------------------------------- Workflows page
+
+export const workflowShowcase = {
+  eyebrow: 'See it work',
+  title: 'A workflow in your language, and its run in the console',
+  intro: `Each sample is a workflow as the conformance workers declare it, in ${SOURCES.length} languages: the suite starts it against a real server and checks its history. Screenshots are the JoobQUI console with sample data.`,
+  note: 'Crystal declares a workflow with the JoobQ Pro DSL and runs it on the engine. An SDK declares a blueprint; the server’s engine conducts it and sends each step to a worker as its own task. Both need a JoobQ Pro key.',
+  rows: [
+    {
+      id: 'wf-ex-steps',
+      eyebrow: 'Steps',
+      tone: 'pro',
+      title: 'Declare the steps, and what flows between them',
+      body: 'A step names its handler and takes its input from the run’s input or from an earlier step’s output. The engine runs a step when the steps it reads have completed, and the Workflows page lists every run with its status, search attributes and progress.',
+      examples: regionTabs(['wf-steps'], 'Two steps: the second reads the first one’s output.', 'pro'),
+      shot: { name: 'workflow-runs', alt: 'The console’s Workflows page, Runs tab: a table of runs with status, workflow name, id, search attributes, a progress bar, start time and duration.', caption: 'Workflows page: every run, filtered by status, build or attribute.' },
+    },
+    {
+      id: 'wf-ex-parallel',
+      eyebrow: 'Fan out and join',
+      tone: 'pro',
+      title: 'Run steps side by side, then join',
+      body: 'A `parallel` group starts its steps together; the step after it waits for all of them and reads each one’s output. A run’s Graph tab draws the steps and their dependencies with the state each is in.',
+      examples: regionTabs(['wf-parallel'], 'Two steps in parallel, then a step that reads both outputs.', 'pro'),
+      shot: { name: 'workflow-graph', alt: 'A workflow run in the console, Graph tab: three extract steps completed in parallel, a transform step running, and two later steps pending.', caption: 'A run’s graph: completed, running and pending steps.' },
+    },
+    {
+      id: 'wf-ex-wait',
+      eyebrow: 'Signals and timers',
+      tone: 'pro',
+      title: 'Wait for a person, or for the clock',
+      body: 'A `wait_for` step parks the run until a signal arrives or its timeout passes, and the signal’s payload is its output; a timer step waits a set time. Nothing holds a worker meanwhile. From a run’s page an operator sends the signal, queries the run, cancels or replays it.',
+      examples: regionTabs(['wf-signal', 'wf-timer'], 'A step, a wait for the signal `approve` (60 seconds at most), then a step that reads who approved; and a three-second timer.', 'pro'),
+      shot: { name: 'workflow-timeline', alt: 'A workflow run’s page in the console: buttons to Signal, Query, Cancel, Terminate, Continue as new, Replay, Migrate and Send update, its search attributes, and the Timeline tab with one bar per step.', caption: 'A run’s page: its actions, and the timeline of its steps.' },
+    },
+    {
+      id: 'wf-ex-saga',
+      eyebrow: 'Sagas',
+      tone: 'pro',
+      title: 'Undo what was done when a later step fails',
+      body: 'A step can name a compensation. When a later step fails for good, the engine runs the compensations of the completed steps, newest first. Every scheduling, start, completion, failure and compensation is an event in the run’s history, which the History tab lists with its payloads.',
+      examples: regionTabs(['wf-saga'], 'Reserve, then charge; the reservation is released if the charge fails.', 'pro'),
+      shot: { name: 'workflow-history', alt: 'A workflow run in the console, History tab: twelve numbered events (Workflow Started, Step Scheduled, Step Started, Step Completed) with their step, time and a Payload link.', caption: 'A run’s history: one row per event, with its payload.' },
     },
   ] satisfies FeatureRow[],
 };

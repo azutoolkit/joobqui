@@ -9,6 +9,12 @@ none of them. The server registers these routes only when it starts with a Pro k
 
 <Screenshot name="workflow-graph" alt="A workflow run in the console: its actions (Signal, Query, Cancel, Terminate, Continue as new, Replay, Migrate, Send update), its search attributes, and the Graph tab drawing the run's steps with their status." caption="One run: the actions above, the step graph below (mock data). The Steps, Timeline, History and Payloads tabs show the same run in other forms." />
 
+<Screenshot name="workflow-runs" alt="The console's Workflows page, Runs tab: a table of runs with status, workflow name, id, search attributes, a progress bar, start time and duration." caption="The Runs tab: every run, filtered by status, build or attribute (mock data)." />
+
+<Screenshot name="workflow-timeline" alt="A workflow run's page in the console: its actions, its search attributes, and the Timeline tab with one bar per step." caption="A run's Timeline tab: when each step was queued, ran and finished (mock data)." />
+
+<Screenshot name="workflow-history" alt="A workflow run in the console, History tab: numbered events (Workflow Started, Step Scheduled, Step Started, Step Completed) with their step, time and a Payload link." caption="A run's History tab: one row per event, with its payload (mock data)." />
+
 ## Lifecycle
 
 | Route | Role | What it does |
