@@ -36,6 +36,8 @@ children = [
   registration under way (a sixth of `:lease_ttl_ms` + 5 s) and 5 s for a connection, plus 5 s: 52 s with the
   defaults. A job not settled by then is left to its lease: the gateway queues it again when the lease expires,
   with one retry used. A process of the worker that crashes restarts alone, without a drain.
+  That is longer than Kubernetes' default termination grace period (30 s): raise `terminationGracePeriodSeconds`
+  to 60, or lower `:drain_timeout` (with 8 000 ms and the default lease, a stop takes at most 30 s).
 - **Error reports**: a failed job sends its error's class, a cleaned message (valid UTF-8, no control characters,
   at most 4 000 code points; standard exceptions that quote the job's data send their class only) and, for a
   raise, an exit or a throw, up to 50 stack frames (module, function, arity, file and line, never the arguments). A
