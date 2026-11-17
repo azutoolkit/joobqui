@@ -14,16 +14,7 @@ defmodule JoobQ.Worker.RegistrarTest do
       Plug.Conn.resp(conn, status, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000}))
     end)
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
-      Plug.Conn.resp(conn, 200, ~s({"tasks":[]}))
-    end)
-
-    name = :"joobq_#{System.unique_integer([:positive])}"
-    url = "http://localhost:#{bypass.port}"
-
-    start_supervised!(
-      {JoobQ, name: name, url: url, token: "t0ken", queues: ["mail"], worker_id: "w-1"}
-    )
+    JoobQ.TestGateway.start_worker(bypass, except: [:register])
 
     assert_receive {:registered, %{"worker_id" => "w-1", "sdk_language" => "elixir"}}, 1_000
     assert_receive {:registered, %{"task_queues" => ["mail"]}}, 1_000

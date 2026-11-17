@@ -2,22 +2,25 @@
 {% raw %}ExUnit.start()
 
 defmodule JoobQ.TestGateway do
-  # A Bypass gateway for the worker's calls: registration and renewals answer at once, a poll after 100 ms with no
-  # task (a long poll that found nothing). A test expects the calls it is about itself.
+  # A Bypass gateway for the worker's calls, then a worker instance started on it: registration and renewals answer
+  # at once, a poll after 100 ms with no task (a long poll that found nothing). A test stubs or expects the calls it
+  # is about itself, before it starts the worker, and names them in `except:` (`:register`, `:heartbeat`, `:poll`).
+
+  @answers %{
+    register: {"/workers/register", 0, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000})},
+    heartbeat: {"/tasks/heartbeat", 0, ~s({"leases":[]})},
+    poll: {"/tasks/poll", 100, ~s({"tasks":[]})}
+  }
 
   def start_worker(bypass, opts \\ []) do
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
-      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000}))
-    end)
+    {except, opts} = Keyword.pop(opts, :except, [])
 
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/heartbeat", fn conn ->
-      Plug.Conn.resp(conn, 200, ~s({"leases":[]}))
-    end)
-
-    Bypass.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
-      Process.sleep(100)
-      Plug.Conn.resp(conn, 200, ~s({"tasks":[]}))
-    end)
+    for {route, {path, pause, answer}} <- @answers, route not in except do
+      Bypass.stub(bypass, "POST", "/api/v1/sdk" <> path, fn conn ->
+        Process.sleep(pause)
+        Plug.Conn.resp(conn, 200, answer)
+      end)
+    end
 
     name = :"joobq_#{System.unique_integer([:positive])}"
     url = "http://localhost:#{bypass.port}"

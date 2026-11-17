@@ -5,6 +5,7 @@ defmodule JoobQ.Worker.Gateway do
   # after `backoff/1` when the gateway cannot be reached or answers 5xx (a worker call can be repeated safely).
 
   alias JoobQ.{Config, Transport}
+  alias JoobQ.Worker.Leases
 
   # How long a poll waits at the gateway for a task to arrive.
   @poll_wait 5_000
@@ -12,11 +13,12 @@ defmodule JoobQ.Worker.Gateway do
 
   @doc "Registers the worker, or renews its registration."
   @spec register(Config.t()) :: Transport.result()
-  def register(config), do: post(config, "/workers/register", register_body(config))
+  def register(config),
+    do: post(config, "/workers/register", register_body(config, Leases.count(config.name)))
 
-  @doc "The body of `POST /sdk/workers/register` for the worker of `config`."
-  @spec register_body(Config.t()) :: map()
-  def register_body(%Config{} = config) do
+  @doc "The body of `POST /sdk/workers/register` for the worker of `config`, holding `active` leases."
+  @spec register_body(Config.t(), non_neg_integer()) :: map()
+  def register_body(%Config{} = config, active) do
     {:ok, host} = :inet.gethostname()
 
     %{
@@ -29,9 +31,29 @@ defmodule JoobQ.Worker.Gateway do
       "pid" => String.to_integer(System.pid()),
       "task_queues" => config.queues,
       "concurrency" => config.concurrency,
+      "active_leases" => active,
       "delivery_mode" => "poll"
     }
   end
+
+  @doc "Long-polls for up to `max` tasks of the worker's queues (`POST /sdk/tasks/poll`)."
+  @spec poll(Config.t(), pos_integer()) :: Transport.result()
+  def poll(config, max) do
+    post(config, "/tasks/poll", %{
+      "worker_id" => config.worker_id,
+      "task_queues" => config.queues,
+      "max_tasks" => max,
+      "timeout_ms" => @poll_wait,
+      "lease_ttl_ms" => config.lease_ttl_ms
+    })
+  end
+
+  @doc "The tasks of a poll's answer that carry a lease token; anything else cannot be settled and is left out."
+  @spec tasks(term()) :: [map()]
+  def tasks(%{"tasks" => tasks}) when is_list(tasks),
+    do: Enum.filter(tasks, &match?(%{"lease_token" => token} when is_binary(token), &1))
+
+  def tasks(_answer), do: []
 
   @doc "Settles up to 100 leases with their outcomes (`POST /sdk/tasks/ack`); each item carries its `token`."
   @spec ack(Config.t(), [map()]) :: Transport.result()

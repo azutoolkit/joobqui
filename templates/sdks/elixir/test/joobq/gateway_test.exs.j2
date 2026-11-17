@@ -11,13 +11,14 @@
   end
 
   test "the registration names the worker, its language, version, queues and concurrency" do
-    body = Gateway.register_body(config())
+    body = Gateway.register_body(config(), 3)
 
     assert %{
              "worker_id" => "w-1",
              "sdk_language" => "elixir",
              "task_queues" => ["mail"],
              "concurrency" => 4,
+             "active_leases" => 3,
              "team" => "core",
              "service_name" => nil,
              "delivery_mode" => "poll"

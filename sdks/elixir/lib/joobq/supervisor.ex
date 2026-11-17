@@ -51,7 +51,11 @@ defmodule JoobQ.Supervisor do
 
   defp worker(config) do
     if JoobQ.Config.worker?(config),
-      do: [{JoobQ.Worker.Acker, config}, {JoobQ.Worker.Registrar, config}],
+      do: [
+        {JoobQ.Worker.Acker, config},
+        {JoobQ.Worker.Poller, config},
+        {JoobQ.Worker.Registrar, config}
+      ],
       else: []
   end
 end
