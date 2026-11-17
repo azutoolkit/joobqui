@@ -60,10 +60,14 @@ defmodule JoobQ.Workflow do
     }
   end
 
-  @doc "A step: `handler` runs with the `input:` spec resolved (default: the run's input)."
+  @doc """
+  A step: `handler` runs with the `input:` spec resolved (default: the run's input). The engine enforces
+  `timeout_ms:` (one attempt), `heartbeat_ms:` and `schedule_to_start_ms:` (at least 1000 each) and `retry:` (see
+  `retry/1`).
+  """
   @spec step(t(), String.t(), (term(), JoobQ.Job.t() -> term()), keyword()) :: t()
   def step(%__MODULE__{} = wf, name, handler, opts \\ []) do
-    Config.check_keys!(opts, [:input])
+    Config.check_keys!(opts, [:input, :retry, :timeout_ms, :heartbeat_ms, :schedule_to_start_ms])
     name = node_name!(wf, name)
 
     unless is_function(handler, 2),
@@ -80,7 +84,37 @@ defmodule JoobQ.Workflow do
       input: spec
     }
 
-    add(wf, Map.merge(node, activity(handler)), name)
+    node = node |> Map.merge(activity(handler)) |> Map.merge(limits(wf, name, opts))
+    add(wf, node, name)
+  end
+
+  @doc """
+  A step's retry policy, applied by the engine: `attempts:` (3, 1..100), `initial_ms:` (1000), `backoff:` (2.0,
+  1..10), `maximum_ms:` (30000) and `non_retryable:`, the exceptions (modules) or error class names not retried.
+  """
+  @spec retry(keyword()) :: {:retry, map()}
+  def retry(opts \\ []) do
+    Config.check_keys!(opts, [:attempts, :initial_ms, :backoff, :maximum_ms, :non_retryable])
+    attempts = Keyword.get(opts, :attempts, 3)
+    backoff = Keyword.get(opts, :backoff, 2.0)
+
+    unless is_integer(attempts) and attempts in 1..100,
+      do: invalid!("retry attempts: an integer 1..100")
+
+    unless is_number(backoff) and backoff >= 1 and backoff <= 10,
+      do: invalid!("retry backoff: a number 1..10")
+
+    policy = %{
+      "attempts" => attempts,
+      "initial_ms" => retry_ms("initial_ms", Keyword.get(opts, :initial_ms, 1_000)),
+      "backoff" => backoff * 1.0,
+      "maximum_ms" => retry_ms("maximum_ms", Keyword.get(opts, :maximum_ms, 30_000))
+    }
+
+    case non_retryable(Keyword.get(opts, :non_retryable, [])) do
+      [] -> {:retry, policy}
+      names -> {:retry, Map.put(policy, "non_retryable", names)}
+    end
   end
 
   @doc "The blueprint the gateway registers, as a map ready for JSON (absent options are left out)."
@@ -125,6 +159,43 @@ defmodule JoobQ.Workflow do
       %{"children" => children} -> %{node | "children" => Enum.map(children, &wire/1)}
       _leaf -> node
     end
+  end
+
+  @limits [timeout_ms: 1, heartbeat_ms: 1_000, schedule_to_start_ms: 1_000]
+
+  defp limits(wf, name, opts) do
+    fields =
+      for {key, min} <- @limits,
+          opts[key] != nil,
+          do: {"#{key}", ms!(wf, "#{name}, #{key}", opts[key], min)}
+
+    case opts[:retry] do
+      nil -> Map.new(fields)
+      {:retry, policy} when is_map(policy) -> Map.new([{"retry", policy} | fields])
+      _other -> invalid!(wf, name, "retry: must be made with retry/1")
+    end
+  end
+
+  defp retry_ms(_key, ms) when is_integer(ms) and ms >= 0 and ms <= @year, do: ms
+  defp retry_ms(key, _ms), do: invalid!("retry #{key}: milliseconds, an integer 0..#{@year}")
+
+  defp non_retryable(names) do
+    unless Config.proper_list?(names) and length(names) <= 50,
+      do: invalid!("retry non_retryable: a list of at most 50 exceptions or class names")
+
+    Enum.map(names, &class_name/1)
+  end
+
+  defp class_name(name) when is_atom(name) and name not in [nil, true, false] do
+    if String.starts_with?(Atom.to_string(name), "Elixir."),
+      do: inspect(name),
+      else: invalid!("retry non_retryable: an atom that is not a module")
+  end
+
+  defp class_name(name) do
+    if Config.text?(name, 200),
+      do: name,
+      else: invalid!("retry non_retryable: a module or a class name")
   end
 
   defp activity(handler) do

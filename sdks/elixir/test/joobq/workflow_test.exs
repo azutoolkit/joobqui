@@ -84,4 +84,59 @@ defmodule JoobQ.WorkflowTest do
       refute error.message =~ "secret value"
     end
   end
+
+  test "a step's retry policy and time limits go to the engine as given, with the SDK's defaults" do
+    policy = retry(attempts: 5, backoff: 3, non_retryable: [ArgumentError, "CardDeclined"])
+
+    [node] =
+      new("w")
+      |> step("pay", &reserve/2,
+        retry: policy,
+        timeout_ms: 1,
+        heartbeat_ms: 1_000,
+        schedule_to_start_ms: 2_000
+      )
+      |> to_blueprint()
+      |> Map.fetch!("nodes")
+
+    assert node["retry"] == %{
+             "attempts" => 5,
+             "initial_ms" => 1_000,
+             "backoff" => 3.0,
+             "maximum_ms" => 30_000,
+             "non_retryable" => ["ArgumentError", "CardDeclined"]
+           }
+
+    assert node["retry"]["backoff"] === 3.0
+
+    assert {node["timeout_ms"], node["heartbeat_ms"], node["schedule_to_start_ms"]} ==
+             {1, 1_000, 2_000}
+
+    assert retry() ==
+             {:retry,
+              %{"attempts" => 3, "initial_ms" => 1_000, "backoff" => 2.0, "maximum_ms" => 30_000}}
+  end
+
+  test "retry policies and time limits outside the gateway's ranges are refused by option" do
+    wf = new("w")
+
+    for {bad, says} <- [
+          {fn -> retry(attempts: 0) end, "attempts"},
+          {fn -> retry(attempts: 101) end, "attempts"},
+          {fn -> retry(backoff: 0.5) end, "backoff"},
+          {fn -> retry(initial_ms: 1.5) end, "initial_ms"},
+          {fn -> retry(maximum_ms: 31_536_000_001) end, "maximum_ms"},
+          {fn -> retry(non_retryable: [:secret]) end, "non_retryable"},
+          {fn -> retry(non_retryable: List.duplicate("E", 51)) end, "non_retryable"},
+          {fn -> step(wf, "a", &reserve/2, retry: [attempts: 2]) end, "retry/1"},
+          {fn -> step(wf, "a", &reserve/2, timeout_ms: 0) end, "a, timeout_ms"},
+          {fn -> step(wf, "a", &reserve/2, heartbeat_ms: 999) end, "a, heartbeat_ms"},
+          {fn -> step(wf, "a", &reserve/2, schedule_to_start_ms: 999) end,
+           "a, schedule_to_start_ms"}
+        ] do
+      error = assert_raise ArgumentError, bad
+      assert error.message =~ says
+      refute error.message =~ "secret"
+    end
+  end
 end
