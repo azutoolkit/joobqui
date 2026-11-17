@@ -88,9 +88,17 @@ defmodule JoobQ.Worker.Redact do
     do: frame({module, function, length(args), location})
 
   defp frame({module, function, arity, location}) when is_list(location),
-    do: {module, function, arity, Keyword.take(location, [:file, :line])}
+    do: {module, function, arity, location(location)}
 
   defp frame(_frame), do: :redacted
+
+  @doc "The `:file` and `:line` of a stack frame's location, whatever else (or however malformed) it holds."
+  @spec location(term()) :: keyword()
+  def location([{key, _value} = entry | rest]) when key in [:file, :line],
+    do: [entry | location(rest)]
+
+  def location([_other | rest]), do: location(rest)
+  def location(_end), do: []
 
   @doc "A message's tag: an atom as it is, a tuple's leading atom, `:redacted` for anything else."
   @spec tag(term()) :: atom() | {atom(), :redacted}

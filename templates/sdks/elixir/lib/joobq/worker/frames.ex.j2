@@ -7,7 +7,7 @@
   # the payload). At most 50 frames; file 300, function 200 and the text 4000 code points, all valid UTF-8, so the
   # ack call carrying them always parses (one frame it could not would refuse every outcome beside it).
 
-  alias JoobQ.Worker.Outcome
+  alias JoobQ.Worker.{Outcome, Redact}
 
   @max_frames 50
   @max_line 2_147_483_647
@@ -27,14 +27,14 @@
 
   defp without_args({module, function, arity, location})
        when is_atom(module) and is_atom(function) and is_integer(arity) and is_list(location),
-       do: [{module, function, arity, Keyword.take(location, [:file, :line])}]
+       do: [{module, function, arity, place(location)}]
 
   defp without_args({fun, args, location}) when is_list(args),
     do: without_args({fun, length(args), location})
 
   defp without_args({fun, arity, location})
        when is_function(fun) and is_integer(arity) and is_list(location),
-       do: [{fun, arity, Keyword.take(location, [:file, :line])}]
+       do: [{fun, arity, place(location)}]
 
   defp without_args(_frame), do: []
 
@@ -43,22 +43,39 @@
 
   defp frame({fun, arity, location}), do: entry(location, Exception.format_fa(fun, arity))
 
-  defp entry(location, function) do
-    %{
-      "file" => location |> Keyword.get(:file) |> file(),
-      "line" => location |> Keyword.get(:line) |> line(),
-      "function" => Outcome.clean(function, 200)
-    }
+  defp entry([file: file, line: line], function),
+    do: %{"file" => file, "line" => line, "function" => Outcome.clean(function, 200)}
+
+  # A frame's file and line, made what the gateway takes whatever the location holds (it can be any term in a stack
+  # trace given to `:erlang.raise/3`).
+  defp place(location) do
+    location = Redact.location(location)
+
+    [
+      file: location |> Keyword.get(:file) |> file(),
+      line: location |> Keyword.get(:line) |> line()
+    ]
   end
 
-  defp file(file) when is_list(file) or is_binary(file) do
-    case file |> to_string() |> Outcome.clean(300) do
+  defp file(file) do
+    case file |> text() |> Outcome.clean(300) do
       "" -> "nofile"
       clean -> clean
     end
   end
 
-  defp file(_none), do: "nofile"
+  defp text(file) when is_binary(file), do: file
+
+  defp text(file) when is_list(file) do
+    case :unicode.characters_to_binary(file) do
+      binary when is_binary(binary) -> binary
+      _invalid -> ""
+    end
+  rescue
+    ArgumentError -> ""
+  end
+
+  defp text(_none), do: ""
 
   defp line(line) when is_integer(line) and line >= 0 and line <= @max_line, do: line
   defp line(_none), do: 0

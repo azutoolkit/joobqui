@@ -17,7 +17,7 @@
   require Logger
 
   alias JoobQ.Telemetry
-  alias JoobQ.Worker.Frames
+  alias JoobQ.Worker.{Frames, Redact}
 
   @max_class 200
   @max_message 4_000
@@ -106,8 +106,11 @@
 
   @doc "`caught/2` with the report of `stacktrace`, where the raise, the exit or the throw happened."
   @spec caught(:error | :exit | :throw, term(), list()) :: map()
-  def caught(kind, reason, stacktrace),
-    do: kind |> caught(reason) |> Map.merge(Frames.report(stacktrace))
+  def caught(kind, reason, stacktrace) do
+    # A stack trace given to `:erlang.raise/3` can be any term: its report must not fail the outcome.
+    report = Redact.safely(fn -> Frames.report(stacktrace) end, %{})
+    kind |> caught(reason) |> Map.merge(report)
+  end
 
   @doc "The outcome of a raise (`:error`), an exit or a throw."
   @spec caught(:error | :exit | :throw, term()) :: map()
