@@ -73,6 +73,14 @@ describe JoobQUI::Api::Resources::SdkGateway do
     dereg.json["status"].as_s.should eq("stopped")
   end
 
+  it "records a worker that sends no sdk_version as unknown, not as a version it never reported" do
+    body = {worker_id: "silent-worker", sdk_language: "go", task_queues: ["default"]}
+    ApiSpec.post("/api/v1/sdk/workers/register", body, headers: headers, on: AccessSpec.api).status.should eq(200)
+
+    workers = ApiSpec.get("/api/v1/workers", headers: headers, on: AccessSpec.api).json["items"].as_a
+    workers.find { |w| w["id"].as_s == "silent-worker" }.not_nil!["sdk_version"].as_s.should eq("")
+  end
+
   it "enqueues encrypted and deduplicated jobs, respects queue pause & concurrency, and moves failed jobs to DLQ" do
     key_b64 = Base64.strict_encode(Bytes.new(32, 9_u8))
     JoobQ.config.payload_keys = JoobQ::Encryption::Keys.parse("k1:#{key_b64}", "JOOBQUI_PAYLOAD_KEYS")
