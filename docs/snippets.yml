@@ -19,6 +19,7 @@ languages:
   - { id: java, label: Java, file: examples/conformance/java/Worker.java, lang: java }
   - { id: php, label: PHP, file: examples/conformance/php/worker.php, lang: php }
   - { id: dotnet, label: .NET, file: examples/conformance/dotnet/Program.cs, lang: csharp }
+  - { id: elixir, label: Elixir, file: examples/conformance/elixir/worker.ex, lang: elixir }
 
 groups:
   - sdk-install
@@ -76,6 +77,7 @@ sources:
     java: { file: examples/quickstart/java/WelcomeWorker.java, lang: java, whole: true }
     php: { file: examples/quickstart/php/worker.php, lang: php, whole: true }
     dotnet: { file: examples/quickstart/dotnet/Program.cs, lang: csharp, whole: true }
+    elixir: { file: examples/quickstart/elixir/worker.exs, lang: elixir, whole: true }
 
 # Regions a language does not have, with the reason shown in place of its tab. The Crystal reasons are the ones
 # script/sdk-conformance gives for its n/a cells.

@@ -313,8 +313,8 @@ export function conformance() {
   return { scenarios, languages, nativeNa, gaps };
 }
 
-export const LANGS = ['crystal', 'python', 'typescript', 'ruby', 'go', 'rust', 'java', 'php', 'dotnet'];
-export const LABEL = { crystal: 'Crystal', python: 'Python', typescript: 'TypeScript', ruby: 'Ruby', go: 'Go', rust: 'Rust', java: 'Java', php: 'PHP', dotnet: '.NET' };
+export const LANGS = ['crystal', 'python', 'typescript', 'ruby', 'go', 'rust', 'java', 'php', 'dotnet', 'elixir'];
+export const LABEL = { crystal: 'Crystal', python: 'Python', typescript: 'TypeScript', ruby: 'Ruby', go: 'Go', rust: 'Rust', java: 'Java', php: 'PHP', dotnet: '.NET', elixir: 'Elixir' };
 export const SDKS = LANGS.slice(1);
 
 export function languagesOf(row) {
