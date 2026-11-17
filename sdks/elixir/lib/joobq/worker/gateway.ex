@@ -22,8 +22,9 @@ defmodule JoobQ.Worker.Gateway do
   Registers the blueprint of `workflow` (`POST /sdk/blueprints`). A body over the gateway's 262 144 bytes is not
   sent: `{:error, :too_large}`.
   """
-  @spec blueprint(Config.t(), JoobQ.Workflow.t()) :: Transport.result() | {:error, :too_large}
-  def blueprint(config, workflow) do
+  @spec blueprint(Config.t(), JoobQ.Workflow.t(), pos_integer() | nil) ::
+          Transport.result() | {:error, :too_large}
+  def blueprint(config, workflow, within \\ nil) do
     body = %{
       "name" => workflow.name,
       "sdk_language" => "elixir",
@@ -36,7 +37,7 @@ defmodule JoobQ.Worker.Gateway do
         do: {:error, :too_large},
         else:
           Transport.send_encoded(config.name, :post, "/blueprints", encoded,
-            timeout: timeout(config)
+            timeout: within || timeout(config)
           )
     end
   end

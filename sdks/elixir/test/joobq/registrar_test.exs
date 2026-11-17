@@ -5,7 +5,7 @@ defmodule JoobQ.Worker.RegistrarTest do
   alias JoobQ.TestGateway
 
   test "a worker registers when it starts, and again soon after a failed call" do
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     test_pid = self()
     calls = TestGateway.counter()
 
@@ -45,11 +45,19 @@ defmodule JoobQ.Worker.RegistrarTest do
   end
 
   test "blueprints go before the registration, are sent again after a 5xx and never after a success" do
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     gateway(bypass, [503])
     TestGateway.start_worker(bypass, workflows: [flow("shop")], except: [:register, :blueprints])
 
-    assert_receive {:blueprint, "shop", body}, 1_000
+    # The first call the gateway sees is the blueprint, then the registration.
+    first =
+      receive do
+        message -> message
+      after
+        1_000 -> :nothing
+      end
+
+    assert {:blueprint, "shop", body} = first
 
     assert %{"sdk_language" => "elixir", "worker_id" => "w-1", "blueprint" => %{"name" => "shop"}} =
              body
@@ -61,7 +69,7 @@ defmodule JoobQ.Worker.RegistrarTest do
   end
 
   test "a refused blueprint (4xx, 429 included) or one over 262144 bytes is not sent again" do
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     gateway(bypass, [422, 429])
     keys = Map.new(1..64, &{"key_#{&1}", JoobQ.Workflow.input("a_long_input_key_name_#{&1}")})
     ok = fn input, _job -> {:ok, input} end
@@ -83,5 +91,49 @@ defmodule JoobQ.Worker.RegistrarTest do
     assert_receive :registered, 1_000
     assert_receive :registered, 2_000
     refute_receive {:blueprint, _name, _body}, 1_500
+  end
+
+  test "a round's blueprints share one request timeout: an unanswered gateway delays the registration once" do
+    bypass = TestGateway.open()
+    test_pid = self()
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/blueprints", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_pid, {:blueprint, Jason.decode!(body)["name"], self()})
+
+      receive do
+        :release -> Plug.Conn.resp(conn, 503, "")
+      after
+        8_000 -> Plug.Conn.resp(conn, 503, "")
+      end
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
+      send(test_pid, :registered)
+      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000}))
+    end)
+
+    attach = fn event, measures, metadata, pid ->
+      send(pid, {:span, event, measures, metadata})
+    end
+
+    :telemetry.attach("registrar-deadline", [:joobq, :blueprint, :stop], attach, test_pid)
+    on_exit(fn -> :telemetry.detach("registrar-deadline") end)
+    started = System.monotonic_time(:millisecond)
+
+    TestGateway.start_worker(bypass,
+      workflows: [flow("a"), flow("b"), flow("c")],
+      lease_ttl_ms: 1_000,
+      except: [:register, :blueprints]
+    )
+
+    assert_receive {:blueprint, "a", handler}, 1_000
+
+    # A request's timeout is 5 s + a sixth of the lease: the registration follows it, b and c wait for the next round.
+    assert_receive :registered, 7_000
+    assert System.monotonic_time(:millisecond) - started < 6_500
+    refute_received {:blueprint, "b", _pid}
+    assert_receive {:span, _event, _measures, %{workflow: "a", result: :retry}}, 1_000
+    send(handler, :release)
   end
 end

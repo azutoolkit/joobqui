@@ -8,7 +8,8 @@ defmodule JoobQ.Worker.Registrar do
   # Before each registration it sends the blueprints of `:workflows` not registered yet (`POST /sdk/blueprints`): one
   # the gateway took is not sent again; one it refused (4xx, 429 included) or that is too large is logged once with
   # the gateway's code and message and not sent again; one that met a 5xx or no answer goes with the next round.
-  # Blueprints are never sent while the instance stops.
+  # Blueprints are never sent while the instance stops. The blueprints of a round share one deadline, a request's
+  # timeout: those it leaves go with the next round, so a registration never waits for more than one timeout.
   #
   # When the instance stops, it deregisters the worker (`terminate/2`, so after a registration under way: none can
   # follow the deregistration). It stops after the drainer and the worker's processes, so the outcomes are sent by
@@ -27,8 +28,10 @@ defmodule JoobQ.Worker.Registrar do
   @pool_wait 5_000
 
   @doc false
+  # A round under way (its blueprints, then the registration, each a timeout and a wait for a connection at most),
+  # then the deregistration.
   def child_spec(config) do
-    shutdown = Gateway.timeout(config) + @pool_wait + Gateway.deregister_bound() + 1_000
+    shutdown = 2 * (Gateway.timeout(config) + @pool_wait) + Gateway.deregister_bound() + 1_000
     %{id: __MODULE__, start: {__MODULE__, :start_link, [config]}, shutdown: shutdown}
   end
 
@@ -66,7 +69,9 @@ defmodule JoobQ.Worker.Registrar do
   defp deregister(config), do: Redact.safely(fn -> Gateway.deregister(config) end, :ok)
 
   defp register({config, backoff, pending}) do
-    pending = Enum.filter(pending, &(blueprint(config, &1) == :retry))
+    pending =
+      blueprints(config, pending, System.monotonic_time(:millisecond) + Gateway.timeout(config))
+
     result = Gateway.register(config)
     if backoff == nil, do: report(result)
     {delay, backoff} = Gateway.retry_after(result, backoff, @every)
@@ -74,37 +79,52 @@ defmodule JoobQ.Worker.Registrar do
     {config, backoff, pending}
   end
 
-  defp blueprint(config, workflow) do
+  # The blueprints still to send: those the gateway did not take for good, and those the deadline left.
+  defp blueprints(config, pending, deadline) do
+    pending
+    |> Enum.reduce([], fn workflow, kept ->
+      left = deadline - System.monotonic_time(:millisecond)
+
+      if left < 100 or blueprint(config, workflow, left) == :retry,
+        do: [workflow | kept],
+        else: kept
+    end)
+    |> Enum.reverse()
+  end
+
+  defp blueprint(config, workflow, within) do
     metadata = %{instance: config.name, workflow: Telemetry.label(workflow.name)}
 
     Telemetry.span([:joobq, :blueprint], metadata, fn ->
-      result = sent(workflow.name, Gateway.blueprint(config, workflow))
+      result = sent(workflow.name, Gateway.blueprint(config, workflow, within))
       {result, %{result: result}}
     end)
   end
 
-  defp sent(_name, {:ok, _answer}), do: :registered
+  @doc false
+  # What became of a blueprint sent: `:registered`, `:refused` (logged once, never sent again) or `:retry`.
+  @spec sent(String.t(), term()) :: :registered | :refused | :retry
+  def sent(_name, {:ok, _answer}), do: :registered
 
-  defp sent(name, {:error, :too_large}) do
+  def sent(name, {:error, :too_large}) do
     Logger.error("joobq: the blueprint of workflow #{name} is over 262144 bytes: not sent")
     :refused
   end
 
-  defp sent(name, {:error, %JoobQ.Error{status: status} = error}) when status in 400..499 do
-    Logger.error(
-      "joobq: the gateway refused the blueprint of workflow #{name} (#{error.code}): #{error.message}"
-    )
+  def sent(name, {:error, %JoobQ.Error{status: status} = error}) when status in 400..499 do
+    text = error |> Exception.message() |> String.replace(~r/\s+/, " ")
+    Logger.error("joobq: the gateway refused the blueprint of workflow #{name}: #{text}")
 
     :refused
   end
 
   # A blueprint the transport cannot encode never will be.
-  defp sent(name, {:error, %JoobQ.Error{reason: :invalid, status: nil}}) do
+  def sent(name, {:error, %JoobQ.Error{reason: :invalid, status: nil}}) do
     Logger.error("joobq: the blueprint of workflow #{name} cannot be encoded: not sent")
     :refused
   end
 
-  defp sent(_name, {:error, _unavailable}), do: :retry
+  def sent(_name, {:error, _unavailable}), do: :retry
 
   defp report({:error, error}),
     do: Logger.warning("joobq: worker registration failed: #{Exception.message(error)}; retrying")
