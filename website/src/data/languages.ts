@@ -4,8 +4,8 @@
 // - Crystal: the joobq / joobq_pro shards, straight on Redis.
 // - The others: the SDKs in joobqui's sdks/<lang>/ (SdkGenerator::LANGUAGES), which talk to the SDK gateway of a
 //   self-hosted JoobQUI server (/api/v1/sdk).
-// `workflows: false` marks an SDK that runs jobs only (Elixir 0.1.1: its README says workflows, batches and schedules
-// come in a later release). No file here imports another data file: site.config.ts reads this one.
+// `workflows: false` marks an SDK that runs jobs only (none today: Elixir's sdks/elixir/README.md and docs/site/develop/elixir.md cover
+// schedules, batches, rate limits and workflows). No file here imports another data file: site.config.ts reads this one.
 
 export interface Language {
   /** The install tab's id (sdks.ts). */
@@ -31,7 +31,7 @@ export const languages: Language[] = [
   { id: 'java', label: 'Java', mark: 'Jv', workflows: true },
   { id: 'php', label: 'PHP', mark: 'Php', workflows: true },
   { id: 'dotnet', label: '.NET', mark: '.N', workflows: true },
-  { id: 'elixir', label: 'Elixir', mark: 'Ex', isNew: true, workflows: false },
+  { id: 'elixir', label: 'Elixir', mark: 'Ex', isNew: true, workflows: true },
 ];
 
 export const sdkLanguages = languages.filter((language) => !language.native);
