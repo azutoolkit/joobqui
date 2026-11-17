@@ -87,6 +87,11 @@ describe JoobQUI::Api::SdkVersion do
       end
       JoobQUI::Api::SdkVersion.below?("0.0.1", String.new(Bytes[0x31, 0x2e, 0xff, 0x2e, 0x30])).should be_false
     end
+
+    it "names exactly X.Y.Z a version" do
+      JoobQUI::Api::SdkVersion.version?("0.7.0").should be_true
+      ["0.7", "v0.7.0", "0.7.0 ", String.new(Bytes[0x31, 0x2e, 0xff, 0x2e, 0x30])].each { |bad| JoobQUI::Api::SdkVersion.version?(bad).should be_false }
+    end
   end
 
   describe JoobQUI::Api::SdkVersion::Warner do

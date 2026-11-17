@@ -28,6 +28,11 @@ module JoobQUI::Api::SdkVersion
     !!(mine && floor && (mine <=> floor) < 0)
   end
 
+  # Whether *text* is exactly `X.Y.Z`.
+  def self.version?(text : String) : Bool
+    !triple_of(text).nil?
+  end
+
   private def self.triple_of(version : String) : {Int32, Int32, Int32}?
     return nil unless version.ascii_only? # invalid UTF-8 (a setting from the environment) would make the match raise
     TRIPLE.match(version).try { |m| {m[1].to_i, m[2].to_i, m[3].to_i} }

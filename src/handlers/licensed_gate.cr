@@ -10,6 +10,16 @@ module JoobQUI::Licensing
     end
   end
 
+  # 426 for an SDK below `JOOBQUI_SDK_MIN_VERSION`: unlike the gate's other refusals, its message and details name versions.
+  class SdkTooOld < Failure
+    getter text : String
+    getter details : Hash(String, String)
+
+    def initialize(@text : String, @details : Hash(String, String))
+      super(426, "sdk_too_old")
+    end
+  end
+
   class LicensedGate
     include HTTP::Handler
     STATE_COOKIE  = "joobqui.saas_state"
@@ -25,6 +35,8 @@ module JoobQUI::Licensing
     EXEMPT_ROUTES = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings|worker-join|worker-join-tokens)(/|$)}
 
     SDK_WARNINGS = Api::SdkVersion::Warner.new
+    # Invalid `JOOBQUI_SDK_MIN_VERSION` values already logged (each once; the Warner's pair is {"min", value}).
+    BAD_MINIMUMS = Api::SdkVersion::Warner.new
 
     @verifier : DeploymentVerifier?
     @identity : RemoteIdentity?
@@ -177,7 +189,8 @@ module JoobQUI::Licensing
         return redirect(context, "/ui/login?#{URI::Params{"saas_error" => ex.code}}")
       end
       # Never log provider errors, query strings, authorization codes or tokens.
-      json(context, {error: {code: ex.code, message: message(ex.code)}}.to_json, ex.http_status)
+      body = ex.is_a?(SdkTooOld) ? {error: {code: ex.code, message: ex.text, details: ex.details}} : {error: {code: ex.code, message: message(ex.code)}}
+      json(context, body.to_json, ex.http_status)
     end
 
     # Whether a JoobQ sign-in is still current (asked again by long-lived calls such as the live stream).
@@ -200,12 +213,28 @@ module JoobQUI::Licensing
     private def note_sdk_version(context : HTTP::Server::Context) : Nil
       context.response.headers["X-JoobQ-Server"] = ::JoobQUI::VERSION
       language, version = Api::SdkVersion.parse(context.request.headers[Api::SdkVersion::HEADER]?) || return
+      refuse_below_minimum!(language, version)
       return unless Api::SdkVersion.older_minor?(version, ::JoobQUI::VERSION)
       if SDK_WARNINGS.first_time?(language, version)
         Api::Handler::Log.warn { "SDK #{Api.clean(language, 40)} #{Api.clean(version, 40)} is older than the server #{::JoobQUI::VERSION}: upgrade the SDK" }
       elsif SDK_WARNINGS.saturated_announcement?
         Api::Handler::Log.warn { "too many distinct SDK versions seen: further SDK version warnings are suppressed" }
       end
+    end
+
+    # With `JOOBQUI_SDK_MIN_VERSION` set to X.Y.Z, refuses an SDK below it before the call reaches the gateway. Unset or
+    # not X.Y.Z: nobody is refused, and an invalid value is logged once.
+    private def refuse_below_minimum!(language : String, version : String) : Nil
+      minimum = ::JoobQUI::Settings::Live.value("JOOBQUI_SDK_MIN_VERSION").try(&.strip.presence) || return
+      unless Api::SdkVersion.version?(minimum)
+        if BAD_MINIMUMS.first_time?("min", minimum)
+          Api::Handler::Log.warn { "JOOBQUI_SDK_MIN_VERSION is not X.Y.Z (#{Api.clean(minimum, 40).inspect}): no SDK is refused" }
+        end
+        return
+      end
+      return unless Api::SdkVersion.below?(version, minimum)
+      raise SdkTooOld.new("joobq #{language} #{version} is older than the oldest this server supports (#{minimum}); upgrade to #{::JoobQUI::VERSION} or later",
+        {"min" => minimum, "server" => ::JoobQUI::VERSION, "sdk" => version})
     end
 
     private def message(code)

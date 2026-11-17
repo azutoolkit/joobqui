@@ -400,7 +400,7 @@ module JoobQUI::Settings
         raise Invalid.new("must be at most #{MAX_TEXT} characters") if text.size > MAX_TEXT
         raise Invalid.new("must be a host name or an IP address") if HOSTS.includes?(entry.name) && !HOST.matches?(text)
         raise Invalid.new("must be an HTTP header name (letters, digits and - only)") if HEADERS.includes?(entry.name) && !HEADER.matches?(text)
-        raise Invalid.new("must be a version X.Y.Z (numbers only)") if VERSIONS.includes?(entry.name) && !Api::SdkVersion::TRIPLE.matches?(text)
+        raise Invalid.new("must be a version X.Y.Z (numbers only)") if VERSIONS.includes?(entry.name) && !Api::SdkVersion.version?(text)
         text
       end
     end

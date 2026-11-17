@@ -102,6 +102,20 @@ module LicensedSelfhostSpec
       JSON.parse({active: active, identity: identity}.to_json)
     end
   end
+
+  # A licensed gate in front of *endpoint* at `/api/v1/sdk/probe`, with a verified licence.
+  def self.sdk_client(endpoint : Endpoint = Endpoint.new) : Azu::Testing::Client
+    remote = Remote.new
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    claims = L::EntitlementClaims.new(iss: "https://issuer.example", org: remote.organization_id.to_s, cid: remote.deployment_id.to_s,
+      origin: "https://queues.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
+      iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
+    keys = {"test" => rsa.public_key.to_pem}
+    settings = L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: L::SmartToken.mint(claims, "a" * 64, rsa.to_pem)), public_keys: keys)
+    app = Azu::App.new
+    app.router.get("/api/v1/sdk/probe", endpoint)
+    Azu::Testing::Client.new(app, [L::LicensedGate.new(settings, L::DeploymentVerifier.new(settings, public_keys: keys), remote)] of ::HTTP::Handler)
+  end
 end
 
 alias LS = LicensedSelfhostSpec
@@ -334,16 +348,7 @@ describe "Mandatory shared login and license enforcement" do
   end
 
   it "names its version on authenticated SDK calls only, and warns once about an older SDK" do
-    remote = LS::Remote.new
-    rsa = OpenSSL::PKey::RSA.new(2048)
-    claims = LS::L::EntitlementClaims.new(iss: "https://issuer.example", org: remote.organization_id.to_s, cid: remote.deployment_id.to_s,
-      origin: "https://queues.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
-      iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
-    keys = {"test" => rsa.public_key.to_pem}
-    settings = LS::L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: LS::L::SmartToken.mint(claims, "a" * 64, rsa.to_pem)), public_keys: keys)
-    app = Azu::App.new
-    app.router.get("/api/v1/sdk/probe", LS::Endpoint.new)
-    client = Azu::Testing::Client.new(app, [LS::L::LicensedGate.new(settings, LS::L::DeploymentVerifier.new(settings, public_keys: keys), remote)] of HTTP::Handler)
+    client = LS.sdk_client
     JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => "t" * 40} of String => String?)
     begin
       old = HTTP::Headers{"Authorization" => "Bearer #{"t" * 40}", "X-JoobQ-SDK" => "python/0.0.1"}
@@ -354,6 +359,40 @@ describe "Mandatory shared login and license enforcement" do
       denied = client.get("/api/v1/sdk/probe", headers: HTTP::Headers{"Authorization" => "Bearer wrong"})
       denied.status_code.should eq(401)
       denied.headers["X-JoobQ-Server"]?.should be_nil
+    ensure
+      client.close
+      JoobQUI::Settings::Live.reset
+    end
+  end
+
+  it "refuses an SDK below JOOBQUI_SDK_MIN_VERSION with 426 before the gateway, and only when the minimum is set and valid" do
+    endpoint = LS::Endpoint.new
+    client = LS.sdk_client(endpoint)
+    token = "Bearer #{"t" * 40}"
+    sdk = ->(version : String?) { version ? HTTP::Headers{"Authorization" => token, "X-JoobQ-SDK" => version} : HTTP::Headers{"Authorization" => token} }
+    begin
+      JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => "t" * 40, "JOOBQUI_SDK_MIN_VERSION" => " 0.7.1 "} of String => String?)
+      old = client.get("/api/v1/sdk/probe", headers: sdk.call("python/0.7.0"))
+      old.status_code.should eq(426)
+      old.headers["X-JoobQ-Server"]?.should eq(JoobQUI::VERSION)
+      JSON.parse(old.body).should eq(JSON.parse({error: {code: "sdk_too_old",
+                                                         message: "joobq python 0.7.0 is older than the oldest this server supports (0.7.1); upgrade to #{JoobQUI::VERSION} or later",
+                                                         details: {min: "0.7.1", server: JoobQUI::VERSION, sdk: "0.7.0"}}}.to_json))
+      endpoint.calls.should eq(0)
+      ["python/0.7.1", "go/0.10.0", nil, "python/0.7", "garbled"].each do |header|
+        client.get("/api/v1/sdk/probe", headers: sdk.call(header)).status_code.should eq(200)
+      end
+      endpoint.calls.should eq(5)
+      client.get("/api/v1/sdk/probe", headers: HTTP::Headers{"X-JoobQ-SDK" => "python/0.0.1"}).status_code.should eq(401)
+
+      JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => "t" * 40, "JOOBQUI_SDK_MIN_VERSION" => nil} of String => String?)
+      client.get("/api/v1/sdk/probe", headers: sdk.call("python/0.0.1")).status_code.should eq(200)
+      Log.capture("joobqui.api") do |logs|
+        JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => "t" * 40, "JOOBQUI_SDK_MIN_VERSION" => "v9.0"} of String => String?)
+        2.times { client.get("/api/v1/sdk/probe", headers: sdk.call("python/0.0.1")).status_code.should eq(200) }
+        logs.@entries.count(&.message.includes?("JOOBQUI_SDK_MIN_VERSION")).should eq(1)
+      end
+      endpoint.calls.should eq(8)
     ensure
       client.close
       JoobQUI::Settings::Live.reset

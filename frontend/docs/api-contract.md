@@ -112,6 +112,7 @@ from the command line (`accounts:create --role`) or by single sign-on (the role 
 `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
 (`Allow` lists the methods) · `409 conflict` (a command that no longer applies: the run already finished, the step is
 not failed, the run cannot be re-driven; starting an id that belongs to another workflow; the last active admin; a token name that exists) · `405 method_not_allowed` (`/stream` without a WebSocket handshake: it is a WebSocket route only; a handshake from another origin gets Azu's plain `403`, and a wrong version `426` with `Sec-WebSocket-Version`) ·
+`426 sdk_too_old` (only on `/api/v1/sdk/*` with `JOOBQUI_SDK_MIN_VERSION` set: the caller's `X-JoobQ-SDK: <lang>/<X.Y.Z>` is older; `details.min`, `details.server`, `details.sdk`; no `request_id`, as the licence gate's other refusals; a call without the header is served) ·
 `429 rate_limited` (sign-in, sign-up, recovery, two-factor, single sign-on, run-now, channel test, settings connection test; always with `Retry-After`) · `503 unavailable` (too many live connections, Redis or the audit log not answering, single sign-on's provider not answering) ·
 `503 sessions_not_ended` (a password was reset but the account's sessions could not be ended) · `503 secrets_key_required` (production without `JOOBQUI_SECRETS_KEY`: the second factor cannot be turned on) ·
 `413 payload_too_large` (bodies are capped at `limits.max_payload_bytes`, 256 KiB) · `422 invalid_request` (the message names the field) · `422 batch_member_unique` (a member of a Pro batch, `POST /sdk/batches`, sets a `unique_key`) · `422 invalid_settings` (`PUT /settings`: `details.fields` names each setting that cannot be saved) · `503 settings_unavailable` · `503 secrets_key_required` (a secret setting cannot be sealed) · `500 internal_error` for anything
@@ -519,6 +520,8 @@ By default (`JOOBQUI_WORKFLOW_ARCHIVE_REDACT` unset or true) the archive holds e
 ### Polyglot SDK Gateway (`/api/v1/sdk/*`)
 
 The embedded Polyglot SDK Gateway allows thin generated SDKs (`Go`, `Ruby`, `Python`, `Java`, `Rust`, `TypeScript`, `PHP`, `.NET`) to produce jobs/workflows and execute tasks without direct Redis credentials or knowledge of JoobQ's Lua scripts. In `joobqui-selfhosted`, `/api/v1/sdk/*` authenticates locally in constant time via `Authorization: Bearer <JOOBQUI_SDK_TOKEN>` (zero SaaS network dependency on the data plane). Queue and workflow management operations (pause, resume, redrive, cancel, terminate, concurrency resizing) are intentionally excluded from `/api/v1/sdk/*` and enforced automatically by the gateway when claiming and heartbeating tasks.
+
+An SDK may name itself with `X-JoobQ-SDK: <lang>/<X.Y.Z>` (optional); every authenticated answer carries `X-JoobQ-Server: <version>`. An SDK whose minor is behind the server is logged once; with `JOOBQUI_SDK_MIN_VERSION` set, one below it is refused with `426 sdk_too_old` before the call runs.
 
 | Route | Role | Audit action | Notes |
 |---|---|---|---|
