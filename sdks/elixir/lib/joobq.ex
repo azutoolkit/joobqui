@@ -119,6 +119,27 @@ defmodule JoobQ do
 
   defp in_order(answers), do: answers |> Enum.reverse() |> Enum.concat()
 
+  @doc """
+  Registers, or updates, the job schedule `name` (`POST /sdk/schedules`): `{:ok, %{"id", "name", "kind", "created"}}`.
+  `opts` are the schedule's (`JoobQ.Schedules`: `:cron` or `:every`, ...) and `:name`, the instance.
+  """
+  @spec register_schedule(String.t(), String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  def register_schedule(name, queue, job_type, opts \\ []) do
+    {instance, opts} = Keyword.pop(opts, :name, __MODULE__)
+    metadata = %{instance: instance, schedule: text(name), queue: text(queue)}
+    metadata = Map.put(metadata, :job_type, text(job_type))
+
+    JoobQ.Telemetry.span([:joobq, :schedule], metadata, fn ->
+      body = JoobQ.Schedules.body(name, queue, job_type, opts)
+      result = JoobQ.Transport.request(instance, :post, "/schedules", body)
+      {result, answered(result)}
+    end)
+  end
+
+  defp answered({:ok, _answer}), do: %{result: :ok, reason: nil}
+  defp answered({:error, error}), do: %{result: :error, reason: error.reason}
+
   @doc "`enqueue_many/2` under the name Oban users know."
   @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_all(jobs, opts \\ []), do: enqueue_many(jobs, opts)

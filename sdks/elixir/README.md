@@ -43,6 +43,12 @@ children = [
   raise, an exit or a throw, up to 50 stack frames (module, function, arity, file and line, never the arguments). A
   message you raise yourself is sent as it is: keep secrets out of it.
 
+## Schedules
+
+`JoobQ.register_schedule("nightly", "mail", "digest", cron: "0 3 * * *")` registers a job schedule, or updates it:
+it is idempotent by its name (`:every` takes `"30 seconds"`, `"5 minutes"`, ...; see `JoobQ.Schedules`). It fires on
+the server; editing, pausing and deleting schedules are done in the console.
+
 ## Telemetry
 
 Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; see `JoobQ.Telemetry`):
@@ -50,6 +56,7 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | Event | Metadata | `:stop` adds |
 |-------|----------|--------------|
 | `[:joobq, :enqueue, *]` | `instance`, `queue`, `job_type` | `result`, `status`, `jid`, `reason` |
+| `[:joobq, :schedule, *]` | `instance`, `schedule`, `queue`, `job_type` | `result`, `reason` |
 | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 

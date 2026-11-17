@@ -7,6 +7,7 @@ defmodule JoobQ.Telemetry do
   | Event | Metadata | `:stop` adds |
   |-------|----------|--------------|
   | `[:joobq, :enqueue, *]` | `instance`, `queue`, `job_type` | `result`, `status`, `jid`, `reason` |
+  | `[:joobq, :schedule, *]` | `instance`, `schedule`, `queue`, `job_type` | `result`, `reason` |
   | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
   | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 

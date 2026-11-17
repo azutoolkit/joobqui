@@ -61,6 +61,16 @@
     refute inspect({start, stop}) =~ "PAYLOADSECRET"
   end
 
+  test "register_schedule posts the schedule", %{bypass: bypass, name: name} do
+    answer = %{id: "nightly", name: "nightly", kind: "job", created: true}
+    expect_post(bypass, "/schedules", 200, answer)
+
+    assert {:ok, %{"created" => true}} =
+             JoobQ.register_schedule("nightly", "mail", "digest", name: name, cron: "0 3 * * *")
+
+    assert_received {:body, %{"name" => "nightly", "cron" => "0 3 * * *", "queue" => "mail"}}
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 
