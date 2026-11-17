@@ -13,7 +13,7 @@ defmodule JoobQ.Worker.Poller do
   # and its leases are no longer renewed (left to expire). Stopping with a drain, and deregistering, come in M2b.
   # Workflow steps (`kind` other than `"job"`) come in M3; until then one is failed like a job type no worker has.
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
-  # cannot be traced (`:dbg`, `:sys.trace/2` show nothing of it).
+  # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
 
   use GenServer
 

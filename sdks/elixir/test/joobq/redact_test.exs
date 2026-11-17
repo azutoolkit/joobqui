@@ -69,21 +69,89 @@ defmodule JoobQ.Worker.RedactTest do
              Redact.guard(:state, fn -> raise @secret end)
   end
 
-  # Every :logger event, the proc_lib crash report included (Elixir's Logger leaves that one out).
+  # Every :logger event (the proc_lib crash report included, which Elixir's Logger leaves out), with its process.
   defmodule Handler do
-    def log(event, %{config: %{pid: pid}}),
-      do: send(pid, {:logged, IO.iodata_to_binary(:logger_formatter.format(event, %{}))})
-  end
-
-  defp logged(texts) do
-    receive do
-      {:logged, text} -> logged([text | texts])
-    after
-      300 -> Enum.join(texts, "\n")
+    def log(%{meta: meta} = event, %{config: %{pid: pid}}) do
+      text = IO.iodata_to_binary(:logger_formatter.format(event, %{}))
+      send(pid, {:logged, Map.get(meta, :pid), text})
     end
   end
 
+  # A plain GenServer, neither guarded nor sensitive: it shows what this OTP's reports print of a crash.
+  defmodule Plain do
+    use GenServer
+
+    @impl true
+    def init(state), do: {:ok, state}
+
+    @impl true
+    def handle_call(:crash, _from, state), do: {:reply, Map.fetch!(state, :missing), state}
+  end
+
+  # Throws from guarded callbacks, as the worker's processes run them.
+  defmodule Thrower do
+    use GenServer
+
+    require Redact
+
+    def start_link(_opts), do: GenServer.start_link(__MODULE__, %{})
+
+    @impl true
+    def init(state), do: {:ok, state}
+
+    @impl true
+    def handle_call(message, from, state),
+      do: Redact.guard(state, fn -> call(message, from, state) end)
+
+    @impl true
+    def handle_info(message, state), do: Redact.guard(state, fn -> info(message, state) end)
+
+    Redact.format_status(fn state -> map_size(state) end)
+
+    defp call(:fine, _from, state), do: throw({:reply, :fine, state})
+    defp call(value, _from, _state), do: throw(value)
+    defp info(value, _state), do: throw(value)
+  end
+
+  defp capture_reports do
+    handler = :"crash_log_#{System.unique_integer([:positive])}"
+    :ok = :logger.add_handler(handler, Handler, %{config: %{pid: self()}})
+    on_exit(fn -> :logger.remove_handler(handler) end)
+  end
+
+  # What was logged by the processes `pids`: everything until one text matches `wanted`, then 300 ms more.
+  defp logged(pids, wanted, texts \\ []) do
+    log = Enum.join(texts, "\n")
+    wait = if log =~ wanted, do: 300, else: 3_000
+
+    receive do
+      {:logged, pid, text} ->
+        logged(pids, wanted, if(pid in pids, do: [text | texts], else: texts))
+    after
+      wait -> log
+    end
+  end
+
+  # Crashes `pid` on `crash` (a call) with `queued` (a call) waiting in its mailbox behind it.
+  defp crash_with_queued(pid, crash, queued) do
+    :sys.suspend(pid)
+    spawn(fn -> GenServer.call(pid, crash) end)
+    Process.sleep(20)
+    spawn(fn -> GenServer.call(pid, queued, :infinity) end)
+    Process.sleep(20)
+    :sys.resume(pid)
+  end
+
   test "a worker process that crashes logs no token: not its state, mailbox, reason or frame arguments" do
+    capture_reports()
+
+    # The control: does this OTP print a crashed process's mailbox (proc_lib's crash report)?
+    {:ok, plain} = GenServer.start(Plain, %{})
+    crash_with_queued(plain, :crash, {:queued, "CONTROLMARKER"})
+    control = logged([plain], "terminating")
+    assert control =~ "terminating"
+    prints_mailbox = control =~ "CONTROLMARKER"
+
     name = :"redact_#{System.unique_integer([:positive])}"
     config = JoobQ.Config.new!(name: name, url: "https://x", token: "t0ken")
     {:ok, acker} = Acker.start_link(config)
@@ -91,25 +159,44 @@ defmodule JoobQ.Worker.RedactTest do
     :ok = Acker.settle(name, %{"token" => @secret, "outcome" => "complete", "output" => nil})
     refute acker |> :sys.get_status() |> inspect() =~ @secret
 
-    handler = :"crash_log_#{System.unique_integer([:positive])}"
-    :ok = :logger.add_handler(handler, Handler, %{config: %{pid: self()}})
-    on_exit(fn -> :logger.remove_handler(handler) end)
-
-    # The crash comes with an outcome still waiting in the mailbox.
-    :sys.suspend(acker)
-    spawn(fn -> GenServer.call(acker, {:unknown, %{"token" => @secret}}) end)
-    Process.sleep(20)
     queued = %{"token" => "QUEUEDSECRET", "outcome" => "complete", "output" => "hunter2"}
-    spawn(fn -> GenServer.call(acker, {:settle, queued}, :infinity) end)
-    Process.sleep(20)
-    :sys.resume(acker)
+    crash_with_queued(acker, {:unknown, %{"token" => @secret}}, {:settle, queued})
+    log = logged([acker], if(prints_mailbox, do: "crasher", else: "terminating"))
 
-    log = logged([])
+    # The reports that would carry the secrets were made: the terminate report always, proc_lib's crash report
+    # where this OTP prints mailboxes (OTP 25 does, OTP 27 does not).
     assert log =~ "terminating"
-    assert log =~ "crasher"
+    if prints_mailbox, do: assert(log =~ "crasher")
 
     for secret <- [@secret, "QUEUEDSECRET", "hunter2", "t0ken"] do
       refute log =~ secret
     end
+  end
+
+  test "a thrown return goes on to gen_server; any other throw is a stop that prints nothing of it" do
+    capture_reports()
+    {:ok, supervisor} = Supervisor.start_link([Thrower], strategy: :one_for_one)
+    secret = %{"token" => "THROWSECRET"}
+    child = fn -> supervisor |> Supervisor.which_children() |> hd() |> elem(1) end
+
+    first = child.()
+    assert GenServer.call(first, :fine) == :fine
+
+    # The caller's exit is `{reason, {GenServer, :call, args}}`: the args are the caller's own; the reason is the
+    # server's.
+    {reason, {GenServer, :call, _args}} = catch_exit(GenServer.call(first, secret))
+    refute inspect(reason) =~ "THROWSECRET"
+    log = logged([first, supervisor], "child_terminated")
+    assert log =~ "terminating"
+    assert log =~ "child_terminated"
+    refute log =~ "THROWSECRET"
+
+    Process.sleep(50)
+    second = child.()
+    assert second != first
+    send(second, secret)
+    log = logged([second, supervisor], "child_terminated")
+    assert log =~ "terminating"
+    refute log =~ "THROWSECRET"
   end
 end

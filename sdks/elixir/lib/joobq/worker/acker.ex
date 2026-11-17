@@ -7,7 +7,7 @@ defmodule JoobQ.Worker.Acker do
   # as too large is sent in halves; items the gateway refuses (their leases are gone) and a call it refuses are not
   # sent again. An outcome stays leased, and renewed, until its call is answered (`JoobQ.Worker.Leases`).
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
-  # cannot be traced (`:dbg`, `:sys.trace/2` show nothing of it).
+  # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
 
   use GenServer
 

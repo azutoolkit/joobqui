@@ -45,21 +45,32 @@ defmodule JoobQ.Worker.Redact do
   def reason(reason), do: error_tag(reason)
 
   @doc """
-  A callback's `fun.()`; when it raises, exits or throws, a stop whose reason has no terms (`reason/1`). Erlang
-  attaches the stack trace to a crash reason after `format_status/1`, and the top frame of a `FunctionClauseError`
-  holds the call's arguments: a callback must therefore never crash on its own.
+  A callback's `fun.()`; when it raises or exits, a stop whose reason has no terms (`reason/1`). Erlang attaches the
+  stack trace to a crash reason after `format_status/1`, and the top frame of a `FunctionClauseError` holds the
+  call's arguments: a callback must therefore never crash on its own. A thrown gen_server return (`{:reply, ...}`,
+  `{:noreply, ...}`) goes on up as gen_server takes it; any other thrown value is a redacted stop too (gen_server
+  would stop with `{:bad_return_value, value}` and print the value).
   """
   @spec guard(term(), function()) :: term()
   def guard(state, fun) do
     fun.()
   catch
-    # A thrown value is a callback's return as gen_server takes it (`throw({:reply, ...})`): it goes on up.
     :throw, value ->
-      throw(value)
+      if return?(value), do: throw(value), else: stop(:throw, value, __STACKTRACE__, state)
 
     kind, reason ->
-      error = Exception.normalize(kind, reason, __STACKTRACE__)
-      {:stop, {error_tag(error), Enum.map(__STACKTRACE__, &frame/1)}, state}
+      stop(kind, reason, __STACKTRACE__, state)
+  end
+
+  defp return?({:reply, _reply, _state}), do: true
+  defp return?({:reply, _reply, _state, _action}), do: true
+  defp return?({:noreply, _state}), do: true
+  defp return?({:noreply, _state, _action}), do: true
+  defp return?(_value), do: false
+
+  defp stop(kind, reason, stacktrace, state) do
+    error = Exception.normalize(kind, reason, stacktrace)
+    {:stop, {error_tag(error), Enum.map(stacktrace, &frame/1)}, state}
   end
 
   @doc "`fun.()`, or `fallback` when it raises, exits or throws."
