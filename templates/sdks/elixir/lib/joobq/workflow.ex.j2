@@ -136,6 +136,32 @@
   end
 
   @doc """
+  Runs the workflow `workflow` as a child and waits for it. `input:` is references only (in maps and lists): the
+  engine resolves it, no handler runs. A child has no `retry:` or `timeout_ms:`: give its own steps those.
+  """
+  @spec child(t(), String.t(), String.t(), keyword()) :: t()
+  def child(%__MODULE__{} = wf, name, workflow, opts \\ []) do
+    Config.check_keys!(opts, @leaf ++ [:input, :retry, :timeout_ms])
+    name = node_name!(wf, name)
+
+    unless name?(workflow),
+      do: invalid!(wf, name, "the child workflow name is not letters, digits, _ - . :")
+
+    if opts[:retry] || opts[:timeout_ms],
+      do: invalid!(wf, name, "a child takes no retry: or timeout_ms:")
+
+    node = %{"name" => name, "kind" => "child", "workflow" => workflow}
+
+    node =
+      case opts[:input] do
+        nil -> node
+        spec -> Map.put(node, "input", checked_template!(wf, name, spec))
+      end
+
+    add(wf, Map.merge(node, leaf(wf, name, opts)), name)
+  end
+
+  @doc """
   A step's retry policy, applied by the engine: `attempts:` (3, 1..100), `initial_ms:` (1000), `backoff:` (2.0,
   1..10), `maximum_ms:` (30000) and `non_retryable:`, the exceptions (modules) or error class names not retried.
   """
@@ -345,6 +371,58 @@
     end
 
     Ref.references(spec)
+  end
+
+  defp checked_template!(wf, name, spec) do
+    known!(wf, name, "input", spec)
+    template!(wf, "#{name}, input", spec, false)
+  end
+
+  # A template the engine resolves: references in maps (name keys) and lists, nothing literal.
+  defp template!(wf, where, spec, update?), do: walk!(wf, where, spec, update?, 1)
+
+  defp walk!(wf, where, _spec, _update?, depth) when depth > 8,
+    do: invalid!(wf, where, "nests deeper than 8 levels")
+
+  defp walk!(wf, where, %Ref{expr: expr}, update?, _depth) do
+    if not update? and (expr == "${update}" or String.starts_with?(expr, "${update.")),
+      do: invalid!(wf, where, "update_input/1 is only for updates")
+
+    expr
+  end
+
+  defp walk!(wf, where, map, update?, depth) when is_map(map) and not is_struct(map) do
+    if map_size(map) > 100, do: invalid!(wf, where, "has more than 100 keys")
+
+    for {key, value} <- Enum.sort_by(map, &key_name(wf, where, elem(&1, 0))), reduce: %{} do
+      acc ->
+        key = key_name(wf, where, key)
+
+        if Map.has_key?(acc, key),
+          do: invalid!(wf, where, "has a key twice (as an atom and a string)")
+
+        Map.put(acc, key, walk!(wf, "#{where}.#{key}", value, update?, depth + 1))
+    end
+  end
+
+  defp walk!(wf, where, list, update?, depth) when is_list(list) do
+    unless Config.proper_list?(list) and length(list) <= 100,
+      do: invalid!(wf, where, "a list of at most 100 items")
+
+    Enum.map(list, &walk!(wf, where, &1, update?, depth + 1))
+  end
+
+  defp walk!(wf, where, _literal, _update?, _depth),
+    do:
+      invalid!(
+        wf,
+        where,
+        "must be references (input, output, ref) in maps and lists: literal values are not sent"
+      )
+
+  defp key_name(wf, where, key) do
+    key = if is_atom(key) and key not in [nil, true, false], do: Atom.to_string(key), else: key
+    if name?(key), do: key, else: invalid!(wf, where, "has a key that is not a name")
   end
 
   defp name?(name), do: is_binary(name) and Regex.match?(@name, name)

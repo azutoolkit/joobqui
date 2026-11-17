@@ -236,4 +236,54 @@ defmodule JoobQ.WorkflowTest do
       assert_raise ArgumentError, ~r/#{says}/, bad
     end
   end
+
+  test "a child's input is sent as the references it is made of, keys as strings" do
+    input = %{order: output("a"), lines: [input("lines")], to: %{"who" => input(:to)}}
+
+    assert [_a, invoice, plain] =
+             new("w")
+             |> step("a", &reserve/2)
+             |> child("invoice", "invoicing",
+               input: input,
+               compensate: compensation(&__MODULE__.reserve/2)
+             )
+             |> child("plain", "other")
+             |> to_blueprint()
+             |> Map.fetch!("nodes")
+
+    assert invoice["input"] == %{
+             "order" => "${steps.a.output}",
+             "lines" => ["${input.lines}"],
+             "to" => %{"who" => "${input.to}"}
+           }
+
+    assert {invoice["workflow"], invoice["compensate"]["references"]} ==
+             {"invoicing", ["${steps.invoice.output}"]}
+
+    assert plain == %{"name" => "plain", "kind" => "child", "workflow" => "other"}
+  end
+
+  test "a child refuses literals, retries, deadlines and keys the gateway refuses, without printing values" do
+    wf = new("w")
+    deep = Enum.reduce(1..8, input("x"), &%{"k#{&1}" => &2})
+
+    for {opts, says} <- [
+          {[retry: retry()], "no retry"},
+          {[timeout_ms: 5], "no retry"},
+          {[input: %{n: "secret"}], "literal"},
+          {[input: [1]], "literal"},
+          {[input: %{"a" => input("b"), a: input("a")}], "twice"},
+          {[input: %{"secret value" => input("a")}], "not a name"},
+          {[input: update_input()], "only for updates"},
+          {[input: deep], "deeper than 8"},
+          {[input: output("later")], "step later"}
+        ] do
+      error = assert_raise ArgumentError, fn -> child(wf, "a", "c", opts) end
+      assert error.message =~ says
+      refute error.message =~ "secret"
+    end
+
+    assert_raise ArgumentError, ~r/child workflow name/, fn -> child(wf, "a", "secret value") end
+    assert child(wf, "a", "c", input: Enum.reduce(1..7, input("x"), &%{"k#{&1}" => &2}))
+  end
 end
