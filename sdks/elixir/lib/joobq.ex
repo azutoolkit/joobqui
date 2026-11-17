@@ -195,6 +195,30 @@ defmodule JoobQ do
   @spec start_workflow(String.t(), term(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
   defdelegate start_workflow(name, input, opts \\ []), to: JoobQ.Workflows, as: :start
 
+  @doc "Sends a signal to a workflow run (JoobQ Pro): `JoobQ.Workflows.signal/4`."
+  @spec signal_workflow(String.t(), String.t(), term(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  defdelegate signal_workflow(id, signal, payload \\ nil, opts \\ []),
+    to: JoobQ.Workflows,
+    as: :signal
+
+  @doc "Sends an update to a workflow run (JoobQ Pro): `JoobQ.Workflows.update/4`."
+  @spec update_workflow(String.t(), String.t(), term(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  defdelegate update_workflow(id, update, input \\ nil, opts \\ []),
+    to: JoobQ.Workflows,
+    as: :update
+
+  @doc "Answers a workflow run's query (JoobQ Pro): `JoobQ.Workflows.query/3`."
+  @spec query_workflow(String.t(), String.t(), keyword()) ::
+          {:ok, term()} | {:error, JoobQ.Error.t()}
+  defdelegate query_workflow(id, query, opts \\ []), to: JoobQ.Workflows, as: :query
+
+  @doc "Sets and removes a workflow run's search attributes (JoobQ Pro): `JoobQ.Workflows.upsert_attributes/2`."
+  @spec upsert_workflow_attributes(String.t(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  defdelegate upsert_workflow_attributes(id, opts), to: JoobQ.Workflows, as: :upsert_attributes
+
   @doc "`enqueue_many/2` under the name Oban users know."
   @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_all(jobs, opts \\ []), do: enqueue_many(jobs, opts)

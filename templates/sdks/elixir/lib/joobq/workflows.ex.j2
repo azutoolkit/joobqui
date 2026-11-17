@@ -10,6 +10,13 @@
     * `start/3` (`JoobQ.start_workflow/3`): starts a run of the newest blueprint of `name` with `input`; options
       `:id` (the run's id; a start with a known id answers that run, `"created" => false`), `:context` (a map the
       run's steps read), `:search_attributes` (a map), `:build` (the worker build to pin the run to).
+    * `signal/4` (`JoobQ.signal_workflow/4`): sends the signal `name` with `payload` to the run `id`.
+    * `update/4` (`JoobQ.update_workflow/4`): sends the update `name` with `input`; options `:update_id` (a reused
+      id answers the first outcome) and `:wait_ms` (how long to wait for the outcome; it is `"accepted"` past it).
+      Update names and ids are letters, digits, `_` and `-`.
+    * `query/3` (`JoobQ.query_workflow/3`): answers the blueprint's query `name`, resolved by the server.
+    * `upsert_attributes/2` (`JoobQ.upsert_workflow_attributes/2`): options `:set` (a map) and `:remove` (a list
+      of names) of the run's search attributes.
   """
 
   alias JoobQ.Transport
@@ -25,6 +32,65 @@
 
     call(instance, :start, name, fn ->
       Transport.request(instance, :post, "/workflows", start_body(name, input, opts))
+    end)
+  end
+
+  @doc "Sends the signal `signal` with `payload` to the run `id` (`POST /sdk/workflows/:id/signal`)."
+  @spec signal(String.t(), String.t(), term(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  def signal(id, signal, payload \\ nil, opts \\ []) do
+    instance = instance!(opts)
+
+    call(instance, :signal, signal, fn ->
+      body = %{"name" => text!(:signal, signal), "payload" => payload}
+
+      post(instance, id, "/signal", body)
+    end)
+  end
+
+  @doc "Sends the update `update` with `input` to the run `id` (`POST /sdk/workflows/:id/updates`)."
+  @spec update(String.t(), String.t(), term(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  def update(id, update, input \\ nil, opts \\ []) do
+    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    opts = JoobQ.Config.check_keys!(opts, [:update_id, :wait_ms])
+
+    call(instance, :update, update, fn ->
+      body =
+        %{"name" => word!(:update, update), "input" => input}
+        |> put("update_id", opts[:update_id] && word!(:update_id, opts[:update_id]))
+        |> put("wait_ms", wait!(opts[:wait_ms]))
+
+      post(instance, id, "/updates", body)
+    end)
+  end
+
+  @doc "The answer of the query `query` of the run `id` (`POST /sdk/workflows/:id/query`): `{:ok, result}`."
+  @spec query(String.t(), String.t(), keyword()) :: {:ok, term()} | {:error, JoobQ.Error.t()}
+  def query(id, query, opts \\ []) do
+    instance = instance!(opts)
+
+    call(instance, :query, query, fn ->
+      body = %{"name" => text!(:query, query)}
+
+      case post(instance, id, "/query", body) do
+        {:ok, %{"result" => result}} -> {:ok, result}
+        other -> other
+      end
+    end)
+  end
+
+  @doc "Sets and removes search attributes of the run `id` (`POST /sdk/workflows/:id/search-attributes`)."
+  @spec upsert_attributes(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  def upsert_attributes(id, opts) do
+    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    opts = JoobQ.Config.check_keys!(opts, [:set, :remove])
+    remove = opts[:remove]
+    unless remove == nil or is_list(remove), do: invalid!(:remove, "a list of names", remove)
+    body = %{} |> put("set", map!(:set, opts[:set])) |> put("remove", remove)
+
+    call(instance, :upsert_attributes, nil, fn ->
+      post(instance, id, "/search-attributes", body)
     end)
   end
 
@@ -64,6 +130,11 @@
     instance
   end
 
+  # The run's id stays out of telemetry: the call is named by its route.
+  defp post(instance, id, suffix, body),
+    do:
+      Transport.request(instance, :post, path(id, suffix), body, route: "/workflows/:id" <> suffix)
+
   defp reason({:error, error}), do: error.reason
   defp reason(_ok), do: nil
 
@@ -74,6 +145,16 @@
       do: value,
       else: invalid!(key, "a string of 1 to 200 characters", value)
   end
+
+  defp word!(key, value) do
+    if is_binary(value) and Regex.match?(~r/\A[A-Za-z0-9_-]{1,200}\z/, value),
+      do: value,
+      else: invalid!(key, "letters, digits, _ and - (1 to 200)", value)
+  end
+
+  defp wait!(nil), do: nil
+  defp wait!(ms) when is_integer(ms) and ms >= 0, do: ms
+  defp wait!(ms), do: invalid!(:wait_ms, "a non-negative integer", ms)
 
   defp map!(_key, nil), do: nil
   defp map!(_key, value) when is_map(value), do: value

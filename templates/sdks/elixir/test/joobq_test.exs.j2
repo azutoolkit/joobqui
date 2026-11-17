@@ -106,13 +106,41 @@
     assert {:ok, %{"status" => "pending"}} = JoobQ.get_batch("b-1", name: name)
   end
 
-  test "start_workflow posts to the gateway", %{bypass: bypass, name: name} do
+  test "start_workflow and signal_workflow post to the gateway", %{bypass: bypass, name: name} do
     expect_post(bypass, "/workflows", 201, %{id: "order-1", created: true, status: "pending"})
+    expect_post(bypass, "/workflows/order-1/signal", 200, %{id: "order-1", accepted: true})
 
     assert {:ok, %{"created" => true}} =
              JoobQ.start_workflow("checkout", %{"sku" => 1}, name: name, id: "order-1")
 
     assert_received {:body, %{"name" => "checkout", "id" => "order-1", "input" => %{"sku" => 1}}}
+
+    assert {:ok, %{"accepted" => true}} =
+             JoobQ.signal_workflow("order-1", "approve", %{}, name: name)
+
+    assert_received {:body, %{"name" => "approve", "payload" => %{}}}
+  end
+
+  test "update_workflow, query_workflow and upsert_workflow_attributes post to the run",
+       %{bypass: bypass, name: name} do
+    expect_post(bypass, "/workflows/r1/updates", 200, %{status: "completed", result: 1})
+    expect_post(bypass, "/workflows/r1/query", 200, %{result: %{"total" => 3}})
+    expect_post(bypass, "/workflows/r1/search-attributes", 200, %{id: "r1", attributes: %{}})
+
+    assert {:ok, %{"status" => "completed"}} =
+             JoobQ.update_workflow("r1", "set", %{"a" => 1},
+               name: name,
+               update_id: "u-1",
+               wait_ms: 100
+             )
+
+    assert_received {:body, %{"name" => "set", "update_id" => "u-1", "wait_ms" => 100}}
+    assert JoobQ.query_workflow("r1", "total", name: name) == {:ok, %{"total" => 3}}
+
+    assert {:ok, %{"id" => "r1"}} =
+             JoobQ.upsert_workflow_attributes("r1", name: name, remove: ["x"])
+
+    assert_received {:body, %{"remove" => ["x"]}}
   end
 
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do

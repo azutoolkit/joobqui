@@ -31,4 +31,19 @@ defmodule JoobQ.WorkflowsTest do
     assert Workflows.path("order-1", "/signal") == "/workflows/order-1/signal"
     assert Workflows.path("a b/../c") == "/workflows/a%20b%2F..%2Fc"
   end
+
+  test "update names and ids, waits, queries and attributes are checked before a call" do
+    for {fun, wanted} <- [
+          {fn -> Workflows.update("r", "set address", nil, []) end, ~r/:update/},
+          {fn -> Workflows.update("r", "set", nil, update_id: "a/b") end, ~r/:update_id/},
+          {fn -> Workflows.update("r", "set", nil, wait_ms: -1) end, ~r/:wait_ms/},
+          {fn -> Workflows.update("r", "set", nil, other: 1) end, ~r/:other/},
+          {fn -> Workflows.query("r", "", []) end, ~r/:query/},
+          {fn -> Workflows.upsert_attributes("r", set: "hunter2") end, ~r/:set/},
+          {fn -> Workflows.upsert_attributes("r", remove: "x") end, ~r/:remove/}
+        ] do
+      error = assert_raise ArgumentError, wanted, fun
+      refute error.message =~ "hunter2"
+    end
+  end
 end
