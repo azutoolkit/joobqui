@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Set the version everywhere: the only way to change the number.
+Usage: script/bump X.Y.Z [--root DIR] [--force]. Rewrites shard.yml and every hand-written carrier of
+script/version_carriers.py (never sdks/ or openapi/: generated), prints how to regenerate those, then ends with
+script/version-check's status. Exit 2: bad usage, 1: failure or drift.
+"""
+import argparse, re, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from version_carriers import CARRIERS, generated, rewrite, shard_version
+
+SHARD = ("shard.yml", r"^version:\s*(\S+)")
+BINARY = "bin/joobqui-selfhosted"
+STEPS = [
+    "shards build joobqui-selfhosted   # the version is read from shard.yml at compile time",
+    f"{BINARY} sdk:generate           # twice: the second run must change nothing",
+    f"{BINARY} sdk:openapi",
+    "script/version-check",
+]
+
+
+def die(message: str, code: int = 2) -> None:
+    print(f"bump: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def plan(root: Path, version: str) -> dict[str, str]:
+    """The new text of every hand-written carrier file, or a refusal naming the first one that cannot take it."""
+    names = dict.fromkeys(name for name, _ in [SHARD, *CARRIERS] if not generated(name))
+    texts = {}
+    for name in names:
+        path = root / name
+        text = path.read_text() if path.is_file() else None
+        for carrier, where in [SHARD, *CARRIERS]:
+            if carrier != name:
+                continue
+            text, count = rewrite(text, where, version) if text is not None else (None, 0)
+            if not count:
+                die(f"{name}: no version found to replace", 1)
+        texts[name] = text
+    return texts
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("version", help="X.Y.Z")
+    parser.add_argument("--root", type=Path, default=HERE.parent)
+    parser.add_argument("--force", action="store_true", help="accept the version shard.yml already has")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
+        die(f"{args.version!r} is not X.Y.Z (digits only)")
+    current = shard_version(args.root)
+    if current is None:
+        die("shard.yml: no version found", 1)
+    if current == args.version and not args.force:
+        die(f"shard.yml already says {current} (--force to rewrite anyway)")
+    texts = plan(args.root, args.version)
+    for name, text in texts.items():
+        print(f"rewrite {name}")
+        (args.root / name).write_text(text)
+    print(f"{current} -> {args.version}. Generated files (sdks/, openapi/) are never edited by hand; next:")
+    print("\n".join(f"  {step}" for step in STEPS))
+    return subprocess.run([sys.executable, str(HERE / "version-check"), "--root", str(args.root)]).returncode
+
+
+sys.exit(main())
