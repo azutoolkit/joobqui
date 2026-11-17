@@ -17,7 +17,7 @@ defmodule JoobQ.Workflow.ResolveTest do
     assert resolve(input("items.1.id")) == 8
     assert resolve(output("reserve")) == @checkpoints["reserve"]
     assert resolve(output("reserve", "lines.0")) == 3
-    assert resolve(ref("steps.reserve")) == @checkpoints["reserve"]
+    assert resolve(ref("steps.reserve.output.lines.1")) == 4
   end
 
   test "false stays false, and what is missing is nil" do

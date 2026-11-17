@@ -61,4 +61,14 @@ defmodule JoobQ.Workflow.RefTest do
       refute error.message =~ "secret"
     end
   end
+
+  test "paths the engine reads differently are refused: a step without .output, a negative index" do
+    for bad <- ["steps.reserve", "steps.reserve.id", "${steps}", "updates", "input.items.-1"] do
+      assert_raise ArgumentError, ~r/ref\/1/, fn -> Ref.ref(bad) end
+    end
+
+    assert_raise ArgumentError, ~r/negative index/, fn -> Ref.input("items.-1") end
+    assert Ref.ref("steps.reserve.output.-x").expr == "${steps.reserve.output.-x}"
+    assert Ref.ref("updates.rename").expr == "${updates.rename}"
+  end
 end

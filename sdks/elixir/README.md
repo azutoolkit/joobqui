@@ -78,9 +78,11 @@ children = [{JoobQ, url: url, token: token, workflows: [checkout]}]
   answers; it runs once per attempt inside the instance's middleware, with the job's context and its
   `[:joobq, :job, *]` span (`task_kind` `"activity"`, `"compensation"` or `"update"`). Its input is the `input:`
   spec with each reference (`input/1`, `output/2`, `ref/1`) replaced by the value it names, the run's input when
-  there is none. The worker sets no timer of its own: the engine enforces `timeout_ms` and `heartbeat_ms` (call
+  there is none. A numeric segment indexes a list (`input("items.0")`); a negative one is refused, as is
+  `ref("steps.<step>")` without `.output` (the engine reads that as the step's status, not its output). The worker sets no timer of its own: the engine enforces `timeout_ms` and `heartbeat_ms` (call
   `JoobQ.Job.heartbeat/1` more often than that). A task for a step no workflow in `:workflows` has fails without
-  retries (`JoobQ.UnknownActivity`).
+  retries (`JoobQ.UnknownActivity`). A step still running when a stop's `:drain_timeout` ends is left to its
+  lease: the gateway fails that attempt as `LeaseExpired`, and the step runs again only if it declares retries.
 - **Registration**: when the worker starts, before it registers itself, it sends each blueprint; a refused one
   (4xx) is logged with the gateway's code and message and not sent again, one that met a 5xx is sent again with the
   next registration. The gateway versions a blueprint by its structure and references only: changing a literal or
@@ -90,7 +92,10 @@ children = [{JoobQ, url: url, token: token, workflows: [checkout]}]
   read steps declared before it. `inspect/1` of a workflow shows its name, version and task queue only. An
   update's `message:` is static text stored in the blueprint: never put data in it.
 - **Not retried**: a raised exception whose module is listed in the step's `non_retryable:` (as `inspect/1`
-  prints it, e.g. `Shop.OutOfStock`), and `JoobQ.NonRetryable`.
+  prints it, e.g. `Shop.OutOfStock`), also when the handler returns `{:error, exception}` (the error's class is the
+  exception's module), and `JoobQ.NonRetryable`.
+- **`:workflows`** takes `%JoobQ.Workflow{}` values (what `new/2` and the builder return), not modules; each is
+  checked when the instance starts, and one whose blueprint cannot be made is refused with an `ArgumentError`.
 
 From a producer: `JoobQ.start_workflow(name,
 input, id: "order-1")`, `signal_workflow/4`, `update_workflow/4`, `query_workflow/3`,
@@ -125,6 +130,9 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
 | `[:joobq, :blueprint, *]` | `instance`, `workflow` | `result` (`:registered`, `:refused`, `:retry`) |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
+
+A workflow step's job span is a job's: it adds only `task_kind` (`"activity"`, `"compensation"`, `"update"`; `"job"`
+for a job), and its `job_type` is the activity name (`"<workflow>/<step>"`).
 
 `:exception` adds `kind` and `error_class` only. None of JoobQ's own events carries a payload, an output, a lease
 token or the SDK token. Finch's own `[:finch, ...]` events carry the request (the token in its headers, the body):

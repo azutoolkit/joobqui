@@ -29,7 +29,6 @@ defmodule JoobQ.Workflow.Resolve do
     case expr |> String.slice(2..-2//1) |> String.split(".") do
       ["input" | path] -> dig(input, path)
       ["steps", step, "output" | path] -> checkpoints |> fetch(step) |> dig(path)
-      ["steps", step] -> fetch(checkpoints, step)
       _signals_or_updates -> nil
     end
   end
