@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:25 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:30 UTC.
 
 ## Waiting on a decision
 
@@ -29,6 +29,13 @@ Steps not started:
 - [ ] JoobQUI `version: 0.7.0`; regenerate the SDKs (`sdk:generate`, twice: the second run must change nothing); SDK conformance
 - [ ] Docs and site: versions in `website/src/data/site.config.ts` (`core`, `pro`, `sdk`), the Crystal install tab, `docs/site/best-practices.md`, README and OPERATIONS upgrade notes (0.5 workers must be drained before 0.6+ recovery is relied on)
 - [ ] Publishing 0.7.0 SDKs to the registries is a separate, outward step: not to be done without being asked
+
+## Coordination with the Software Factory session (Elixir SDK, branch `claude/zen-maxwell-52li42`)
+
+- It owns `templates/sdks/**`, `sdks/**`, `src/services/sdk_generator.cr`, `examples/conformance/**`, `examples/quickstart/elixir`, `script/sdk-*`, the SDK workflows and the Elixir docs pages. This session owns `website/**`, pricing, copy, the rest of `docs/site` and this file
+- Nobody bumps `shard.yml`'s version, the SDK version or the `joobq` / `joobq_pro` pins until the 0.7.0 decision
+- Master is fast-forward only; each session tells the other before it pushes there
+- Asked of it (15:30 UTC): the merge commit and README facts for Elixir, the example paths and region names, notice before renaming a region the site reads (`website/src/lib/samples.mjs`), and who edits `docs/site/develop/**` for Elixir. No answer yet
 
 ## Follow-ups (no decision needed, not done yet)
 
