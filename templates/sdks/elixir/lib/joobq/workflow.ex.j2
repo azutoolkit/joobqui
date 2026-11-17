@@ -19,6 +19,9 @@
   alias JoobQ.Config
   alias JoobQ.Workflow.Ref
 
+  # Handlers and input specs (their literals can be secrets) are kept in closures, which neither `inspect/1` nor
+  # Erlang's `~p` opens, and `inspect/1` shows the name, the version and the task queue only.
+  @derive {Inspect, only: [:name, :version, :task_queue]}
   @enforce_keys [:name]
   defstruct name: nil,
             version: 1,
@@ -93,8 +96,8 @@
       "name" => name,
       "kind" => "step",
       "references" => references,
-      handler: handler,
-      input: spec
+      handler: hide(handler),
+      input: hide(spec)
     }
 
     node =
@@ -424,6 +427,8 @@
     %{sub | nodes: wf.nodes ++ [node], depth: wf.depth, in_scope: wf.in_scope}
   end
 
+  defp hide(value), do: fn -> value end
+
   defp wire(node) do
     node = for {key, value} <- node, is_binary(key), into: %{}, do: {key, value}
 
@@ -459,7 +464,7 @@
 
     %{
       "compensate" => Map.put(activity(handler), "references", references),
-      compensate: {handler, nil}
+      compensate: hide({handler, nil})
     }
   end
 
@@ -469,7 +474,7 @@
 
     %{
       "compensate" => Map.put(activity(handler), "references", references),
-      compensate: {handler, spec}
+      compensate: hide({handler, spec})
     }
   end
 
@@ -597,7 +602,7 @@
       |> optional("result", opts[:result] && update_template!(wf, where, "result", opts[:result]))
       |> optional("timeout_ms", ms!(wf, "#{where}, timeout_ms", opts[:timeout_ms], 1))
 
-    spec = if handler, do: Map.put(spec, :handler, handler), else: spec
+    spec = if handler, do: Map.put(spec, :handler, hide(handler)), else: spec
     %{wf | updates: Map.put(wf.updates, name, spec)}
   end
 

@@ -525,4 +525,28 @@ defmodule JoobQ.WorkflowTest do
       refute error.message =~ "secret"
     end
   end
+
+  test "neither inspect/1 nor ~p shows a handler or a literal of an input" do
+    secret = "sk_live_literal"
+    handler = fn input, _job -> {:ok, {input, "sk_handler_env"}} end
+
+    wf =
+      new("w")
+      |> step("a", handler,
+        input: %{key: secret, sku: input("sku")},
+        compensate: compensation(handler, input: [secret])
+      )
+      |> update("u", handler)
+
+    for shown <- [
+          inspect(wf),
+          inspect(wf, structs: false),
+          to_string(:io_lib.format(~c"~p", [wf]))
+        ] do
+      refute shown =~ secret
+      refute shown =~ "sk_handler_env"
+    end
+
+    assert inspect(wf) == ~s(#JoobQ.Workflow<name: "w", version: 1, task_queue: "workflows", ...>)
+  end
 end
