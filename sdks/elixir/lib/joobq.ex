@@ -69,6 +69,7 @@ defmodule JoobQ do
 
   # A wrong queue or job type raises; the event names only a string one.
   defp text(value), do: JoobQ.Telemetry.label(value)
+  defp number(value), do: if(is_integer(value), do: value)
 
   defp enqueued({:ok, answer}) when is_map(answer),
     do: %{result: :ok, status: text(answer["status"]), jid: text(answer["jid"]), reason: nil}
@@ -145,7 +146,7 @@ defmodule JoobQ do
   def rate_limit(key, limit, period_ms, opts \\ []) do
     instance = only_instance!(opts)
     # The key is the caller's (a tenant, a user): the event names the limit only.
-    metadata = %{instance: instance, limit: limit, period_ms: period_ms}
+    metadata = %{instance: instance, limit: number(limit), period_ms: number(period_ms)}
 
     JoobQ.Telemetry.span([:joobq, :rate_limit], metadata, fn ->
       body = JoobQ.RateLimits.body(key, limit, period_ms)
