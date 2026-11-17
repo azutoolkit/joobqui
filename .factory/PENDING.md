@@ -1,0 +1,50 @@
+# Pending items
+
+Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:10 UTC.
+
+## Waiting on a decision
+
+| # | Item | What is needed |
+|---|------|----------------|
+| 1 | **Website enhancements are not live.** Commit `d22a9a0` on `claude/ecstatic-hawking-ujj2bu`: examples and screenshots on Features, the worker tour on Languages, the banner "JoobQ SDKs updated to v0.1.1". Checks pass | Go-ahead to push to master |
+| 2 | **JoobQ README fix is not on master.** `azutoolkit/joobq`, branch `claude/ecstatic-hawking-ujj2bu`: no execution timeout, no deduplication, no 35,000 jobs/second claimed | Go-ahead to merge into JoobQ's master |
+| 3 | **JoobQ 0.7.0 upgrade, stopped by request.** Asked for: JoobQUI onto JoobQ 0.7.0, and the server and every SDK numbered 0.7.0. See "JoobQ 0.7.0 upgrade" below | Whether and how to continue |
+
+## JoobQ 0.7.0 upgrade (stopped; nothing committed)
+
+What is known:
+- JoobQUI pins `joobq = 0.5.6`; JoobQ Pro (0.4.6 on master, 0.4.4 in JoobQUI's lock) requires `joobq >= 0.5.6, < 0.6.0`.
+  So JoobQ Pro needs a release that accepts 0.7.0 before JoobQUI can move.
+- JoobQ Pro and its specs **type-check** against JoobQ 0.7.0 with the requirement widened to `>= 0.7.0, < 0.8.0`.
+  No test has run: the integration suite failed at link time (`libgmp` not installed in this container).
+- JoobQUI was not type-checked against 0.7.0 (the run was interrupted).
+- JoobQ 0.6 and 0.7 change behaviour JoobQUI depends on: queues are first in, first out; each process claims into
+  its own processing list (`joobq:processing:<queue>:<owner>`); `JoobQ.config.queues` is the one queue registry;
+  retries wait a random time; coded errors end with ` [JQ-n] <url>`; Redis 6.2+ is required.
+
+Steps not started:
+- [ ] Install `libgmp-dev` (or a test image) and run JoobQ Pro's suite against JoobQ 0.7.0; fix what fails
+- [ ] Release a JoobQ Pro version that accepts JoobQ 0.7.0 (its repository is also being changed by the pre-launch session: licence grace)
+- [ ] JoobQUI: `joobq = 0.7.0` and the new JoobQ Pro; type-check both programs; fix the SDK gateway, the Redis store and anything that reads processing lists
+- [ ] JoobQUI's Crystal suite (`script/ci-specs`, needs PostgreSQL and Redis, 9 to 11 GiB to compile) and the golden contract (`spec/golden/`)
+- [ ] JoobQUI `version: 0.7.0`; regenerate the SDKs (`sdk:generate`, twice: the second run must change nothing); SDK conformance
+- [ ] Docs and site: versions in `website/src/data/site.config.ts` (`core`, `pro`, `sdk`), the Crystal install tab, `docs/site/best-practices.md`, README and OPERATIONS upgrade notes (0.5 workers must be drained before 0.6+ recovery is relied on)
+- [ ] Publishing 0.7.0 SDKs to the registries is a separate, outward step: not to be done without being asked
+
+## Follow-ups (no decision needed, not done yet)
+
+- [ ] **CI on master has not run the changed email spec.** The mailed "View Plans" link now goes to `/pricing` (`src/services/email_service.cr` and its spec). CI for `b760e0a` was still queued at 14:58 UTC; a check is scheduled for 15:20 UTC. Fix it if it fails
+- [ ] **Elixir is on the site but not available.** The SDK is only on `claude/zen-maxwell-52li42` (not master) and `joobq_ex` is not on Hex. The site says "new", "not on Hex yet" and "jobs only". When the SDK merges: re-read its README (it has since gained schedules, batches, rate limits and workflow starts; worker-side workflows still missing) and update `website/src/data/languages.ts` (`workflows`), the Elixir tab in `sdks.ts`, and the notes that say "jobs only"
+- [ ] **The SDK install guide does not list Elixir** (`docs/site/develop/index.md`), and the docs still say "nine languages" (`docs/site/index.md`, the VitePress description). The Free card's button lands on that guide. Belongs with the Elixir SDK merge
+- [ ] **Elixir has no example worker**, so it has no tab in the Languages page's first-worker, cross-language and workflow sections. Add `examples/quickstart/elixir` and conformance regions, then a `SOURCES` entry in `website/src/lib/samples.mjs`
+- [ ] **Retry copy when JoobQ 0.7 is adopted.** The site says "exponential backoff"; 0.7.0 waits a random time between 1 second and the exponential ceiling. Correct for 0.5.6 today; update `features.ts`, `comparison.ts` and `showcase.ts` with the upgrade
+- [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
+- [ ] **Some Features samples read like tests.** They are cut from the conformance workers and contain harness calls (`Conf.report(...)`). Cleaner regions, or application-style examples that are also run, would read better
+- [ ] **`sales@joobq.io`** is the Enterprise button's address; `site.config.ts` carries a TODO to confirm the mailbox exists
+- [ ] **Support per tier** is undecided (`TODO(#61)` in `pricing.ts`, pinned by a test)
+
+## Done (recent)
+
+- Page per nav item, ten languages, Free card with all languages, copy audit: merged to master (`b760e0a`)
+- Delivery claims (at least once; no deduplication or execution timeout in the open-source queue): on master (`88ee6f1`)
