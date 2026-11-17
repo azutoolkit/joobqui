@@ -5,7 +5,7 @@ defmodule JoobQ.Worker.RegistrarTest do
   alias JoobQ.TestGateway
 
   test "a worker registers when it starts, and again soon after a failed call" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
     calls = TestGateway.counter()
 
@@ -45,7 +45,7 @@ defmodule JoobQ.Worker.RegistrarTest do
   end
 
   test "blueprints go before the registration, are sent again after a 5xx and never after a success" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     gateway(bypass, [503])
     TestGateway.start_worker(bypass, workflows: [flow("shop")], except: [:register, :blueprints])
 
@@ -69,7 +69,7 @@ defmodule JoobQ.Worker.RegistrarTest do
   end
 
   test "a refused blueprint (4xx, 429 included) or one over 262144 bytes is not sent again" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     gateway(bypass, [422, 429])
     keys = Map.new(1..64, &{"key_#{&1}", JoobQ.Workflow.input("a_long_input_key_name_#{&1}")})
     ok = fn input, _job -> {:ok, input} end
@@ -94,7 +94,7 @@ defmodule JoobQ.Worker.RegistrarTest do
   end
 
   test "a round's blueprints share one request timeout: an unanswered gateway delays the registration once" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/blueprints", fn conn ->

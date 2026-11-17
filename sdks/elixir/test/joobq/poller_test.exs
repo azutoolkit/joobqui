@@ -72,7 +72,7 @@ defmodule JoobQ.Worker.PollerTest do
 
   test "polls, runs the jobs of its workers and acknowledges their outcomes" do
     Process.register(self(), :joobq_poller_test)
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
     polls = TestGateway.counter()
     tasks = [task("a", %{"n" => 1}), task("b", %{"fail" => true})]
@@ -112,7 +112,7 @@ defmodule JoobQ.Worker.PollerTest do
   end
 
   test "a workflow's steps, compensations and updates run by activity name; an unknown one is not retried" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
     polls = TestGateway.counter()
     step = fn input, job -> {:ok, %{"got" => input, "kind" => job.kind}} end
@@ -159,7 +159,7 @@ defmodule JoobQ.Worker.PollerTest do
   end
 
   test "a linked crash, a timeout and an unknown job type each end in a failed outcome" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
     polls = TestGateway.counter()
     tasks = [task("x", %{}, "linked"), task("y", %{}, "slow"), task("z", %{}, "nope")]
@@ -200,7 +200,7 @@ defmodule JoobQ.Worker.PollerTest do
 
   test "a run that answers after the poller took its span at the timeout: one :stop with its outcome" do
     Process.register(self(), :joobq_poller_test)
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
     polls = TestGateway.counter()
 

@@ -18,16 +18,6 @@ defmodule JoobQ.TestGateway do
 
   @settle_ms 250
 
-  # `Bypass.open/0`, tried again for a while when Bypass's own supervisor is not there: one stopped with a handler
-  # still running restarts, and a test that opens a gateway meanwhile exits with `noproc`.
-  def open(tries \\ 50) do
-    Bypass.open()
-  catch
-    :exit, _noproc when tries > 0 ->
-      Process.sleep(20)
-      open(tries - 1)
-  end
-
   def start_worker(bypass, opts \\ []) do
     {except, opts} = Keyword.pop(opts, :except, [])
 

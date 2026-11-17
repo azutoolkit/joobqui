@@ -24,6 +24,11 @@ defmodule JoobQ.Worker.DrainTest do
     "name" => "held"
   }
 
+  # A stop cuts the worker's requests in flight. Cowboy's process for one cut early can be gone before Bypass monitors
+  # it, and Bypass then reports `:noproc` for that route when the test ends: the test asserts what the stop must do
+  # itself, so Bypass's own check of the cut requests is passed.
+  defp stopped(bypass), do: Bypass.pass(bypass)
+
   defp gateway(bypass, test_pid, polls, hold) do
     task = Map.put(@task, "payload", %{"hold" => hold})
 
@@ -47,12 +52,13 @@ defmodule JoobQ.Worker.DrainTest do
 
   test "a stop lets the running job finish, sends its outcome, then deregisters" do
     Process.register(self(), :joobq_drain_test)
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     gateway(bypass, self(), TestGateway.counter(), 400)
     name = TestGateway.start_worker(bypass, workers: [Held], except: [:poll, :deregister])
 
     assert_receive {:started, _job}, 2_000
     assert stop_supervised(name) == :ok
+    stopped(bypass)
 
     # The outcome went out before the deregistration: the first message after the stop is the ack.
     first =
@@ -68,7 +74,7 @@ defmodule JoobQ.Worker.DrainTest do
 
   test "a job that outlasts :drain_timeout is left to its lease; the stop still ends and deregisters" do
     Process.register(self(), :joobq_drain_test)
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
 
     # The job holds 2 s, well past the 300 ms drain, and is gone soon after the test (no 10 s handler left behind).
     gateway(bypass, self(), TestGateway.counter(), 2_000)
@@ -83,6 +89,7 @@ defmodule JoobQ.Worker.DrainTest do
     assert_receive {:started, job}, 2_000
     started = System.monotonic_time(:millisecond)
     assert stop_supervised(name) == :ok
+    stopped(bypass)
     assert System.monotonic_time(:millisecond) - started < 3_000
     assert_received :deregistered
     refute_received {:acked, _tokens}
@@ -91,7 +98,7 @@ defmodule JoobQ.Worker.DrainTest do
   end
 
   test "a workflow step is never stopped by the worker: a drain waits for it, up to drain_timeout, then leaves it" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
 
     hold = fn input, _job ->
@@ -140,6 +147,7 @@ defmodule JoobQ.Worker.DrainTest do
     assert_receive {:step, 2_500, long}, 2_000
     started = System.monotonic_time(:millisecond)
     assert stop_supervised(name) == :ok
+    stopped(bypass)
     assert System.monotonic_time(:millisecond) - started < 4_000
 
     # The 800 ms step finished within the drain and was settled; the 2.5 s one was left to its lease.
@@ -151,7 +159,7 @@ defmodule JoobQ.Worker.DrainTest do
   end
 
   test "a crash of the heartbeater or the registrar restarts it alone: polls go on, no deregister" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
@@ -179,7 +187,7 @@ defmodule JoobQ.Worker.DrainTest do
   end
 
   test "a registration under way at the stop ends before the deregistration, and none follows it" do
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
@@ -196,6 +204,7 @@ defmodule JoobQ.Worker.DrainTest do
     name = TestGateway.start_worker(bypass, except: [:register, :deregister])
     Process.sleep(100)
     assert stop_supervised(name) == :ok
+    stopped(bypass)
 
     first =
       receive do
@@ -211,7 +220,7 @@ defmodule JoobQ.Worker.DrainTest do
 
   test "during a drain the leases are still renewed, and no poll starts after the stop" do
     Process.register(self(), :joobq_drain_test)
-    bypass = TestGateway.open()
+    bypass = Bypass.open()
     test_pid = self()
     polls = TestGateway.counter()
     renewals = TestGateway.counter()
@@ -263,6 +272,7 @@ defmodule JoobQ.Worker.DrainTest do
 
     # The held job still runs; its outcome goes out before the deregistration.
     assert stop_supervised(name) == :ok
+    stopped(bypass)
     assert "lease-d" in acked_before_deregister([])
   end
 
