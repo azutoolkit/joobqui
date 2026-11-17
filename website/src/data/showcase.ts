@@ -114,6 +114,8 @@ export interface FeatureRow {
   /** Unique on the page: prefixes the tab ids. */
   id: string;
   examples: CodeExample[];
+  /** Shown under the tabs: why a language has no tab, or what the tabs of a mixed row are. */
+  without?: string;
   shot: ShotRef;
 }
 
@@ -122,7 +124,7 @@ export const featureShowcase = {
   title: 'The code you write, and what you see when it runs',
   intro: `Samples are cut from the conformance workers, which run against a real server in ${SOURCES.length} languages. Screenshots are the JoobQUI console with sample data.`,
   /** The samples are test programs: say what their harness call is (tests/showcase-copy.test.mjs). */
-  note: 'A `report` call in a sample is the test suite recording what the handler received. Your handler does its own work there.',
+  note: 'A `report` call in a sample (`Report` in .NET) is the test suite recording what the handler received. Your handler does its own work there.',
   rows: [
     {
       id: 'ex-typed',
@@ -130,7 +132,7 @@ export const featureShowcase = {
       tone: 'accent',
       title: 'A job is a struct the compiler checks',
       body: 'Properties are typed and arguments travel as JSON. A field marked `encrypted_property` (`encrypted_fields` in the SDKs) is sealed with AES-256-GCM before it is stored, and the console shows it as `[encrypted]`.',
-      examples: regionTabs(['job-sealed'], 'A job with a sealed field.', 'oss', ['crystal', 'python', 'typescript', 'go']),
+      examples: regionTabs(['job-sealed'], 'A job with a sealed field.', 'oss'),
       shot: { name: 'jobs', alt: 'The console’s Jobs page: a table of jobs with their queue, state, attempts and arguments.', caption: 'Jobs page: what is waiting, delayed, retrying or running.' },
     },
     {
@@ -139,7 +141,7 @@ export const featureShowcase = {
       tone: 'accent',
       title: 'Fail, back off, try again; then park it',
       body: `A transient error is retried with ${retry.noun}. A non-retryable error, or the last attempt, moves the job to the dead-letter set with its error, where it can be inspected and redriven. Delivery is at least once, so write jobs that are safe to repeat.`,
-      examples: regionTabs(['job-retry'], 'One job fails twice and then succeeds; another raises a non-retryable error and is dead-lettered.', 'oss', ['crystal', 'python', 'typescript', 'ruby', 'go']),
+      examples: regionTabs(['job-retry'], 'One job fails twice and then succeeds; another raises a non-retryable error and is dead-lettered.', 'oss'),
       shot: { name: 'dead-letters', alt: 'The console’s Dead letters page: failed jobs with their error class, message and stack trace, and Retry and Delete actions.', caption: 'Dead letters page: the error, its stack trace, retry or delete.' },
     },
     {
@@ -148,7 +150,7 @@ export const featureShowcase = {
       tone: 'accent',
       title: 'Run it later, or on a schedule',
       body: '`delay(for:)` in Crystal and a delay option in the SDKs run a job later; cron and interval schedules are declared in code and can be paused, resumed or run now from the console.',
-      examples: regionTabs(['job-delay'], 'A job enqueued to run 1.5 seconds later.', 'oss', ['crystal', 'python', 'typescript', 'ruby']),
+      examples: regionTabs(['job-delay'], 'A job enqueued to run 1.5 seconds later.', 'oss'),
       shot: { name: 'schedules', alt: 'The console’s Schedules page: recurring jobs with their cron expression, next run and Pause and Run now actions.', caption: 'Schedules page: next run, pause, resume, run now.' },
     },
     {
@@ -166,6 +168,7 @@ export const featureShowcase = {
           product: 'oss',
           files: [{ filename: 'config', lang: 'crystal', code: `JoobQ.configure do\n  queue "my_queue", 10, MyJob, {limit: 100, period: 1.minute}\nend` }],
         },
+        ...regionTabs(['rate-limit'], 'From a handler: a named rate limit of two calls a minute, asked three times (JoobQ Pro).', 'pro'),
         {
           id: 'api',
           label: 'Console API',
@@ -180,6 +183,7 @@ export const featureShowcase = {
           ],
         },
       ],
+      without: 'A queue throttle is set on the queue, in Crystal or from the console. The SDK tabs show the other limit, a named rate limit a handler asks for (JoobQ Pro); Crystal calls `JoobQPro::RateLimiter` for it.',
       shot: { name: 'queues', alt: 'The console’s Queues page: one card per queue with its waiting, running and dead counts, a concurrency slider, and Pause and Clear buttons.', caption: 'Queues page: pause, resume, clear and concurrency per queue.' },
     },
     {
@@ -188,7 +192,8 @@ export const featureShowcase = {
       tone: 'pro',
       title: 'Fan out a batch, watch the latency',
       body: 'JoobQ Pro adds batches whose callbacks run as ordinary jobs when the members finish, latency percentiles and alert rules. The overview charts throughput and p50, p95 and p99 live.',
-      examples: regionTabs(['batch'], 'A batch of three jobs with completion callbacks, and the callback reading the batch’s result.', 'pro', ['python', 'typescript', 'ruby', 'go']),
+      examples: regionTabs(['batch'], 'A batch of three jobs with completion callbacks, and the callback reading the batch’s result.', 'pro'),
+      without: 'Crystal has no tab: it runs Pro batches on the shard, with `JoobQPro::Batch`, not through the gateway.',
       shot: { name: 'overview', alt: 'The console’s Overview page: throughput and latency charts, queue backlog and busy workers.', caption: 'Overview page: throughput, latency percentiles, backlog.' },
     },
   ] satisfies FeatureRow[],

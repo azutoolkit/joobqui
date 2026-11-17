@@ -28,6 +28,7 @@ const title = withPeriod(featureShowcase.title);
             <p class="copy mt-3 leading-relaxed text-muted" set:html={inlineCode(row.body)} />
             <div class="mt-6">
               <CodeTabs examples={row.examples} id={row.id} label={`${row.eyebrow}: code`} />
+              {row.without && <p class="copy mt-3 text-sm text-muted" set:html={inlineCode(row.without)} />}
             </div>
           </div>
           <div class:list={['min-w-0 lg:pt-10', i % 2 === 1 && 'lg:order-1']}>

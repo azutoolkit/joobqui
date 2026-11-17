@@ -11,17 +11,30 @@ const note = showcase.match(/export const featureShowcase = \{[\s\S]*?\n  note: 
 test('the Features page says what the report calls in its samples are', () => {
   assert.match(note, /`report`/);
   assert.match(note, /test suite/);
+  assert.match(note, /`Report` in \.NET/);
 });
 
-// The regions the Features rows show, with their languages (featureShowcase.rows in showcase.ts).
-const SHOWN = [...showcase.matchAll(/regionTabs\(\['([\w-]+)'\],[^\n]*\[([^\]]+)\]\),/g)].map((m) => [m[1], m[2].match(/\w+/g)]);
+// The Features rows (featureShowcase in showcase.ts) and the regions their tabs are cut from.
+const features = showcase.slice(showcase.indexOf('export const featureShowcase'));
+const SHOWN = [...features.matchAll(/regionTabs\(\['([\w-]+)'\]/g)].map((m) => m[1]);
+
+test('the Features rows show every language, not a chosen few', () => {
+  assert.deepEqual(SHOWN, ['job-sealed', 'job-retry', 'job-delay', 'rate-limit', 'batch']);
+  assert.doesNotMatch(features, /regionTabs\([^\n]*,\s*\[[^\]]*\]\s*\)/, 'a row still passes a list of languages');
+  for (const name of SHOWN) {
+    const without = SOURCES.filter((s) => regionOf(s.conformance, name) === null).map((s) => s.id);
+    // Crystal runs Pro batches and rate limits on the shards, not through the gateway: the row says so instead.
+    assert.deepEqual(without, ['batch', 'rate-limit'].includes(name) ? ['crystal'] : [], name);
+  }
+  assert.match(features, /JoobQPro::Batch/);
+  assert.match(features, /JoobQPro::RateLimiter/);
+});
 
 test('every sample the Features rows show calls report', () => {
-  assert.ok(SHOWN.length >= 4, 'the rows of showcase.ts were not found');
-  for (const [name, ids] of SHOWN) {
-    for (const id of ids) {
-      const source = SOURCES.find((s) => s.id === id);
-      assert.match(regionOf(source.conformance, name), /\breport\(/, `${id} ${name}`);
+  for (const name of SHOWN) {
+    for (const source of SOURCES) {
+      const code = regionOf(source.conformance, name);
+      if (code !== null) assert.match(code, /\breport\(/i, `${source.id} ${name}`);
     }
   }
 });
