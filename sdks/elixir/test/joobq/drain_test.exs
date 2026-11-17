@@ -47,7 +47,7 @@ defmodule JoobQ.Worker.DrainTest do
 
   test "a stop lets the running job finish, sends its outcome, then deregisters" do
     Process.register(self(), :joobq_drain_test)
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     gateway(bypass, self(), TestGateway.counter(), 400)
     name = TestGateway.start_worker(bypass, workers: [Held], except: [:poll, :deregister])
 
@@ -68,7 +68,7 @@ defmodule JoobQ.Worker.DrainTest do
 
   test "a job that outlasts :drain_timeout is left to its lease; the stop still ends and deregisters" do
     Process.register(self(), :joobq_drain_test)
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     gateway(bypass, self(), TestGateway.counter(), 10_000)
 
     name =
@@ -89,7 +89,7 @@ defmodule JoobQ.Worker.DrainTest do
   end
 
   test "a crash of the heartbeater or the registrar restarts it alone: polls go on, no deregister" do
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     test_pid = self()
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
@@ -117,7 +117,7 @@ defmodule JoobQ.Worker.DrainTest do
   end
 
   test "a registration under way at the stop ends before the deregistration, and none follows it" do
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     test_pid = self()
 
     TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
@@ -149,7 +149,7 @@ defmodule JoobQ.Worker.DrainTest do
 
   test "during a drain the leases are still renewed, and no poll starts after the stop" do
     Process.register(self(), :joobq_drain_test)
-    bypass = Bypass.open()
+    bypass = TestGateway.open()
     test_pid = self()
     polls = TestGateway.counter()
     renewals = TestGateway.counter()
