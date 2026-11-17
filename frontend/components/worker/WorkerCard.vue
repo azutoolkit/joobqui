@@ -50,7 +50,7 @@ const lit = computed(() => Math.round((props.worker.fibers_active / Math.max(pro
           </button>
         </div>
         <CardDescription class="mt-1">
-          pid {{ worker.pid }} · v{{ worker.sdk_version || worker.version }} · up {{ formatDuration(now - worker.started_at) }}<span v-if="worker.poll_latency_ms != null"> · {{ worker.poll_latency_ms.toFixed(1) }} ms poll</span>
+          pid {{ worker.pid }} · {{ (worker.sdk_version || worker.version) ? 'v' + (worker.sdk_version || worker.version) : 'version unknown' }} · up {{ formatDuration(now - worker.started_at) }}<span v-if="worker.poll_latency_ms != null"> · {{ worker.poll_latency_ms.toFixed(1) }} ms poll</span>
         </CardDescription>
       </div>
       <StatusBadge :status="stale ? 'failed' : 'running'" />

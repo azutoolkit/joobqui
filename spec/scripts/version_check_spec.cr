@@ -28,7 +28,9 @@ private CARRIERS = {
   "website/src/data/site.config.ts"                   => "versions: { core: '0.5.6', sdk: '%V%' },",
   "examples/quickstart/elixir/worker.exs"             => %(tag: "v%V%"),
   "docs/site/develop/index.md"                        => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
-  "docs/site/develop/elixir.md"                       => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
+  "docs/site/develop/elixir.md"                       => %(tag: "v%V%" and {:joobq_ex, "~> %V%"} (the SDK is %V%)),
+  "docs/site/develop/elixir-and-oban.md"              => "| Young: %V%, not yet on Hex |",
+  "website/src/data/sdks.ts"                          => %(tag: "v%V%"),
 }
 
 private def fixture(drift = {} of String => String, &)
@@ -66,6 +68,15 @@ describe "script/version-check" do
     fixture do |root|
       File.delete(File.join(root, "sdks/rust/Cargo.toml"))
       check(root)[1].should contain "sdks/rust/Cargo.toml: no version found"
+    end
+  end
+
+  it "names a carrier that is not valid JSON, and the hand-written website pin" do
+    fixture({"website/src/data/sdks.ts" => "0.0.9"}) do |root|
+      File.write(File.join(root, "frontend/package.json"), "{ not json")
+      error = check(root)[1]
+      error.should contain "frontend/package.json: no version found"
+      error.should contain "website/src/data/sdks.ts: 0.0.9"
     end
   end
 

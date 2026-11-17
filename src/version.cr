@@ -5,6 +5,6 @@ module JoobQUI
   {% begin %}
     {% line = read_file("#{__DIR__}/../shard.yml").lines.find(&.starts_with?("version:")) %}
     {% raise "shard.yml has no `version:` line" if line.nil? %}
-    VERSION = {{ line.split(":")[1].strip }}
+    VERSION = {{ line.split(":")[1].split("#")[0].strip }}
   {% end %}
 end
