@@ -33,6 +33,8 @@ defmodule JoobQ.Workflow do
 
   @name ~r/\A[A-Za-z0-9_\-.:]{1,200}\z/
   @year 31_536_000_000
+  @leaf [:compensate, :only_if, :after]
+  @step @leaf ++ [:input, :retry, :timeout_ms, :heartbeat_ms, :schedule_to_start_ms]
 
   @doc """
   A workflow named `name`. Options: `version:` (1), `task_queue:` (`"workflows"`) and `timeout_ms:` (the run's
@@ -64,10 +66,13 @@ defmodule JoobQ.Workflow do
   A step: `handler` runs with the `input:` spec resolved (default: the run's input). The engine enforces
   `timeout_ms:` (one attempt), `heartbeat_ms:` and `schedule_to_start_ms:` (at least 1000 each) and `retry:` (see
   `retry/1`).
+
+  Every step, wait, timer and child also takes `compensate:` (see `compensation/2`), `only_if:` (a reference: the
+  node runs only when it is truthy, else it is skipped) and `after:` (earlier steps it also waits for).
   """
   @spec step(t(), String.t(), (term(), JoobQ.Job.t() -> term()), keyword()) :: t()
   def step(%__MODULE__{} = wf, name, handler, opts \\ []) do
-    Config.check_keys!(opts, [:input, :retry, :timeout_ms, :heartbeat_ms, :schedule_to_start_ms])
+    Config.check_keys!(opts, @step)
     name = node_name!(wf, name)
 
     unless is_function(handler, 2),
@@ -84,7 +89,12 @@ defmodule JoobQ.Workflow do
       input: spec
     }
 
-    node = node |> Map.merge(activity(handler)) |> Map.merge(limits(wf, name, opts))
+    node =
+      node
+      |> Map.merge(activity(handler))
+      |> Map.merge(limits(wf, name, opts))
+      |> Map.merge(leaf(wf, name, opts))
+
     add(wf, node, name)
   end
 
@@ -115,6 +125,21 @@ defmodule JoobQ.Workflow do
       [] -> {:retry, policy}
       names -> {:retry, Map.put(policy, "non_retryable", names)}
     end
+  end
+
+  @doc """
+  Undoes a node when the run fails after it completed: `handler` runs with the `input:` spec resolved (default: the
+  node's output).
+  """
+  @spec compensation((term(), JoobQ.Job.t() -> term()), keyword()) ::
+          {:compensation, function(), term()}
+  def compensation(handler, opts \\ []) do
+    Config.check_keys!(opts, [:input])
+
+    unless is_function(handler, 2),
+      do: invalid!("compensation: the handler must be a 2-arity function")
+
+    {:compensation, handler, opts[:input]}
   end
 
   @doc "The blueprint the gateway registers, as a map ready for JSON (absent options are left out)."
@@ -159,6 +184,65 @@ defmodule JoobQ.Workflow do
       %{"children" => children} -> %{node | "children" => Enum.map(children, &wire/1)}
       _leaf -> node
     end
+  end
+
+  defp leaf(wf, name, opts) do
+    fields = %{}
+    fields = if opts[:compensate], do: compensate(wf, name, opts[:compensate]), else: fields
+
+    fields =
+      if opts[:only_if],
+        do: Map.put(fields, "only_if", condition!(wf, name, opts[:only_if])),
+        else: fields
+
+    case after!(wf, name, Keyword.get(opts, :after, [])) do
+      [] -> fields
+      steps -> Map.put(fields, "after", steps)
+    end
+  end
+
+  defp compensate(wf, name, {:compensation, handler, nil}) do
+    if String.contains?(name, "."),
+      do: invalid!(wf, name, "compensate: a node with a . in its name has no output")
+
+    references = ["${steps." <> name <> ".output}"]
+
+    %{
+      "compensate" => Map.put(activity(handler), "references", references),
+      compensate: {handler, nil}
+    }
+  end
+
+  defp compensate(wf, name, {:compensation, handler, spec}) do
+    references =
+      known!(%{wf | leaves: MapSet.put(wf.leaves, name)}, name, "compensate input", spec)
+
+    %{
+      "compensate" => Map.put(activity(handler), "references", references),
+      compensate: {handler, spec}
+    }
+  end
+
+  defp compensate(wf, name, _other),
+    do: invalid!(wf, name, "compensate: must be made with compensation/2")
+
+  defp condition!(wf, name, %Ref{} = ref) do
+    [expr] = known!(wf, name, "only_if", ref)
+    expr
+  end
+
+  defp condition!(wf, name, _other),
+    do: invalid!(wf, name, "only_if: must be a reference (input, output, ref)")
+
+  defp after!(wf, name, steps) do
+    unless Config.proper_list?(steps) and length(steps) <= 64 and Enum.all?(steps, &is_binary/1),
+      do: invalid!(wf, name, "after: a list of at most 64 step names")
+
+    for step <- steps, not MapSet.member?(wf.leaves, step) do
+      invalid!(wf, name, "after: waits for a step that is not declared before it")
+    end
+
+    Enum.uniq(steps)
   end
 
   @limits [timeout_ms: 1, heartbeat_ms: 1_000, schedule_to_start_ms: 1_000]

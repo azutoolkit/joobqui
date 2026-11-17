@@ -139,4 +139,59 @@ defmodule JoobQ.WorkflowTest do
       refute error.message =~ "secret"
     end
   end
+
+  test "a compensation, a condition and the steps waited for are sent with the node" do
+    undo = compensation(&__MODULE__.reserve/2)
+
+    refund =
+      compensation(fn input, _job -> {:ok, input} end,
+        input: %{id: output("pay", "id"), sku: input("sku")}
+      )
+
+    nodes =
+      new("w")
+      |> step("hold", &reserve/2, compensate: undo)
+      |> step("pay", &reserve/2,
+        compensate: refund,
+        only_if: input("pay"),
+        after: ["hold", "hold"]
+      )
+      |> to_blueprint()
+      |> Map.fetch!("nodes")
+
+    assert [%{"compensate" => hold}, pay] = nodes
+
+    assert hold == %{
+             "activity" => "JoobQ.WorkflowTest.reserve",
+             "references" => ["${steps.hold.output}"]
+           }
+
+    assert pay["compensate"] == %{"references" => ["${steps.pay.output.id}", "${input.sku}"]}
+    assert {pay["only_if"], pay["after"]} == {"${input.pay}", ["hold"]}
+    refute Map.has_key?(hd(nodes), "after")
+  end
+
+  test "compensations, conditions and waits that name no earlier step are refused" do
+    wf = new("w") |> step("a", &reserve/2)
+
+    for {opts, says} <- [
+          {[compensate: &reserve/2], "compensation/2"},
+          {[compensate: compensation(&reserve/2, input: output("later"))], "step later"},
+          {[only_if: "${input.go}"], "only_if"},
+          {[only_if: output("b")], "step b"},
+          {[after: ["secret"]], "after"},
+          {[after: "a"], "after"},
+          {[after: [:a]], "after"}
+        ] do
+      error = assert_raise ArgumentError, fn -> step(wf, "b", &reserve/2, opts) end
+      assert error.message =~ says
+      refute error.message =~ "secret"
+    end
+
+    assert_raise ArgumentError, ~r/no output/, fn ->
+      step(wf, "b.c", &reserve/2, compensate: compensation(&reserve/2))
+    end
+
+    assert_raise ArgumentError, ~r/2-arity/, fn -> compensation(fn -> :ok end) end
+  end
 end
