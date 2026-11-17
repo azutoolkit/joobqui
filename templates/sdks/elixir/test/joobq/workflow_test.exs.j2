@@ -4,6 +4,19 @@
 
   import JoobQ.Workflow
 
+  def reserve(input, _job), do: {:ok, input}
+
+  defp checkout do
+    new("checkout")
+    |> step("reserve", &__MODULE__.reserve/2,
+      input: %{sku: input("sku"), qty: input(:qty), note: "gift"}
+    )
+    |> step("charge", fn input, _job -> {:ok, input} end,
+      input: [output("reserve", "id"), input("sku")]
+    )
+    |> step("notify", &reserve/2)
+  end
+
   test "a workflow's blueprint carries its name, version, task queue and deadline, the deadline only when set" do
     assert to_blueprint(new("checkout", version: 2, timeout_ms: 60_000)) == %{
              "name" => "checkout",
@@ -27,6 +40,44 @@
           {fn -> new("w", task_queue: "") end, "task_queue"},
           {fn -> new("w", timeout_ms: -1) end, "timeout_ms"},
           {fn -> new("w", secret: 1) end, "secret"}
+        ] do
+      error = assert_raise ArgumentError, bad
+      assert error.message =~ says
+      refute error.message =~ "secret value"
+    end
+  end
+
+  test "a step sends its references, key-sorted, and an activity only for a named capture" do
+    assert to_blueprint(checkout())["nodes"] == [
+             %{
+               "name" => "reserve",
+               "kind" => "step",
+               "activity" => "JoobQ.WorkflowTest.reserve",
+               "references" => ["${input.qty}", "${input.sku}"]
+             },
+             %{
+               "name" => "charge",
+               "kind" => "step",
+               "references" => ["${steps.reserve.output.id}", "${input.sku}"]
+             },
+             %{"name" => "notify", "kind" => "step", "references" => ["${input}"]}
+           ]
+
+    assert to_blueprint(checkout()) == to_blueprint(checkout())
+  end
+
+  test "a step's name, handler and references are checked, without printing values" do
+    ok = fn input, _job -> {:ok, input} end
+    wf = new("w") |> step("a", ok)
+
+    for {bad, says} <- [
+          {fn -> step(wf, "a", ok) end, "used twice"},
+          {fn -> step(wf, "secret value", ok) end, "node"},
+          {fn -> step(wf, "compensate:a", ok) end, "node"},
+          {fn -> step(wf, "b", fn _ -> :ok end) end, "2-arity"},
+          {fn -> step(wf, "b", ok, input: %{x: output("later")}) end, "step later"},
+          {fn -> step(wf, "b", ok, input: output("b")) end, "step b"},
+          {fn -> step(wf, "b", ok, secret: 1) end, "secret"}
         ] do
       error = assert_raise ArgumentError, bad
       assert error.message =~ says

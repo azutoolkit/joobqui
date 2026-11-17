@@ -60,6 +60,29 @@ defmodule JoobQ.Workflow do
     }
   end
 
+  @doc "A step: `handler` runs with the `input:` spec resolved (default: the run's input)."
+  @spec step(t(), String.t(), (term(), JoobQ.Job.t() -> term()), keyword()) :: t()
+  def step(%__MODULE__{} = wf, name, handler, opts \\ []) do
+    Config.check_keys!(opts, [:input])
+    name = node_name!(wf, name)
+
+    unless is_function(handler, 2),
+      do: invalid!(wf, name, "the handler must be a 2-arity function")
+
+    spec = with nil <- opts[:input], do: Ref.input(nil)
+    references = known!(wf, name, "input", spec)
+
+    node = %{
+      "name" => name,
+      "kind" => "step",
+      "references" => references,
+      handler: handler,
+      input: spec
+    }
+
+    add(wf, Map.merge(node, activity(handler)), name)
+  end
+
   @doc "The blueprint the gateway registers, as a map ready for JSON (absent options are left out)."
   @spec to_blueprint(t()) :: map()
   def to_blueprint(%__MODULE__{} = wf) do
@@ -86,6 +109,15 @@ defmodule JoobQ.Workflow do
   @doc "A reference given as a path (`\"signals.approve\"` or `\"${updates.rename}\"`)."
   def ref(path), do: Ref.ref(path)
 
+  defp add(wf, node, name) do
+    %{
+      wf
+      | nodes: wf.nodes ++ [node],
+        names: MapSet.put(wf.names, name),
+        leaves: MapSet.put(wf.leaves, name)
+    }
+  end
+
   defp wire(node) do
     node = for {key, value} <- node, is_binary(key), into: %{}, do: {key, value}
 
@@ -93,6 +125,34 @@ defmodule JoobQ.Workflow do
       %{"children" => children} -> %{node | "children" => Enum.map(children, &wire/1)}
       _leaf -> node
     end
+  end
+
+  defp activity(handler) do
+    case Function.info(handler, :type) do
+      {:type, :external} ->
+        {:module, module} = Function.info(handler, :module)
+        {:name, fun} = Function.info(handler, :name)
+        %{"activity" => inspect(module) <> "." <> Atom.to_string(fun)}
+
+      _other ->
+        %{}
+    end
+  end
+
+  defp node_name!(wf, name) do
+    unless name?(name) and not String.starts_with?(name, "compensate:"),
+      do: invalid!(wf, "a node", "the name is not letters, digits, _ - . : (nor compensate:...)")
+
+    if MapSet.member?(wf.names, name), do: invalid!(wf, name, "the name is used twice")
+    name
+  end
+
+  defp known!(wf, name, option, spec) do
+    for step <- Ref.steps(spec), not MapSet.member?(wf.leaves, step) do
+      invalid!(wf, name, "#{option} refers to step #{step}, which is not declared before it")
+    end
+
+    Ref.references(spec)
   end
 
   defp name?(name), do: is_binary(name) and Regex.match?(@name, name)
