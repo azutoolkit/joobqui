@@ -20,6 +20,8 @@ and it does not deduplicate by jid. Give a job a `unique_key` to make sending it
 
 - `:request_timeout` (60 000 ms by default) bounds each call, until the whole answer is in.
 - Pooled connections idle for 5 seconds are closed, below the usual proxy keep-alive limits.
+- Finch emits its own `[:finch, :request, :*]` telemetry events whose metadata carries the request, headers included: do
+  not attach a handler to them that logs the metadata, or the token is logged.
 - The size of an answer is not capped yet (a follow-up); the gateway's own answers are small.
 - `:url` must be `https://`; `http://` only for a loopback host or with `allow_insecure: true` (development only).
 

@@ -6,7 +6,9 @@ defmodule JoobQ.Config do
     * `:url` (required): the JoobQUI server's origin, e.g. `"https://joobqui.example.com"`, without user info, query
       or fragment. `http://` is refused unless the host is loopback (`localhost`, `127.0.0.0/8`, `::1`) or
       `allow_insecure: true` is given: the SDK token travels in every call.
-    * `:token` (required): the server's SDK token (`JOOBQUI_SDK_TOKEN` on the server). `inspect/1` leaves it out.
+    * `:token` (required): the server's SDK token (`JOOBQUI_SDK_TOKEN` on the server), printable characters only; it is
+      trimmed. `inspect/1` and crash reports leave it out: it is kept in a closure, which stops working (`:badfun`) if
+      this module is hot-reloaded twice without restarting the instance.
     * `:name`: the instance's name, `JoobQ` by default; pass it as `name:` to every call of another instance.
     * `:request_timeout`: milliseconds one gateway call may take, 60 000 by default.
     * `:pool_size`: kept-alive HTTP connections to the gateway, 50 by default.
@@ -32,13 +34,17 @@ defmodule JoobQ.Config do
   @doc "The configuration for `opts`; raises `ArgumentError` naming the first option that is wrong."
   @spec new!(keyword()) :: t()
   def new!(opts) when is_list(opts) do
-    opts = Keyword.validate!(opts, @keys)
+    opts = check_keys!(opts, @keys)
     insecure = option(opts, :allow_insecure, false, &is_boolean/1, "a boolean")
 
     %__MODULE__{
       name: option(opts, :name, JoobQ, &name?/1, "an atom other than nil, true or false"),
       url: opts |> option(:url, nil, &url?(&1, insecure), @url_rule) |> String.trim_trailing("/"),
-      token: opts |> option(:token, nil, &text?/1, "a non-empty string") |> wrap(),
+      token:
+        opts
+        |> option(:token, nil, &token?/1, "a non-empty string of printable characters")
+        |> String.trim()
+        |> wrap(),
       request_timeout: option(opts, :request_timeout, 60_000, &positive?/1, "a positive integer"),
       pool_size: option(opts, :pool_size, 50, &positive?/1, "a positive integer")
     }
@@ -47,6 +53,23 @@ defmodule JoobQ.Config do
   # The token lives in a closure, so it prints as `#Fun<...>` in `inspect/1` and in Erlang crash reports (`~p`), which print
   # the supervisor's start arguments and would show a plain string.
   defp wrap(secret), do: fn -> secret end
+
+  @doc false
+  # `Keyword.validate!/2` prints the whole list on an unknown key, which would print the token: name the unknown keys only.
+  @spec check_keys!(term(), [atom()]) :: keyword()
+  def check_keys!(opts, allowed) do
+    unless Keyword.keyword?(opts),
+      do: raise(ArgumentError, "JoobQ options must be a keyword list, got #{kind(opts)}")
+
+    case opts |> Keyword.keys() |> Enum.uniq() |> Enum.reject(&(&1 in allowed)) do
+      [] ->
+        opts
+
+      unknown ->
+        raise ArgumentError,
+              "unknown JoobQ option(s) #{inspect(unknown)}, the allowed options are #{inspect(allowed)}"
+    end
+  end
 
   @doc "The SDK token of `config`, for the `Authorization` header only."
   @spec token(t()) :: String.t()
@@ -83,6 +106,11 @@ defmodule JoobQ.Config do
 
   defp name?(value), do: is_atom(value) and value not in [nil, true, false]
   defp text?(value), do: is_binary(value) and String.trim(value) != ""
+
+  # A token goes into a header: printable ASCII only (the trailing newline of a token read from a file is trimmed).
+  defp token?(value),
+    do: is_binary(value) and Regex.match?(~r/\A[\x21-\x7E]+\z/, String.trim(value))
+
   defp positive?(value), do: is_integer(value) and value > 0
 
   defp url?(value, insecure) do

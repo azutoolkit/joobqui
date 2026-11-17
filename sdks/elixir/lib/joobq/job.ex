@@ -54,7 +54,7 @@ defmodule JoobQ.Job do
     }
 
     opts
-    |> Keyword.validate!(@options)
+    |> JoobQ.Config.check_keys!(@options)
     |> Enum.reject(fn {_key, value} -> value == nil end)
     |> schedule()
     |> Enum.reduce(base, fn {key, value}, body ->

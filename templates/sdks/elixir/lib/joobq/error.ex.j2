@@ -78,11 +78,19 @@
   @doc "The error for a call the gateway never answered (`exception` is the HTTP client's)."
   @spec transport(Exception.t() | term()) :: t()
   def transport(exception) do
-    message =
-      if is_exception(exception), do: Exception.message(exception), else: inspect(exception)
-
-    %__MODULE__{reason: :transport, code: "transport_error", message: message}
+    %__MODULE__{reason: :transport, code: "transport_error", message: describe(exception)}
   end
+
+  # The reason's tag only: an HTTP client error's reason can carry a header value, and so the token.
+  defp describe(%{reason: reason}), do: tag(reason)
+  defp describe(_exception), do: "unknown"
+
+  defp tag(reason) when is_atom(reason), do: Atom.to_string(reason)
+
+  defp tag(reason) when is_tuple(reason) and tuple_size(reason) > 0 and is_atom(elem(reason, 0)),
+    do: Atom.to_string(elem(reason, 0))
+
+  defp tag(_reason), do: "unknown"
 
   @impl true
   def message(%__MODULE__{reason: :transport, message: message}),

@@ -21,8 +21,10 @@ defmodule JoobQ.EnqueueManyTest do
     assert details == %{stored: [%{"jid" => "a"}, %{"jid" => "b"}], gateway: ["busy"]}
   end
 
-  test "a first batch that fails answers the gateway's error as it is" do
+  test "a first batch that fails answers the same shape, with nothing stored" do
     refusal = %JoobQ.Error{reason: :invalid, status: 422, details: ["x"]}
-    assert JoobQ.post_batches([["a"]], fn _ -> {:error, refusal} end) == {:error, refusal}
+
+    assert JoobQ.post_batches([["a"]], fn _ -> {:error, refusal} end) ==
+             {:error, %{refusal | details: %{stored: [], gateway: ["x"]}}}
   end
 end

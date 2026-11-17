@@ -62,7 +62,7 @@ defmodule JoobQ do
   @spec enqueue_many([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_many(jobs, opts \\ []) do
     {name, opts} = Keyword.pop(opts, :name, __MODULE__)
-    opts = Keyword.validate!(opts, [:context])
+    opts = JoobQ.Config.check_keys!(opts, [:context])
 
     jobs
     |> JoobQ.Job.batches(opts[:context])
@@ -86,8 +86,6 @@ defmodule JoobQ do
       error -> error
     end
   end
-
-  defp with_stored(error, []), do: error
 
   defp with_stored(error, stored),
     do: %{error | details: %{stored: in_order(stored), gateway: error.details}}

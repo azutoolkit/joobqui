@@ -38,6 +38,28 @@ defmodule JoobQ.ConfigTest do
     assert inspect(config) =~ "https://x"
   end
 
+  test "an unknown option is named without printing the others (the token)" do
+    error =
+      assert_raise ArgumentError, fn ->
+        Config.new!(url: "https://x", token: "s3cr3t-token", queues: ["default"])
+      end
+
+    refute error.message =~ "s3cr3t-token"
+    assert error.message =~ ":queues"
+    assert_raise ArgumentError, ~r/keyword list/, fn -> Config.new!(["s3cr3t-token"]) end
+  end
+
+  test "a token is trimmed, and one with a space or control character inside is refused" do
+    config = Config.new!(url: "https://x", token: "tok-123\n")
+    assert Config.token(config) == "tok-123"
+
+    for token <- ["to ken", "tok\nen", "tök"] do
+      assert_raise ArgumentError, ~r/:token/, fn ->
+        Config.new!(url: "https://x", token: token)
+      end
+    end
+  end
+
   test "an Erlang crash report (~p) leaves the token out, and the header still gets it" do
     config = Config.new!(url: "https://x", token: "s3cr3t-token")
     refute IO.iodata_to_binary(:io_lib.format(~c"~p", [config])) =~ "s3cr3t-token"
@@ -88,6 +110,8 @@ defmodule JoobQ.ConfigTest do
     end
 
     error = assert_raise ArgumentError, fn -> Config.new!(url: "https://x", token: %{}) end
-    assert error.message == "JoobQ option :token must be a non-empty string, got a map"
+
+    assert error.message ==
+             "JoobQ option :token must be a non-empty string of printable characters, got a map"
   end
 end

@@ -54,8 +54,16 @@ defmodule JoobQ.ErrorTest do
   end
 
   test "a transport error has no status" do
-    error = Error.transport(%RuntimeError{message: "econnrefused"})
+    error = Error.transport(%{reason: :econnrefused})
     assert %Error{reason: :transport, status: nil, code: "transport_error"} = error
     assert Exception.message(error) == "JoobQ gateway unreachable: econnrefused"
+  end
+
+  test "a transport error names the reason's tag only, never a header value" do
+    reason = {:invalid_header_value, "authorization", "Bearer s3cr3t-token"}
+    error = Error.transport(%{reason: reason})
+    refute Exception.message(error) =~ "s3cr3t-token"
+    assert error.message == "invalid_header_value"
+    assert Error.transport(:econnrefused).message == "unknown"
   end
 end
