@@ -2,7 +2,9 @@
 {% raw %}defmodule JoobQ.Worker.Redact do
   @moduledoc false
   # What a worker process shows of itself in a crash report or `:sys.get_status/1`: its state as its summary gives
-  # it (counts, never lease tokens, payloads or outputs) and only the tag of the message it was handling or held.
+  # it (counts, never lease tokens, payloads or outputs), only the tag of the message it was handling or held, and a
+  # crash reason with each exception as its class and each stack frame's arguments as their count. `safely/2` runs a
+  # task's body so that it never crashes, and so never has a crash report of its own.
   # Erlang (OTP 25 and later) calls `format_status/1` whenever it is defined; GenServer declares it as a callback from
   # some Elixir version on, so `@impl` is given only where it does.
 
@@ -30,9 +32,50 @@
       {:message, message} -> {:message, tag(message)}
       {:queue, queue} when is_list(queue) -> {:queue, Enum.map(queue, &tag/1)}
       {:log, _log} -> {:log, []}
+      {:reason, reason} -> {:reason, reason(reason)}
       other -> other
     end)
   end
+
+  @doc "A crash reason without terms: an exception as its class, a stack frame's arguments as their count."
+  @spec reason(term()) :: term()
+  def reason({error, stacktrace}) when is_list(stacktrace),
+    do: {error_tag(error), Enum.map(stacktrace, &frame/1)}
+
+  def reason(reason), do: error_tag(reason)
+
+  @doc """
+  A callback's `fun.()`; when it raises, exits or throws, a stop whose reason has no terms (`reason/1`). Erlang
+  attaches the stack trace to a crash reason after `format_status/1`, and the top frame of a `FunctionClauseError`
+  holds the call's arguments: a callback must therefore never crash on its own.
+  """
+  @spec guard(term(), function()) :: term()
+  def guard(state, fun) do
+    fun.()
+  catch
+    kind, reason ->
+      error = Exception.normalize(kind, reason, __STACKTRACE__)
+      {:stop, {error_tag(error), Enum.map(__STACKTRACE__, &frame/1)}, state}
+  end
+
+  @doc "`fun.()`, or `fallback` when it raises, exits or throws."
+  @spec safely(function(), term()) :: term()
+  def safely(fun, fallback) do
+    fun.()
+  catch
+    _kind, _reason -> fallback
+  end
+
+  defp error_tag(error) when is_exception(error), do: error.__struct__
+  defp error_tag(error), do: tag(error)
+
+  defp frame({module, function, args, location}) when is_list(args),
+    do: frame({module, function, length(args), location})
+
+  defp frame({module, function, arity, location}) when is_list(location),
+    do: {module, function, arity, Keyword.take(location, [:file, :line])}
+
+  defp frame(_frame), do: :redacted
 
   @doc "A message's tag: an atom as it is, a tuple's leading atom, `:redacted` for anything else."
   @spec tag(term()) :: atom() | {atom(), :redacted}

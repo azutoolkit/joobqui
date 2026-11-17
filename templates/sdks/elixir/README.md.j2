@@ -27,7 +27,9 @@ and it does not deduplicate by jid. Give a job a `unique_key` to make sending it
   gateway's only route for it) has a lease token in it; JoobQ's `[:joobq, :request]` events name that call by its
   pattern, `/tasks/:token/heartbeat`.
 - A worker keeps its lease tokens in a public named ETS table (`<instance>.Leases`) that any process in the VM can
-  read; `inspect/1` of a `JoobQ.Job` leaves out its lease token, payload and context.
+  read; `inspect/1` of a `JoobQ.Job` leaves out its lease token, payload and context, but
+  `inspect(job, structs: false)` and Erlang's `~p` (`:io_lib.format/2`, some crash reports) print them: the language
+  cannot prevent it, so do not log a job that way.
 - The size of an answer is not capped yet (a follow-up); the gateway's own answers are small.
 - `:url` must be `https://`; `http://` only for a loopback host or with `allow_insecure: true` (development only).
 

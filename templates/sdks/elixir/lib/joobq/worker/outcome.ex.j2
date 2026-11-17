@@ -2,8 +2,8 @@
 {% raw %}defmodule JoobQ.Worker.Outcome do
   @moduledoc false
   # How a handler ended, as an item of `POST /sdk/tasks/ack` without its token: a return, a raise, an exit or a
-  # throw. A failure sends the error's class and a message, made valid UTF-8 without control characters (but newline
-  # and tab) and cut to the gateway's limits in code points (200 for the class, 4000 for the message):
+  # throw. A failure sends the error's class and a message, made valid UTF-8 without control or format characters (but
+  # newline and tab) and cut to the gateway's limits in code points (200 for the class, 4000 for the message):
   #
   #   * an exception's own message, except for the standard exceptions that quote the term they failed on
   #     (`MatchError`, `KeyError`, `FunctionClauseError`, ... in `@quoting`): only their class is sent, since that
@@ -34,7 +34,16 @@
     BadFunctionError,
     BadArityError,
     ErlangError,
-    Protocol.UndefinedError
+    Protocol.UndefinedError,
+    UnicodeConversionError,
+    # Library exceptions, named without depending on the libraries: they quote the data they failed on.
+    Jason.EncodeError,
+    Jason.DecodeError,
+    Ecto.InvalidChangesetError,
+    Ecto.NoResultsError,
+    Ecto.MultipleResultsError,
+    Ecto.Query.CastError,
+    Ecto.Query.CompileError
   ]
 
   @doc "Runs `module.perform(job)` and answers its outcome; nothing it raises, exits or throws escapes."
@@ -62,13 +71,13 @@
   @doc "The outcome of a raise (`:error`), an exit or a throw."
   @spec caught(:error | :exit | :throw, term()) :: map()
   def caught(:error, %JoobQ.NonRetryable{} = error),
-    do: fail("JoobQ.NonRetryable", Exception.message(error), false)
+    do: fail("JoobQ.NonRetryable", message(error), false)
 
   def caught(:error, %module{__exception__: true}) when module in @quoting,
     do: fail(inspect(module), inspect(module) <> @withheld, true)
 
   def caught(:error, error) when is_exception(error),
-    do: fail(inspect(error.__struct__), Exception.message(error), true)
+    do: fail(inspect(error.__struct__), message(error), true)
 
   def caught(:error, reason), do: fail("error", describe(reason), true)
   def caught(:exit, reason), do: fail("exit", exit_kind(reason), true)
@@ -87,9 +96,11 @@
   @doc "`text` as the gateway takes it: valid UTF-8, no control characters but newline and tab, `max` code points."
   @spec clean(String.t(), pos_integer()) :: String.t()
   def clean(text, max) do
+    # At most 4 bytes a code point: nothing past these bytes can be kept, so nothing past them is read.
     text
-    |> scrub()
-    |> String.replace(~r/[\x00-\x08\x0B-\x1F\x7F]/u, "")
+    |> binary_part(0, min(byte_size(text), max * 4))
+    |> scrub([])
+    |> String.replace(~r/[\x00-\x08\x0B-\x1F\x7F-\x9F\p{Cf}]/u, "")
     |> String.codepoints()
     |> Enum.take(max)
     |> Enum.join()
@@ -143,13 +154,24 @@
 
   defp describe(term), do: inspect(term, limit: 50, printable_limit: @max_message)
 
-  # Valid UTF-8: each byte that is not is replaced with U+FFFD.
-  defp scrub(text) do
+  # Valid UTF-8: each byte that is not is replaced with U+FFFD, in one pass.
+  defp scrub(text, done) do
     case :unicode.characters_to_binary(text) do
-      valid when is_binary(valid) -> valid
-      {:error, valid, <<_byte, rest::binary>>} -> valid <> "\uFFFD" <> scrub(rest)
-      {:incomplete, valid, _rest} -> valid <> "\uFFFD"
+      valid when is_binary(valid) -> IO.iodata_to_binary([done, valid])
+      {:error, valid, <<_byte, rest::binary>>} -> scrub(rest, [done, valid, "\uFFFD"])
+      {:incomplete, valid, _rest} -> IO.iodata_to_binary([done, valid, "\uFFFD"])
     end
+  end
+
+  # An exception's own message, or its class when `message/1` raises or answers something else: Elixir's fallback
+  # would print the whole struct, fields and all.
+  defp message(%module{} = error) do
+    case module.message(error) do
+      text when is_binary(text) -> text
+      _other -> inspect(module)
+    end
+  catch
+    _kind, _reason -> inspect(module)
   end
 end
 {% endraw %}

@@ -47,21 +47,26 @@ defmodule JoobQ.Worker.Acker do
   end
 
   @impl true
-  def handle_call({:settle, item}, from, state) do
+  def handle_call(message, from, state),
+    do: Redact.guard(state, fn -> call(message, from, state) end)
+
+  defp call({:settle, item}, from, state) do
     if :queue.len(state.queue) < state.config.ack_buffer,
       do: {:reply, :ok, state |> queue(item) |> flush()},
       else: {:noreply, %{state | waiting: :queue.in({from, item}, state.waiting)}}
   end
 
   @impl true
-  def handle_info({ref, result}, %{sending: {ref, batch}} = state) do
+  def handle_info(message, state), do: Redact.guard(state, fn -> info(message, state) end)
+
+  defp info({ref, result}, %{sending: {ref, batch}} = state) do
     Process.demonitor(ref, [:flush])
     {:noreply, %{state | sending: nil} |> answered(batch, result) |> admit() |> flush()}
   end
 
-  def handle_info(:linger, state), do: {:noreply, flush(%{state | linger: :due})}
-  def handle_info(:retry, state), do: {:noreply, flush(%{state | retry: nil})}
-  def handle_info(_message, state), do: {:noreply, state}
+  defp info(:linger, state), do: {:noreply, flush(%{state | linger: :due})}
+  defp info(:retry, state), do: {:noreply, flush(%{state | retry: nil})}
+  defp info(_message, state), do: {:noreply, state}
 
   Redact.format_status(fn state ->
     sending = with {_ref, batch} <- state.sending, do: length(batch)
@@ -85,7 +90,9 @@ defmodule JoobQ.Worker.Acker do
   defp send_batch(state) do
     if is_reference(state.linger), do: Process.cancel_timer(state.linger)
     {batch, rest} = Acks.take(state.queue, state.limit)
-    task = Task.async(fn -> Gateway.ack(state.config, batch) end)
+    config = state.config
+    crashed = {:error, JoobQ.Error.transport(:crashed)}
+    task = Task.async(fn -> Redact.safely(fn -> Gateway.ack(config, batch) end, crashed) end)
     admit(%{state | queue: rest, sending: {task.ref, batch}, linger: nil})
   end
 

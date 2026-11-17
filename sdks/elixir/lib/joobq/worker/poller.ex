@@ -21,6 +21,8 @@ defmodule JoobQ.Worker.Poller do
 
   require Redact
 
+  @crashed {:error, :crashed}
+
   @spec start_link(JoobQ.Config.t()) :: GenServer.on_start()
   def start_link(config),
     do: GenServer.start_link(__MODULE__, config, name: Module.concat(config.name, Poller))
@@ -54,34 +56,40 @@ defmodule JoobQ.Worker.Poller do
   end
 
   @impl true
-  def handle_continue(:poll, state), do: {:noreply, poll(state)}
+  def handle_continue(message, state), do: Redact.guard(state, fn -> continue(message, state) end)
+
+  defp continue(:poll, state), do: {:noreply, poll(state)}
 
   @impl true
-  def handle_info({ref, result}, %{poll: ref} = state) do
+  def handle_info(message, state), do: Redact.guard(state, fn -> info(message, state) end)
+
+  defp info({ref, result}, %{poll: ref} = state) do
     Process.demonitor(ref, [:flush])
     {:noreply, polled(%{state | poll: nil}, result)}
   end
 
-  def handle_info({ref, result}, %{running: running} = state) when is_map_key(running, ref) do
+  defp info({ref, result}, %{running: running} = state) when is_map_key(running, ref) do
     Process.demonitor(ref, [:flush])
     {:noreply, ended(state, ref, {:ok, result})}
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{poll: ref} = state),
+  defp info({:DOWN, ref, :process, _pid, reason}, %{poll: ref} = state),
     do: {:noreply, polled(%{state | poll: nil}, {0, {:error, reason}})}
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{running: running} = state)
-      when is_map_key(running, ref),
-      do: {:noreply, ended(state, ref, {:down, reason})}
+  defp info({:DOWN, ref, :process, _pid, reason}, %{running: running} = state) do
+    if is_map_key(running, ref),
+      do: {:noreply, ended(state, ref, {:down, reason})},
+      else: {:noreply, state}
+  end
 
-  def handle_info({:timeout, ref}, %{running: running} = state) when is_map_key(running, ref) do
+  defp info({:timeout, ref}, %{running: running} = state) when is_map_key(running, ref) do
     %{pid: pid} = run = Map.fetch!(running, ref)
     Process.exit(pid, :kill)
     {:noreply, %{state | running: Map.put(running, ref, %{run | timed_out: true})}}
   end
 
-  def handle_info(:poll, state), do: {:noreply, poll(%{state | retry: nil})}
-  def handle_info(_late, state), do: {:noreply, state}
+  defp info(:poll, state), do: {:noreply, poll(%{state | retry: nil})}
+  defp info(_late, state), do: {:noreply, state}
 
   Redact.format_status(fn state ->
     %{state | buffer: :queue.len(state.buffer), running: map_size(state.running)}
@@ -96,7 +104,7 @@ defmodule JoobQ.Worker.Poller do
 
       max ->
         config = state.config
-        poll = fn -> {max, Gateway.poll(config, max)} end
+        poll = fn -> {max, Redact.safely(fn -> Gateway.poll(config, max) end, @crashed)} end
         task = Task.Supervisor.async_nolink(state.handlers, poll)
         %{state | poll: task.ref}
     end

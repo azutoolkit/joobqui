@@ -41,7 +41,7 @@ defmodule JoobQ.Worker.HeartbeaterTest do
       send(test_pid, {:renewal, System.monotonic_time(:millisecond)})
 
       if TestGateway.tick(renewals) == 0 do
-        Process.sleep(700)
+        Process.sleep(1_600)
         send(test_pid, :slow_answered)
       end
 
@@ -55,14 +55,64 @@ defmodule JoobQ.Worker.HeartbeaterTest do
 
     TestGateway.start_worker(bypass,
       workers: [UntilCancelled],
-      lease_ttl_ms: 1_500,
+      lease_ttl_ms: 3_000,
       except: [:poll, :heartbeat]
     )
 
-    assert_receive {:renewal, first}, 2_000
-    assert_receive {:renewal, second}, 1_000
-    assert second - first < 650
-    assert_receive :slow_answered, 1_000
+    # Rounds are 1 s apart; the first call hangs 1.6 s.
+    assert_receive {:renewal, first}, 3_000
+    assert_receive {:renewal, second}, 2_000
+    assert second - first < 1_450
+    assert_receive :slow_answered, 2_500
+  end
+
+  test "a renewal answered 503 is made again within the round, and its cancellation arrives" do
+    bypass = Bypass.open()
+    test_pid = self()
+    polls = TestGateway.counter()
+    renewals = TestGateway.counter()
+
+    task = %{
+      "lease_token" => "lease-3",
+      "kind" => "job",
+      "id" => "j3",
+      "name" => "until_cancelled"
+    }
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      answer = if TestGateway.tick(polls) == 0, do: [task], else: []
+      if answer == [], do: Process.sleep(100)
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/heartbeat", fn conn ->
+      send(test_pid, {:renewal, System.monotonic_time(:millisecond)})
+
+      if TestGateway.tick(renewals) == 0 do
+        Plug.Conn.resp(conn, 503, ~s({"error":{"code":"unavailable","message":"down"}}))
+      else
+        lease = %{lease_token: "lease-3", cancel_requested: true, lease_until_ms: 0, error: nil}
+        Plug.Conn.resp(conn, 200, Jason.encode!(%{leases: [lease]}))
+      end
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      send(test_pid, {:acked, System.monotonic_time(:millisecond)})
+      Plug.Conn.resp(conn, 200, ~s({"results":[]}))
+    end)
+
+    TestGateway.start_worker(bypass,
+      workers: [UntilCancelled],
+      lease_ttl_ms: 3_000,
+      except: [:poll, :heartbeat]
+    )
+
+    # The retry comes after 250 ms, well before the next round (1 s).
+    assert_receive {:renewal, first}, 3_000
+    assert_receive {:renewal, again}, 1_000
+    assert again - first < 900
+    assert_receive {:acked, acked}, 2_000
+    assert acked - first < 1_500
   end
 
   test "renews the leases it holds and hands a cancellation to the handler" do

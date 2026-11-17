@@ -26,10 +26,12 @@ defmodule JoobQ.Worker.RedactTest do
     }
 
     message = {:settle, item}
+    crash = %FunctionClauseError{args: [item]}
+    reason = {crash, [{Acker, :pick, [item], [file: ~c"a.ex", line: 1]}]}
 
-    for {module, state} <- [{Poller, poller}, {Acker, acker}, {Heartbeater, config()}] do
+    for {module, state} <- [{Poller, poller}, {Acker, acker}, {Heartbeater, {config(), self()}}] do
       status =
-        module.format_status(%{state: state, message: message, queue: [message], log: [message]})
+        module.format_status(%{state: state, message: message, queue: [message], reason: reason})
 
       printed = inspect(status) <> IO.iodata_to_binary(:io_lib.format(~c"~p", [status]))
       refute printed =~ @secret
@@ -40,5 +42,43 @@ defmodule JoobQ.Worker.RedactTest do
 
     assert Redact.tag(:renew) == :renew
     assert Redact.tag([@secret]) == :redacted
+  end
+
+  test "a crash reason keeps classes, functions, arities and lines, never arguments" do
+    stack = [{Acker, :pick, [%{"token" => @secret}], [file: ~c"a.ex", line: 3, error_info: %{}]}]
+
+    key_error = %KeyError{key: @secret}
+
+    assert Redact.reason({key_error, stack}) ==
+             {KeyError, [{Acker, :pick, 1, [file: ~c"a.ex", line: 3]}]}
+
+    assert Redact.reason({:function_clause, stack}) ==
+             {:function_clause, [{Acker, :pick, 1, [file: ~c"a.ex", line: 3]}]}
+
+    badmatch = {:badmatch, @secret}
+    assert Redact.reason({badmatch, []}) == {Redact.tag(badmatch), []}
+    assert Redact.tag(badmatch) == {:badmatch, :redacted}
+    assert Redact.reason(:normal) == :normal
+    assert Redact.safely(fn -> raise @secret end, :failed) == :failed
+    assert Redact.safely(fn -> exit(@secret) end, :failed) == :failed
+  end
+
+  test "a worker process that crashes logs no token: not its state, message, reason or frame arguments" do
+    name = :"redact_#{System.unique_integer([:positive])}"
+    config = JoobQ.Config.new!(name: name, url: "https://x", token: "t0ken")
+    {:ok, acker} = Acker.start_link(config)
+    Process.unlink(acker)
+    :ok = Acker.settle(name, %{"token" => @secret, "outcome" => "complete", "output" => nil})
+    refute acker |> :sys.get_status() |> inspect() =~ @secret
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        catch_exit(GenServer.call(acker, {:unknown, %{"token" => @secret}}))
+        Process.sleep(100)
+      end)
+
+    assert log =~ "terminating"
+    refute log =~ @secret
+    refute log =~ "t0ken"
   end
 end
