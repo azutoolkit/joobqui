@@ -1,0 +1,147 @@
+---
+// The savings calculator above the pricing cards. The visitor types what they pay today; the only number of ours is the
+// Pro price from the catalog. It names no other product's price and assumes no consolidation: "containers on JoobQ"
+// starts as the visitor's own count. The arithmetic is src/lib/roi.mjs (tests/roi.test.mjs).
+import catalog from '../data/catalog.generated.mjs';
+import { pricingFacts } from '../lib/pricing-facts.mjs';
+
+const { pro } = pricingFacts(catalog);
+const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCents: catalog.tiers.pro.prices.yearly.cents };
+---
+
+<section id="savings" class="section" aria-labelledby="savings-title">
+  <div class="container-x">
+    <div class="mx-auto max-w-3xl text-center">
+      <p class="eyebrow">Your numbers</p>
+      <h2 id="savings-title" class="h2 mt-4">What would it cost you<span class="text-accent">?</span></h2>
+      <p class="lede mt-4">
+        Enter what you pay today. Nothing here is our estimate of your bill: the only number we supply is the Pro price.
+      </p>
+    </div>
+
+    <form class="roi card mx-auto mt-10 grid max-w-4xl gap-8 p-6 md:grid-cols-2" data-roi data-prices={JSON.stringify(prices)} novalidate>
+      <div class="grid content-start gap-5">
+        <label class="roi-field">
+          <span>Queue licences you pay today</span>
+          <span class="roi-input"><i>$</i><input name="licence" inputmode="decimal" autocomplete="off" placeholder="0" /><i>/ month</i></span>
+          <small>Commercial job-queue or workflow licences, all languages together.</small>
+        </label>
+        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+          <label class="roi-field">
+            <span>Worker containers today</span>
+            <span class="roi-input"><input name="containers" inputmode="numeric" autocomplete="off" placeholder="0" /></span>
+          </label>
+          <label class="roi-field">
+            <span>Monthly cost of each</span>
+            <span class="roi-input"><i>$</i><input name="containerCost" inputmode="decimal" autocomplete="off" placeholder="0" /></span>
+          </label>
+        </div>
+        <label class="roi-field">
+          <span>Worker containers on JoobQ</span>
+          <span class="roi-input"><input name="containersAfter" inputmode="numeric" autocomplete="off" placeholder="same as today" /></span>
+          <small>Leave empty to compare licences only. Lower it only by what you have measured.</small>
+        </label>
+        <fieldset class="roi-billing">
+          <legend>JoobQ Pro billing</legend>
+          <label><input type="radio" name="billing" value="yearly" checked /> Yearly, {pro.yearly}</label>
+          <label><input type="radio" name="billing" value="monthly" /> Monthly, {pro.monthly}</label>
+        </fieldset>
+      </div>
+
+      <div class="roi-result grid content-start gap-4" aria-live="polite">
+        <p class="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-faint">Per month</p>
+        <dl class="grid gap-2 text-sm">
+          <div><dt>Licences you stop paying</dt><dd data-out="licenceSaved">$0</dd></div>
+          <div><dt>Compute you stop paying</dt><dd data-out="computeSaved">$0</dd></div>
+          <div><dt>JoobQ Pro, one deployment</dt><dd data-out="joobqCost">$0</dd></div>
+        </dl>
+        <p class="roi-net" data-tone="empty">
+          <span data-out="netLabel">Enter a cost to see the difference</span>
+          <strong class="display" data-out="net"></strong>
+        </p>
+        <p class="text-sm text-muted" data-out="netYearly"></p>
+        <p class="text-xs text-faint">
+          One Pro licence covers one deployment; each further deployment is {pro.extraMonthly} a month. Taxes are not included.
+        </p>
+      </div>
+    </form>
+  </div>
+</section>
+
+<style>
+  .roi-field { display: grid; min-width: 0; align-content: start; gap: 0.4rem; font-size: 0.875rem; }
+  .roi > div { min-width: 0; }
+  .roi-field small { color: var(--faint); font-size: 0.75rem; }
+  .roi-input { display: flex; align-items: center; gap: 0.4rem; border: 1px solid var(--line-strong); border-radius: 0.5rem; padding: 0 0.7rem; background: var(--bg); }
+  .roi-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .roi-input i { color: var(--faint); font-style: normal; font-size: 0.8rem; white-space: nowrap; }
+  .roi-input input { width: 100%; min-width: 0; flex: 1; padding: 0.55rem 0; background: transparent; color: var(--ink); font-variant-numeric: tabular-nums; outline: none; }
+  .roi-input input[aria-invalid='true'] { color: var(--err); }
+  .roi-billing { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: 0.875rem; }
+  .roi-billing legend { margin-bottom: 0.4rem; }
+  .roi-billing label { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .roi-result dl div { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); padding-bottom: 0.5rem; }
+  .roi-result dt { color: var(--muted); }
+  .roi-result dd { font-variant-numeric: tabular-nums; }
+  .roi-net { display: grid; gap: 0.3rem; margin-top: 0.5rem; }
+  .roi-net strong { font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+  .roi-net[data-tone='saving'] strong { color: var(--ok); }
+  .roi-net[data-tone='cost'] strong { color: var(--warn); }
+  .roi-net[data-tone='empty'] span { color: var(--muted); }
+</style>
+
+<script>
+  import { formatNet, parseAmount, parseCount, roi } from '../lib/roi.mjs';
+
+  const NET_LABEL = { saving: 'You keep', cost: 'You pay more', even: 'No difference' };
+  const signed = (cents: number) => (cents < 0 ? `-${formatNet(cents).text}` : formatNet(cents).text);
+
+  document.querySelectorAll<HTMLFormElement>('[data-roi]').forEach((form) => {
+    const prices = JSON.parse(form.dataset.prices!);
+    const out = (name: string) => form.querySelector<HTMLElement>(`[data-out="${name}"]`)!;
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+
+    // An empty box is "not entered"; text that is not a number is marked and ignored.
+    const read = (name: string, parse: (text: string) => number | null) => {
+      const input = field(name);
+      const value = parse(input.value);
+      input.setAttribute('aria-invalid', String(input.value.trim() !== '' && value === null));
+      return value;
+    };
+
+    const render = () => {
+      const billing = new FormData(form).get('billing') as string;
+      const result = roi(
+        {
+          licenceCents: read('licence', parseAmount),
+          containers: read('containers', parseCount),
+          containerCents: read('containerCost', parseAmount),
+          containersAfter: read('containersAfter', parseCount),
+          billing,
+        },
+        prices,
+      );
+      const net = form.querySelector<HTMLElement>('.roi-net')!;
+      out('joobqCost').textContent = formatNet(billing === 'yearly' ? Math.round(prices.yearlyCents / 12) : prices.monthlyCents).text;
+      if (!result) {
+        net.dataset.tone = 'empty';
+        out('licenceSaved').textContent = out('computeSaved').textContent = '$0';
+        out('netLabel').textContent = 'Enter a cost to see the difference';
+        out('net').textContent = out('netYearly').textContent = '';
+        return;
+      }
+      const { text, tone } = formatNet(result.net);
+      const year = formatNet(result.netYearly);
+      net.dataset.tone = tone;
+      out('licenceSaved').textContent = signed(result.licenceSaved);
+      out('computeSaved').textContent = signed(result.computeSaved);
+      out('netLabel').textContent = NET_LABEL[tone as keyof typeof NET_LABEL];
+      out('net').textContent = tone === 'even' ? '$0' : text;
+      out('netYearly').textContent = year.tone === 'even' ? 'Even over a year.' : `${year.text} ${year.tone === 'saving' ? 'kept' : 'more'} over a year.`;
+    };
+
+    form.addEventListener('input', render);
+    form.addEventListener('submit', (event) => event.preventDefault());
+    render();
+  });
+</script>

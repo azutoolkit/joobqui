@@ -8,6 +8,7 @@ import WorkflowsVisual from '../components/WorkflowsVisual.astro';
 import ConsolePreview from '../components/ConsolePreview.astro';
 import EditionComparison from '../components/EditionComparison.astro';
 import PricingCards from '../components/PricingCards.astro';
+import RoiCalculator from '../components/RoiCalculator.astro';
 import FAQ from '../components/FAQ.astro';
 import SdkInstall from '../components/SdkInstall.astro';
 import { featureSections } from '../data/features';
@@ -28,6 +29,7 @@ const workflows = featureSections.find((s) => s.id === 'workflows')!;
   </FeatureGrid>
   <ConsolePreview />
   <EditionComparison />
+  <RoiCalculator />
   <PricingCards />
   <FAQ />
 </BaseLayout>
