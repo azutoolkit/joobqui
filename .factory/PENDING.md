@@ -35,7 +35,7 @@ Steps not started:
 - It owns `templates/sdks/**`, `sdks/**`, `src/services/sdk_generator.cr`, `examples/conformance/**`, `examples/quickstart/elixir`, `script/sdk-*`, the SDK workflows and the Elixir docs pages. This session owns `website/**`, pricing, copy, the rest of `docs/site` and this file
 - Nobody bumps `shard.yml`'s version, the SDK version or the `joobq` / `joobq_pro` pins until the 0.7.0 decision
 - Master is fast-forward only; each session tells the other before it pushes there
-- Asked of it (15:30 UTC): the merge commit and README facts for Elixir, the example paths and region names, notice before renaming a region the site reads (`website/src/lib/samples.mjs`), and who edits `docs/site/develop/**` for Elixir. No answer yet
+- Agreed by it (15:23 UTC): it reports the merge commit, package and registry status, minimum Elixir/OTP and the supported features when the SDK merges, and `workflows: true` waits for that; Elixir examples keep the region names `job-sealed`, `job-retry`, `job-delay`, `batch`, `wf-saga`; this session edits `docs/site/index.md` and `docs/site/develop/index.md` for Elixir after the merge; it does not push to master without the owner's consent
 
 ## Follow-ups (no decision needed, not done yet)
 
