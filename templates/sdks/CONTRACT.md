@@ -44,10 +44,16 @@ object. A dependency that differs per tenant is looked up from the request conte
 | Java       | `new JoobQWorker(client, id, queues).run()`                  | `ctx.context()`              |
 | PHP        | `(new JoobQWorker($client, $id, $queues))->run()`            | `$ctx->context`              |
 | .NET       | `await new JoobQWorker(client, id, queues).RunAsync()`       | `ctx.Context`                |
+| Elixir     | `{JoobQ, url:, token:, queues:, workers:}` in a supervision tree | `job.context` (`JoobQ.Context.current()`) |
 
 `context` is the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...), the
 counterpart of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7). Work a handler
 starts through its context (`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on.
+
+Elixir has no handler context object: `perform/1` gets the `JoobQ.Job` (`job.context`), and `JoobQ.enqueue/4`,
+`enqueue_async/4`, `enqueue_many/2`, `create_batch/2` and `start_workflow/3` called in the handler's own process lay
+the running job's context under the one you pass (`JoobQ.Context`, kept in the process dictionary, so a process the
+handler spawns has none: pass `context: job.context` there).
 
 PHP runs tasks in forked pool processes whenever ext-pcntl and ext-posix are loaded (whatever `concurrency` is), each a
 copy of the booted application made at the fork. A connection opened before the fork would be shared by every process,
@@ -183,7 +189,7 @@ Options the engine enforces:
 | `timeout_ms` | `step` | How long one attempt may run (default 24 h); a timed-out attempt is retried by the policy. |
 | `heartbeat_ms` (≥ 1000) | `step` | How long the handler may go without calling `ctx.heartbeat()`. The task carries `heartbeat_ms`; `ctx.heartbeat()` then also sends `POST /sdk/tasks/:token/heartbeat` (at most every third of it). Only that call is a heartbeat to the engine: the worker's own lease renewals (`POST /sdk/tasks/heartbeat`) are not, so a handler that hangs in a live worker is timed out. |
 | `schedule_to_start_ms` (≥ 1000) | `step` | How long the step may wait for a worker to take it. |
-| `retry.non_retryable: [type, ...]` | `step` | Error types that end the step at once, matched exactly against the `error_class` the worker reports: Python, Java, .NET the simple class name; Ruby `error.class.name` and PHP `get_class` (with their module or namespace, e.g. `Billing::CardDeclined`, `App\CardDeclined`); TypeScript `err.name` (set `this.name` in the error's constructor); Go the type's name (pointers removed, no package); Rust the error's `class` (`Error::with_class`). |
+| `retry.non_retryable: [type, ...]` | `step` | Error types that end the step at once, matched exactly against the `error_class` the worker reports: Python, Java, .NET the simple class name; Elixir the exception's module name (`inspect(module)`, e.g. `MyApp.CardDeclined`); Ruby `error.class.name` and PHP `get_class` (with their module or namespace, e.g. `Billing::CardDeclined`, `App\CardDeclined`); TypeScript `err.name` (set `this.name` in the error's constructor); Go the type's name (pointers removed, no package); Rust the error's `class` (`Error::with_class`). |
 | blueprint `timeout_ms` | workflow | The whole run's deadline: the run ends `timed_out`. None by default. |
 | `only_if: ref` | `step`, `wait_for`, `timer`, `child` | Run the node only when the reference is truthy (not null, false or ""); otherwise it is `skipped` and later references to its output are null. |
 | `compensate:` | `wait_for`, `timer`, `child` (as on `step`) | Undo a wait, timer or child that completed when the run fails; the input defaults to its output. The activity is `<workflow>/<node>/compensate`. |
@@ -340,11 +346,11 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
     window tries again, and the engine's deadline decides.
 - How each language runs it: Python, Ruby and Rust threads and queues (`queue.Queue`, `SizedQueue`, `mpsc`), Go
   goroutines and channels, Java threads and `BlockingQueue`s, .NET `Task`s and `Channel<T>`, TypeScript async loops on
-  the event loop. PHP: the parent process runs the transport with `curl_multi` and hands tasks to its pool processes over
+  the event loop, Elixir supervised OTP processes (poller, acker, heartbeater) and a Finch pool. PHP: the parent process runs the transport with `curl_multi` and hands tasks to its pool processes over
   pipes (below).
 - Connections are kept alive (Python one `http.client` connection per thread, Ruby one `Net::HTTP` per thread, Go an
   `http.Transport` keeping 64 idle connections, Java `HttpClient` over HTTP/1.1, .NET `HttpClient`, Rust a `ureq`
-  agent, Node `fetch`, PHP one curl handle per process).
+  agent, Node `fetch`, Elixir Finch's connection pool, PHP one curl handle per process).
 - A lease that is not renewed expires: the gateway queues the task again (attempt + 1, one retry used; a job with none
   left goes to the dead letter queue as `LeaseExpired`). Delivery is at least once: a worker killed before its outcome
   was acknowledged has the task run again.
