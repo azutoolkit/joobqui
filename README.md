@@ -81,7 +81,7 @@ With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-cont
 
 ### 🧩 Polyglot SDKs
 
-Eight generated SDKs in `sdks/` (Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET) produce and run work through the
+Nine generated SDKs in `sdks/` (Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET, Elixir) produce and run work through the
 server's SDK gateway (`/api/v1/sdk/*`, `Authorization: Bearer $JOOBQUI_SDK_TOKEN`), with no Redis credentials of their own.
 A worker runs inside your application, booted as for a web request and started in a process of its own; a handler reads
 the producer's request context from `ctx.context` (`ec.Meta` in Go).
