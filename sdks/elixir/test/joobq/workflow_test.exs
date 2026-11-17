@@ -402,4 +402,60 @@ defmodule JoobQ.WorkflowTest do
 
     assert sequence(wf, nest.(6))
   end
+
+  test "queries and continue_as_new are sent at the top of the blueprint" do
+    ok = &reserve/2
+
+    blueprint =
+      new("loop")
+      |> step("count", ok, input: %{n: input("n")})
+      |> query("total", output("count", "n"))
+      |> continue_as_new(
+        input: %{n: output("count", "n")},
+        only_if: output("count", "more"),
+        max_runs: 10
+      )
+      |> to_blueprint()
+
+    assert blueprint["queries"] == %{"total" => "${steps.count.output.n}"}
+
+    assert blueprint["continue_as_new"] == %{
+             "input" => %{"n" => "${steps.count.output.n}"},
+             "only_if" => "${steps.count.output.more}",
+             "max_runs" => 10
+           }
+
+    assert new("w")
+           |> continue_as_new(max_events: 10, input: input())
+           |> to_blueprint()
+           |> Map.get("continue_as_new") ==
+             %{"input" => "${input}", "max_events" => 10}
+
+    refute Map.has_key?(to_blueprint(new("plain")), "continue_as_new")
+  end
+
+  test "queries, continue_as_new and references refuse what the gateway refuses" do
+    ok = &reserve/2
+    wf = new("w") |> step("a", ok)
+    many = %{refs: Enum.map(1..65, &input("k#{&1}"))}
+    full = Enum.reduce(1..100, wf, &query(&2, "q#{&1}", input()))
+
+    for {bad, says} <- [
+          {fn -> query(wf, "state", input()) end, "query"},
+          {fn -> query(wf, "a.b", input()) end, "query"},
+          {fn -> query(wf, "q", "${input}") end, "the query must be a reference"},
+          {fn -> query(wf, "q", output("later")) end, "step later"},
+          {fn -> query(full, "q101", input()) end, "100 queries"},
+          {fn -> wf |> continue_as_new() |> continue_as_new() end, "twice"},
+          {fn -> continue_as_new(wf, input: %{n: 1}) end, "literal"},
+          {fn -> continue_as_new(wf, max_runs: 0) end, "max_runs"},
+          {fn -> continue_as_new(wf, max_events: 9) end, "max_events"},
+          {fn -> continue_as_new(wf, max_events: 10, only_if: output("a")) end,
+           "only read the input"},
+          {fn -> step(wf, "b", ok, input: many) end, "more than 64"},
+          {fn -> step(wf, "b", ok, input: update_input("x")) end, "only for updates"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+  end
 end

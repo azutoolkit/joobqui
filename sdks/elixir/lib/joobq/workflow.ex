@@ -27,6 +27,7 @@ defmodule JoobQ.Workflow do
             nodes: [],
             queries: %{},
             changes: %{},
+            continue_as_new: nil,
             names: MapSet.new(),
             leaves: MapSet.new(),
             count: 0,
@@ -165,6 +166,46 @@ defmodule JoobQ.Workflow do
       end
 
     add(wf, Map.merge(node, leaf(wf, name, opts)), name)
+  end
+
+  @doc """
+  A query `name` answered from the run's state: `ref` (a reference to the input, an earlier step, a signal or an
+  update). Not `state` or `steps`, at most 100.
+  """
+  @spec query(t(), String.t(), Ref.t()) :: t()
+  def query(%__MODULE__{} = wf, name, ref) do
+    unless is_binary(name) and Regex.match?(@id, name) and name not in ["state", "steps"],
+      do: invalid!(wf, "a query", "the name is not letters, digits, _ and - (nor state or steps)")
+
+    if map_size(wf.queries) >= 100 and not Map.has_key?(wf.queries, name),
+      do: invalid!(wf, name, "a workflow has at most 100 queries")
+
+    %{wf | queries: Map.put(wf.queries, name, condition!(wf, name, ref, "the query"))}
+  end
+
+  @doc """
+  Ends the run as `continued_as_new` and starts a fresh one when it completes (and `only_if:` holds), with `input:`
+  (references only, default: the same input), at most `max_runs:` (1..1000000) runs in the chain. `max_events:`
+  (10..10000000) continues earlier, mid-run: its references may only read the input.
+  """
+  @spec continue_as_new(t(), keyword()) :: t()
+  def continue_as_new(%__MODULE__{} = wf, opts \\ []) do
+    Config.check_keys!(opts, [:input, :only_if, :max_runs, :max_events])
+    where = "continue_as_new"
+    if wf.continue_as_new, do: invalid!(wf, where, "is set twice")
+
+    policy =
+      %{}
+      |> optional("input", opts[:input] && checked_template!(wf, where, opts[:input]))
+      |> optional("only_if", opts[:only_if] && condition!(wf, where, opts[:only_if], "only_if"))
+      |> optional("max_runs", count!(wf, "max_runs", opts[:max_runs], 1, 1_000_000))
+      |> optional("max_events", count!(wf, "max_events", opts[:max_events], 10, 10_000_000))
+
+    if policy["max_events"] &&
+         Enum.any?(Ref.references([opts[:input], opts[:only_if]]), &(&1 =~ "${steps.")),
+       do: invalid!(wf, where, "with max_events, references may only read the input")
+
+    %{wf | continue_as_new: policy}
   end
 
   @doc """
@@ -310,12 +351,12 @@ defmodule JoobQ.Workflow do
       "nodes" => Enum.map(wf.nodes, &wire/1)
     }
 
-    blueprint =
-      if wf.timeout_ms, do: Map.put(blueprint, "timeout_ms", wf.timeout_ms), else: blueprint
+    changes = if wf.changes != %{}, do: Enum.sort_by(Map.values(wf.changes), & &1["id"])
 
-    if wf.changes == %{},
-      do: blueprint,
-      else: Map.put(blueprint, "changes", Enum.sort_by(Map.values(wf.changes), & &1["id"]))
+    blueprint
+    |> optional("timeout_ms", wf.timeout_ms)
+    |> optional("continue_as_new", wf.continue_as_new)
+    |> optional("changes", changes)
   end
 
   @doc "A reference to the run's input, or to `key` in it (a name, a dotted path or a list index)."
@@ -377,7 +418,7 @@ defmodule JoobQ.Workflow do
 
     fields =
       if opts[:only_if],
-        do: Map.put(fields, "only_if", condition!(wf, name, opts[:only_if])),
+        do: Map.put(fields, "only_if", condition!(wf, name, opts[:only_if], "only_if")),
         else: fields
 
     fields =
@@ -414,13 +455,13 @@ defmodule JoobQ.Workflow do
   defp compensate(wf, name, _other),
     do: invalid!(wf, name, "compensate: must be made with compensation/2")
 
-  defp condition!(wf, name, %Ref{} = ref) do
-    [expr] = known!(wf, name, "only_if", ref)
+  defp condition!(wf, name, %Ref{} = ref, option) do
+    [expr] = known!(wf, name, option, ref)
     expr
   end
 
-  defp condition!(wf, name, _other),
-    do: invalid!(wf, name, "only_if: must be a reference (input, output, ref)")
+  defp condition!(wf, name, _other, option),
+    do: invalid!(wf, name, "#{option} must be a reference (input, output, ref)")
 
   defp gate!(wf, name, {:gate, %{"change" => change} = gate}) do
     if Map.has_key?(wf.changes, change),
@@ -501,13 +542,33 @@ defmodule JoobQ.Workflow do
     name
   end
 
-  defp known!(wf, name, option, spec) do
+  defp known!(wf, name, option, spec, update? \\ false) do
     for step <- Ref.steps(spec), not MapSet.member?(wf.leaves, step) do
       invalid!(wf, name, "#{option} refers to step #{step}, which is not declared before it")
     end
 
-    Ref.references(spec)
+    references = Ref.references(spec)
+    if length(references) > 64, do: invalid!(wf, name, "#{option} makes more than 64 references")
+
+    if not update? and Enum.any?(references, &update_ref?/1),
+      do: invalid!(wf, name, "#{option}: update_input/1 is only for updates")
+
+    references
   end
+
+  defp update_ref?(expr), do: expr == "${update}" or String.starts_with?(expr, "${update.")
+
+  defp optional(map, _key, nil), do: map
+  defp optional(map, key, value), do: Map.put(map, key, value)
+
+  defp count!(_wf, _key, nil, _min, _max), do: nil
+
+  defp count!(_wf, _key, value, min, max)
+       when is_integer(value) and value >= min and value <= max,
+       do: value
+
+  defp count!(wf, key, _value, min, max),
+    do: invalid!(wf, "continue_as_new", "#{key}: an integer #{min}..#{max}")
 
   defp checked_template!(wf, name, spec) do
     known!(wf, name, "input", spec)
@@ -521,7 +582,7 @@ defmodule JoobQ.Workflow do
     do: invalid!(wf, where, "nests deeper than 8 levels")
 
   defp walk!(wf, where, %Ref{expr: expr}, update?, _depth) do
-    if not update? and (expr == "${update}" or String.starts_with?(expr, "${update.")),
+    if not update? and update_ref?(expr),
       do: invalid!(wf, where, "update_input/1 is only for updates")
 
     expr
