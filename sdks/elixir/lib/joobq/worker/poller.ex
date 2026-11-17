@@ -22,8 +22,8 @@ defmodule JoobQ.Worker.Poller do
   require Logger
 
   alias JoobQ.Telemetry
-  alias JoobQ.Workflow.Activities
   alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome, Redact}
+  alias JoobQ.Workflow.Activities
 
   require Redact
 
