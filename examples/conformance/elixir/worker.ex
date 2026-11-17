@@ -496,4 +496,110 @@ defmodule Conformance.Workflows do
   end
 
   # endregion wf-saga
+
+  # region wf-parallel
+  def parallel do
+    join = fn input, _job -> {:ok, %{sum: input.a + input.b}} end
+
+    wf("parallel")
+    |> parallel(fn wf ->
+      wf |> step("p1", fn _i, _j -> {:ok, %{v: 1}} end) |> step("p2", fn _i, _j -> {:ok, %{v: 2}} end)
+    end)
+    |> step("join", join, input: %{a: output("p1", "v"), b: output("p2", "v")})
+  end
+
+  # endregion wf-parallel
+
+  # region wf-signal
+  def signal do
+    wf("signal")
+    |> step("before", &Steps.ok/2)
+    |> wait_for("approval", signal: "approve", timeout_ms: 60_000)
+    |> step("after", fn input, _job -> {:ok, %{approved_by: input.by}} end, input: %{by: output("approval", "by")})
+  end
+
+  # endregion wf-signal
+
+  # region wf-timer
+  def timer do
+    wf("timer")
+    |> timer("pause", for_ms: 3_000)
+    |> step("after", fn _input, _job -> {:ok, %{now_ms: Conformance.now_ms()}} end)
+  end
+
+  # endregion wf-timer
+
+  def resume do
+    slow = fn
+      _input, %JoobQ.Job{attempt: 1} ->
+        Process.sleep(60_000)
+        {:ok, %{attempt: 1}}
+
+      _input, job ->
+        {:ok, %{attempt: job.attempt}}
+    end
+
+    wf("resume")
+    |> step("first", fn _input, job -> {:ok, %{attempt: job.attempt, pid: System.pid()}} end)
+    |> step("slow", slow, retry: retry(attempts: 3, initial_ms: 100))
+  end
+
+  def overlap,
+    do: wf("overlap") |> parallel(fn wf -> wf |> step("s1", &Steps.branch/2) |> step("s2", &Steps.branch/2) end)
+
+  # region wf-query
+  def query do
+    wf("query")
+    |> step("a", fn input, _job -> {:ok, %{doubled: input.x * 2}} end, input: %{x: input("x")})
+    |> wait_for("hold", signal: "release", timeout_ms: 60_000)
+    |> step("b", &Steps.ok/2)
+    |> query("doubled", output("a", "doubled"))
+    |> query("who", input("who"))
+    |> query("released_by", output("hold", "by"))
+  end
+
+  # endregion wf-query
+
+  def blueprint do
+    wf("blueprint")
+    |> step("first", &Steps.ok/2, retry: retry(attempts: 2, initial_ms: 100))
+    |> parallel(fn wf -> wf |> step("left", &Steps.ok/2) |> step("right", &Steps.ok/2) end)
+    |> wait_for("gate", signal: "go", timeout_ms: 60_000)
+    |> step("last", &Steps.ok/2)
+  end
+
+  # region wf-after
+  def after_flow,
+    do:
+      wf("after")
+      |> parallel(fn wf -> wf |> step("a1", &Steps.timed/2) |> step("a2", &Steps.timed/2, after: ["a1"]) end)
+
+  # endregion wf-after
+
+  # region wf-non-retryable
+  def nonretry do
+    decline = fn _input, _job -> raise CardDeclined end
+    wf("nonretry") |> step("decline", decline, retry: retry(attempts: 5, initial_ms: 10, non_retryable: [CardDeclined]))
+  end
+
+  # endregion wf-non-retryable
+
+  # region wf-heartbeat
+  def heartbeat,
+    do:
+      wf("heartbeat") |> step("beat", &Steps.beating/2, heartbeat_ms: 2_500, retry: retry(attempts: 2, initial_ms: 10))
+
+  # endregion wf-heartbeat
+
+  # region wf-timeout
+  def deadline do
+    slow = fn _input, _job ->
+      Process.sleep(4_000)
+      {:ok, %{ok: true}}
+    end
+
+    wf("deadline", timeout_ms: 1_500) |> step("slow", slow)
+  end
+
+  # endregion wf-timeout
 end
