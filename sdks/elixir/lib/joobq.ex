@@ -191,6 +191,10 @@ defmodule JoobQ do
   defp answered({:ok, _answer}), do: %{result: :ok, reason: nil}
   defp answered({:error, error}), do: %{result: :error, reason: error.reason}
 
+  @doc "Starts a workflow run (JoobQ Pro): `JoobQ.Workflows.start/3`."
+  @spec start_workflow(String.t(), term(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  defdelegate start_workflow(name, input, opts \\ []), to: JoobQ.Workflows, as: :start
+
   @doc "`enqueue_many/2` under the name Oban users know."
   @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_all(jobs, opts \\ []), do: enqueue_many(jobs, opts)

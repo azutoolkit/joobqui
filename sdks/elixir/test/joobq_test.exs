@@ -106,6 +106,15 @@ defmodule JoobQTest do
     assert {:ok, %{"status" => "pending"}} = JoobQ.get_batch("b-1", name: name)
   end
 
+  test "start_workflow posts to the gateway", %{bypass: bypass, name: name} do
+    expect_post(bypass, "/workflows", 201, %{id: "order-1", created: true, status: "pending"})
+
+    assert {:ok, %{"created" => true}} =
+             JoobQ.start_workflow("checkout", %{"sku" => 1}, name: name, id: "order-1")
+
+    assert_received {:body, %{"name" => "checkout", "id" => "order-1", "input" => %{"sku" => 1}}}
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 

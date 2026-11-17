@@ -11,6 +11,7 @@ defmodule JoobQ.Telemetry do
   | `[:joobq, :rate_limit, *]` | `instance`, `limit`, `period_ms` (never the key) | `result`, `allowed`, `reason` |
   | `[:joobq, :batch, *]` | `instance`, `size` | `result`, `reason`, `batch_id` |
   | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
+  | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
   | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 
   An enqueue's `result` is `:ok` or `:error`, `status` the gateway's (`"enqueued"`, `"deduplicated"`, ...) and
