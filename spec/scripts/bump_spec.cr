@@ -35,6 +35,16 @@ describe "script/bump" do
     end
   end
 
+  it "leaves only drift in the generated carriers" do
+    version_fixture do |root|
+      bump(root, "1.3.0")
+      code, _, error = run(CHECK, root)
+      code.should eq 1
+      error.lines.each { |line| line.should match(/^DRIFT (sdks|openapi)\//) }
+      WRITTEN.each { |file| error.should_not contain file }
+    end
+  end
+
   it "refuses a version that is not X.Y.Z" do
     version_fixture do |root|
       before = snapshot(root)
@@ -51,6 +61,28 @@ describe "script/bump" do
       bump(root, "1.2.3")[0].should eq 2
       snapshot(root).should eq before
       bump(root, "1.2.3", "--force")[0].should eq 0
+    end
+  end
+
+  it "writes nothing with --dry-run, and names what it would change" do
+    version_fixture do |root|
+      before = snapshot(root)
+      code, out, _ = bump(root, "1.3.0", "--dry-run")
+      code.should eq 0
+      snapshot(root).should eq before
+      WRITTEN.each { |file| out.should contain file }
+      out.should_not contain "rewrite sdks/"
+    end
+  end
+
+  it "writes nothing when a hand-written carrier has no version to replace" do
+    version_fixture do |root|
+      File.delete(File.join(root, "docs/site/develop/index.md"))
+      before = snapshot(root)
+      code, _, error = bump(root, "1.3.0")
+      code.should eq 1
+      error.should contain "docs/site/develop/index.md"
+      snapshot(root).should eq before
     end
   end
 end

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Set the version everywhere: the only way to change the number.
-Usage: script/bump X.Y.Z [--root DIR] [--force]. Rewrites shard.yml and every hand-written carrier of
-script/version_carriers.py (never sdks/ or openapi/: generated), prints how to regenerate those, then ends with
-script/version-check's status. Exit 2: bad usage, 1: failure or drift.
+Usage: script/bump X.Y.Z [--root DIR] [--dry-run] [--force] [--generate]. Rewrites shard.yml and every hand-written
+carrier of script/version_carriers.py (never sdks/ or openapi/: generated), prints how to regenerate those, with
+--generate runs it, then ends with script/version-check's status. Exit 2: bad usage, 1: failure or drift.
 """
-import argparse, re, subprocess, sys
+import argparse, hashlib, re, shutil, subprocess, sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -44,11 +44,40 @@ def plan(root: Path, version: str) -> dict[str, str]:
     return texts
 
 
+def tree_digest(directory: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(directory)).encode() + path.read_bytes())
+    return digest.hexdigest()
+
+
+def generate(root: Path) -> None:
+    if shutil.which("shards"):
+        run(["shards", "build", "joobqui-selfhosted"], root)
+    binary = root / BINARY
+    if not binary.is_file():
+        return print(f"bump: --generate skipped: no {BINARY}")
+    run([str(binary), "sdk:generate"], root)
+    first = tree_digest(root / "sdks")
+    run([str(binary), "sdk:generate"], root)
+    if tree_digest(root / "sdks") != first:
+        die("sdk:generate is not stable: the second run changed sdks/", 1)
+    run([str(binary), "sdk:openapi"], root)
+
+
+def run(command: list[str], root: Path) -> None:
+    print(f"bump: {' '.join(command)}")
+    if subprocess.run(command, cwd=root).returncode:
+        die(f"{' '.join(command)} failed", 1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("version", help="X.Y.Z")
     parser.add_argument("--root", type=Path, default=HERE.parent)
+    parser.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
     parser.add_argument("--force", action="store_true", help="accept the version shard.yml already has")
+    parser.add_argument("--generate", action="store_true", help="run the generated-file steps when the tools exist")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
         die(f"{args.version!r} is not X.Y.Z (digits only)")
@@ -59,10 +88,15 @@ def main() -> int:
         die(f"shard.yml already says {current} (--force to rewrite anyway)")
     texts = plan(args.root, args.version)
     for name, text in texts.items():
-        print(f"rewrite {name}")
-        (args.root / name).write_text(text)
+        print(f"{'would rewrite' if args.dry_run else 'rewrite'} {name}")
+        if not args.dry_run:
+            (args.root / name).write_text(text)
     print(f"{current} -> {args.version}. Generated files (sdks/, openapi/) are never edited by hand; next:")
     print("\n".join(f"  {step}" for step in STEPS))
+    if args.dry_run:
+        return 0
+    if args.generate:
+        generate(args.root)
     return subprocess.run([sys.executable, str(HERE / "version-check"), "--root", str(args.root)]).returncode
 
 

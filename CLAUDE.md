@@ -96,6 +96,7 @@ script/polyglot-demo
 
 # Regenerate the 9 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
 ./bin/joobqui-selfhosted sdk:generate [--lang LANG]
+script/bump X.Y.Z   # the only way to change the version (--generate rebuilds and regenerates sdks/ and openapi/); script/version-check verifies it
 # The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
 script/sdk-conformance [--languages python,go,...]   # --first-worker: only the Quickstart's first worker (examples/quickstart), no Pro key needed
 # Every SDK built as its registry receives it, installed into an empty directory and loaded (CI: --require-all)
