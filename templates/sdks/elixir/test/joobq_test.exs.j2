@@ -71,6 +71,22 @@
     assert_received {:body, %{"name" => "nightly", "cron" => "0 3 * * *", "queue" => "mail"}}
   end
 
+  test "rate_limit reserves a slot", %{bypass: bypass, name: name} do
+    expect_post(bypass, "/rate-limit", 200, %{allowed: false, retry_after_ms: 250})
+
+    assert {:ok, %{"allowed" => false, "retry_after_ms" => 250}} =
+             JoobQ.rate_limit("t1", 5, 1_000, name: name)
+
+    assert_received {:body, %{"key" => "t1", "limit" => 5, "period_ms" => 1_000}}
+  end
+
+  test "rate_limit on a server without Pro answers pro_required", %{bypass: bypass, name: name} do
+    expect_post(bypass, "/rate-limit", 402, @refusal)
+
+    assert {:error, %JoobQ.Error{reason: :pro_required}} =
+             JoobQ.rate_limit("t1", 5, 1_000, name: name)
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 

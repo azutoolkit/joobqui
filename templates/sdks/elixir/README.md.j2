@@ -49,6 +49,12 @@ children = [
 it is idempotent by its name (`:every` takes `"30 seconds"`, `"5 minutes"`, ...; see `JoobQ.Schedules`). It fires on
 the server; editing, pausing and deleting schedules are done in the console.
 
+## Rate limits (JoobQ Pro)
+
+`JoobQ.rate_limit("tenant-1", 10, 60_000)` reserves one of 10 slots a minute for the key `"tenant-1"` on the gateway,
+in one step: `{:ok, %{"allowed" => true}}`, or `"allowed" => false` with `"retry_after_ms"`. It paces your own code
+and never waits; without a Pro licence it answers `{:error, %JoobQ.Error{reason: :pro_required}}`.
+
 ## Telemetry
 
 Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; see `JoobQ.Telemetry`):
@@ -57,6 +63,7 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 |-------|----------|--------------|
 | `[:joobq, :enqueue, *]` | `instance`, `queue`, `job_type` | `result`, `status`, `jid`, `reason` |
 | `[:joobq, :schedule, *]` | `instance`, `schedule`, `queue`, `job_type` | `result`, `reason` |
+| `[:joobq, :rate_limit, *]` | `instance`, `limit`, `period_ms` (never the key) | `result`, `allowed`, `reason` |
 | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 

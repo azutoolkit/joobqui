@@ -137,6 +137,27 @@ defmodule JoobQ do
     end)
   end
 
+  @doc """
+  Reserves a slot of the rate limit `key`, `limit` per `period_ms` (`POST /sdk/rate-limit`, JoobQ Pro; see
+  `JoobQ.RateLimits`): `{:ok, %{"allowed" => boolean, "retry_after_ms" => ms}}`. `opts`: `:name`, the instance.
+  """
+  @spec rate_limit(String.t(), pos_integer(), pos_integer(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t()}
+  def rate_limit(key, limit, period_ms, opts \\ []) do
+    [name: instance] = JoobQ.Config.check_keys!(Keyword.put_new(opts, :name, __MODULE__), [:name])
+    # The key is the caller's (a tenant, a user): the event names the limit only.
+    metadata = %{instance: instance, limit: limit, period_ms: period_ms}
+
+    JoobQ.Telemetry.span([:joobq, :rate_limit], metadata, fn ->
+      body = JoobQ.RateLimits.body(key, limit, period_ms)
+      result = JoobQ.Transport.request(instance, :post, "/rate-limit", body)
+      {result, Map.put(answered(result), :allowed, allowed(result))}
+    end)
+  end
+
+  defp allowed({:ok, %{"allowed" => allowed}}) when is_boolean(allowed), do: allowed
+  defp allowed(_result), do: nil
+
   defp answered({:ok, _answer}), do: %{result: :ok, reason: nil}
   defp answered({:error, error}), do: %{result: :error, reason: error.reason}
 
