@@ -72,7 +72,8 @@ def shard_version(root: Path) -> str | None:
 
 def rewrite(text: str, where, new: str) -> tuple[str, int]:
     """Replace the capture group of a carrier's pattern by `new`, touching nothing else; returns the text and the
-    number of replacements. A JSON key path is a top-level key, found by its `"key": "value"` line (formatting kept)."""
+    number of replacements. A one-key JSON path rewrites the first `"key": "value"` pair in the file, wherever it is
+    (formatting kept); version-check reads the real key, so a file where that pair is not it shows up as drift."""
     if isinstance(where, str):
         pattern, count = where, 0
     elif len(where) == 1:

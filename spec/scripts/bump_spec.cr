@@ -149,4 +149,37 @@ describe "script/bump" do
       error.should contain "no bin/joobqui-selfhosted"
     end
   end
+
+  it "keeps CRLF line endings" do
+    VersionFixture.tree do |root|
+      path = File.join(root, "frontend/package.json")
+      File.write(path, %({\r\n  "version": "1.2.3",\r\n  "private": true\r\n}\r\n))
+      bump(root, "1.3.0")
+      File.read(path).should eq %({\r\n  "version": "1.3.0",\r\n  "private": true\r\n}\r\n)
+    end
+  end
+
+  it "refuses a carrier that is a symlink and writes nothing" do
+    VersionFixture.tree do |root|
+      path = File.join(root, "docs/site/develop/elixir-and-oban.md")
+      File.rename(path, File.join(root, "elsewhere.md"))
+      File.symlink(File.join(root, "elsewhere.md"), path)
+      before = snapshot(root)
+      code, _, error = bump(root, "1.3.0")
+      code.should eq 1
+      error.should contain "docs/site/develop/elixir-and-oban.md"
+      snapshot(root).should eq before
+    end
+  end
+
+  it "rewrites every occurrence of a pin, and a second bump to the same version changes nothing" do
+    VersionFixture.tree do |root|
+      File.write(File.join(root, "docs/site/develop/index.md"), %(tag: "v1.2.3" and {:joobq_ex, "~> 1.2.3"}\nagain tag: "v1.2.3"\n))
+      bump(root, "1.3.0")
+      File.read(File.join(root, "docs/site/develop/index.md")).should eq %(tag: "v1.3.0" and {:joobq_ex, "~> 1.3.0"}\nagain tag: "v1.3.0"\n)
+      before = snapshot(root)
+      bump(root, "1.3.0", "--force")
+      snapshot(root).should eq before
+    end
+  end
 end
