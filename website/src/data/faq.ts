@@ -69,4 +69,19 @@ export const faq: FaqItem[] = [
       'No. JoobQ delivers at least once: after a crash or redelivery a job, or a workflow activity, can run again. Each workflow attempt starts at most once, and `ctx.dedupe_key` gives activities a stable key to pass to services that support idempotency.',
     ],
   },
+  {
+    // src/services/licensing/ledger_connect.cr (every connected console is a deployment), catalog/pricing.json, the Terms 2.3.
+    question: 'What does one licence cover?',
+    answer: [
+      'One deployment: one self-hosted JoobQUI server and everything behind it, with unlimited console accounts, workers, queues, jobs and SDK languages. Nothing is metered.',
+      'Every connected server counts as a deployment, a staging server included. Further deployments are added to a Pro subscription at a lower price each; an organisation with many of them is what Enterprise is for.',
+    ],
+  },
+  {
+    // The Terms (how Enterprise is ordered) and the Enterprise order form.
+    question: 'Can you sign our contract or fill in a vendor form?',
+    answer: [
+      'On Pro, no: it is bought by card under the published terms, which is what keeps it at this price. Custom legal reviews, vendor forms and purchase-order invoicing are reserved for Enterprise plans.',
+    ],
+  },
 ];

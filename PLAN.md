@@ -43,8 +43,13 @@ is merged-ready and its tests pass. Last updated 2026-11-17.
 ## Phase 1: pricing and checkout
 
 - [x] Decide the price (owner)
-- [ ] Update `catalog/pricing.json`, the pricing cards, FAQ and the prices quoted in the legal pages
-- [ ] ROI calculator above `#pricing`, using confirmed competitor prices only
+- [x] Catalog, generated copies, docs markers and pinned tests at the new prices
+- [x] Pro extras without a commercial cap; Enterprise includes 100 deployments
+- [x] Pricing cards and FAQ: one licence per deployment, yearly as the main button, Enterprise from a published price by invoice
+- [x] Savings calculator above `#pricing`, from the visitor's own costs
+- [x] Simulator and playbook rebased on the list price; launch-day switches written
+- [ ] Legal pages reviewed by the owner or counsel (three sentences changed; the pages are still marked draft)
+- [ ] Self-serve purchase of further deployments (new payment code: its own milestone)
 - [ ] Checkout mode switch: waitlist with a 14-day trial key before launch, Stripe checkout after
 
 ## Phase 2: reliability and licensing

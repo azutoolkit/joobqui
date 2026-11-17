@@ -106,5 +106,27 @@ Support load in the model is customers x 0.15 tickets a month x 10 minutes: 1.10
 
 ## Launch-day switches
 
-To be filled in when the checkout milestone lands. Today billing is controlled by the Stripe price variables listed in
-`CLAUDE.md` (`JOOBQUI_STRIPE_PRO_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_YEARLY_PRICE`, `JOOBQUI_STRIPE_LIVE_MODE`).
+Billing is Stripe. Nothing is charged until these are done, in this order, the day the LLC certificate, EIN and bank
+account exist:
+
+1. **Create five Stripe prices** in the live account, each with the lookup key the catalog names
+   (`catalog/pricing.json`); Stripe prices cannot be edited, so create them once, at these amounts:
+
+   | Lookup key | Amount | Interval |
+   |---|---|---|
+   | `pro_monthly` | <!--price:pro.monthly-->$149<!--/price--> | month |
+   | `pro_yearly` | <!--price:pro.yearly-->$1,490<!--/price--> | year |
+   | `pro_extra_deployment_monthly` | <!--price:pro.extraMonthly-->$75<!--/price--> | month |
+   | `pro_extra_deployment_yearly` | <!--price:pro.extraYearly-->$750<!--/price--> | year |
+   | `enterprise_yearly` | <!--price:enterprise.yearly-->$9,000<!--/price--> | year (sent as an invoice, not sold in checkout) |
+
+2. **Set the price variables on the portal** to the new Stripe price ids: `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE`,
+   `JOOBQUI_STRIPE_PRO_YEARLY_PRICE`, `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE`,
+   `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE`, `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE`.
+3. **Switch to live mode**: `JOOBQUI_STRIPE_LIVE_MODE=true` with the live Stripe key. The portal refuses to start when
+   the key's mode and this switch disagree, so a half-done switch cannot take payments.
+
+Before that day: the legal pages are still a draft (`legalConfig.reviewed` is false in
+`website/src/legal/legal-config.mjs`, and the site build lists the open placeholders). Have them reviewed, fill the
+placeholders, and set it to true. `docs/control-plane/go-live.md` is the full runbook; this list is only what changes
+on the day.
