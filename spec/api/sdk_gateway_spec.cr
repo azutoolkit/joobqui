@@ -294,3 +294,9 @@ describe JoobQUI::Api::Resources::SdkGateway do
       .any? { |w| w["id"].as_s == "push-worker" }.should be_false
   end
 end
+
+describe "JoobQUI::Api::Resources::SdkGateway::SUPPORTED_LANGUAGES" do
+  it "names every SDK language a worker may register as, Elixir included" do
+    JoobQUI::Api::Resources::SdkGateway::SUPPORTED_LANGUAGES.should contain("elixir")
+  end
+end
