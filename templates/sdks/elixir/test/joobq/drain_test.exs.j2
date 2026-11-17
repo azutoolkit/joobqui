@@ -90,6 +90,66 @@
     assert_receive {:DOWN, ^ref, :process, ^job, _reason}, 1_000
   end
 
+  test "a workflow step is never stopped by the worker: a drain waits for it, up to drain_timeout, then leaves it" do
+    bypass = TestGateway.open()
+    test_pid = self()
+
+    hold = fn input, _job ->
+      send(test_pid, {:step, input["ms"], self()})
+      Process.sleep(input["ms"])
+    end
+
+    flow = "w" |> JoobQ.Workflow.new() |> JoobQ.Workflow.step("hold", hold)
+
+    step = fn token, ms ->
+      %{@task | "lease_token" => token, "kind" => "activity", "name" => "w/hold"}
+      |> Map.put("payload", %{"ms" => ms})
+    end
+
+    polls = TestGateway.counter()
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      answer =
+        if TestGateway.tick(polls) == 0,
+          do: [step.("lease-fits", 800), step.("lease-long", 2_500)],
+          else: []
+
+      if answer == [], do: Process.sleep(100)
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      {body, conn} = TestGateway.read_json(conn)
+      send(test_pid, {:acked, Enum.map(body["items"], &{&1["token"], &1["outcome"]})})
+      Plug.Conn.resp(conn, 200, ~s({"results":[]}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/w-1/deregister", fn conn ->
+      send(test_pid, :deregistered)
+      Plug.Conn.resp(conn, 200, ~s({"worker_id":"w-1","status":"stopped","ttl_ms":0}))
+    end)
+
+    name =
+      TestGateway.start_worker(bypass,
+        workflows: [flow],
+        drain_timeout: 1_500,
+        except: [:poll, :deregister]
+      )
+
+    assert_receive {:step, 800, _fits}, 2_000
+    assert_receive {:step, 2_500, long}, 2_000
+    started = System.monotonic_time(:millisecond)
+    assert stop_supervised(name) == :ok
+    assert System.monotonic_time(:millisecond) - started < 4_000
+
+    # The 800 ms step finished within the drain and was settled; the 2.5 s one was left to its lease.
+    assert_received {:acked, [{"lease-fits", "complete"}]}
+    refute_received {:acked, [{"lease-long", _outcome}]}
+    assert_received :deregistered
+    ref = Process.monitor(long)
+    assert_receive {:DOWN, ^ref, :process, ^long, _reason}, 1_000
+  end
+
   test "a crash of the heartbeater or the registrar restarts it alone: polls go on, no deregister" do
     bypass = TestGateway.open()
     test_pid = self()
