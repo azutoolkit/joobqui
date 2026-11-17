@@ -168,6 +168,14 @@ defmodule JoobQ.Worker.OutcomeTest do
     assert %{"error_class" => "JoobQ.Timeout", "retryable" => true} = Outcome.timed_out(100)
     assert %{"error_class" => "JoobQ.UnknownJob", "retryable" => false} = Outcome.unknown("nope")
 
+    assert %{
+             "error_class" => "JoobQ.UnsupportedTask",
+             "retryable" => true,
+             "error_message" => message
+           } = Outcome.unsupported("activity", "checkout/charge")
+
+    assert message =~ "activity" and message =~ "checkout/charge"
+
     long = Outcome.returned({:error, RuntimeError.exception(String.duplicate("x", 5_000))})
     assert String.length(long["error_message"]) == 4_000
 

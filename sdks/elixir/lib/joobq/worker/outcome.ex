@@ -141,6 +141,15 @@ defmodule JoobQ.Worker.Outcome do
   def unknown(job_type),
     do: fail("JoobQ.UnknownJob", "no worker in :workers handles #{describe(job_type)}", false)
 
+  @doc "The outcome of a workflow task (`kind` activity, compensation or update): not implemented yet here."
+  @spec unsupported(term(), term()) :: map()
+  def unsupported(kind, name) do
+    message =
+      "#{describe(kind)} task #{describe(name)}: workflow tasks are not implemented yet in this SDK"
+
+    fail("JoobQ.UnsupportedTask", message, true)
+  end
+
   @doc "`text` as the gateway takes it: valid UTF-8, no control characters but newline and tab, `max` code points."
   @spec clean(String.t(), pos_integer()) :: String.t()
   def clean(text, max), do: clean(text, 0, max * 4, max, @chunks, [])

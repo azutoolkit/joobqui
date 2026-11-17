@@ -4,7 +4,8 @@ A client for the JoobQ SDK gateway of a self-hosted JoobQUI server: enqueue jobs
 deadlines, idempotency keys and fields the gateway seals, one at a time (`JoobQ.enqueue/4`, `enqueue_async/4`) or up
 to 500 in one call (`enqueue_many/2`), and run them in the application with `use JoobQ.Worker` and the instance's
 `:queues` and `:workers` options (`JoobQ.Config`); register job schedules, use JoobQ Pro batches and rate limits, and
-start and talk to workflow runs. Workflow blueprints and their steps on an Elixir worker are not in this release.
+start and talk to workflow runs. Worker-side workflows (blueprints, and activity, compensation and update tasks)
+are not implemented yet in this branch.
 JoobQUI version {{ version }}; an SDK talks to a server of its own version or later.
 
 - Requirements: Elixir 1.16 or newer; depends on `finch`, `jason` and `telemetry`.
@@ -55,6 +56,11 @@ The joobq-pro engine conducts every run of a registered blueprint. From a produc
 input, id: "order-1")`, `signal_workflow/4`, `update_workflow/4`, `query_workflow/3`,
 `upsert_workflow_attributes/2`, and the reads `describe_workflow/2`, `workflow_result/2` and `workflow_history/2`
 (`JoobQ.Workflows`). Each is sent once; a run id is one percent-encoded path segment and stays out of telemetry.
+
+Worker-side workflows are not implemented yet in this branch: do not put an Elixir worker on a workflow blueprint's
+`task_queue`. A workflow task it leases is failed as `JoobQ.UnsupportedTask`, retryable: the engine retries the step
+by its retry policy (perhaps on another worker), and once its attempts are used the step fails, and with it the run
+(after its compensations).
 
 ## Batches (JoobQ Pro)
 

@@ -11,7 +11,8 @@ defmodule JoobQ.Worker.Poller do
   # task. The outcome is then settled with the acker by a task of its own, which keeps the slot until the acker takes
   # it (back-pressure). The poller owns the lease table and the handlers' supervisor: if it stops, its handlers stop
   # and its leases are no longer renewed (left to expire). `drain/2` is how the worker stops (`JoobQ.Worker.Drainer`).
-  # Workflow steps (`kind` other than `"job"`) come in M3; until then one is failed like a job type no worker has.
+  # Workflow tasks (`kind` other than `"job"`: activity, compensation, update) are not implemented yet in this branch:
+  # one is failed as `JoobQ.UnsupportedTask`, retryable, so the engine retries the step by its policy.
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
   # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
 
@@ -181,6 +182,9 @@ defmodule JoobQ.Worker.Poller do
     {jobs, buffer} = :queue.split(count, state.buffer)
     Enum.reduce(:queue.to_list(jobs), %{state | buffer: buffer}, &perform/2)
   end
+
+  defp perform(%{kind: kind} = job, state) when kind not in ["job", nil],
+    do: settle(state, job, Outcome.unsupported(kind, job.type))
 
   defp perform(job, state) do
     case Map.fetch(state.workers, job.type) do
