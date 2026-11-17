@@ -32,6 +32,7 @@ require "joobq"
 require "joobq_pro"
 
 # 3. Initializers & Infrastructure Primitives
+require "../version"
 require "../initializers/secret_files"
 require "../initializers/database_url"
 require "../initializers/cookies"

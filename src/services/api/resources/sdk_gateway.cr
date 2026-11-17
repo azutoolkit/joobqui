@@ -113,7 +113,7 @@ module JoobQUI::Api::Resources
     # the Core job routes (enqueue, poll, ack of non-workflow jobs) and answers `402 pro_required` on the workflow and
     # workflow-schedule routes (see `client!`).
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
-                   @client : JoobQPro::Workflows::Client?, @version : String = "0.1.1", blueprints : SdkBlueprints? = nil,
+                   @client : JoobQPro::Workflows::Client?, @version : String = ::JoobQUI::VERSION, blueprints : SdkBlueprints? = nil,
                    notifier : SdkNotify? = nil, schedule_store : JoobQUI::Schedules::SdkStore? = nil,
                    @workflow_schedules : JoobQPro::Workflows::Schedules? = nil,
                    @workflow_reads : Workflows? = nil, @attribute_routes : SearchAttributeRoutes? = nil,

@@ -232,7 +232,7 @@ module JoobQUI::Api::Endpoints::Sdk
 
     getter worker_id : String
     getter sdk_language : String
-    getter sdk_version : String = "0.1.0"
+    getter sdk_version : String = ""
     getter service_name : String? = nil
     getter team : String? = nil
     getter host : String = "worker"
@@ -246,7 +246,7 @@ module JoobQUI::Api::Endpoints::Sdk
     getter rss_kb : Int64 = 0_i64
     getter cpu_pct : Float64 = 0.0
 
-    def initialize(@worker_id, @sdk_language, @task_queues, @sdk_version = "0.1.0",
+    def initialize(@worker_id, @sdk_language, @task_queues, @sdk_version = "",
                    @service_name = nil, @host = "worker", @pid = 1_i64, @concurrency = 4,
                    @active_leases = 0, @poll_latency_ms = nil, @delivery_mode = "poll",
                    @callback_url = nil, @rss_kb = 0_i64, @cpu_pct = 0.0, @team = nil)
