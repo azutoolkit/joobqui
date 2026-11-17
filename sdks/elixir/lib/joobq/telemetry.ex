@@ -14,8 +14,9 @@ defmodule JoobQ.Telemetry do
   | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
   | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 
-  `[:joobq, :batch, *]` is `create_batch/2`'s; `get_batch/2` has only the request span. An enqueue's `result` is `:ok` or `:error`, `status` the gateway's (`"enqueued"`, `"deduplicated"`, ...) and
-  `reason` a `JoobQ.Error` reason. A job's `outcome` is `:complete` or `:fail`. A request's `path` names a call
+  `[:joobq, :batch, *]` is `create_batch/2`'s; `get_batch/2` has only the request span. An enqueue's `result` is
+  `:ok` or `:error`, `status` the gateway's (`"enqueued"`, `"deduplicated"`, ...) and `reason` a `JoobQ.Error`
+  reason. A job's `outcome` is `:complete` or `:fail`. A request's `path` names a call
   whose path holds a lease token by its pattern (`/tasks/:token/heartbeat`).
 
   `:exception` adds `kind` (`:error`, `:exit`, `:throw`) and `error_class` (an exception's module name, or the kind),
