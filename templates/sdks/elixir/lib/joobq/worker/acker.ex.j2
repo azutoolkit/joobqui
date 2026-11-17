@@ -6,6 +6,8 @@
   # (back-pressure). A call that fails (no answer, 5xx, 429) is sent again after `Gateway.backoff/1`; a call refused
   # as too large is sent in halves; items the gateway refuses (their leases are gone) and a call it refuses are not
   # sent again. An outcome stays leased, and renewed, until its call is answered (`JoobQ.Worker.Leases`).
+  # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
+  # cannot be traced (`:dbg`, `:sys.trace/2` show nothing of it).
 
   use GenServer
 
@@ -32,6 +34,10 @@
 
   @impl true
   def init(config) do
+    # Its mailbox holds outcomes (lease tokens, payloads), which a crash report lists: a sensitive
+    # process keeps it out (and cannot be traced).
+    Process.flag(:sensitive, true)
+
     state = %{
       config: config,
       queue: :queue.new(),

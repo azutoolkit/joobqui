@@ -18,6 +18,7 @@ defmodule JoobQ.Worker.Outcome do
 
   @max_class 200
   @max_message 4_000
+  @chunks 4
 
   @withheld " (its message can quote the job's data: not sent)"
 
@@ -95,16 +96,24 @@ defmodule JoobQ.Worker.Outcome do
 
   @doc "`text` as the gateway takes it: valid UTF-8, no control characters but newline and tab, `max` code points."
   @spec clean(String.t(), pos_integer()) :: String.t()
-  def clean(text, max) do
-    # At most 4 bytes a code point: nothing past these bytes can be kept, so nothing past them is read.
-    text
-    |> binary_part(0, min(byte_size(text), max * 4))
-    |> scrub([])
-    |> String.replace(~r/[\x00-\x08\x0B-\x1F\x7F-\x9F\p{Cf}]/u, "")
-    |> String.codepoints()
-    |> Enum.take(max)
-    |> Enum.join()
+  def clean(text, max), do: clean(text, 0, max * 4, max, @chunks, [])
+
+  # At most 4 bytes a code point: a chunk of `max * 4` bytes holds all that can be kept, unless it is mostly
+  # characters that are stripped; then the next chunk is read, at most `@chunks` of them. A sequence the cut split is
+  # read again with the next chunk.
+  defp clean(text, offset, chunk, left, chunks, kept) do
+    size = min(byte_size(text) - offset, chunk)
+    more = offset + size < byte_size(text)
+    {valid, split} = text |> binary_part(offset, size) |> scrub([], more)
+    points = valid |> strip() |> String.codepoints() |> Enum.take(left)
+    left = left - length(points)
+
+    if left > 0 and more and chunks > 1,
+      do: clean(text, offset + size - split, chunk, left, chunks - 1, [kept, points]),
+      else: IO.iodata_to_binary([kept, points])
   end
+
+  defp strip(text), do: String.replace(text, ~r/[\x00-\x08\x0B-\x1F\x7F-\x9F\p{Cf}]/u, "")
 
   # The work is done: an output Jason cannot encode (a struct, a tuple) is dropped, not the job, and the call that
   # carries it and every outcome beside it still encodes.
@@ -155,11 +164,20 @@ defmodule JoobQ.Worker.Outcome do
   defp describe(term), do: inspect(term, limit: 50, printable_limit: @max_message)
 
   # Valid UTF-8: each byte that is not is replaced with U+FFFD, in one pass.
-  defp scrub(text, done) do
+  # A sequence the cut split (`more` input follows) is left out, and its size answered, to be read again.
+  defp scrub(text, done, more) do
     case :unicode.characters_to_binary(text) do
-      valid when is_binary(valid) -> IO.iodata_to_binary([done, valid])
-      {:error, valid, <<_byte, rest::binary>>} -> scrub(rest, [done, valid, "\uFFFD"])
-      {:incomplete, valid, _rest} -> IO.iodata_to_binary([done, valid, "\uFFFD"])
+      valid when is_binary(valid) ->
+        {IO.iodata_to_binary([done, valid]), 0}
+
+      {:error, valid, <<_byte, rest::binary>>} ->
+        scrub(rest, [done, valid, "\uFFFD"], more)
+
+      {:incomplete, valid, rest} when more ->
+        {IO.iodata_to_binary([done, valid]), byte_size(rest)}
+
+      {:incomplete, valid, _rest} ->
+        {IO.iodata_to_binary([done, valid, "\uFFFD"]), 0}
     end
   end
 

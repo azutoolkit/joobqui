@@ -12,6 +12,8 @@
   # it (back-pressure). The poller owns the lease table and the handlers' supervisor: if it stops, its handlers stop
   # and its leases are no longer renewed (left to expire). Stopping with a drain, and deregistering, come in M2b.
   # Workflow steps (`kind` other than `"job"`) come in M3; until then one is failed like a job type no worker has.
+  # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
+  # cannot be traced (`:dbg`, `:sys.trace/2` show nothing of it).
 
   use GenServer
 
@@ -37,6 +39,9 @@
 
   @impl true
   def init(config) do
+    # Its mailbox holds poll answers (lease tokens, payloads), which a crash report lists: a sensitive
+    # process keeps it out (and cannot be traced).
+    Process.flag(:sensitive, true)
     Leases.new(config.name)
     {:ok, handlers} = Task.Supervisor.start_link()
     workers = Map.new(config.workers, &{&1.__joobq_worker__().job_type, &1})

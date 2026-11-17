@@ -100,11 +100,19 @@ defmodule JoobQ.Worker.OutcomeTest do
     assert Outcome.clean(hidden, 100) == "abcdfghijk\nl\tm"
   end
 
+  test "real text after a long run of stripped characters is kept, without a spurious U+FFFD" do
+    assert Outcome.clean(String.duplicate("\e", 15_999) <> "\u20AC", 4_000) == "\u20AC"
+    assert Outcome.clean(String.duplicate("\e", 20_000) <> "real text", 4_000) == "real text"
+    assert Outcome.clean(String.duplicate("\e", 15_998) <> "\u20ACx", 4_000) == "\u20ACx"
+  end
+
   test "a huge or broken message is cleaned in bounded time" do
-    for text <- [:binary.copy(<<0xFF>>, 5_000_000), String.duplicate("a", 50_000_000)] do
+    stripped = String.duplicate("\e", 10_000_000)
+
+    for text <- [:binary.copy(<<0xFF>>, 5_000_000), String.duplicate("a", 50_000_000), stripped] do
       {micros, cleaned} = :timer.tc(fn -> Outcome.clean(text, 4_000) end)
       assert micros < 1_000_000
-      assert length(String.codepoints(cleaned)) == 4_000
+      assert length(String.codepoints(cleaned)) in [0, 4_000]
     end
   end
 

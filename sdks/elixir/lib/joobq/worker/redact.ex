@@ -53,6 +53,10 @@ defmodule JoobQ.Worker.Redact do
   def guard(state, fun) do
     fun.()
   catch
+    # A thrown value is a callback's return as gen_server takes it (`throw({:reply, ...})`): it goes on up.
+    :throw, value ->
+      throw(value)
+
     kind, reason ->
       error = Exception.normalize(kind, reason, __STACKTRACE__)
       {:stop, {error_tag(error), Enum.map(__STACKTRACE__, &frame/1)}, state}

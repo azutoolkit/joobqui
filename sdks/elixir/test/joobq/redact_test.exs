@@ -61,9 +61,29 @@ defmodule JoobQ.Worker.RedactTest do
     assert Redact.reason(:normal) == :normal
     assert Redact.safely(fn -> raise @secret end, :failed) == :failed
     assert Redact.safely(fn -> exit(@secret) end, :failed) == :failed
+
+    assert catch_throw(Redact.guard(:state, fn -> throw({:reply, :ok, :state}) end)) ==
+             {:reply, :ok, :state}
+
+    assert {:stop, {RuntimeError, _frames}, :state} =
+             Redact.guard(:state, fn -> raise @secret end)
   end
 
-  test "a worker process that crashes logs no token: not its state, message, reason or frame arguments" do
+  # Every :logger event, the proc_lib crash report included (Elixir's Logger leaves that one out).
+  defmodule Handler do
+    def log(event, %{config: %{pid: pid}}),
+      do: send(pid, {:logged, IO.iodata_to_binary(:logger_formatter.format(event, %{}))})
+  end
+
+  defp logged(texts) do
+    receive do
+      {:logged, text} -> logged([text | texts])
+    after
+      300 -> Enum.join(texts, "\n")
+    end
+  end
+
+  test "a worker process that crashes logs no token: not its state, mailbox, reason or frame arguments" do
     name = :"redact_#{System.unique_integer([:positive])}"
     config = JoobQ.Config.new!(name: name, url: "https://x", token: "t0ken")
     {:ok, acker} = Acker.start_link(config)
@@ -71,14 +91,25 @@ defmodule JoobQ.Worker.RedactTest do
     :ok = Acker.settle(name, %{"token" => @secret, "outcome" => "complete", "output" => nil})
     refute acker |> :sys.get_status() |> inspect() =~ @secret
 
-    log =
-      ExUnit.CaptureLog.capture_log(fn ->
-        catch_exit(GenServer.call(acker, {:unknown, %{"token" => @secret}}))
-        Process.sleep(100)
-      end)
+    handler = :"crash_log_#{System.unique_integer([:positive])}"
+    :ok = :logger.add_handler(handler, Handler, %{config: %{pid: self()}})
+    on_exit(fn -> :logger.remove_handler(handler) end)
 
+    # The crash comes with an outcome still waiting in the mailbox.
+    :sys.suspend(acker)
+    spawn(fn -> GenServer.call(acker, {:unknown, %{"token" => @secret}}) end)
+    Process.sleep(20)
+    queued = %{"token" => "QUEUEDSECRET", "outcome" => "complete", "output" => "hunter2"}
+    spawn(fn -> GenServer.call(acker, {:settle, queued}, :infinity) end)
+    Process.sleep(20)
+    :sys.resume(acker)
+
+    log = logged([])
     assert log =~ "terminating"
-    refute log =~ @secret
-    refute log =~ "t0ken"
+    assert log =~ "crasher"
+
+    for secret <- [@secret, "QUEUEDSECRET", "hunter2", "t0ken"] do
+      refute log =~ secret
+    end
   end
 end
