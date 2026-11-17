@@ -161,6 +161,7 @@
   def child(%__MODULE__{} = wf, name, workflow, opts \\ []) do
     Config.check_keys!(opts, @leaf ++ [:input, :retry, :timeout_ms])
     name = node_name!(wf, name)
+    workflow = with %__MODULE__{name: child} <- workflow, do: child
 
     unless name?(workflow),
       do: invalid!(wf, name, "the child workflow name is not letters, digits, _ - . :")
@@ -373,6 +374,8 @@
   @doc "The blueprint the gateway registers, as a map ready for JSON (absent options are left out)."
   @spec to_blueprint(t()) :: map()
   def to_blueprint(%__MODULE__{} = wf) do
+    known_updates!(wf)
+
     blueprint = %{
       "name" => wf.name,
       "version" => wf.version,
@@ -492,10 +495,7 @@
     end
   end
 
-  defp compensate(wf, name, {:compensation, handler, nil}) do
-    if String.contains?(name, "."),
-      do: invalid!(wf, name, "compensate: a node with a . in its name has no output")
-
+  defp compensate(_wf, name, {:compensation, handler, nil}) do
     references = ["${steps." <> name <> ".output}"]
 
     %{
@@ -584,10 +584,14 @@
     Enum.map(names, &class_name/1)
   end
 
+  @alias ~r/\A[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*\z/
+  @not_module "retry non_retryable: an atom that is not a module name"
+
   defp class_name(name) when is_atom(name) and name not in [nil, true, false] do
-    if String.starts_with?(Atom.to_string(name), "Elixir."),
-      do: inspect(name),
-      else: invalid!("retry non_retryable: an atom that is not a module")
+    case Atom.to_string(name) do
+      "Elixir." <> alias -> if Regex.match?(@alias, alias), do: alias, else: invalid!(@not_module)
+      _erlang_atom -> invalid!(@not_module)
+    end
   end
 
   defp class_name(name) do
@@ -609,8 +613,11 @@
   end
 
   defp node_name!(wf, name) do
-    unless name?(name) and not String.starts_with?(name, "compensate:"),
-      do: invalid!(wf, "a node", "the name is not letters, digits, _ - . : (nor compensate:...)")
+    # A `.` would split the name in a reference (`${steps.a.b}` reads key b of step a), so node names have none.
+    unless name?(name) and not String.contains?(name, ".") and
+             not String.starts_with?(name, "compensate:"),
+           do:
+             invalid!(wf, "a node", "the name is not letters, digits, _ - : (nor compensate:...)")
 
     if MapSet.member?(wf.names, name), do: invalid!(wf, name, "the name is used twice")
     name
@@ -714,6 +721,22 @@
 
   defp count!(wf, key, _value, min, max),
     do: invalid!(wf, "continue_as_new", "#{key}: an integer #{min}..#{max}")
+
+  # An update's references to other updates (`${updates.<name>...}`) name updates of this workflow, which may be
+  # declared after it: checked once the workflow is complete.
+  defp known_updates!(wf) do
+    for {name, spec} <- wf.updates,
+        "${updates." <> rest <- strings(Map.take(spec, ["validate", "input", "result"])) do
+      other = rest |> String.trim_trailing("}") |> String.split(".") |> hd()
+
+      unless Map.has_key?(wf.updates, other),
+        do: invalid!(wf, "update #{name}", "refers to update #{other}, not declared")
+    end
+  end
+
+  defp strings(text) when is_binary(text), do: [text]
+  defp strings(map) when is_map(map), do: map |> Map.values() |> Enum.flat_map(&strings/1)
+  defp strings(list) when is_list(list), do: Enum.flat_map(list, &strings/1)
 
   defp capped!(references, wf, name, option) do
     if length(references) > 64, do: invalid!(wf, name, "#{option} makes more than 64 references")

@@ -189,7 +189,7 @@
       refute error.message =~ "secret"
     end
 
-    assert_raise ArgumentError, ~r/no output/, fn ->
+    assert_raise ArgumentError, ~r/node/, fn ->
       step(wf, "b.c", &reserve/2, compensate: compensation(&reserve/2))
     end
 
@@ -607,5 +607,35 @@
   end
 
   defp nested(blueprint), do: List.last(blueprint["nodes"])
+
+  test "node names without dots, module names for non_retryable, a child given as a workflow, known updates" do
+    ok = &reserve/2
+    wf = new("w") |> step("a", ok)
+    invoicing = new("invoicing.v2")
+
+    for {bad, says} <- [
+          {fn -> step(wf, "a.b", ok) end, "node"},
+          {fn -> retry(non_retryable: [:"Elixir.lower.case"]) end, "module name"},
+          {fn -> retry(non_retryable: [:erlang_atom]) end, "module name"},
+          {fn -> wf |> update("u", result: ref("updates.other")) |> to_blueprint() end,
+           "update other, not declared"},
+          {fn -> step(wf, "b", ok, after: Enum.map(1..65, fn _ -> "a" end)) end, "64"},
+          {fn -> child(wf, "c", "x", input: Map.new(1..101, &{"k#{&1}", input()})) end,
+           "100 keys"},
+          {fn -> child(wf, "c", "x", input: List.duplicate(input(), 101)) end, "100 items"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+
+    assert retry(non_retryable: [Shop.OutOfStock]) |> elem(1) |> Map.fetch!("non_retryable") == [
+             "Shop.OutOfStock"
+           ]
+
+    assert %{"workflow" => "invoicing.v2"} =
+             wf |> child("c", invoicing) |> to_blueprint() |> nested()
+
+    both = wf |> update("u", result: ref("updates.v")) |> update("v", ok) |> to_blueprint()
+    assert both["updates"]["u"] == %{"result" => "${updates.v}"}
+  end
 end
 {% endraw %}
