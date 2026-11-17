@@ -27,7 +27,7 @@ share nothing: a job stored by one is invisible to the other.
 | Where jobs are stored | In Redis, behind your JoobQUI server's SDK gateway. Your application talks HTTPS to the gateway and never holds Redis credentials. | In your application's database, through Ecto (PostgreSQL is its main store). |
 | What the application needs besides itself | A self-hosted JoobQUI server (with a deployment licence) and its Redis. | A database it already has. |
 | Enqueue in your database transaction | No. An enqueue is an HTTP call to the gateway and cannot join an Ecto transaction. | Yes: a job is a row, so it commits or rolls back with your data. |
-| Languages that can enqueue and run the same queues | Any of the nine SDK languages, and Crystal: an Elixir job can be enqueued by name (`:job_type`) from a producer in another language. | Elixir. |
+| Languages that can enqueue and run the same queues | Any of the nine SDK languages, and Crystal: an Elixir job can be enqueued by name (`:job_type`) from a producer in another language. | Mainly Elixir. Its jobs are rows in a table, so other code can insert them, and its documentation describes implementations for other languages: check what it supports today. |
 | Console | The JoobQUI console: queues, workers, dead letters, workflows, schedules, roles, audit log, alerts. | Its own dashboard product and your own tooling. |
 | Workflows, batches, rate limits | JoobQ Pro: the joobq-pro engine conducts workflow runs; batches and rate limits are gateway calls. They need a Pro key. | Part of Oban's commercial tier, Oban Pro, as far as its public documentation says. |
 | Delivery | At least once: a lease that is not renewed expires and the job runs again, so handlers must be idempotent. | At least once as well, in the usual sense of a retried job; see its documentation for how a crashed run is recovered. |
@@ -41,6 +41,7 @@ share nothing: a job stored by one is invisible to the other.
 <!-- VERIFY: workflows, batches and rate limiting are Oban Pro (commercial) features; some Pro features may have moved into the open-source package. -->
 <!-- VERIFY: Oban delivers at least once and recovers a run whose node crashed (its rescue behaviour depends on version and plugins). -->
 <!-- VERIFY: Oban emits :telemetry events. -->
+<!-- VERIFY: Oban's languages: it is an Elixir library; an implementation for Python sharing its jobs table is reported, and any language can insert job rows. Name what its documentation supports today. -->
 <!-- VERIFY: "established, with a long release history and a large Elixir-specific ecosystem" is a statement about Oban's maturity and community, not measured here. -->
 
 ## Why the difference matters
@@ -53,11 +54,12 @@ ends in `:transport` or `:bad_response` may have stored the job, so give it a `u
 **One console for several languages.** If the same queues are fed or served by Python, TypeScript, Go or Crystal as well,
 the SDK puts the Elixir workers on the same Workers page, with the same roles and audit trail (see
 [Middleware and request context](./middleware.md) for the request context that crosses languages). A database-backed
-library serves the application that owns the database; it is not a gateway for other services.
+library serves the code that can reach its database; it is not a gateway for other services over HTTPS.
+<!-- VERIFY: whether Oban offers a way for services in other languages to enqueue or run jobs without database access. -->
 
 **What you operate.** The SDK needs a JoobQUI server and a Redis: both are yours to run (see
-[Deploy](../operate/deploy/index.md)). Oban needs neither. If you do not otherwise run them, that is a real cost in
-operating work, which this page does not try to size.
+[Deploy](../operate/deploy/index.md)). Oban needs neither. If you do not otherwise run them, that is more to operate, which
+this page does not try to size.
 
 **Workflows.** JoobQ workflows are blueprints that the joobq-pro engine conducts; the Elixir worker runs the steps
 (`JoobQ.Workflow`, see [Elixir](./elixir.md#workflows-joobq-pro)). They need a Pro key. If you need workflows, compare the
