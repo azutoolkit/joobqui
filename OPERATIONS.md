@@ -48,7 +48,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 
 | Keys | Holds |
 |---|---|
-| one list per queue, named by the bare queue name (`default`, `email`, ...), `joobq:delayed_jobs`, `joobq:processing*`, `joobq:retry_lock:*` | queued, delayed and running jobs (JoobQ) |
+| one list per queue, named by the bare queue name (`default`, `email`, ...), `joobq:delayed_jobs`, `joobq:processing*`, `joobq:retry_lock:*` | queued, delayed and running jobs (JoobQ). Since JoobQ 0.7 a running job is in its process's own list, `joobq:processing:<queue>:<owner>`, and `joobq:processing-owners` holds the live owners' heartbeats; the shared `joobq:processing:<queue>` is only left over from older workers |
 | `joobq:queue:<name>:config`, `joobq:queue:<name>:paused` | a queue's settings and whether it is paused (not its jobs) |
 | `joobq:dead_letter`, `joobq:dead_letter:counts` | dead letters and their per-queue counts |
 | `joobq:stats:*`, `joobq:events*`, `joobq:workers`, `joobq:worker:*`, `joobq:recent_errors`, `joobq:error_*` | counters, the event stream, the worker registry |
@@ -65,6 +65,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
 | `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine definition each version was compiled into |
+| `joobqui:sdk:processing:<queue>`, `joobqui:sdk:processing:wf_activities:<queue>` | the in-flight copy of every task an SDK worker holds, of a job and of an engine step. Outside `joobq:processing:` on purpose: JoobQ's recovery never sees them, the gateway's sweeper recovers them from the lease record |
 | `joobqui:sdk:lease:<token>`, `joobqui:sdk:leases`, `joobqui:sdk:active:<queue>` | SDK task leases: one record per lease (kept 10 minutes past its deadline, so the sweeper can still read it), the open leases by deadline (the sweeper queues a task again once its lease has passed), the number of active leases per queue (the desired concurrency is checked against it) |
 | `joobqui:sdk:batch:<id>`, `joobqui:sdk:batch:<id>:members`, `joobqui:sdk:batch:<id>:outcomes` | Pro batches (`POST /api/v1/sdk/batches`): the record (counts, each callback's job document and whether it fired, `created_at`, `finished_at`), the member jids, each counted member's outcome (`completed` or `dead`). Kept at least 30 days after the creation and after the last outcome, longer when a member is due later; the only copy of the callbacks that have not fired |
 | `joobqui:sdk:wf_context:<run id>` | the request context an SDK workflow run was started with, which every step of the run (and of its continued and child runs) sees (90 days) |
@@ -282,6 +283,24 @@ end
 Migrations implement `up` and `down` using CQL's table and alteration APIs. Rollback drops the affected columns or tables and their data; use a disposable database when testing `down` and reapplying `up`. CQL manages transactional DDL and migrations that explicitly disable it. See the [CQL migration guide](https://github.com/azutoolkit/cql/blob/master/docs/how-to/migrations/create-migration.md) and [CQL examples](https://github.com/azutoolkit/cql/tree/master/examples/migrations).
 
 Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
+
+## Upgrading to JoobQ 0.7
+
+This release moves to JoobQ 0.7.1 and joobq-pro 0.5. Every `--worker` process and every joobq-pro `Worker` is a JoobQ
+process; so is the web process (its conductor).
+
+1. Stop every old process first: the 0.5 workers and the old web instances (the SDK gateway). An old worker registers
+   no heartbeat, so a 0.7 process cannot tell it is alive; an old gateway keeps its leases in JoobQ's lists.
+2. Wait until no SDK lease is open and the lists old processes held are empty: `ZCARD joobqui:sdk:leases` is 0, and
+   `joobq:processing:wf_activities:*` and the `joobq:processing:<queue>` of every queue SDK workers serve hold nothing
+   (`LLEN`). Otherwise the first 0.7 process recovers them as a dead process's jobs and puts them back on their queue
+   while the old worker still runs them: the job runs twice. Delivery is at least once in any case, so give jobs with
+   side effects a dedupe key.
+3. Start the new processes, server first.
+
+What else changes: coded JoobQ errors end with ` [JQ-n] <url>` (`[JQ-401] https://joobq.io/errors/JQ-401`), in logs and
+in the error text the console shows; job lists are first in, first out, and the console lists waiting and processing
+jobs from the head (next to run first); Redis 6.2 or newer is required (`BLMOVE`, `LMOVE`).
 
 ## Workflow schedules, search attributes and updates
 

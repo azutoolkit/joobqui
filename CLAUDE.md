@@ -31,7 +31,7 @@ bench/allocations.cr` measures bytes and microseconds per request.
 | Framework | Azu (NOT Kemal or Lucky) |
 | ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `db/migrations/` (repository root) |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |
-| Cache/Queue | Redis (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
+| Cache/Queue | Redis 6.2+ (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
 | Console | Nuxt 4 / Vue 3 / Pinia / Tailwind in `frontend/`, built with `nuxt generate` |
 | Session | azutoolkit/session library (cookie store: encrypted and signed) |
 
@@ -276,7 +276,9 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 writes SDK jobs onto their queues or the delayed set, with sealed fields, uniqueness, lifetimes and timeouts; the schedule runner writes through it too), schedules, Pro rate limits, Pro batches
 (`SdkBatches`, `src/services/api/sdk_batches.cr`), workflow starts, signals, updates and client reads (Pro), blueprints
 (`SdkBlueprints`, compiled into engine definitions), and leased tasks (poll, heartbeat, complete, fail, ack) with a
-sweeper that takes back expired leases and promotes delayed jobs. `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
+sweeper that takes back expired leases and promotes delayed jobs. A leased task's in-flight copy is in
+`joobqui:sdk:processing:<queue>` (`SdkGateway::PROCESSING_PREFIX`), never in `joobq:processing:`, so JoobQ 0.7's recovery of
+dead owners' lists never sees it (`spec/api/sdk_gateway_leases_spec.cr`). `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
 describes only these routes.
 
 The SDKs in `sdks/` are rendered from `templates/sdks/<lang>/` by `SdkGenerator` (`src/services/sdk_generator.cr`,

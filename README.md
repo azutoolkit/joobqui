@@ -363,7 +363,7 @@ JoobQUI is built with:
 - **[JoobQ](https://github.com/azutoolkit/joobq)** and **[joobq-pro](https://github.com/azutoolkit/joobq-pro)**: Job queues, workers and durable workflows
 - **[Nuxt](https://nuxt.com/)** console in `frontend/`: Vue, Pinia, Tailwind, built with `nuxt generate` into static files
 - **WebSockets**: `GET /api/v1/stream`, the live feed
-- **Redis**: Job storage, the event stream, session revocations, throttles, invites, schedule state, leader leases
+- **Redis** (6.2 or newer: JoobQ 0.7 claims jobs with `BLMOVE`/`LMOVE`): Job storage, the event stream, session revocations, throttles, invites, schedule state, leader leases
 - **PostgreSQL**: Accounts, API tokens, the audit log, notification channels, and the applied migrations (`cql_schema_migrations`)
 
 A request goes through (see `src/handlers/stack.cr`): error rescue, request logging, security headers, the static console (`/ui/`), the session loader, the sign-in check, `/metrics`, the `/api/v1` handler, `JoobQGuard`, which answers `404` to everything under `/joobq/` except `GET` and `HEAD /joobq/health/check`, and JoobQ's own handler behind it (reached only by that health check); what is left reaches the Azu router, which has only the two redirects. An unknown path gets an error response; Azu renders `public/templates/error.html` (path set in `src/joobqui.cr`, relative to the working directory) for callers that accept HTML.
