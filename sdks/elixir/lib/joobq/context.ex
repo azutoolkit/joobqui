@@ -18,6 +18,7 @@ defmodule JoobQ.Context do
 
   @doc false
   @spec put(term()) :: term()
+  def put(%_{}), do: Process.delete(@key)
   def put(context) when is_map(context), do: Process.put(@key, strings(context))
   def put(_none), do: Process.delete(@key)
 
@@ -25,8 +26,13 @@ defmodule JoobQ.Context do
   @spec clear() :: term()
   def clear, do: Process.delete(@key)
 
-  @doc "`own` laid over `base`, both with string keys; an `own` that is not a map is answered as it is."
-  @spec merge(map(), term()) :: term()
+  @doc """
+  `own` laid over `base`, both with string keys. An `own` that is not a map, or a struct on either side, is answered
+  as it is, never walked: it goes on to the body, which the gateway's JSON encoding refuses by its kind only.
+  """
+  @spec merge(term(), term()) :: term()
+  def merge(_base, %_{} = own), do: own
+  def merge(%_{} = base, _own), do: base
   def merge(base, nil), do: strings(base)
   def merge(base, own) when is_map(own), do: Map.merge(strings(base), strings(own))
   def merge(_base, own), do: own

@@ -43,4 +43,35 @@ defmodule JoobQ.ContextTest do
     assert Context.merge(%{tenant: "a"}, %{"tenant" => "b"}) == %{"tenant" => "b"}
     assert Context.merge(%{"tenant" => "a"}, nil) == %{"tenant" => "a"}
   end
+
+  defmodule Secrets do
+    defstruct api_key: "sk_live_SECRET"
+  end
+
+  test "a struct as a context is never walked nor printed: the body encoding refuses it by its kind" do
+    struct = %Secrets{}
+
+    bodies = [
+      fn -> Batches.body([{"q", "t", %{}, [context: struct]}], context: %{"t" => 1}) end,
+      fn -> Batches.body([{"q", "t", %{}, [context: %{"t" => 2}]}], context: struct) end,
+      fn ->
+        Context.put(%{"tenant" => "t1"})
+        Job.body("q", "t", %{}, context: struct)
+      end,
+      fn -> Workflows.start_body("w", nil, context: struct) end
+    ]
+
+    for body <- bodies do
+      built = body.()
+      Context.clear()
+
+      assert {:error, %JoobQ.Error{reason: :invalid, code: "unencodable_body"} = error} =
+               JoobQ.Transport.encode(built)
+
+      refute Exception.message(error) =~ "SECRET"
+    end
+
+    Context.put(struct)
+    assert Context.current() == %{}
+  end
 end
