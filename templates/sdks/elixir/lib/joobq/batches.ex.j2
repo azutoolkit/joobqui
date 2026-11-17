@@ -84,7 +84,7 @@
   defp description!(nil), do: nil
 
   defp description!(text) do
-    if is_binary(text) and String.length(text) <= 500,
+    if JoobQ.Config.bounded?(text, 500),
       do: text,
       else: invalid!(":description must be a string of at most 500 characters")
   end

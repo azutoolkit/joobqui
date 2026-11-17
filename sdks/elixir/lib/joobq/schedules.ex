@@ -46,7 +46,7 @@ defmodule JoobQ.Schedules do
   defp kind(value), do: JoobQ.Config.kind(value)
 
   defp text!(key, value) do
-    if is_binary(value) and String.trim(value) != "" and String.length(value) <= 200,
+    if JoobQ.Config.text?(value, 200),
       do: value,
       else:
         raise(

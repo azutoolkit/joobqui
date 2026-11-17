@@ -179,7 +179,7 @@ defmodule JoobQ.Workflows do
   @doc false
   @spec text!(atom(), term()) :: String.t()
   def text!(key, value) do
-    if is_binary(value) and String.trim(value) != "" and String.length(value) <= 200,
+    if JoobQ.Config.text?(value, 200),
       do: value,
       else: invalid!(key, "a string of 1 to 200 characters", value)
   end

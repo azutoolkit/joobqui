@@ -136,7 +136,7 @@ defmodule JoobQ.Job do
   @spec body(String.t(), String.t(), term(), keyword()) :: map()
   def body(queue, job_type, payload \\ %{}, opts \\ []) do
     base = %{
-      "queue" => text!(:queue, queue),
+      "queue" => text!(:queue, queue, 128),
       "job_type" => text!(:job_type, job_type),
       "payload" => payload
     }
@@ -220,10 +220,10 @@ defmodule JoobQ.Job do
   defp field_name!(name) when is_atom(name), do: field_name!(Atom.to_string(name))
   defp field_name!(name), do: text!(:encrypt_fields, name)
 
-  defp text!(key, value) do
-    if is_binary(value) and String.trim(value) != "",
+  defp text!(key, value, max \\ 200) do
+    if JoobQ.Config.text?(value, max),
       do: value,
-      else: invalid!(key, value, "a non-empty string")
+      else: invalid!(key, value, "a string of 1 to #{max} characters")
   end
 
   defp integer!(key, value, range) do

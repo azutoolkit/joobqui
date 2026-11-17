@@ -22,7 +22,7 @@
     do: check!(name, value, &between?(&1, 1, max), "an integer from 1 to #{max}")
 
   defp kind(value), do: JoobQ.Config.kind(value)
-  defp key?(key), do: is_binary(key) and String.trim(key) != "" and String.length(key) <= 200
+  defp key?(key), do: JoobQ.Config.text?(key, 200)
   defp between?(value, min, max), do: is_integer(value) and value >= min and value <= max
 
   defp check!(name, value, valid?, expected) do

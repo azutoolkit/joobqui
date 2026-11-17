@@ -201,8 +201,22 @@
         )
   end
 
+  @doc false
+  # Text of at most `max` code points (as the gateway counts), valid UTF-8 and not blank. The byte size is checked
+  # first: a string of few graphemes can be megabytes of combining marks.
+  @spec text?(term(), pos_integer()) :: boolean()
+  def text?(value, max), do: bounded?(value, max) and String.trim(value) != ""
+
+  @doc false
+  # Text of at most `max` code points, valid UTF-8, blank or not.
+  @spec bounded?(term(), pos_integer()) :: boolean()
+  def bounded?(value, max) do
+    is_binary(value) and byte_size(value) <= 4 * max and String.valid?(value) and
+      length(String.to_charlist(value)) <= max
+  end
+
   defp name?(value), do: is_atom(value) and value not in [nil, true, false]
-  defp text?(value), do: is_binary(value) and String.trim(value) != ""
+  defp text?(value), do: text?(value, 2_048)
 
   # A token goes into a header: printable ASCII only (the trailing newline of a token read from a file is trimmed).
   defp token?(value),
@@ -210,8 +224,8 @@
 
   defp positive?(value), do: is_integer(value) and value > 0
   defp between?(value, min, max), do: is_integer(value) and value >= min and value <= max
-  defp optional_text?(value), do: value == nil or text?(value)
-  defp worker_id?(value), do: value == nil or (text?(value) and String.length(value) <= 200)
+  defp optional_text?(value), do: value == nil or text?(value, 200)
+  defp worker_id?(value), do: value == nil or text?(value, 200)
 
   defp middleware(opts) do
     opts |> option(:middleware, [], &middleware?/1, @middleware_rule) |> Enum.map(&with_opts/1)
@@ -232,7 +246,7 @@
 
   defp queues?(value) do
     is_list(value) and
-      Enum.all?(value, &(text?(&1) and String.length(&1) <= 128))
+      Enum.all?(value, &text?(&1, 128))
   end
 
   defp url?(value, insecure) do
