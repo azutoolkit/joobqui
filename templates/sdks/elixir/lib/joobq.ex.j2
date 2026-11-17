@@ -219,6 +219,18 @@ defmodule JoobQ do
           {:ok, map()} | {:error, JoobQ.Error.t()}
   defdelegate upsert_workflow_attributes(id, opts), to: JoobQ.Workflows, as: :upsert_attributes
 
+  @doc "A workflow run (JoobQ Pro): `JoobQ.Workflows.describe/2`."
+  @spec describe_workflow(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  defdelegate describe_workflow(id, opts \\ []), to: JoobQ.Workflows, as: :describe
+
+  @doc "A workflow run once closed (JoobQ Pro): `JoobQ.Workflows.result/2`."
+  @spec workflow_result(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  defdelegate workflow_result(id, opts \\ []), to: JoobQ.Workflows, as: :result
+
+  @doc "A workflow run's events (JoobQ Pro): `JoobQ.Workflows.history/2`."
+  @spec workflow_history(String.t(), keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  defdelegate workflow_history(id, opts \\ []), to: JoobQ.Workflows, as: :history
+
   @doc "`enqueue_many/2` under the name Oban users know."
   @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
   def enqueue_all(jobs, opts \\ []), do: enqueue_many(jobs, opts)

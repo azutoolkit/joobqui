@@ -143,6 +143,28 @@ defmodule JoobQTest do
     assert_received {:body, %{"remove" => ["x"]}}
   end
 
+  test "workflow reads GET the run, its result and its history", %{bypass: bypass, name: name} do
+    run = ~s({"id":"r1","status":"running","closed":false})
+    test_pid = self()
+
+    for {path, answer} <- [{"", run}, {"/result", run}, {"/history", ~s({"items":[{"seq":1}]})}] do
+      Bypass.expect_once(bypass, "GET", "/api/v1/sdk/workflows/r1" <> path, fn conn ->
+        send(test_pid, {:query, path, conn.query_string})
+        Plug.Conn.resp(conn, 200, answer)
+      end)
+    end
+
+    assert {:ok, %{"status" => "running"}} = JoobQ.describe_workflow("r1", name: name)
+    assert {:ok, %{"closed" => false}} = JoobQ.workflow_result("r1", name: name, wait_ms: 500)
+
+    assert {:ok, [%{"seq" => 1}]} =
+             JoobQ.workflow_history("r1", name: name, after_seq: 7, limit: 50)
+
+    assert_received {:query, "/result", "wait_ms=500"}
+    assert_received {:query, "/history", query}
+    assert URI.decode_query(query) == %{"after_seq" => "7", "limit" => "50"}
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 

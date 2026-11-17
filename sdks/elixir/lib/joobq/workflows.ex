@@ -15,6 +15,9 @@ defmodule JoobQ.Workflows do
       id answers the first outcome) and `:wait_ms` (how long to wait for the outcome; it is `"accepted"` past it).
       Update names and ids are letters, digits, `_` and `-`.
     * `query/3` (`JoobQ.query_workflow/3`): answers the blueprint's query `name`, resolved by the server.
+    * `describe/2`, `result/2` (option `:wait_ms`, 0 to 25 000: wait for the run, followed through
+      continue-as-new, to close; `"closed" => false` when the wait ended first) and `history/2` (options
+      `:after_seq` and `:limit`; answers the list of events): reads of the run, payloads masked by the gateway.
     * `upsert_attributes/2` (`JoobQ.upsert_workflow_attributes/2`): options `:set` (a map) and `:remove` (a list
       of names) of the run's search attributes.
   """
@@ -94,6 +97,40 @@ defmodule JoobQ.Workflows do
     end)
   end
 
+  @doc "The run `id` (`GET /sdk/workflows/:id`)."
+  @spec describe(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  def describe(id, opts \\ []), do: get(instance!(opts), :describe, id, "", %{})
+
+  @doc "The run `id` once closed, or after `:wait_ms` (`GET /sdk/workflows/:id/result`)."
+  @spec result(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  def result(id, opts \\ []) do
+    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    wait = opts |> JoobQ.Config.check_keys!([:wait_ms]) |> Keyword.get(:wait_ms, 0)
+    get(instance, :result, id, "/result", %{"wait_ms" => integer!(:wait_ms, wait, 0, 25_000)})
+  end
+
+  @doc "The events of the run `id`, oldest first (`GET /sdk/workflows/:id/history`): `{:ok, [event]}`."
+  @spec history(String.t(), keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  def history(id, opts \\ []) do
+    {instance, opts} = Keyword.pop(opts, :name, JoobQ)
+    opts = JoobQ.Config.check_keys!(opts, [:after_seq, :limit])
+    after_seq = integer!(:after_seq, Keyword.get(opts, :after_seq, 0), 0, 9_007_199_254_740_991)
+    limit = integer!(:limit, Keyword.get(opts, :limit, 200), 1, 1_000)
+
+    case get(instance, :history, id, "/history", %{"after_seq" => after_seq, "limit" => limit}) do
+      {:ok, %{"items" => items}} when is_list(items) -> {:ok, items}
+      other -> other
+    end
+  end
+
+  defp get(instance, call, id, suffix, query) do
+    target = path(id, suffix) <> if(query == %{}, do: "", else: "?" <> URI.encode_query(query))
+
+    call(instance, call, nil, fn ->
+      Transport.request(instance, :get, target, nil, route: "/workflows/:id" <> suffix)
+    end)
+  end
+
   @doc false
   @spec start_body(String.t(), term(), keyword()) :: map()
   def start_body(name, input, opts) do
@@ -150,6 +187,12 @@ defmodule JoobQ.Workflows do
     if is_binary(value) and Regex.match?(~r/\A[A-Za-z0-9_-]{1,200}\z/, value),
       do: value,
       else: invalid!(key, "letters, digits, _ and - (1 to 200)", value)
+  end
+
+  defp integer!(key, value, min, max) do
+    if is_integer(value) and value >= min and value <= max,
+      do: value,
+      else: invalid!(key, "an integer from #{min} to #{max}", value)
   end
 
   defp wait!(nil), do: nil
