@@ -1,0 +1,13 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SdkInstall from '../components/SdkInstall.astro';
+import PageCta from '../components/PageCta.astro';
+import { page } from '../data/pages';
+
+const meta = page('languages');
+---
+
+<BaseLayout title={meta.title} description={meta.description}>
+  <SdkInstall page />
+  <PageCta slug="languages" />
+</BaseLayout>

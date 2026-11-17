@@ -2,10 +2,11 @@
 // Components read everything from here; change copy in this file, not in a component.
 
 import legalDocs from '../legal/docs.json';
+import { languageCount, sdkNames, sdkNamesOr } from './languages';
 
 export interface NavLink {
   label: string;
-  /** In-page anchor ("#pricing") or a site path ("/docs"). Site paths get the base prefix. */
+  /** A site path ("/pricing", "/docs/"); it gets the base prefix. */
   href: string;
 }
 
@@ -92,35 +93,36 @@ export const signUpUrl = (plan: 'pro', billing: 'monthly' | 'yearly'): string =>
 
 export const site: SiteConfig = {
   name: 'JoobQ',
-  title: 'JoobQ: job queues and durable workflows for 9 languages, first-class in Crystal',
+  title: `JoobQ: job queues and durable workflows for ${languageCount.total} languages, first-class in Crystal`,
   description:
-    'Open-source Redis job queues for Crystal, worker SDKs for 8 more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
+    `Open-source Redis job queues for Crystal, worker SDKs for ${languageCount.sdks} more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.`,
   controlPlaneUrl,
   controlPlaneLogin: 'Licence portal',
   // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
   contactUrl: 'mailto:sales@joobq.io',
-  // The current releases, from each repository's shard.yml and joobqui's shard.lock: joobq `version: 0.5.6`
-  // (`crystal: ">= 1.22.0"`) and joobq-pro `version: 0.4.1` (tag v0.4.1, `crystal: ">= 1.22.0"`, needs joobq
-  // ">= 0.5.6, < 0.6.0"). crystal is that floor (joobqui itself builds with >= 1.22.2).
-  versions: { core: '0.5.6', pro: '0.4.1', crystal: '1.22.0' },
+  // The releases joobqui itself runs on, from its shard.lock: joobq 0.5.6 (`crystal: ">= 1.22.0"`) and joobq_pro 0.4.4
+  // (`crystal: ">= 1.22.0"`, needs joobq ">= 0.5.6, < 0.6.0", so 0.5.6 and not a later joobq). crystal is that floor
+  // (joobqui itself builds with >= 1.22.2). Checked on 2026-11-17.
+  versions: { core: '0.5.6', pro: '0.4.4', crystal: '1.22.0' },
   products: [
     { id: 'oss', name: 'JoobQ' },
     { id: 'pro', name: 'JoobQ Pro' },
     { id: 'console', name: 'JoobQUI' },
   ],
   nav: [
-    { label: 'Features', href: '#features' },
-    { label: 'Languages', href: '#sdks' },
-    { label: 'Workflows', href: '#workflows' },
-    { label: 'Console', href: '#console' },
-    { label: 'Comparison', href: '#comparison' },
-    { label: 'Pricing', href: '#pricing' },
+    // One page each (src/pages/<name>.astro, headed by src/data/pages.ts).
+    { label: 'Features', href: '/features' },
+    { label: 'Languages', href: '/languages' },
+    { label: 'Workflows', href: '/workflows' },
+    { label: 'Console', href: '/console' },
+    { label: 'Comparison', href: '/comparison' },
+    { label: 'Pricing', href: '/pricing' },
     { label: 'Docs', href: '/docs/' },
   ],
   navCta: { label: 'Get Started', href: '/docs/quickstart.html' },
   announcement: {
     enabled: true,
-    // joobq-pro v0.4.1 (shard.yml, joobqui shard.lock); its README still calls the typed Crystal DSL "an additive authoring
+    // joobq-pro 0.4.4 (joobqui shard.lock); its README still calls the typed Crystal DSL "an additive authoring
     // preview" (available since v0.2.2).
     text: 'JoobQ Pro {pro} runs on JoobQ {core}. Typed Crystal workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
@@ -130,13 +132,13 @@ export const site: SiteConfig = {
     eyebrow: 'Open source core · Pro workflows · Self-hosted console',
     // The brief asked for "Sub-Millisecond ..."; the repository's measurements do not back a
     // sub-millisecond claim (design/implementation-validation.md), so the headline names no number.
-    // 9 languages: Crystal (the joobq / joobq_pro shards) plus the 8 SDKs in joobqui's sdks/ (dotnet, go, java,
-    // php, python, ruby, rust, typescript), which talk to the JoobQUI SDK gateway (/api/v1/sdk).
+    // The languages are languages.ts: Crystal (the joobq / joobq_pro shards) plus the SDKs in joobqui's sdks/, which
+    // talk to the JoobQUI SDK gateway (/api/v1/sdk).
     headline: 'Type-safe job queues & durable workflows.',
     subheadline:
-      'Start with open-source Redis queues in Crystal, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the SDK gateway of a self-hosted JoobQUI. Scale to event-sourced sagas, deterministic replay and a real-time operator console.',
+      `Start with open-source Redis queues in Crystal, and run workers in ${sdkNamesOr} through the SDK gateway of a self-hosted JoobQUI. Scale to event-sourced sagas, deterministic replay and a real-time operator console.`,
     primary: { label: 'Quickstart Guide', href: '/docs/quickstart.html' },
-    secondary: { label: 'Explore JoobQUI Console', href: '#console' },
+    secondary: { label: 'Explore JoobQUI Console', href: '/console' },
   },
   trust: [
     // joobqui runs next to your workers and reads the same Redis (the self-hosted product).
@@ -161,10 +163,10 @@ export const site: SiteConfig = {
       tone: 'accent',
     },
     {
-      // Crystal on the joobq / joobq_pro shards; sdks/<lang> for the 8 others, through /api/v1/sdk.
+      // Crystal on the joobq / joobq_pro shards; sdks/<lang> for the others, through /api/v1/sdk.
       label: 'Worker ecosystem',
-      title: 'Crystal native + 8 SDK languages',
-      detail: 'Python, TypeScript, Go, Rust, Ruby, Java, PHP and .NET workers long-poll the SDK gateway; they never hold Redis credentials.',
+      title: `Crystal native + ${languageCount.sdks} SDK languages`,
+      detail: `${sdkNames} workers long-poll the SDK gateway; they never hold Redis credentials.`,
       specs: ['joobq', 'joobq_pro', '/api/v1/sdk'],
       tone: 'pro',
     },
@@ -190,10 +192,11 @@ export const site: SiteConfig = {
     {
       heading: 'Product',
       links: [
-        { label: 'Features', href: '/#features' },
-        { label: 'Console', href: '/#console' },
-        { label: 'Pricing', href: '/#pricing' },
-        { label: 'FAQ', href: '/#faq' },
+        { label: 'Features', href: '/features' },
+        { label: 'Workflows', href: '/workflows' },
+        { label: 'Comparison', href: '/comparison' },
+        { label: 'Pricing', href: '/pricing' },
+        { label: 'FAQ', href: '/pricing#faq' },
       ],
     },
     {
@@ -209,8 +212,9 @@ export const site: SiteConfig = {
     {
       heading: 'Console',
       links: [
+        { label: 'Console tour', href: '/console' },
         { label: 'Licence portal', href: controlPlaneUrl },
-        { label: 'Worker SDKs', href: '/#sdks' },
+        { label: 'Worker SDKs', href: '/languages' },
       ],
     },
     {

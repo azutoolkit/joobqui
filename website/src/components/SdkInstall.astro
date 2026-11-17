@@ -5,18 +5,25 @@ import { sdkHeading, sdkInstall, sdkGlyphs, sdkFlow } from '../data/sdks';
 import { inlineCode, withPeriod } from '../lib/text';
 import { url } from '../lib/url';
 
-// #sdks: the nine languages (monogram tiles that switch the install tabs), the install tabs, and the data flow of a
+// #sdks: the languages of languages.ts (monogram tiles that switch the install tabs), the install tabs, and the data flow of a
 // self-hosted deployment as docs/site/evaluate/architecture.md draws it.
 const title = withPeriod(sdkHeading.title);
+
+interface Props {
+  /** On its own page: the heading is the page's h1. */
+  page?: boolean;
+}
+const { page = false } = Astro.props;
+const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id="sdks" class="section container-x" aria-labelledby="sdks-title">
   <div class="grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
     <div class="min-w-0">
       <p class="eyebrow">{sdkHeading.eyebrow}</p>
-      <h2 id="sdks-title" class="h2 mt-4">
+      <Heading id="sdks-title" class:list={['h2', page && 'page-title', 'mt-4']}>
         {title.text}<span class="text-accent">{title.period}</span>
-      </h2>
+      </Heading>
       <p class="copy lede mt-4 !text-base" set:html={inlineCode(sdkHeading.intro)} />
 
       <ul class="mt-6 grid grid-cols-2 gap-2 min-[480px]:grid-cols-3" aria-label="Languages: show the install steps">
@@ -29,7 +36,7 @@ const title = withPeriod(sdkHeading.title);
                 </span>
                 <span class="min-w-0 text-left">
                   <span class="block truncate text-[0.8rem] font-medium text-ink">{g.label}</span>
-                  <span class="block truncate font-mono text-[0.6rem] text-faint">{g.native ? 'native shard' : 'via gateway'}</span>
+                  <span class="block truncate font-mono text-[0.6rem] text-faint">{g.native ? 'native shard' : g.isNew ? 'new · gateway' : 'via gateway'}</span>
                 </span>
               </button>
             </li>
@@ -163,19 +170,6 @@ const title = withPeriod(sdkHeading.title);
     border-color: color-mix(in srgb, var(--accent) 40%, transparent);
     background: var(--accent-tint);
   }
-  .mini-glyph {
-    display: inline-grid;
-    place-items: center;
-    min-width: 1.45rem;
-    height: 1.25rem;
-    padding: 0 0.2rem;
-    border-radius: 0.3rem;
-    border: 1px solid var(--line-strong);
-    font-size: 0.56rem;
-    font-weight: 700;
-    color: var(--muted);
-  }
-
   .flow-card {
     background:
       radial-gradient(40rem 16rem at 50% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%),

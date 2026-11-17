@@ -1,3 +1,5 @@
+import { languageCount, jobsOnlySdks } from './languages';
+
 // The edition comparison table. A cell is `true` (included), `false` (not included), a short string (included, with a
 // qualifier) or `{ text, partial?, note? }`: `partial` draws the amber "partial" badge, `note` points at a footnote of
 // `comparisonNotes` (1-based). Add a row by appending to a group's `rows`. There are no competitor columns: the site
@@ -52,8 +54,8 @@ export const comparison: ComparisonGroup[] = [
     group: 'At a glance',
     rows: [
       { feature: 'Self-hosting', oss: 'In your process, on your Redis', pro: 'In your process, on your Redis', console: { text: 'Your servers, Docker Compose', note: 3 } },
-      // joobqui sdks/ + src/endpoints/api/sdk_endpoints.cr (the gateway the 8 SDKs call).
-      { feature: 'Polyglot workers', oss: 'Crystal', pro: 'Crystal', console: '+ 8 SDK languages via /api/v1/sdk' },
+      // joobqui sdks/ + src/endpoints/api/sdk_endpoints.cr (the gateway the SDKs call).
+      { feature: 'Polyglot workers', oss: 'Crystal', pro: 'Crystal', console: `+ ${languageCount.sdks} SDK languages via /api/v1/sdk` },
       { feature: 'Native sagas and signals', oss: false, pro: true, console: { text: 'Inspect, signal, cancel, re-drive', note: 1 } },
       { feature: 'Encrypted payloads (AES-256-GCM)', oss: '`encrypted_property`', pro: true, console: 'SDK `encrypted_fields`; shown as [encrypted]' },
       { feature: 'RBAC, SSO and audit log', oss: false, pro: false, console: { text: '3 roles · OIDC · TOTP · audit', note: 2 } },
@@ -89,7 +91,7 @@ export const comparison: ComparisonGroup[] = [
     rows: [
       { feature: 'Event-sourced history in Redis', oss: false, pro: true, console: 'Event history, time travel' },
       // joobqui: the gateway compiles SDK blueprints into engine definitions (templates/sdks/CONTRACT.md "Workflows").
-      { feature: 'Workflows written with the 8 SDKs', oss: false, pro: 'The engine conducts them', console: { text: 'Through the gateway', note: 1 } },
+      { feature: 'Workflows written with the SDKs', oss: false, pro: 'The engine conducts them', console: { text: jobsOnlySdks ? `Through the gateway (not ${jobsOnlySdks} yet)` : 'Through the gateway', note: 1 } },
       { feature: 'Sagas: compensation newest first', oss: false, pro: true, console: 'Cancel with compensation' },
       { feature: 'Signals, queries, timers, child workflows', oss: false, pro: true, console: 'Signal, query' },
       { feature: 'Validated updates', oss: false, pro: 'Handlers in all; named validators in Crystal', console: 'Send updates' },
@@ -112,6 +114,8 @@ export const comparison: ComparisonGroup[] = [
       { feature: 'Email, Slack, PagerDuty and signed webhook channels', oss: false, pro: false, console: 'They deliver Pro alerts' },
       { feature: 'Prometheus metrics endpoint', oss: false, pro: false, console: '/metrics' },
       { feature: 'Roles, API tokens and audit log', oss: false, pro: false, console: 'viewer · operator · admin' },
+      // docs/site/operate/audit-streaming.md: Enterprise only (403 enterprise_required otherwise).
+      { feature: 'Audit log streaming to a SIEM', oss: false, pro: false, console: 'Enterprise tier, NDJSON over HTTPS' },
       { feature: 'TOTP two-factor and OIDC single sign-on', oss: false, pro: false, console: { text: 'TOTP; SSO', note: 2 } },
       { feature: 'Secret-looking payload keys masked', oss: false, pro: 'History archive redaction', console: 'Every view and export' },
     ],

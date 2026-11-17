@@ -9,9 +9,3 @@ export function url(path: string): string {
   const clean = path.startsWith('/') ? path : `/${path}`;
   return `${base}${clean}` || '/';
 }
-
-/** Landing-page anchors ("#pricing") become "/#pricing" when used away from the landing page. */
-export function navHref(href: string, onLanding: boolean): string {
-  if (href.startsWith('#') && !onLanding) return url(`/${href}`);
-  return url(href);
-}

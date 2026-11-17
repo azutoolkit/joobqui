@@ -228,6 +228,12 @@
     font-size: clamp(1.75rem, 1.2rem + 1.8vw, 2.5rem);
     text-wrap: balance;
   }
+  /* A section heading used as the h1 of its own page. */
+  .page-title {
+    font-size: clamp(2.1rem, 1.3rem + 2.8vw, 3.25rem);
+    letter-spacing: -0.035em;
+    line-height: 1.06;
+  }
   .gradient-text {
     background: var(--display-gradient);
     -webkit-background-clip: text;
@@ -582,7 +588,45 @@
     }
   }
 
-  /* Section header used on the landing page. */
+  /* A language monogram: the SDK data flow, the Free pricing card, the home page. */
+  .mini-glyph {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.45rem;
+    height: 1.25rem;
+    padding: 0 0.2rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--line-strong);
+    font-size: 0.56rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  /* A language as a monogram and its name. */
+  .lang-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.5rem 0.2rem 0.2rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--line);
+    background: var(--hover);
+    font-size: 0.72rem;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .lang-chip .mini-glyph {
+    border-color: color-mix(in srgb, var(--tone, var(--muted)) 45%, transparent);
+    color: var(--tone, var(--muted));
+  }
+  .lang-chip .new {
+    font-family: var(--font-mono);
+    font-size: 0.52rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ok);
+  }
+
+  /* Section header. */
   .section {
     padding-block: clamp(4rem, 3rem + 4vw, 7rem);
     scroll-margin-top: 4.5rem;
