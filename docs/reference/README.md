@@ -41,7 +41,7 @@ Need an exact environment variable name, CLI flag, Crystal method signature, Pro
     </tr>
     <tr>
       <td><strong>Polyglot Worker SDKs & Unified DSL</strong></td>
-      <td>Jobs and workers in Crystal and the eight SDK languages, the workflow nodes and the request context.</td>
+      <td>Jobs and workers in Crystal and the nine SDK languages, the workflow nodes and the request context.</td>
       <td><a href="worker-sdk.md">worker-sdk.md</a></td>
     </tr>
     <tr>

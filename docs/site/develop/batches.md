@@ -6,7 +6,7 @@ Two different things share the word:
 |---|---|---|
 | Edition | Core | Pro |
 | What it is | One call that stores up to 500 jobs | A group of jobs with callbacks when the group finishes |
-| Where | All 8 SDKs (`enqueue_many`), `POST /api/v1/sdk/jobs/batch` | All 8 SDKs (`create_batch`), `POST /api/v1/sdk/batches`; Crystal (`JoobQPro::Batch`) |
+| Where | All 9 SDKs (`enqueue_many`), `POST /api/v1/sdk/jobs/batch` | All 9 SDKs (`create_batch`), `POST /api/v1/sdk/batches`; Crystal (`JoobQPro::Batch`) |
 
 ## Batch enqueue (Core)
 

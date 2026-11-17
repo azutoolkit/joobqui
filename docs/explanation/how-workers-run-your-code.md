@@ -1,6 +1,6 @@
 ---
 description: >-
-  How workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET run
+  How workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET and Elixir run
   JoobQ jobs and workflows through JoobQUI's SDK gateway, and what that means
   for the code you write.
 icon: gears
@@ -21,7 +21,7 @@ layout:
 
 *Explanation · JoobQUI*
 
-Crystal workers talk to Redis directly; workers in the eight other languages talk to JoobQUI's SDK gateway (`/api/v1/sdk/*`) over HTTPS, and the gateway applies JoobQ's rules for them. Your handler code runs in your own process with your own dependencies, and never holds Redis credentials.
+Crystal workers talk to Redis directly; workers in the nine other languages talk to JoobQUI's SDK gateway (`/api/v1/sdk/*`) over HTTPS, and the gateway applies JoobQ's rules for them. Your handler code runs in your own process with your own dependencies, and never holds Redis credentials.
 
 ## When to use it
 

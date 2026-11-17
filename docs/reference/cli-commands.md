@@ -46,7 +46,7 @@ Run instead of the server, with the server's environment. Any first argument sha
 | `license:status` | The active licence tier, seat usage and expiry |
 | `license:refresh` | An immediate licence heartbeat; stores the renewed licence |
 | `sdk:openapi [OUTPUT_PATH]` | Writes the SDK gateway's OpenAPI 3.1 document (default `openapi/joobq-sdk.openapi.json`) |
-| `sdk:generate [--lang LANG]` | Renders the eight SDKs from `templates/sdks` into `sdks/` |
+| `sdk:generate [--lang LANG]` | Renders the nine SDKs from `templates/sdks` into `sdks/` |
 
 ## See also
 

@@ -7,8 +7,8 @@ title: For developers
 # For developers
 
 You write the handlers; the server keeps the rules. Jobs and workflows are code in your own language: Crystal on the JoobQ
-libraries, or Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through a thin SDK that talks to the server's SDK
-gateway over HTTPS. Every example on this site is tested against a real server in all nine languages, so what you copy
+libraries, or Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir through a thin SDK that talks to the server's SDK
+gateway over HTTPS. Every example on this site is tested against a real server in all ten languages, so what you copy
 is what is tested.
 
 ## Your first hour
@@ -23,7 +23,7 @@ is what is tested.
 ## Pick your language
 
 Python, TypeScript, Ruby, Go and Rust install from their package registries (`pip install joobq`, `npm install joobq`,
-`gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`); Java, PHP and .NET are not on a
+`gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`); Java, PHP, .NET and Elixir are not on a
 registry yet, so copy `sdks/<language>/` and reference it by path. This is how the repository's example worker in each
 language references the SDK (by path, since it runs against the checkout):
 

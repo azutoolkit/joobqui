@@ -41,7 +41,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
+LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet", "elixir"]
 # The languages of the Quickstart's first worker: the SDKs. A Crystal application does not use the SDK gateway.
 FIRST_WORKER_LANGUAGES = [l for l in LANGUAGES if l != "crystal"]
 SCENARIOS = [

@@ -5,8 +5,8 @@
 #   tier         core | pro          (pro: the server answers 402 pro_required, or the library raises LicenseError, without a key)
 #   page         the site page (under docs/site/) that documents it; the check fails when it does not exist
 #   status       shipped | coming     (coming: not on master yet; the page must say so)
-#   languages    where it is available: a list of crystal python typescript ruby go rust java php dotnet,
-#                or one of: sdks (the 8 SDKs), all (sdks + crystal), console (console and /api/v1 only), server (configuration)
+#   languages    where it is available: a list of crystal python typescript ruby go rust java php dotnet elixir,
+#                or one of: sdks (the 9 SDKs), all (sdks + crystal), console (console and /api/v1 only), server (configuration)
 #   conformance  script/sdk-conformance scenarios that check it (the matrix is built from them)
 #   source       where it was verified (files at the documented commit), one string
 #
@@ -35,7 +35,7 @@
   tier: core
   page: develop/jobs.md
   status: shipped
-  languages: [python, typescript, ruby, go, rust, java, dotnet]
+  languages: [python, typescript, ruby, go, rust, java, dotnet, elixir]
   conformance: []
   source: 'templates/sdks/CONTRACT.md (Batched calls; TypeScript and .NET enqueue is asynchronous, PHP has none)'
 

@@ -1,9 +1,11 @@
 # SDKs: install and connect
 
-Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other eight languages use a
+Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other nine languages use a
 thin SDK (source in the joobqui repository, `sdks/<language>/`). Python, TypeScript, Ruby, Go and Rust install from their
 package registries; Java, PHP and .NET are **not on Maven Central, Packagist or NuGet yet**: copy the SDK into your project
-and reference it by path.
+and reference it by path. Elixir is **not on Hex yet**: take it from the repository as a git dependency pinned to your
+server's release tag ([Elixir](./elixir.md); for a choice between it and Oban, [JoobQ's Elixir SDK and
+Oban](./elixir-and-oban.md)).
 
 | Language | Install | Use |
 |---|---|---|
@@ -16,6 +18,7 @@ and reference it by path.
 | Java | not on Maven Central yet: copy `sdks/java/src` (`io/joobq/JoobQClient.java`, JDK only) | compile it with your sources |
 | PHP | not on Packagist yet: copy `sdks/php/src/JoobQClient.php` (namespace `JoobQ`) | `require_once` |
 | .NET | not on NuGet yet: copy `sdks/dotnet/JoobQClient.cs` (namespace `JoobQ`) | put it in the project folder |
+| Elixir | not on Hex yet: `{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.1.1"}` in `mix.exs`; `{:joobq_ex, "~> 0.1.1"}` after the first Hex release | `{JoobQ, opts}` in your supervision tree, `use JoobQ.Worker` |
 
 Every SDK version matches the JoobQUI server it was generated with, and an SDK talks to a server of its own version or
 later: install the SDK that matches your server, or an older one.

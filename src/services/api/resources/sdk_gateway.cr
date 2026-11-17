@@ -24,7 +24,7 @@ module JoobQUI::Api::Resources
 
     Log = ::Log.for("joobqui.sdk_gateway")
 
-    SUPPORTED_LANGUAGES = %w[go ruby python java rust typescript php dotnet crystal]
+    SUPPORTED_LANGUAGES = %w[go ruby python java rust typescript php dotnet elixir crystal]
 
     THROTTLE_PREFIX = "joobqui:sdk:throttle:"
 

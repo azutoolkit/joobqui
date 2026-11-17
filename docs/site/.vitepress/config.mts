@@ -15,6 +15,8 @@ const develop = [
   { text: 'Schedules', link: '/develop/schedules' },
   { text: 'Alerts', link: '/develop/alerts' },
   { text: 'Comparisons', link: '/develop/comparisons' },
+  { text: 'Elixir', link: '/develop/elixir' },
+  { text: 'Elixir and Oban', link: '/develop/elixir-and-oban' },
 ]
 const workflows = [
   { text: 'Durable workflows', link: '/develop/workflows/' },
@@ -36,7 +38,7 @@ const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://www.
 
 export default defineConfig({
   title: 'JoobQ',
-  description: 'Background jobs and durable workflows for nine languages: JoobQ Core, JoobQ Pro and the JoobQUI console.',
+  description: 'Background jobs and durable workflows for ten languages: JoobQ Core, JoobQ Pro and the JoobQUI console.',
   // Pages are built as page.html and linked so: Render static sites serve no extensionless page.html. Extensionless URLs
   // (and the old /docs URLs) are redirect stubs written by website/scripts/build-docs.mjs.
   cleanUrls: false,

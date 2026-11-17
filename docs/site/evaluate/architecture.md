@@ -5,7 +5,7 @@ flowchart LR
   subgraph yours["Your network"]
     direction LR
     browser["Browser<br/>JoobQUI console /ui/"]
-    sdk["Workers and producers<br/>Python · TypeScript · Ruby · Go<br/>Rust · Java · PHP · .NET"]
+    sdk["Workers and producers<br/>Python · TypeScript · Ruby · Go<br/>Rust · Java · PHP · .NET · Elixir"]
     subgraph server["joobqui-selfhosted · one or more instances"]
       api["Console API<br/>/api/v1"]
       gateway["SDK gateway<br/>/api/v1/sdk"]

@@ -2,7 +2,7 @@
 """
 Acme Commerce — Polyglot Workload Producer & Multi-Runtime Worker Simulator
 1. Runs protocol-accurate worker loops for languages whose native runtime is not installed locally
-   (Rust, Java, PHP, .NET) so all 9 supported languages appear live in `/ui/workers` and `/ui/queues`.
+   (Rust, Java, PHP, .NET) so all 10 supported languages appear live in `/ui/workers` and `/ui/queues`.
 2. Continuously simulates real-world customer traffic (jobs, chained pipelines, delayed jobs, and
    multi-step durable workflows with checkpoints + occasional cross-language stacktrace failures).
 """
@@ -329,6 +329,15 @@ def run_traffic_producer() -> None:
                     max_retries=0 if inject_err else 2,
                 )
 
+            # 2b. The Elixir worker is a real one (examples/polyglot-demo/elixir), so this only feeds its queue
+            client.enqueue_job(
+                "reporting-elixir",
+                "reports.render",
+                {"report": random.choice(["daily_revenue", "refund_summary", "tax_ledger"]), "simulate_error": counter % 23 == 0},
+                context=trace_ctx,
+                max_retries=0 if counter % 23 == 0 else 2,
+            )
+
             # 3. Every other tick, start durable multi-step workflows across Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET
             if counter % 2 == 0:
                 wf_choices = [
@@ -340,6 +349,7 @@ def run_traffic_producer() -> None:
                     ("MerchantKycVerificationWorkflow", "compliance-java", {"merchant_id": f"merch_{counter}", "country": "GB", "simulate_error": counter % 26 == 0}),
                     ("MonthlyTaxFilingWorkflow", "invoicing-php", {"period": "2026-11", "country": "DE"}),
                     ("PurchaseOrderReplenishmentWorkflow", "erp-dotnet", {"sku": "SKU-ENTERPRISE-NODE", "simulate_error": counter % 30 == 0}),
+                    ("MonthlyCloseReportWorkflow", "reporting-elixir", {"period": "2026-11"}),
                 ]
                 wf_name, wf_queue, wf_input = wf_choices[(counter // 2) % len(wf_choices)]
                 client.start_workflow(

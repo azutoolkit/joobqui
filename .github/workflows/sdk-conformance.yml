@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   sdk-conformance:
-    name: SDK conformance (9 languages against the self-hosted server)
+    name: SDK conformance (10 languages against the self-hosted server)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -67,6 +67,10 @@ jobs:
         with:
           php-version: "8.3"
           extensions: pcntl, posix
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27.2"
+          elixir-version: "1.17.3"
       - name: Rust 1.97.0
         run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
       - uses: actions/cache@v4
