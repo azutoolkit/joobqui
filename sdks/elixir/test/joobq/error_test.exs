@@ -4,6 +4,14 @@ defmodule JoobQ.ErrorTest do
 
   alias JoobQ.Error
 
+  test "a gateway code that is not text, or holds line breaks, never breaks a message or a log line" do
+    assert %Error{code: "http_422"} = error = Error.from_response(422, envelope(%{"nested" => 1}))
+    assert Exception.message(error) =~ "(422 http_422)"
+    assert %Error{code: "bad code here"} = Error.from_response(422, envelope("bad\ncode\r\nhere"))
+    assert Exception.message(%Error{status: 409, code: 7, message: "m"}) =~ "(409 http_409)"
+    refute Exception.message(%Error{status: nil, code: "a\nb", message: "m"}) =~ "\n"
+  end
+
   defp envelope(code), do: %{"error" => %{"code" => code, "message" => "m", "request_id" => "r1"}}
 
   test "reads the gateway's error envelope" do

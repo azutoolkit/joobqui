@@ -287,7 +287,17 @@
 
   defp workflows?(value) do
     proper_list?(value) and Enum.all?(value, &is_struct(&1, JoobQ.Workflow)) and
-      length(Enum.uniq_by(value, & &1.name)) == length(value)
+      length(Enum.uniq_by(value, & &1.name)) == length(value) and Enum.all?(value, &complete!/1)
+  end
+
+  # A workflow whose blueprint cannot be made (an update reading an update it does not declare) is refused here, at
+  # start, not when the worker sends it.
+  defp complete!(workflow) do
+    JoobQ.Workflow.to_blueprint(workflow)
+    true
+  rescue
+    error in ArgumentError ->
+      raise ArgumentError, "JoobQ option :workflows: " <> Exception.message(error)
   end
 
   defp queues?(value) do

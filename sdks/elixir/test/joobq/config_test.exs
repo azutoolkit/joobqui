@@ -86,6 +86,16 @@ defmodule JoobQ.ConfigTest do
     end
   end
 
+  test "a workflow whose blueprint cannot be made is refused at start" do
+    broken =
+      "w"
+      |> JoobQ.Workflow.new()
+      |> JoobQ.Workflow.update("u", result: JoobQ.Workflow.ref("updates.other"))
+
+    error = assert_raise ArgumentError, fn -> Config.new!(@base ++ [workflows: [broken]]) end
+    assert error.message =~ ":workflows" and error.message =~ "update other, not declared"
+  end
+
   test "inspect leaves the token out" do
     config = Config.new!(url: "https://x", token: "s3cr3t-token")
     refute inspect(config) =~ "s3cr3t-token"
