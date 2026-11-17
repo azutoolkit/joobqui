@@ -168,9 +168,10 @@
   end
 
   # The run's id stays out of telemetry: the call is named by its route.
-  defp post(instance, id, suffix, body),
-    do:
-      Transport.request(instance, :post, path(id, suffix), body, route: "/workflows/:id" <> suffix)
+  defp post(instance, id, suffix, body) do
+    route = "/workflows/:id" <> suffix
+    Transport.request(instance, :post, path(id, suffix), body, route: route)
+  end
 
   defp reason({:error, error}), do: error.reason
   defp reason(_ok), do: nil

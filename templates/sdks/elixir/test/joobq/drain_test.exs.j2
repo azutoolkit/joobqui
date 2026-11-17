@@ -182,7 +182,10 @@
 
     {:messages, messages} = Process.info(self(), :messages)
     assert Enum.any?(for {:renewed, at} <- messages, do: at > stopping)
-    assert Enum.all?(for {:polled, at} <- messages, do: at < stopping)
+
+    # The stamp is taken before the stop reaches the poller: one poll may start in between (a poll follows the last
+    # at once); the drain ends it, and no other may start. Polling on while draining starts one every 100 ms.
+    assert length(for {:polled, at} <- messages, at >= stopping, do: at) <= 1
   end
 
   defp flush_polls do
