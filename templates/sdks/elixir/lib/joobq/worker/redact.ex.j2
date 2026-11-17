@@ -70,7 +70,10 @@
 
   defp stop(kind, reason, stacktrace, state) do
     error = Exception.normalize(kind, reason, stacktrace)
-    {:stop, {error_tag(error), Enum.map(stacktrace, &frame/1)}, state}
+
+    # Wrapped: a callback's own exit with :shutdown must never read as the instance's stop (the registrar and the
+    # drainer deregister and drain on that).
+    {:stop, {:crashed, error_tag(error), Enum.map(stacktrace, &frame/1)}, state}
   end
 
   @doc "`fun.()`, or `fallback` when it raises, exits or throws."

@@ -66,8 +66,14 @@ defmodule JoobQ.Worker.RedactTest do
     assert catch_throw(Redact.guard(:state, fn -> throw({:reply, :ok, :state}) end)) ==
              {:reply, :ok, :state}
 
-    assert {:stop, {RuntimeError, _frames}, :state} =
+    assert {:stop, {:crashed, RuntimeError, _frames}, :state} =
              Redact.guard(:state, fn -> raise @secret end)
+
+    # A callback's own exit with :shutdown is a crash, not the instance's stop.
+    for reason <- [:shutdown, {:shutdown, :x}] do
+      assert {:stop, stop, :state} = Redact.guard(:state, fn -> exit(reason) end)
+      assert {:crashed, _tag, _frames} = stop
+    end
   end
 
   # Every :logger event (the proc_lib crash report included, which Elixir's Logger leaves out), with its process.
