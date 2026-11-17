@@ -362,15 +362,15 @@ dotnet run
 ```
 
 ```sh [Elixir]
-# the program above, saved as worker.exs (its Mix.install line fetches joobq_ex from Hex, where it is not yet:
-# until the first release, install it by path from sdks/elixir, see the Elixir page)
+# the program above, saved as worker.exs: its Mix.install line takes joobq_ex from the joobqui repository at a
+# release tag (sdks/elixir); after the first Hex release it becomes {:joobq_ex, "~> <version>"}
 elixir worker.exs
 ```
 
 :::
 
 Python, TypeScript, Ruby, Go and Rust install from their package registries. The Java, PHP and .NET SDKs are one source
-file each and are not on their registries yet, and Elixir is not on Hex yet: [SDKs: install and connect](/develop/) covers them,
+file each and are not on their registries yet, and Elixir is not on Hex yet (it installs from the repository by tag): [SDKs: install and connect](/develop/) covers them,
 and Crystal; [Elixir](/develop/elixir) covers its install.
 
 The worker keeps running and prints nothing until it has a job. Every worker process needs a worker id of its own:

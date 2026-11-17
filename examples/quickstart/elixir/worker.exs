@@ -1,4 +1,4 @@
-Mix.install([{:joobq_ex, "~> 0.1.1"}])
+Mix.install([{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.1.1"}])
 
 defmodule WelcomeEmail do
   use JoobQ.Worker, queue: "default", job_type: "welcome.email"

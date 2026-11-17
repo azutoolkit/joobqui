@@ -11,21 +11,22 @@ Oban, read [JoobQ's Elixir SDK and Oban](./elixir-and-oban.md).
 
 ## Requirements and install
 
-- Elixir 1.16 or newer (`elixir: "~> 1.16"` in the package's `mix.exs`). The package's own CI notes name OTP 26 as the
-  floor; the SDK's branch check runs on Elixir 1.17 and OTP 27.
+- Elixir 1.16 or newer (`elixir: "~> 1.16"` in the package's `mix.exs`). The conformance suite runs it on Elixir 1.17.3
+  and Erlang/OTP 27.2.
 - A JoobQUI server of the SDK's version or later (the SDK is 0.1.1), its origin, and its SDK token
   (`JOOBQUI_SDK_TOKEN` on the server; see [Connect](./index.md#connect)).
 
-`joobq_ex` is **not on Hex yet**. Until the first Hex release, take it from the repository: a path dependency on a
-checkout of `sdks/elixir`, or a git dependency on the repository's `sdks/elixir` folder, pinned to the tag or commit that
-matches your server.
+`joobq_ex` is **not on Hex yet**, and no package of that name on Hex comes from this project until its first release:
+do not install `{:joobq_ex, "~> ..."}` from Hex before then. Take it from the joobqui repository instead, as a git
+dependency on its `sdks/elixir` folder pinned to the release tag of your server (`sparse:` checks out only that folder),
+or as a path dependency on a checkout.
 
 ```elixir
+# mix.exs, from git, pinned to your server's release tag
+{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.1.1"}
+
 # mix.exs, from a checkout of the repository
 {:joobq_ex, path: "../joobqui/sdks/elixir"}
-
-# mix.exs, from git (pin `ref:` to the release of your server)
-{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", ref: "<tag or commit>"}
 ```
 
 After the first Hex release the line is:
