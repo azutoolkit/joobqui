@@ -24,6 +24,8 @@ module JoobQUI::Licensing
     # key binding), and an admin can still list and revoke their tokens (`worker-join-tokens`).
     EXEMPT_ROUTES = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings|worker-join|worker-join-tokens)(/|$)}
 
+    SDK_WARNINGS = Api::SdkVersion::Warner.new
+
     @verifier : DeploymentVerifier?
     @identity : RemoteIdentity?
     @authenticator : LicensedAuthenticator?
@@ -62,6 +64,7 @@ module JoobQUI::Licensing
           return call_next(context)
         elsif path == "/api/v1/sdk" || path.starts_with?("/api/v1/sdk/")
           authenticate_sdk_token!(context)
+          note_sdk_version(context)
           return call_next(context)
         end
 
@@ -155,6 +158,7 @@ module JoobQUI::Licensing
         return call_next(context)
       elsif path == "/api/v1/sdk" || path.starts_with?("/api/v1/sdk/")
         authenticate_sdk_token!(context)
+        note_sdk_version(context)
         return call_next(context)
       end
       if path.starts_with?("/api/v1/") || path == "/metrics"
@@ -189,6 +193,15 @@ module JoobQUI::Licensing
         raise Failure.new(401, "sdk_token_required")
       end
       context.principal = Api::Principal.new("sdk-worker", cookie: false, role: Api::Role::Operator, env: true)
+    end
+
+    # Names the server's version on every authenticated SDK call, and warns once per (language, version) about an SDK
+    # whose MAJOR.MINOR is behind it. An absent or garbled `X-JoobQ-SDK` is served as usual and logs nothing.
+    private def note_sdk_version(context : HTTP::Server::Context) : Nil
+      context.response.headers["X-JoobQ-Server"] = ::JoobQUI::VERSION
+      language, version = Api::SdkVersion.parse(context.request.headers[Api::SdkVersion::HEADER]?) || return
+      return unless Api::SdkVersion.older_minor?(version, ::JoobQUI::VERSION) && SDK_WARNINGS.first_time?(language, version)
+      Api::Handler::Log.warn { "SDK #{Api.clean(language, 40)} #{Api.clean(version, 40)} is older than the server #{::JoobQUI::VERSION}: upgrade the SDK" }
     end
 
     private def message(code)
