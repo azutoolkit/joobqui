@@ -24,17 +24,18 @@
 
   @impl true
   def init(config) do
-    {:ok,
-     %{
-       config: config,
-       queue: :queue.new(),
-       waiting: :queue.new(),
-       sending: nil,
-       limit: Acks.max_batch(),
-       linger: nil,
-       retry: nil,
-       backoff: nil
-     }}
+    state = %{
+      config: config,
+      queue: :queue.new(),
+      waiting: :queue.new(),
+      sending: nil,
+      limit: Acks.max_batch(),
+      linger: nil,
+      retry: nil,
+      backoff: nil
+    }
+
+    {:ok, state}
   end
 
   @impl true

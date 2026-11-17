@@ -37,17 +37,18 @@
     {:ok, handlers} = Task.Supervisor.start_link()
     workers = Map.new(config.workers, &{&1.__joobq_worker__().job_type, &1})
 
-    {:ok,
-     %{
-       config: config,
-       handlers: handlers,
-       workers: workers,
-       buffer: :queue.new(),
-       running: %{},
-       poll: nil,
-       retry: nil,
-       backoff: nil
-     }, {:continue, :poll}}
+    state = %{
+      config: config,
+      handlers: handlers,
+      workers: workers,
+      buffer: :queue.new(),
+      running: %{},
+      poll: nil,
+      retry: nil,
+      backoff: nil
+    }
+
+    {:ok, state, {:continue, :poll}}
   end
 
   @impl true

@@ -67,6 +67,29 @@ defmodule JoobQ.Worker.Leases do
     end)
   end
 
+  @doc """
+  Whether a handler's own beat for `token` is due, `every` milliseconds after its last (recorded as made now);
+  false for a lease not held.
+  """
+  @spec beat_due?(atom(), String.t(), pos_integer()) :: boolean()
+  def beat_due?(name, token, every) do
+    now = System.monotonic_time(:millisecond)
+
+    safe(false, fn ->
+      with [{_token, _cancel, last}] <- :ets.lookup(table(name), token),
+           true <- due?(last, now, every) do
+        :ets.update_element(table(name), token, {3, now})
+      else
+        _not_due -> false
+      end
+    end)
+  end
+
+  @doc "Whether a beat last made at `last` (nil: never) is due at `now`, `every` milliseconds after it."
+  @spec due?(integer() | nil, integer(), pos_integer()) :: boolean()
+  def due?(nil, _now, _every), do: true
+  def due?(last, now, every), do: now - last >= every
+
   defp table(name), do: Module.concat(name, Leases)
 
   defp safe(default, fun) do

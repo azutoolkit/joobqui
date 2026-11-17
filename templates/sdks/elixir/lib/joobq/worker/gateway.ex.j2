@@ -60,6 +60,23 @@
   def ack(config, items),
     do: post(config, "/tasks/ack", %{"worker_id" => config.worker_id, "items" => items})
 
+  @doc "Renews up to 500 leases (`POST /sdk/tasks/heartbeat`)."
+  @spec heartbeat(Config.t(), [String.t()]) :: Transport.result()
+  def heartbeat(config, tokens) do
+    post(config, "/tasks/heartbeat", %{
+      "worker_id" => config.worker_id,
+      "lease_ttl_ms" => config.lease_ttl_ms,
+      "leases" => Enum.map(tokens, &%{"token" => &1})
+    })
+  end
+
+  @doc "A handler's own beat for the lease `token` (`POST /sdk/tasks/:token/heartbeat`)."
+  @spec heartbeat_task(Config.t(), String.t()) :: Transport.result()
+  def heartbeat_task(config, token) do
+    body = %{"worker_id" => config.worker_id, "lease_ttl_ms" => config.lease_ttl_ms}
+    post(config, "/tasks/" <> URI.encode_www_form(token) <> "/heartbeat", body)
+  end
+
   @doc """
   The milliseconds one worker call may take: the poll's wait at the gateway and a sixth of a lease, so a renewal
   that hangs ends well inside the lease (10 seconds with the defaults).

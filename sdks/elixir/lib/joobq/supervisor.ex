@@ -54,6 +54,7 @@ defmodule JoobQ.Supervisor do
       do: [
         {JoobQ.Worker.Acker, config},
         {JoobQ.Worker.Poller, config},
+        {JoobQ.Worker.Heartbeater, config},
         {JoobQ.Worker.Registrar, config}
       ],
       else: []

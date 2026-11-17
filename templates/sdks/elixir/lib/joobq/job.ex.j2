@@ -63,6 +63,8 @@
           context: map()
         }
 
+  alias JoobQ.Worker.{Gateway, Leases}
+
   @options [
     :jid,
     :context,
@@ -104,6 +106,29 @@
       payload: task["payload"],
       context: task["context"] || %{}
     }
+  end
+
+  @doc """
+  Whether the run of `job` was asked to stop (cancelled, or past its `timeout_ms`): what the worker's last lease
+  renewal said, answered without waiting for the gateway. A job with `heartbeat_ms` (a workflow step's heartbeat
+  timeout) must call it more often than that: it then also tells the gateway the run is alive, at most every third of
+  `heartbeat_ms`, and that call waits for the gateway (a failed one is ignored; the next window's tries again).
+  """
+  @spec heartbeat(t()) :: boolean()
+  def heartbeat(%__MODULE__{instance: name, lease_token: token, heartbeat_ms: every} = job)
+      when is_integer(every) and every > 0 do
+    if Leases.beat_due?(name, token, max(100, div(every, 3))), do: beat(job)
+    Leases.cancel_requested?(name, token)
+  end
+
+  def heartbeat(%__MODULE__{instance: name, lease_token: token}),
+    do: Leases.cancel_requested?(name, token)
+
+  defp beat(%__MODULE__{instance: name, lease_token: token}) do
+    case name |> JoobQ.Supervisor.config() |> Gateway.heartbeat_task(token) do
+      {:ok, %{"cancel_requested" => true}} -> Leases.cancelled(name, token)
+      _renewed_or_failed -> :ok
+    end
   end
 
   @doc "The body for a job of `job_type` on `queue`; raises `ArgumentError` naming a wrong option."
