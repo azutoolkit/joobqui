@@ -51,6 +51,40 @@ describe "SDK leases and JoobQ's processing-list recovery" do
     ApiSpec.store.redis.zcard(Gateway::LEASES).should eq(0)
   end
 
+  it "keeps a leased engine step (wf_activities:<queue>) out of the recovery of the engine's queue" do
+    server = AccessSpec.server
+    headers = {"Authorization" => "Bearer #{ApiSpec::TOKEN}"}
+    conductor = server.conductor.not_nil!
+    conductor.start
+    begin
+      blueprint = {name: "lease-flow", version: 1, task_queue: "lease-eng", nodes: [{name: "a", kind: "step"}]}
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "lease-flow", sdk_language: "python", blueprint: blueprint},
+        headers: headers, on: server).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/workflows", {name: "lease-flow", id: "lease-1", input: {x: 1}}, headers: headers, on: server)
+        .status.should eq(201)
+      deadline = Time.instant + 10.seconds
+      task = nil
+      until task
+        raise "no step arrived on lease-eng" if Time.instant > deadline
+        task = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w1", task_queues: ["lease-eng"], max_tasks: 1, timeout_ms: 500},
+          headers: headers, on: server).json["tasks"].as_a.first?
+      end
+
+      # A starting 0.7 Crystal worker (or joobq-pro Worker) recovers the engine's queue and every list under it.
+      ApiSpec.store.recover_orphaned_processing(JoobQPro::Workflows::QUEUE, include_self: true).should eq(0)
+      ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
+      ApiSpec.store.redis.llen("#{JoobQPro::Workflows::QUEUE}:lease-eng").should eq(0)
+      ApiSpec.store.redis.zcard(Gateway::LEASES).should eq(1)
+
+      reply = ApiSpec.post("/api/v1/sdk/tasks/#{task["lease_token"].as_s}/complete", {worker_id: "w1", output: 1},
+        headers: headers, on: server)
+      reply.status.should eq(200)
+      reply.json["status"].as_s.should eq("completed")
+    ensure
+      conductor.stop
+    end
+  end
+
   it "counts a live lease as processing on its queue, and takes it off once settled" do
     gateway = leasing_gateway
     token = lease_one(gateway, "default")
