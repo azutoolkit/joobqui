@@ -26,6 +26,7 @@
             timeout_ms: nil,
             nodes: [],
             queries: %{},
+            changes: %{},
             names: MapSet.new(),
             leaves: MapSet.new()
 
@@ -33,7 +34,8 @@
 
   @name ~r/\A[A-Za-z0-9_\-.:]{1,200}\z/
   @year 31_536_000_000
-  @leaf [:compensate, :only_if, :after]
+  @id ~r/\A[A-Za-z0-9_\-]{1,100}\z/
+  @leaf [:compensate, :only_if, :after, :gate]
   @step @leaf ++ [:input, :retry, :timeout_ms, :heartbeat_ms, :schedule_to_start_ms]
 
   @doc """
@@ -68,7 +70,8 @@
   `retry/1`).
 
   Every step, wait, timer and child also takes `compensate:` (see `compensation/2`), `only_if:` (a reference: the
-  node runs only when it is truthy, else it is skipped) and `after:` (earlier steps it also waits for).
+  node runs only when it is truthy, else it is skipped), `after:` (earlier steps it also waits for) and `gate:` (see
+  `gate/2`).
   """
   @spec step(t(), String.t(), (term(), JoobQ.Job.t() -> term()), keyword()) :: t()
   def step(%__MODULE__{} = wf, name, handler, opts \\ []) do
@@ -205,6 +208,51 @@
     {:compensation, handler, opts[:input]}
   end
 
+  @doc """
+  Declares a change `id` the workflow's code went through: runs started from now on get version `max:` (1), runs
+  already past a gated node keep theirs; `min:` (0) is the oldest version still supported. Declare it before the
+  nodes gated on it.
+  """
+  @spec change(t(), String.t(), keyword()) :: t()
+  def change(%__MODULE__{} = wf, id, opts \\ []) do
+    Config.check_keys!(opts, [:min, :max])
+
+    unless is_binary(id) and Regex.match?(@id, id),
+      do: invalid!(wf, "a change", "the id is not letters, digits, _ and -")
+
+    if String.starts_with?(id, "blueprint-"),
+      do: invalid!(wf, id, "change ids starting with blueprint- are reserved")
+
+    if Map.has_key?(wf.changes, id), do: invalid!(wf, id, "the change is declared twice")
+    if map_size(wf.changes) >= 50, do: invalid!(wf, id, "a workflow has at most 50 changes")
+    min = version!("change #{id} min", Keyword.get(opts, :min, 0))
+    max = version!("change #{id} max", Keyword.get(opts, :max, 1))
+    if min > max, do: invalid!(wf, id, "the change's min is above its max")
+    %{wf | changes: Map.put(wf.changes, id, %{"id" => id, "min" => min, "max" => max})}
+  end
+
+  @doc "Runs a node only for runs whose version of the change `change` is within `min:`..`max:` (one is required)."
+  @spec gate(String.t(), keyword()) :: {:gate, map()}
+  def gate(change, opts) do
+    Config.check_keys!(opts, [:min, :max])
+
+    unless is_binary(change) and Regex.match?(@id, change),
+      do: invalid!("gate: the change id is not letters, digits, _ and -")
+
+    bounds =
+      for key <- [:min, :max],
+          opts[key] != nil,
+          into: %{},
+          do: {"#{key}", version!("gate #{key}", opts[key])}
+
+    if bounds == %{}, do: invalid!("gate #{change}: needs a min or a max")
+
+    if Map.get(bounds, "min", 0) > Map.get(bounds, "max", 1_000_000),
+      do: invalid!("gate #{change}: min is above max")
+
+    {:gate, Map.put(bounds, "change", change)}
+  end
+
   @doc "The blueprint the gateway registers, as a map ready for JSON (absent options are left out)."
   @spec to_blueprint(t()) :: map()
   def to_blueprint(%__MODULE__{} = wf) do
@@ -216,7 +264,12 @@
       "nodes" => Enum.map(wf.nodes, &wire/1)
     }
 
-    if wf.timeout_ms, do: Map.put(blueprint, "timeout_ms", wf.timeout_ms), else: blueprint
+    blueprint =
+      if wf.timeout_ms, do: Map.put(blueprint, "timeout_ms", wf.timeout_ms), else: blueprint
+
+    if wf.changes == %{},
+      do: blueprint,
+      else: Map.put(blueprint, "changes", Enum.sort_by(Map.values(wf.changes), & &1["id"]))
   end
 
   @doc "A reference to the run's input, or to `key` in it (a name, a dotted path or a list index)."
@@ -258,6 +311,9 @@
         do: Map.put(fields, "only_if", condition!(wf, name, opts[:only_if])),
         else: fields
 
+    fields =
+      if opts[:gate], do: Map.put(fields, "gate", gate!(wf, name, opts[:gate])), else: fields
+
     case after!(wf, name, Keyword.get(opts, :after, [])) do
       [] -> fields
       steps -> Map.put(fields, "after", steps)
@@ -296,6 +352,17 @@
 
   defp condition!(wf, name, _other),
     do: invalid!(wf, name, "only_if: must be a reference (input, output, ref)")
+
+  defp gate!(wf, name, {:gate, %{"change" => change} = gate}) do
+    if Map.has_key?(wf.changes, change),
+      do: gate,
+      else: invalid!(wf, name, "gate: the change #{change} is not declared")
+  end
+
+  defp gate!(wf, name, _other), do: invalid!(wf, name, "gate: must be made with gate/2")
+
+  defp version!(_where, version) when is_integer(version) and version in 0..1_000_000, do: version
+  defp version!(where, _version), do: invalid!("#{where}: an integer 0..1000000")
 
   defp after!(wf, name, steps) do
     unless Config.proper_list?(steps) and length(steps) <= 64 and Enum.all?(steps, &is_binary/1),

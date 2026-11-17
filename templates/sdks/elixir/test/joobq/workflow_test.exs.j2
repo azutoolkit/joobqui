@@ -286,5 +286,48 @@
     assert_raise ArgumentError, ~r/child workflow name/, fn -> child(wf, "a", "secret value") end
     assert child(wf, "a", "c", input: Enum.reduce(1..7, input("x"), &%{"k#{&1}" => &2}))
   end
+
+  test "changes are sent sorted by id, and a gate on a declared change goes with its node" do
+    blueprint =
+      new("gated")
+      |> change("fmt", max: 2)
+      |> change("auth", max: 3)
+      |> step("old_way", &reserve/2, gate: gate("fmt", max: 1))
+      |> timer("new_wait", for_ms: 1, gate: gate("fmt", min: 2))
+      |> to_blueprint()
+
+    assert blueprint["changes"] == [
+             %{"id" => "auth", "min" => 0, "max" => 3},
+             %{"id" => "fmt", "min" => 0, "max" => 2}
+           ]
+
+    assert Enum.map(blueprint["nodes"], & &1["gate"]) == [
+             %{"change" => "fmt", "max" => 1},
+             %{"change" => "fmt", "min" => 2}
+           ]
+
+    refute Map.has_key?(to_blueprint(new("plain")), "changes")
+  end
+
+  test "changes and gates outside the gateway's rules are refused" do
+    wf = new("w") |> change("fmt")
+    many = Enum.reduce(1..49, wf, &change(&2, "c#{&1}"))
+
+    for {bad, says} <- [
+          {fn -> change(wf, "fmt") end, "twice"},
+          {fn -> change(wf, "blueprint-x") end, "reserved"},
+          {fn -> change(wf, "a.b") end, "change"},
+          {fn -> change(wf, "x", min: 2, max: 1) end, "above"},
+          {fn -> change(wf, "x", max: 1_000_001) end, "max"},
+          {fn -> change(many, "x") end, "at most 50"},
+          {fn -> gate("fmt", []) end, "min or a max"},
+          {fn -> gate("fmt", min: 3, max: 2) end, "above"},
+          {fn -> gate("fmt", min: -1) end, "gate min"},
+          {fn -> step(wf, "a", &reserve/2, gate: gate("later", max: 1)) end, "not declared"},
+          {fn -> step(wf, "a", &reserve/2, gate: {"fmt", 1}) end, "gate/2"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+  end
 end
 {% endraw %}
