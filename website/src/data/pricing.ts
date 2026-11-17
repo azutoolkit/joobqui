@@ -6,7 +6,8 @@ import { signUpUrl } from './site.config';
 const facts = pricingFacts(catalog);
 
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
-// (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 10 / SSO).
+// (src/services/licensing/contracts.cr: Pro unlimited seats / 1 deployment / no SSO, Enterprise unlimited / 100 / SSO;
+// `default_max_instances`: Pro 2 instances per deployment at once, Enterprise unlimited).
 // Pro is a monthly or a yearly Stripe price the portal sells (the catalog holds the amounts and the lookup keys);
 // extra Pro deployments are added by hand. Enterprise is billed annually and sold by contact (`self_serve: false` in the
 // catalog; its button writes to sales). Pro's buttons open the portal's sign-up with the plan and billing period chosen.
@@ -68,18 +69,19 @@ export const pricing: PricingTier[] = [
     name: 'Pro',
     price: facts.pro.monthly,
     period: '/ month',
-    blurb: `One self-hosted console, unlimited accounts. Or ${facts.pro.yearly} a year.`,
+    blurb: `One licence per deployment, unlimited accounts. ${facts.pro.yearly} a year, or month to month.`,
     features: [
       'Everything in Free',
       `Self-hosted JoobQUI: unlimited console accounts, ${facts.pro.deploymentsLabel}`,
-      `Up to ${facts.pro.extraMax} extra production deployments (${facts.pro.extraTotal} in all): ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year each, added by our team; more is Enterprise`,
+      `Each further deployment (staging counts too): ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year, added by our team`,
       'The SDK gateway: workers in 8 more languages',
       'A JoobQ Pro key, renewed with each licence check-in',
       'Live KPIs, workflows, alerts, dead-letter triage',
       'Roles, API tokens, audit log, TOTP (no single sign-on)',
     ],
-    cta: { label: 'Get Pro monthly', href: signUpUrl('pro', 'monthly') },
-    secondaryCta: { label: `Or pay ${facts.pro.yearly} a year`, href: signUpUrl('pro', 'yearly') },
+    // Yearly is the primary choice: twelve months for the price of ten (the catalog check keeps yearly below 12 x monthly).
+    cta: { label: `Get Pro yearly, ${facts.pro.yearly}`, href: signUpUrl('pro', 'yearly') },
+    secondaryCta: { label: `Or ${facts.pro.monthly} month to month`, href: signUpUrl('pro', 'monthly') },
     highlighted: true,
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
     scope: { seats: facts.pro.seats, deployments: facts.pro.deployments, sso: facts.pro.sso },
@@ -87,8 +89,8 @@ export const pricing: PricingTier[] = [
   {
     id: 'enterprise',
     name: 'Enterprise',
-    price: facts.enterprise.monthlyEquivalent,
-    period: `/ month, billed annually (${facts.enterprise.yearly})`,
+    price: `From ${facts.enterprise.yearly}`,
+    period: '/ year, by invoice',
     blurb: `${facts.enterprise.deploymentsLabel} and single sign-on, for organisations with many operators.`,
     features: [
       'Everything in Pro',
@@ -106,7 +108,7 @@ export const pricing: PricingTier[] = [
 export const licenceTerms = [
   'Pro monthly or yearly through Stripe, Enterprise yearly by contract; billed in advance, taxes added where they apply.',
   'No key to paste: each server connects itself with Sign in with JoobQ and fetches its licence.',
-  'Seats, deployments and SSO are the limits the licence enforces, nothing hidden.',
+  'Seats, deployments, server instances (2 per deployment on Pro) and SSO are the licence’s limits, nothing hidden.',
   'Cancel any time: the licence runs to the end of the paid period.',
   'An unreachable portal does not end a paid period for up to 7 days after the last check-in.',
   'A 14-day JoobQ Pro trial key, once per organization, from the portal.',

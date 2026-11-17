@@ -73,7 +73,7 @@ Everything about your licence lives on the JoobQ portal, so that is where you st
 ## 2. Buy your licence
 
 1. Open **Deployments & licensing**.
-2. Choose a tier. Pro licenses one server; Enterprise licenses ten and adds single sign-on.
+2. Choose a tier. Pro licenses one server; Enterprise licenses 100 and adds single sign-on.
    [What each tier includes](/licensing/manage#buy-a-licence).
 3. Choose **Purchase Pro license** and pay in the Stripe checkout that opens. Enterprise is sold through
    **Contact sales**.

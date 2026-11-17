@@ -61,9 +61,9 @@ describe('the plan picked on the website', () => {
   })
 
   it('prices what the website sells', () => {
-    expect(planPrice('pro', 'monthly')).toBe('$79 / month')
-    expect(planPrice('pro', 'yearly')).toBe('$790 / year')
-    expect(planPrice('enterprise', 'yearly')).toBe('$4,788 / year')
+    expect(planPrice('pro', 'monthly')).toBe('$149 / month')
+    expect(planPrice('pro', 'yearly')).toBe('$1,490 / year')
+    expect(planPrice('enterprise', 'yearly')).toBe('$9,000 / year')
     expect(planPrice('enterprise', 'monthly')).toBeNull()
   })
 })

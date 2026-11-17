@@ -17,11 +17,11 @@ Tick each box as you go. Stop at the first failure and use "If something fails" 
 
   | Plan | Lookup key | Price | Id in `render.yaml` |
   |---|---|---|---|
-  | Pro monthly | `pro_monthly` | <!--price:pro.monthly-->$79<!--/price--> / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
-  | Pro yearly | `pro_yearly` | <!--price:pro.yearly-->$790<!--/price--> / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
-  | Enterprise yearly | `enterprise_yearly` | <!--price:enterprise.yearly-->$4,788<!--/price--> / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
-  | Extra deployment monthly | `pro_extra_deployment_monthly` | <!--price:pro.extraMonthly-->$49<!--/price--> / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
-  | Extra deployment yearly | `pro_extra_deployment_yearly` | <!--price:pro.extraYearly-->$490<!--/price--> / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
+  | Pro monthly | `pro_monthly` | <!--price:pro.monthly-->$149<!--/price--> / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
+  | Pro yearly | `pro_yearly` | <!--price:pro.yearly-->$1,490<!--/price--> / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
+  | Enterprise yearly | `enterprise_yearly` | <!--price:enterprise.yearly-->$9,000<!--/price--> / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
+  | Extra deployment monthly | `pro_extra_deployment_monthly` | <!--price:pro.extraMonthly-->$75<!--/price--> / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
+  | Extra deployment yearly | `pro_extra_deployment_yearly` | <!--price:pro.extraYearly-->$750<!--/price--> / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
 
 - [ ] **Restricted key** (Developers > API keys > Create restricted key), `rk_test_...`: write on Customers, Checkout
       Sessions and Customer portal; read on Subscriptions, Invoices, Charges and Disputes.
@@ -94,7 +94,7 @@ Any future expiry, any CVC, any postal code.
 
 - [ ] Open `https://app.joobq.io/ui/?signup=1&plan=pro&billing=monthly` in a private window. Sign up with a fresh email
       and organization name, follow the verification mail, sign in.
-- [ ] Deployments & licensing shows **Pro** selected and **Monthly · <!--price:pro.monthly-->$79<!--/price--> / month**.
+- [ ] Deployments & licensing shows **Pro** selected and **Monthly · <!--price:pro.monthly-->$149<!--/price--> / month**.
 - [ ] Click **Purchase Pro license** and pay with `4242 4242 4242 4242`.
 - [ ] The page shows **Paid license active** within a minute.
 
@@ -105,7 +105,7 @@ Any future expiry, any CVC, any postal code.
 ## 5. Pro yearly
 
 - [ ] Repeat section 4 with a **new** organization (one organization cannot hold two subscriptions) and
-      `https://app.joobq.io/ui/?signup=1&plan=pro&billing=yearly`. Expect **Yearly · <!--price:pro.yearly-->$790<!--/price--> / year** preselected.
+      `https://app.joobq.io/ui/?signup=1&plan=pro&billing=yearly`. Expect **Yearly · <!--price:pro.yearly-->$1,490<!--/price--> / year** preselected.
 
 **Expect:** the same results, with `paid_until` about one year ahead.
 
@@ -116,7 +116,7 @@ Any future expiry, any CVC, any postal code.
       server for each with `JOOBQUI_ENROLLMENT_TOKEN` (see `docs/how-to/get-a-licence-and-connect.md`). The first
       connects; the second fails with `deployment_limit_reached` (HTTP 409).
 - [ ] **Add the add-on in Stripe.** Customers > the customer > its subscription > Update subscription > Add product:
-      *JoobQ Pro: extra production deployment*, the **monthly** price, quantity `1` (a yearly subscription takes the
+      *JoobQ Pro: extra deployment*, the **monthly** price, quantity `1` (a yearly subscription takes the
       yearly add-on price).
 - [ ] After the webhook, the page still shows **Paid license active** and `tier` is still `pro`. If it turns unpaid,
       the `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_*_PRICE` variable is missing or the interval differs.
@@ -128,7 +128,7 @@ Any future expiry, any CVC, any postal code.
 
   Expect `{"organization_id":"ORG","extra_deployments":1,"max_deployments":2}`.
 - [ ] The second server connects now. A third server at a new address is refused with `deployment_limit_reached`.
-- [ ] Expected refusal: `platform:extra-deployments ORG 4` answers `extra_deployments_enterprise_only` and changes nothing
+- [ ] Expected refusal: `platform:extra-deployments ORG 101` answers `invalid_extra_deployments` and changes nothing
   (`extra_deployments` stays `1`, no new audit row).
 
 **Expect (billing query):** `max_deployments = 2`, `extra_deployments = 1`. **Audit:** a `platform.extra_deployments`

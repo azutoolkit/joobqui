@@ -23,7 +23,7 @@ alias LicensingTier = JoobQUI::Licensing::Tier
 describe "Tier limits" do
   it "gives every tier the limits that are sold: {users, deployments, instances, sso}" do
     {
-      LicensingTier::Enterprise => {0, 10, 0, true},
+      LicensingTier::Enterprise => {0, 100, 0, true},
       LicensingTier::Pro        => {0, 1, 2, false},
     }.each do |tier, limits|
       {tier.max_users, tier.max_deployments, tier.default_max_instances, tier.sso_allowed?}.should eq(limits)
