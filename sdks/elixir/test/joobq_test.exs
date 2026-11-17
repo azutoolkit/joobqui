@@ -38,6 +38,29 @@ defmodule JoobQTest do
 
   @refusal %{error: %{code: "pro_required", message: "needs JoobQ Pro"}}
 
+  def forward(event, _measurements, %{instance: instance} = metadata, {pid, instance}),
+    do: send(pid, {:event, event, metadata})
+
+  def forward(_event, _measurements, _metadata, _other), do: :ok
+
+  test "enqueue is a telemetry span with the gateway's answer, never the payload",
+       %{bypass: bypass, name: name} do
+    events = [[:joobq, :enqueue, :start], [:joobq, :enqueue, :stop]]
+    id = "joobq-enqueue-#{name}"
+    :ok = :telemetry.attach_many(id, events, &__MODULE__.forward/4, {self(), name})
+    on_exit(fn -> :telemetry.detach(id) end)
+    expect_post(bypass, "/jobs", 201, %{jid: "j1", queue: "mail", status: "enqueued"})
+
+    assert {:ok, _job} =
+             JoobQ.enqueue("mail", "welcome", %{"password" => "PAYLOADSECRET"}, name: name)
+
+    assert_received {:event, [:joobq, :enqueue, :start], start}
+    assert_received {:event, [:joobq, :enqueue, :stop], stop}
+    assert start == %{instance: name, queue: "mail", job_type: "welcome"}
+    assert %{result: :ok, status: "enqueued", jid: "j1", reason: nil} = stop
+    refute inspect({start, stop}) =~ "PAYLOADSECRET"
+  end
+
   test "enqueue answers the gateway's refusal", %{bypass: bypass, name: name} do
     expect_post(bypass, "/jobs", 402, @refusal)
 

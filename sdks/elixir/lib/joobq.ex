@@ -36,7 +36,11 @@ defmodule JoobQ do
           {:ok, map()} | {:error, JoobQ.Error.t()}
   def enqueue(queue, job_type, payload \\ %{}, opts \\ []) do
     {name, opts} = Keyword.pop(opts, :name, __MODULE__)
-    JoobQ.Transport.request(name, :post, "/jobs", JoobQ.Job.body(queue, job_type, payload, opts))
+
+    enqueue_span(name, queue, job_type, fn ->
+      body = JoobQ.Job.body(queue, job_type, payload, opts)
+      JoobQ.Transport.request(name, :post, "/jobs", body)
+    end)
   end
 
   @doc """
@@ -49,8 +53,31 @@ defmodule JoobQ do
     JoobQ.Supervisor.config(name)
     body = JoobQ.Job.body(queue, job_type, payload, opts)
     encoded = body |> JoobQ.Transport.encode() |> unwrap!()
-    Task.async(fn -> JoobQ.Transport.send_encoded(name, :post, "/jobs", encoded) end)
+    send = fn -> JoobQ.Transport.send_encoded(name, :post, "/jobs", encoded) end
+    Task.async(fn -> enqueue_span(name, queue, job_type, send) end)
   end
+
+  # `[:joobq, :enqueue, *]` around `send`, with what its answer says (`JoobQ.Telemetry`).
+  defp enqueue_span(name, queue, job_type, send) do
+    metadata = %{instance: name, queue: text(queue), job_type: text(job_type)}
+
+    JoobQ.Telemetry.span([:joobq, :enqueue], metadata, fn ->
+      result = send.()
+      {result, enqueued(result)}
+    end)
+  end
+
+  # A wrong queue or job type raises; the event names only a string one.
+  defp text(value) when is_binary(value), do: value
+  defp text(_value), do: nil
+
+  defp enqueued({:ok, answer}) when is_map(answer),
+    do: %{result: :ok, status: answer["status"], jid: answer["jid"], reason: nil}
+
+  defp enqueued({:ok, _answer}), do: %{result: :ok, status: nil, jid: nil, reason: nil}
+
+  defp enqueued({:error, error}),
+    do: %{result: :error, status: nil, jid: nil, reason: error.reason}
 
   @doc """
   Enqueues `jobs` with `POST /sdk/jobs/batch`, 500 per call (see `JoobQ.Job.batches/2` for a job's shapes), and

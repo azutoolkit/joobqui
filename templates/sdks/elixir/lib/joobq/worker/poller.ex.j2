@@ -19,6 +19,7 @@
 
   require Logger
 
+  alias JoobQ.Telemetry
   alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome, Redact}
 
   require Redact
@@ -158,6 +159,7 @@
         task = Task.Supervisor.async_nolink(state.handlers, Outcome, :run, args)
         timer = timer(worker.__joobq_worker__().timeout, task.ref)
         run = %{pid: task.pid, job: job, phase: :perform, timer: timer, timed_out: false}
+        run = Map.put(run, :started, System.monotonic_time())
         %{state | running: Map.put(state.running, task.ref, run)}
 
       :error ->
@@ -194,10 +196,17 @@
 
   defp finished({:ok, outcome}, _run), do: outcome
 
-  defp finished({:down, _reason}, %{timed_out: true, timer: {_timer, timeout}}),
-    do: Outcome.timed_out(timeout)
+  defp finished({:down, _reason}, %{timed_out: true, timer: {_timer, timeout}} = run),
+    do: stopped(run, Outcome.timed_out(timeout))
 
-  defp finished({:down, reason}, _run), do: Outcome.caught(:exit, reason)
+  defp finished({:down, reason}, run), do: stopped(run, Outcome.caught(:exit, reason))
+
+  # A handler process that died, or was stopped, sent no `[:joobq, :job, :stop]`: its `:exception` is sent here.
+  defp stopped(run, outcome) do
+    metadata = Telemetry.job(run.job)
+    Telemetry.exception([:joobq, :job], run.started, metadata, :exit, outcome["error_class"])
+    outcome
+  end
 
   defp settle(state, job, outcome) do
     name = state.config.name

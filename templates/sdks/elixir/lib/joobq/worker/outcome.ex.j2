@@ -16,6 +16,7 @@
 
   require Logger
 
+  alias JoobQ.Telemetry
   alias JoobQ.Worker.Frames
 
   @max_class 200
@@ -55,17 +56,36 @@
   """
   @spec run(module(), JoobQ.Job.t(), [{module(), term()}]) :: map()
   def run(module, job, middleware \\ []) do
+    metadata = Telemetry.job(job)
+    started = Telemetry.start([:joobq, :job], metadata)
+
+    case attempt(module, job, middleware) do
+      {outcome, nil} ->
+        Telemetry.stop([:joobq, :job], started, Map.merge(metadata, Telemetry.ended(outcome)))
+        outcome
+
+      {outcome, kind} ->
+        Telemetry.exception([:joobq, :job], started, metadata, kind, outcome["error_class"])
+        outcome
+    end
+  end
+
+  defp attempt(module, job, middleware) do
     visible = %{job | lease_token: nil}
 
-    middleware
-    |> Enum.reverse()
-    |> Enum.reduce(fn -> module.perform(job) end, &wrap(&1, &2, visible))
-    |> apply([])
-    |> returned()
-    |> encodable(job)
+    outcome =
+      middleware
+      |> Enum.reverse()
+      |> Enum.reduce(fn -> module.perform(job) end, &wrap(&1, &2, visible))
+      |> apply([])
+      |> returned()
+      |> encodable(job)
+
+    {outcome, nil}
   catch
     kind, reason ->
-      caught(kind, Exception.normalize(kind, reason, __STACKTRACE__), __STACKTRACE__)
+      error = Exception.normalize(kind, reason, __STACKTRACE__)
+      {caught(kind, error, __STACKTRACE__), kind}
   end
 
   defp wrap({middleware, opts}, next, job), do: fn -> middleware.call(job, next, opts) end
