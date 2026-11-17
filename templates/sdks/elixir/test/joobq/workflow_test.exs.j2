@@ -458,5 +458,71 @@
       assert_raise ArgumentError, ~r/#{says}/, bad
     end
   end
+
+  test "updates are sent by name, with a handler flag but never the handler" do
+    ok = &reserve/2
+
+    updates =
+      new("w")
+      |> step("a", ok)
+      |> update("rename", ok,
+        validate: update_input("name"),
+        message: "name is required",
+        timeout_ms: 5_000
+      )
+      |> update("touch", ok)
+      |> update("peek", result: %{at: ref("update.id"), last: output("a")})
+      |> update("wake", ok, input: %{who: update_input("who"), as: ref("update.name")})
+      |> to_blueprint()
+      |> Map.fetch!("updates")
+
+    assert updates ==
+             %{
+               "rename" => %{
+                 "handler" => true,
+                 "validate" => "${update.input.name}",
+                 "message" => "name is required",
+                 "timeout_ms" => 5_000
+               },
+               "touch" => %{"handler" => true},
+               "peek" => %{"result" => %{"at" => "${update.id}", "last" => "${steps.a.output}"}},
+               "wake" => %{
+                 "handler" => true,
+                 "input" => %{"who" => "${update.input.who}", "as" => "${update.name}"}
+               }
+             }
+
+    refute Map.has_key?(to_blueprint(new("plain")), "updates")
+  end
+
+  test "updates refuse the combinations the gateway refuses, without printing values" do
+    ok = &reserve/2
+    wf = new("w") |> update("u", ok)
+    full = Enum.reduce(2..50, wf, &update(&2, "u#{&1}", ok))
+
+    for {bad, says} <- [
+          {fn -> update(wf, "u", ok) end, "twice"},
+          {fn -> update(wf, "a.b", ok) end, "update"},
+          {fn -> update(full, "v", ok) end, "50 updates"},
+          {fn -> update(wf, "v", fn -> :ok end) end, "2-arity"},
+          {fn -> update(wf, "v", ok, result: update_input()) end, "result"},
+          {fn -> update(wf, "v", input: update_input()) end, "with a handler"},
+          {fn -> update(wf, "v", timeout_ms: 5) end, "with a handler"},
+          {fn -> update(wf, "v", ok, timeout_ms: 0) end, "timeout_ms"},
+          {fn -> update(wf, "v", ok, message: "m") end, "with validate"},
+          {fn ->
+             update(wf, "v", ok, validate: update_input(), message: String.duplicate("x", 301))
+           end, "300"},
+          {fn -> update(wf, "v", ok, validate: "${update.input}") end,
+           "validate: must be a reference"},
+          {fn -> update(wf, "v", ok, validate: ref("update.secret")) end, "update.name"},
+          {fn -> update(wf, "v", result: %{n: "secret"}) end, "literal"},
+          {fn -> update(wf, "v", result: output("later")) end, "step later"}
+        ] do
+      error = assert_raise ArgumentError, bad
+      assert error.message =~ says
+      refute error.message =~ "secret"
+    end
+  end
 end
 {% endraw %}

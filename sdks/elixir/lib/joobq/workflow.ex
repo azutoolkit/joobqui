@@ -28,6 +28,7 @@ defmodule JoobQ.Workflow do
             queries: %{},
             changes: %{},
             continue_as_new: nil,
+            updates: %{},
             names: MapSet.new(),
             leaves: MapSet.new(),
             count: 0,
@@ -209,6 +210,22 @@ defmodule JoobQ.Workflow do
   end
 
   @doc """
+  An update `name` callers send to a run (`JoobQ.Workflows`). `validate:` (a reference, e.g. `update_input("street")`)
+  must be truthy or the update is rejected with `message:`, a static text: never put data in it. With a handler, the
+  handler runs as a step of the run with `input:` (default: the update's input) within `timeout_ms:`, and its
+  output is the result; without one, the result is `result:` (references only). At most 50 updates.
+  """
+  @spec update(t(), String.t(), (term(), JoobQ.Job.t() -> term()) | keyword()) :: t()
+  def update(%__MODULE__{} = wf, name, opts) when is_list(opts),
+    do: put_update(wf, name, nil, opts)
+
+  def update(%__MODULE__{} = wf, name, handler), do: put_update(wf, name, handler, [])
+
+  @doc "An update with a handler and options (see `update/3`)."
+  @spec update(t(), String.t(), (term(), JoobQ.Job.t() -> term()), keyword()) :: t()
+  def update(%__MODULE__{} = wf, name, handler, opts), do: put_update(wf, name, handler, opts)
+
+  @doc """
   A group whose nodes run at the same time; `fun` adds them to the workflow it is given and returns it. It is named
   `parallel_<n>`, `n` being its position in the enclosing list.
   """
@@ -357,6 +374,10 @@ defmodule JoobQ.Workflow do
     |> optional("timeout_ms", wf.timeout_ms)
     |> optional("continue_as_new", wf.continue_as_new)
     |> optional("changes", changes)
+    |> optional(
+      "updates",
+      if(wf.updates != %{}, do: Map.new(wf.updates, fn {name, u} -> {name, wire(u)} end))
+    )
   end
 
   @doc "A reference to the run's input, or to `key` in it (a name, a dotted path or a list index)."
@@ -558,6 +579,78 @@ defmodule JoobQ.Workflow do
 
   defp update_ref?(expr), do: expr == "${update}" or String.starts_with?(expr, "${update.")
 
+  defp put_update(wf, name, handler, opts) do
+    Config.check_keys!(opts, [:validate, :message, :input, :result, :timeout_ms])
+    where = update_name!(wf, name)
+    handler_rules!(wf, where, handler, opts)
+
+    unless opts[:message] == nil or
+             (opts[:validate] != nil and Config.text?(opts[:message], 300)),
+           do: invalid!(wf, where, "message: a text of at most 300 characters, with validate:")
+
+    spec =
+      %{}
+      |> optional("handler", handler && true)
+      |> optional("validate", opts[:validate] && update_check!(wf, where, opts[:validate]))
+      |> optional("message", opts[:message])
+      |> optional("input", opts[:input] && update_template!(wf, where, "input", opts[:input]))
+      |> optional("result", opts[:result] && update_template!(wf, where, "result", opts[:result]))
+      |> optional("timeout_ms", ms!(wf, "#{where}, timeout_ms", opts[:timeout_ms], 1))
+
+    spec = if handler, do: Map.put(spec, :handler, handler), else: spec
+    %{wf | updates: Map.put(wf.updates, name, spec)}
+  end
+
+  defp update_name!(wf, name) do
+    unless is_binary(name) and Regex.match?(@id, name),
+      do: invalid!(wf, "an update", "the name is not letters, digits, _ and -")
+
+    if Map.has_key?(wf.updates, name), do: invalid!(wf, "update #{name}", "is declared twice")
+
+    if map_size(wf.updates) >= 50,
+      do: invalid!(wf, "update #{name}", "a workflow has at most 50 updates")
+
+    "update #{name}"
+  end
+
+  defp handler_rules!(wf, where, nil, opts) do
+    unless opts[:input] == nil and opts[:timeout_ms] == nil,
+      do: invalid!(wf, where, "input: and timeout_ms: are for an update with a handler")
+  end
+
+  defp handler_rules!(wf, where, handler, opts) do
+    unless is_function(handler, 2),
+      do: invalid!(wf, where, "the handler must be a 2-arity function")
+
+    if opts[:result] != nil, do: invalid!(wf, where, "result: is for an update without a handler")
+  end
+
+  defp update_check!(wf, where, %Ref{} = ref), do: hd(update_refs!(wf, where, "validate", ref))
+  defp update_check!(wf, where, _other), do: invalid!(wf, where, "validate: must be a reference")
+
+  defp update_template!(wf, where, option, spec) do
+    update_refs!(wf, where, option, spec)
+    checked_template!(wf, where, spec, option, true)
+  end
+
+  @update ["${update.name}", "${update.id}", "${update.input}"]
+
+  defp update_refs!(wf, where, option, spec) do
+    references = known!(wf, where, option, spec, true)
+
+    for ref <- references,
+        update_ref?(ref),
+        ref not in @update and not String.starts_with?(ref, "${update.input.") do
+      invalid!(
+        wf,
+        where,
+        "#{option} reads the update only through update_input/1 and the paths update.name and update.id"
+      )
+    end
+
+    references
+  end
+
   defp optional(map, _key, nil), do: map
   defp optional(map, key, value), do: Map.put(map, key, value)
 
@@ -570,9 +663,9 @@ defmodule JoobQ.Workflow do
   defp count!(wf, key, _value, min, max),
     do: invalid!(wf, "continue_as_new", "#{key}: an integer #{min}..#{max}")
 
-  defp checked_template!(wf, name, spec) do
-    known!(wf, name, "input", spec)
-    template!(wf, "#{name}, input", spec, false)
+  defp checked_template!(wf, name, spec, option \\ "input", update? \\ false) do
+    known!(wf, name, option, spec, update?)
+    template!(wf, "#{name}, #{option}", spec, update?)
   end
 
   # A template the engine resolves: references in maps (name keys) and lists, nothing literal.
