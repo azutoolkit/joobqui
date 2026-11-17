@@ -3,6 +3,7 @@
 // queue snippets are the ones of docs/site/develop/throttling.md. Prose here states only what
 // templates/sdks/CONTRACT.md and the docs back.
 
+import { retry } from './retry';
 import type { CodeExample, CodeFile } from './code-examples';
 import { languages, languageCount, sdkLanguages, jobsOnlyNote, jobsOnlySdks } from './languages';
 import { SOURCES, region, regionOf, wholeFile } from '../lib/samples.mjs';
@@ -137,7 +138,7 @@ export const featureShowcase = {
       eyebrow: 'Retries and dead letters',
       tone: 'accent',
       title: 'Fail, back off, try again; then park it',
-      body: 'A transient error is retried with exponential backoff. A non-retryable error, or the last attempt, moves the job to the dead-letter set with its error, where it can be inspected and redriven. Delivery is at least once, so write jobs that are safe to repeat.',
+      body: `A transient error is retried with ${retry.noun}. A non-retryable error, or the last attempt, moves the job to the dead-letter set with its error, where it can be inspected and redriven. Delivery is at least once, so write jobs that are safe to repeat.`,
       examples: regionTabs(['job-retry'], 'One job fails twice and then succeeds; another raises a non-retryable error and is dead-lettered.', 'oss', ['crystal', 'python', 'typescript', 'ruby', 'go']),
       shot: { name: 'dead-letters', alt: 'The console’s Dead letters page: failed jobs with their error class, message and stack trace, and Retry and Delete actions.', caption: 'Dead letters page: the error, its stack trace, retry or delete.' },
     },
