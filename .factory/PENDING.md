@@ -1,15 +1,13 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:10 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 15:20 UTC.
 
 ## Waiting on a decision
 
 | # | Item | What is needed |
 |---|------|----------------|
-| 1 | **Website enhancements are not live.** Commit `d22a9a0` on `claude/ecstatic-hawking-ujj2bu`: examples and screenshots on Features, the worker tour on Languages, the banner "JoobQ SDKs updated to v0.1.1". Checks pass | Go-ahead to push to master |
-| 2 | **JoobQ README fix is not on master.** `azutoolkit/joobq`, branch `claude/ecstatic-hawking-ujj2bu`: no execution timeout, no deduplication, no 35,000 jobs/second claimed | Go-ahead to merge into JoobQ's master |
-| 3 | **JoobQ 0.7.0 upgrade, stopped by request.** Asked for: JoobQUI onto JoobQ 0.7.0, and the server and every SDK numbered 0.7.0. See "JoobQ 0.7.0 upgrade" below | Whether and how to continue |
+| 1 | **JoobQ 0.7.0 upgrade, stopped by request.** Asked for: JoobQUI onto JoobQ 0.7.0, and the server and every SDK numbered 0.7.0. See "JoobQ 0.7.0 upgrade" below | Whether and how to continue |
 
 ## JoobQ 0.7.0 upgrade (stopped; nothing committed)
 
@@ -34,7 +32,8 @@ Steps not started:
 
 ## Follow-ups (no decision needed, not done yet)
 
-- [ ] **CI on master has not run the changed email spec.** The mailed "View Plans" link now goes to `/pricing` (`src/services/email_service.cr` and its spec). CI for `b760e0a` was still queued at 14:58 UTC; a check is scheduled for 15:20 UTC. Fix it if it fails
+- [ ] **CI on master has not run the changed email spec.** The mailed "View Plans" link now goes to `/pricing` (`src/services/email_service.cr` and its spec). CI for `b760e0a` was still queued at 14:58 UTC. Check the CI run of `927f038` (or its successor) and fix it if it fails
+- [ ] **Workflow runs after the 15:20 UTC deploy**: Website and Docs on joobqui `927f038`, CI on joobq `63e81d9` (docs only, so no release is expected)
 - [ ] **Elixir is on the site but not available.** The SDK is only on `claude/zen-maxwell-52li42` (not master) and `joobq_ex` is not on Hex. The site says "new", "not on Hex yet" and "jobs only". When the SDK merges: re-read its README (it has since gained schedules, batches, rate limits and workflow starts; worker-side workflows still missing) and update `website/src/data/languages.ts` (`workflows`), the Elixir tab in `sdks.ts`, and the notes that say "jobs only"
 - [ ] **The SDK install guide does not list Elixir** (`docs/site/develop/index.md`), and the docs still say "nine languages" (`docs/site/index.md`, the VitePress description). The Free card's button lands on that guide. Belongs with the Elixir SDK merge
 - [ ] **Elixir has no example worker**, so it has no tab in the Languages page's first-worker, cross-language and workflow sections. Add `examples/quickstart/elixir` and conformance regions, then a `SOURCES` entry in `website/src/lib/samples.mjs`
@@ -48,3 +47,5 @@ Steps not started:
 
 - Page per nav item, ten languages, Free card with all languages, copy audit: merged to master (`b760e0a`)
 - Delivery claims (at least once; no deduplication or execution timeout in the open-source queue): on master (`88ee6f1`)
+- Features examples and screenshots, the Languages worker tour, the SDK version banner: on master (`d22a9a0`)
+- JoobQ README: no execution timeout, deduplication or throughput figure claimed: on JoobQ's master (`63e81d9`)
