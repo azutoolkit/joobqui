@@ -580,4 +580,31 @@ defmodule JoobQ.WorkflowTest do
              |> to_blueprint()
              |> Map.fetch!("nodes")
   end
+
+  test "gates that can never match, bare steps and updates, big indexes and max_events reading more than the input" do
+    ok = &reserve/2
+    wf = new("w") |> change("fmt", min: 1, max: 2) |> change("old") |> step("a", ok)
+    keys = Map.new(1..80, &{"k#{&1}", input("k#{&1}")})
+
+    for {bad, says} <- [
+          {fn -> step(wf, "b", ok, gate: gate("fmt", min: 3)) end, "never match"},
+          {fn -> step(wf, "b", ok, gate: gate("fmt", max: 0)) end, "never match"},
+          {fn -> ref("steps") end, "steps.<step>"},
+          {fn -> ref("${updates}") end, "updates.<update>"},
+          {fn -> input(1_000_001) end, "list index"},
+          {fn -> continue_as_new(wf, max_events: 10, only_if: ref("signals.go")) end,
+           "only read the input"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+
+    assert step(wf, "b", ok, gate: gate("old", max: 0))
+    assert step(wf, "b", ok, gate: gate("fmt", min: 2))
+    assert input(1_000_000).expr == "${input.1000000}"
+
+    assert %{"input" => %{"k80" => "${input.k80}"}} =
+             to_blueprint(child(wf, "c", "other", input: keys)) |> nested()
+  end
+
+  defp nested(blueprint), do: List.last(blueprint["nodes"])
 end

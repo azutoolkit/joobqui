@@ -90,7 +90,7 @@
       do: invalid!(wf, name, "the handler must be a 2-arity function")
 
     spec = with nil <- opts[:input], do: Ref.input(nil)
-    references = known!(wf, name, "input", spec)
+    references = wf |> known!(name, "input", spec) |> capped!(wf, name, "input")
 
     node = %{
       "name" => name,
@@ -213,7 +213,10 @@
       |> optional("max_events", count!(wf, "max_events", opts[:max_events], 10, 10_000_000))
 
     if policy["max_events"] &&
-         Enum.any?(Ref.references([opts[:input], opts[:only_if]]), &(&1 =~ "${steps.")),
+         not Enum.all?(
+           Ref.references([opts[:input], opts[:only_if]]),
+           &String.starts_with?(&1, "${input")
+         ),
        do: invalid!(wf, where, "with max_events, references may only read the input")
 
     %{wf | continue_as_new: policy}
@@ -503,7 +506,9 @@
 
   defp compensate(wf, name, {:compensation, handler, spec}) do
     references =
-      known!(%{wf | leaves: MapSet.put(wf.leaves, name)}, name, "compensate input", spec)
+      %{wf | leaves: MapSet.put(wf.leaves, name)}
+      |> known!(name, "compensate input", spec)
+      |> capped!(wf, name, "compensate input")
 
     %{
       "compensate" => Map.put(activity(handler), "references", references),
@@ -522,10 +527,20 @@
   defp condition!(wf, name, _other, option),
     do: invalid!(wf, name, "#{option} must be a reference (input, output, ref)")
 
+  # A run takes the change's max when it first reaches a gated node; only a replayed run gets 0 (when min is 0). A gate
+  # that admits neither skips its node in every run, which the gateway refuses.
   defp gate!(wf, name, {:gate, %{"change" => change} = gate}) do
-    if Map.has_key?(wf.changes, change),
-      do: gate,
-      else: invalid!(wf, name, "gate: the change #{change} is not declared")
+    case wf.changes do
+      %{^change => %{"min" => low, "max" => high}} ->
+        allows? = &(&1 >= Map.get(gate, "min", 0) and &1 <= Map.get(gate, "max", 1_000_000))
+
+        if allows?.(high) or (low == 0 and allows?.(0)),
+          do: gate,
+          else: invalid!(wf, name, "gate: can never match")
+
+      _undeclared ->
+        invalid!(wf, name, "gate: the change #{change} is not declared")
+    end
   end
 
   defp gate!(wf, name, _other), do: invalid!(wf, name, "gate: must be made with gate/2")
@@ -607,7 +622,6 @@
     end
 
     references = Ref.references(spec)
-    if length(references) > 64, do: invalid!(wf, name, "#{option} makes more than 64 references")
 
     if not update? and Enum.any?(references, &update_ref?/1),
       do: invalid!(wf, name, "#{option}: update_input/1 is only for updates")
@@ -700,6 +714,11 @@
 
   defp count!(wf, key, _value, min, max),
     do: invalid!(wf, "continue_as_new", "#{key}: an integer #{min}..#{max}")
+
+  defp capped!(references, wf, name, option) do
+    if length(references) > 64, do: invalid!(wf, name, "#{option} makes more than 64 references")
+    references
+  end
 
   defp checked_template!(wf, name, spec, option \\ "input", update? \\ false) do
     known!(wf, name, option, spec, update?)

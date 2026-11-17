@@ -41,9 +41,13 @@ defmodule JoobQ.Workflow.Ref do
     path = String.trim(path)
     expr = if String.starts_with?(path, "${"), do: path, else: "${" <> path <> "}"
 
-    if byte_size(expr) <= 1_000 and Regex.match?(@reference, expr),
-      do: %__MODULE__{expr: expr},
-      else: invalid!("ref/1 takes a path of input, steps, signals, updates or update")
+    if byte_size(expr) <= 1_000 and Regex.match?(@reference, expr) and
+         expr not in ["${steps}", "${updates}"],
+       do: %__MODULE__{expr: expr},
+       else:
+         invalid!(
+           "ref/1 takes a path of input, steps.<step>, signals, updates.<update> or update"
+         )
   end
 
   def ref(path), do: invalid!("ref/1 takes a string, got #{JoobQ.Config.kind(path)}")
@@ -96,7 +100,7 @@ defmodule JoobQ.Workflow.Ref do
   defp path!(key) when is_atom(key) and key not in [nil, true, false],
     do: path!(Atom.to_string(key))
 
-  defp path!(index) when is_integer(index) and index >= 0, do: Integer.to_string(index)
+  defp path!(index) when is_integer(index) and index in 0..1_000_000, do: Integer.to_string(index)
 
   defp path!(key) when is_binary(key) and byte_size(key) <= 500 do
     if key |> String.split(".") |> Enum.all?(&Regex.match?(@segment, &1)),
