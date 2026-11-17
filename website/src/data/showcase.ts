@@ -120,6 +120,8 @@ export const featureShowcase = {
   eyebrow: 'See it work',
   title: 'The code you write, and what you see when it runs',
   intro: `Samples are cut from the conformance workers, which run against a real server in ${SOURCES.length} languages. Screenshots are the JoobQUI console with sample data.`,
+  /** The samples are test programs: say what their harness call is (tests/showcase-copy.test.mjs). */
+  note: 'A `report` call in a sample is the test suite recording what the handler received. Your handler does its own work there.',
   rows: [
     {
       id: 'ex-typed',

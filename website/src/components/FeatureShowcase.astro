@@ -16,6 +16,7 @@ const title = withPeriod(featureShowcase.title);
     {title.text}<span class="text-accent">{title.period}</span>
   </h2>
   <p class="lede mt-4 max-w-3xl">{featureShowcase.intro}</p>
+  <p class="copy mt-3 max-w-3xl text-sm text-muted" set:html={inlineCode(featureShowcase.note)} />
 
   <div class="mt-14 space-y-20">
     {
