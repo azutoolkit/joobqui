@@ -91,10 +91,10 @@ script/e2e
 
 # Local stack: the licence portal and a licensed self-hosted console on https://localhost:4444/ui/ (docs/local-development.md)
 script/dev-console
-# Then SDK workers in 8 languages and continuous traffic against it (examples/polyglot-demo/README.md)
+# Then SDK workers in 9 languages and continuous traffic against it (examples/polyglot-demo/README.md)
 script/polyglot-demo
 
-# Regenerate the 8 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
+# Regenerate the 9 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
 ./bin/joobqui-selfhosted sdk:generate [--lang LANG]
 # The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
 script/sdk-conformance [--languages python,go,...]   # --first-worker: only the Quickstart's first worker (examples/quickstart), no Pro key needed
@@ -143,7 +143,7 @@ src/
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
 script/e2e              # End to end run against the real stack (also dev-console, polyglot-demo, sdk-conformance, docs-check)
-sdks/                   # The 8 generated SDKs (python, typescript, ruby, go, rust, java, php, dotnet): never edit by hand
+sdks/                   # The 9 generated SDKs (python, typescript, ruby, go, rust, java, php, dotnet, elixir): never edit by hand
 templates/sdks/         # Their Crinja templates and CONTRACT.md, the worker contract every SDK implements
 examples/               # conformance/<lang>/ (the workers script/sdk-conformance drives), quickstart/<lang>/ (the docs Quickstart's first worker, whole files shown as the `first-worker` sample) and polyglot-demo/
 openapi/                # joobq-sdk.openapi.json, written by `joobqui-selfhosted sdk:openapi`
@@ -283,7 +283,7 @@ The SDKs in `sdks/` are rendered from `templates/sdks/<lang>/` by `SdkGenerator`
 batches, workflows, the worker loop) and `script/sdk-conformance` checks it in every language. A worker runs inside the
 customer's application, headless, with the application's own singletons: no SDK carries an application object, and a
 handler reads the producer's request context from `ctx.context` (`ec.Meta` in Go, `ctx.context()` in Java,
-`$ctx->context` in PHP, `ctx.Context` in .NET).
+`$ctx->context` in PHP, `ctx.Context` in .NET, `job.context` in Elixir).
 
 ### 8. Leader leases and several instances
 

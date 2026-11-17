@@ -21,6 +21,7 @@ what differs per tenant from it, in a middleware or the handler. Work a handler 
 | Java | `new JoobQWorker(client, id, queues).run()` | `ctx.context()` |
 | PHP | `(new JoobQWorker($client, $id, $queues))->run()` | `$ctx->context` |
 | .NET | `await new JoobQWorker(client, id, queues).RunAsync()` | `ctx.Context` |
+| Elixir | `{JoobQ, url: url, token: token, queues: queues, workers: [MyJob]}` in a supervision tree | `job.context` |
 
 A Crystal application works the same way: JoobQ builds jobs and activities itself, and they reach the application where
 its classes live. PHP forks its worker processes whenever ext-pcntl and ext-posix are loaded, each a copy of the booted

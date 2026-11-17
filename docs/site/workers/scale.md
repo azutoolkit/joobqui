@@ -42,7 +42,7 @@ Take them in that order. Any number of workers may serve the same queue; the ser
 
 - A worker holds up to `concurrency + prefetch` tasks. On a queue that must be shared fairly between few workers, keep
   `prefetch` low: prefetched tasks wait in one worker while another may be idle.
-- Each language uses what it has: threads in Python, Ruby, Rust and Java, goroutines in Go, tasks in .NET, async loops
+- Each language uses what it has: threads in Python, Ruby, Rust and Java, goroutines in Go, tasks in .NET, processes in Elixir, async loops
   in TypeScript. **PHP** forks `concurrency` processes with ext-pcntl, and runs one task at a time without it.
 - A worker blocked for longer than the lease loses its tasks (`LeaseExpired`). For CPU-heavy handlers in a language
   with one interpreter thread, prefer more processes with a lower `concurrency`.

@@ -1,0 +1,68 @@
+name: Elixir SDK
+
+# Runs the Elixir SDK's own checks (sdks/elixir: format, compile, ExUnit with Bypass, Credo, Dialyzer, docs). It runs
+# on a master push that touches the SDK or its templates, and on request (Actions > Elixir SDK > Run workflow). The
+# conformance suite against a real server runs in sdk-conformance.yml.
+# OTP 27: the test-only dependency cowlib 2.22 (through Bypass) does not compile on OTP 26.2, so the package's own
+# floor (Elixir 1.16, OTP 26) is not exercised here.
+on:
+  push:
+    branches: [master]
+    paths:
+      - "sdks/elixir/**"
+      - "templates/sdks/elixir/**"
+      - ".github/workflows/elixir-sdk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  elixir-sdk:
+    name: Elixir SDK (OTP 27, Elixir 1.17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: sdks/elixir
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27.2"
+          elixir-version: "1.17.3"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            sdks/elixir/deps
+            sdks/elixir/_build
+          key: elixir-sdk-${{ runner.os }}-${{ hashFiles('sdks/elixir/mix.exs') }}
+      - name: Dependencies
+        run: mix deps.get
+      # Every step below runs even when an earlier one fails, so one run shows everything that needs fixing.
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: mix format --check-formatted
+      - name: Compile (warnings are errors)
+        if: ${{ !cancelled() }}
+        env:
+          MIX_ENV: test
+        run: mix compile --warnings-as-errors
+      - name: Tests
+        if: ${{ !cancelled() }}
+        env:
+          MIX_ENV: test
+        run: mix test
+      - name: Credo
+        if: ${{ !cancelled() }}
+        run: mix credo --strict
+      - name: Dialyzer
+        if: ${{ !cancelled() }}
+        run: mix dialyzer
+      - name: Docs
+        if: ${{ !cancelled() }}
+        run: mix docs

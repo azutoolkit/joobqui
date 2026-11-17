@@ -54,7 +54,7 @@ flowchart TB
 **Workflows run locally.** The stack makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`); the
 local portal signs this deployment's Pro key with it, and the self-hosted processes verify against its public half
 (`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine and unlocks nothing elsewhere.
-After pulling this change, rebuild once with `script/dev-console --build`. `script/polyglot-demo` then adds workers in eight more
+After pulling this change, rebuild once with `script/dev-console --build`. `script/polyglot-demo` then adds workers in nine more
 languages and continuous job and workflow traffic (`examples/polyglot-demo/README.md`).
 
 ### Prerequisites

@@ -18,7 +18,7 @@ Each linked page states only what the code at this release does.
 - **Your infrastructure.** The console, the API, the workers and the data run on your servers, on your PostgreSQL and
   Redis. The portal at app.joobq.io issues and renews licences and Pro keys; each server checks in every 15 minutes, and
   no request waits on the portal. See [Architecture and deployment](/evaluate/architecture).
-- **Nine languages, one set of rules.** Crystal uses the libraries; eight SDKs talk to the gateway, which keeps retries,
+- **Ten languages, one set of rules.** Crystal uses the libraries; nine SDKs talk to the gateway, which keeps retries,
   dead letters, leases and waits in one implementation, tested against a real server in every language.
 - **When a licence lapses, work keeps running.** The console's operations routes answer `402`, but the SDK gateway keeps
   serving, so workers and producers continue. See [Licensing: Core and Pro](/evaluate/licensing).

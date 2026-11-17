@@ -6,11 +6,11 @@
 #   script/sdk-package-check [--languages typescript,python,...] [--require-all]
 #
 # A language whose toolchain is missing is skipped with a note; --require-all (CI) makes that a failure.
-# Needs the registries the toolchains download from (npm, PyPI, crates.io, Maven Central, Packagist).
+# Needs the registries the toolchains download from (npm, PyPI, crates.io, Maven Central, Packagist, Hex).
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-languages="typescript,python,ruby,rust,java,dotnet,php,go"
+languages="typescript,python,ruby,rust,java,dotnet,php,go,elixir"
 require_all=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -124,6 +124,30 @@ import joobq "$module"
 func main() { _ = joobq.NewClient("http://localhost", "token"); _ = joobq.Workflow("probe") }
 GO
   go mod init probe >/dev/null 2>&1 && go mod edit -require "$module@v$version" -replace "$module=$root/sdks/go" && go mod tidy >/dev/null 2>&1 && go build ./... || return 1
+}
+
+check_elixir() {
+  have mix || return 3
+  # Hex and rebar (telemetry builds with it) go into the work directory, not the user's.
+  export MIX_HOME="$work/mix" HEX_HOME="$work/hex"
+  mix local.hex --force --if-missing >/dev/null && mix local.rebar --force --if-missing >/dev/null || return 1
+  cp -r "$root/sdks/elixir" "$work/ex-src" && rm -rf "$work/ex-src/_build" "$work/ex-src/deps"
+  # What Hex receives: only the files the package lists, unpacked the way a consumer's `mix deps.get` sees them.
+  (cd "$work/ex-src" && mix deps.get >/dev/null && mix hex.build --unpack -o "$work/ex-pkg") || return 1
+  for f in mix.exs README.md LICENSE lib/joobq.ex; do
+    test -f "$work/ex-pkg/$f" || { echo "no $f in the package" >&2; return 1; }
+  done
+  mkdir "$work/ex-app" && cd "$work/ex-app" || return 1
+  cat > mix.exs <<EXS
+defmodule Probe.MixProject do
+  use Mix.Project
+  def project, do: [app: :probe, version: "0.0.0", elixir: "~> 1.16", deps: [{:joobq_ex, path: "$work/ex-pkg"}]]
+  def application, do: [extra_applications: [:logger]]
+end
+EXS
+  mix deps.get >/dev/null && mix compile --warnings-as-errors >/dev/null || return 1
+  # Loaded from the unpacked package only: a module left out of `files:` fails here.
+  mix run --no-start -e 'for m <- [JoobQ, JoobQ.Worker, JoobQ.Config, JoobQ.Context, JoobQ.NonRetryable], do: Code.ensure_loaded?(m) || (IO.puts(:stderr, "cannot load #{inspect(m)}"); System.halt(1))' || return 1
 }
 
 IFS=',' read -r -a wanted <<< "$languages"
