@@ -237,6 +237,13 @@ defmodule JoobQ.Worker.Poller do
     finished(result, run)
   end
 
+  # The poller took the span at the timeout, but the run answered before the kill reached it: its outcome is kept,
+  # and the span ends here, once.
+  defp finished({:ok, outcome}, %{timed_out: true, timer: {_timer, timeout}} = run) do
+    stopped(run, Outcome.timed_out(timeout))
+    outcome
+  end
+
   defp finished({:ok, outcome}, _run), do: outcome
 
   defp finished({:down, _reason}, %{timed_out: true, timer: {_timer, timeout}} = run),

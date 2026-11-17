@@ -19,7 +19,9 @@ defmodule JoobQ.Telemetry do
   middleware, or a run stopped by its `:timeout`; a returned `{:error, reason}` is a `:stop` with `outcome: :fail`.
   An `enqueue/4` whose options are wrong raises after its `:exception` event; `enqueue_async/4` checks them before
   its task starts, so it raises before any event. A job still running when a stop's `:drain_timeout` ends is
-  stopped with the worker: its `:start` has no `:stop` or `:exception`. None of these events carries a payload, an
+  stopped with the worker: its `:start` has no `:stop` or `:exception`. A handler of `[:joobq, :job, :stop]` runs in
+  the job's process before the job's slot is free, and once the run has ended its span its `:timeout` no longer
+  stops it: a handler must not block. None of these events carries a payload, an
   output, a lease token or the SDK token (Finch's own `[:finch, ...]` events carry the request, token included).
   """
 

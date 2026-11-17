@@ -25,6 +25,19 @@ defmodule JoobQ.Worker.PollerTest do
     end
   end
 
+  defmodule Waits do
+    use JoobQ.Worker, queue: "mail", job_type: "waits"
+
+    @impl JoobQ.Worker
+    def perform(_job) do
+      send(:joobq_poller_test, {:waiting, self()})
+
+      receive do
+        :go -> {:ok, %{"done" => true}}
+      end
+    end
+  end
+
   defmodule Linked do
     use JoobQ.Worker, queue: "mail", job_type: "linked"
 
@@ -136,6 +149,45 @@ defmodule JoobQ.Worker.PollerTest do
     status = name |> Module.concat("Poller") |> :sys.get_status() |> inspect()
     refute status =~ "t0ken"
     refute status =~ "lease_token"
+  end
+
+  test "a run that answers after the poller took its span at the timeout: one :exception, its outcome kept" do
+    Process.register(self(), :joobq_poller_test)
+    bypass = Bypass.open()
+    test_pid = self()
+    polls = TestGateway.counter()
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      answer = if TestGateway.tick(polls) == 0, do: [task("w", %{}, "waits")], else: []
+      if answer == [], do: Process.sleep(100)
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      {body, conn} = TestGateway.read_json(conn)
+      send(test_pid, {:ack, body["items"]})
+      Plug.Conn.resp(conn, 200, ~s({"results":[]}))
+    end)
+
+    events = [[:joobq, :job, :start], [:joobq, :job, :stop], [:joobq, :job, :exception]]
+    :ok = :telemetry.attach_many("poller-race", events, &__MODULE__.forward/4, self())
+    on_exit(fn -> :telemetry.detach("poller-race") end)
+    name = TestGateway.start_worker(bypass, workers: [Waits], except: [:poll])
+    assert_receive {:waiting, job}, 2_000
+
+    # As if the timeout fired and the poller took the span, with the run's answer on its way.
+    :sys.replace_state(Module.concat(name, "Poller"), &timed_out/1)
+    send(job, :go)
+
+    assert_receive {:ack, [%{"token" => "w", "outcome" => "complete"}]}, 2_000
+    assert [:start, :exception] == job_events("jid-w")
+  end
+
+  defp timed_out(state) do
+    [{ref, run}] = for {ref, %{phase: :perform} = run} <- state.running, do: {ref, run}
+    :atomics.put(run.ended, 1, 2)
+    run = %{run | timed_out: true, timer: {make_ref(), 50}}
+    %{state | running: Map.put(state.running, ref, run)}
   end
 
   def forward(event, _measurements, metadata, pid),
