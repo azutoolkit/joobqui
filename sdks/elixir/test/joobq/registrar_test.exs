@@ -21,4 +21,67 @@ defmodule JoobQ.Worker.RegistrarTest do
     assert_receive {:registered, %{"worker_id" => "w-1", "sdk_language" => "elixir"}}, 1_000
     assert_receive {:registered, %{"task_queues" => ["mail"]}}, 1_000
   end
+
+  defp flow(name),
+    do:
+      name |> JoobQ.Workflow.new() |> JoobQ.Workflow.step("a", fn input, _job -> {:ok, input} end)
+
+  defp gateway(bypass, statuses) do
+    test_pid = self()
+    calls = TestGateway.counter()
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/blueprints", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      body = Jason.decode!(body)
+      send(test_pid, {:blueprint, body["name"], body})
+      status = Enum.at(statuses, TestGateway.tick(calls), 200)
+      Plug.Conn.resp(conn, status, ~s({"error":{"code":"invalid","message":"refused here"}}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/workers/register", fn conn ->
+      send(test_pid, :registered)
+      Plug.Conn.resp(conn, 503, ~s({"error":{"code":"unavailable","message":"later"}}))
+    end)
+  end
+
+  test "blueprints go before the registration, are sent again after a 5xx and never after a success" do
+    bypass = Bypass.open()
+    gateway(bypass, [503])
+    TestGateway.start_worker(bypass, workflows: [flow("shop")], except: [:register, :blueprints])
+
+    assert_receive {:blueprint, "shop", body}, 1_000
+
+    assert %{"sdk_language" => "elixir", "worker_id" => "w-1", "blueprint" => %{"name" => "shop"}} =
+             body
+
+    assert_receive :registered, 1_000
+    assert_receive {:blueprint, "shop", _again}, 2_000
+    assert_receive :registered, 2_000
+    refute_receive {:blueprint, _name, _body}, 1_500
+  end
+
+  test "a refused blueprint (4xx, 429 included) or one over 262144 bytes is not sent again" do
+    bypass = Bypass.open()
+    gateway(bypass, [422, 429])
+    keys = Map.new(1..64, &{"key_#{&1}", JoobQ.Workflow.input("a_long_input_key_name_#{&1}")})
+    ok = fn input, _job -> {:ok, input} end
+
+    big =
+      Enum.reduce(
+        1..450,
+        JoobQ.Workflow.new("big"),
+        &JoobQ.Workflow.step(&2, "step_#{&1}", ok, input: keys)
+      )
+
+    TestGateway.start_worker(bypass,
+      workflows: [flow("a"), flow("b"), big],
+      except: [:register, :blueprints]
+    )
+
+    assert_receive {:blueprint, "a", _body}, 1_000
+    assert_receive {:blueprint, "b", _body}, 1_000
+    assert_receive :registered, 1_000
+    assert_receive :registered, 2_000
+    refute_receive {:blueprint, _name, _body}, 1_500
+  end
 end

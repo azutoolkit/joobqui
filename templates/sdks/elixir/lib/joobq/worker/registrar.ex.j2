@@ -5,6 +5,11 @@
   # heartbeat on the Workers page. A failed call is made again after `Gateway.backoff/1`; the first failure of a run
   # is logged once (without it a worker with a wrong token would sit idle and say nothing).
   #
+  # Before each registration it sends the blueprints of `:workflows` not registered yet (`POST /sdk/blueprints`): one
+  # the gateway took is not sent again; one it refused (4xx, 429 included) or that is too large is logged once with
+  # the gateway's code and message and not sent again; one that met a 5xx or no answer goes with the next round.
+  # Blueprints are never sent while the instance stops.
+  #
   # When the instance stops, it deregisters the worker (`terminate/2`, so after a registration under way: none can
   # follow the deregistration). It stops after the drainer and the worker's processes, so the outcomes are sent by
   # then. Its shutdown allows a registration under way, the pool's wait for a connection and the deregistration.
@@ -13,6 +18,7 @@
 
   require Logger
 
+  alias JoobQ.Telemetry
   alias JoobQ.Worker.{Gateway, Redact}
 
   require Redact
@@ -34,7 +40,7 @@
   def init(config) do
     # Trapping exits is what makes the instance's stop call `terminate/2`.
     Process.flag(:trap_exit, true)
-    {:ok, {config, nil}, {:continue, :register}}
+    {:ok, {config, nil, config.workflows}, {:continue, :register}}
   end
 
   @impl true
@@ -44,26 +50,61 @@
   @impl true
   def handle_info(message, state), do: Redact.guard(state, fn -> info(message, state) end)
 
-  Redact.format_status(fn {config, backoff} -> {config, backoff} end)
+  Redact.format_status(fn {config, backoff, pending} ->
+    {config, backoff, Enum.map(pending, & &1.name)}
+  end)
 
   defp info(:register, state), do: {:noreply, register(state)}
   defp info(_late, state), do: {:noreply, state}
 
   @impl true
-  def terminate(:shutdown, {config, _backoff}), do: deregister(config)
-  def terminate({:shutdown, _why}, {config, _backoff}), do: deregister(config)
+  def terminate(:shutdown, {config, _backoff, _pending}), do: deregister(config)
+  def terminate({:shutdown, _why}, {config, _backoff, _pending}), do: deregister(config)
   # A crash is no stop of the worker: the registrar restarts and registers again.
   def terminate(_crash, _state), do: :ok
 
   defp deregister(config), do: Redact.safely(fn -> Gateway.deregister(config) end, :ok)
 
-  defp register({config, backoff}) do
+  defp register({config, backoff, pending}) do
+    pending = Enum.filter(pending, &(blueprint(config, &1) == :retry))
     result = Gateway.register(config)
     if backoff == nil, do: report(result)
     {delay, backoff} = Gateway.retry_after(result, backoff, @every)
     Process.send_after(self(), :register, delay)
-    {config, backoff}
+    {config, backoff, pending}
   end
+
+  defp blueprint(config, workflow) do
+    metadata = %{instance: config.name, workflow: Telemetry.label(workflow.name)}
+
+    Telemetry.span([:joobq, :blueprint], metadata, fn ->
+      result = sent(workflow.name, Gateway.blueprint(config, workflow))
+      {result, %{result: result}}
+    end)
+  end
+
+  defp sent(_name, {:ok, _answer}), do: :registered
+
+  defp sent(name, {:error, :too_large}) do
+    Logger.error("joobq: the blueprint of workflow #{name} is over 262144 bytes: not sent")
+    :refused
+  end
+
+  defp sent(name, {:error, %JoobQ.Error{status: status} = error}) when status in 400..499 do
+    Logger.error(
+      "joobq: the gateway refused the blueprint of workflow #{name} (#{error.code}): #{error.message}"
+    )
+
+    :refused
+  end
+
+  # A blueprint the transport cannot encode never will be.
+  defp sent(name, {:error, %JoobQ.Error{reason: :invalid, status: nil}}) do
+    Logger.error("joobq: the blueprint of workflow #{name} cannot be encoded: not sent")
+    :refused
+  end
+
+  defp sent(_name, {:error, _unavailable}), do: :retry
 
   defp report({:error, error}),
     do: Logger.warning("joobq: worker registration failed: #{Exception.message(error)}; retrying")

@@ -12,6 +12,7 @@ defmodule JoobQ.Telemetry do
   | `[:joobq, :batch, *]` | `instance`, `size` | `result`, `reason`, `batch_id` |
   | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt`, `task_kind` | `outcome`, `retryable`, `error_class` |
   | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
+  | `[:joobq, :blueprint, *]` | `instance`, `workflow` | `result` (`:registered`, `:refused`, `:retry`) |
   | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 
   `[:joobq, :batch, *]` is `create_batch/2`'s; `get_batch/2` has only the request span. An enqueue's `result` is

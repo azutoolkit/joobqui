@@ -89,6 +89,7 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | `[:joobq, :batch, *]` | `instance`, `size` (`create_batch/2`; `get_batch/2` has only `:request`) | `result`, `reason`, `batch_id` |
 | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt`, `task_kind` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :workflow, *]` | `instance`, `call` (`:start`, `:signal`, ...), `name` | `result`, `reason` |
+| `[:joobq, :blueprint, *]` | `instance`, `workflow` | `result` (`:registered`, `:refused`, `:retry`) |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 
 `:exception` adds `kind` and `error_class` only. None of JoobQ's own events carries a payload, an output, a lease

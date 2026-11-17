@@ -11,11 +11,35 @@ defmodule JoobQ.Worker.Gateway do
   @poll_wait 5_000
   @max_backoff 5_000
   @deregister_bound 5_000
+  @max_blueprint 262_144
 
   @doc "Registers the worker, or renews its registration."
   @spec register(Config.t()) :: Transport.result()
   def register(config),
     do: post(config, "/workers/register", register_body(config, Leases.count(config.name)))
+
+  @doc """
+  Registers the blueprint of `workflow` (`POST /sdk/blueprints`). A body over the gateway's 262 144 bytes is not
+  sent: `{:error, :too_large}`.
+  """
+  @spec blueprint(Config.t(), JoobQ.Workflow.t()) :: Transport.result() | {:error, :too_large}
+  def blueprint(config, workflow) do
+    body = %{
+      "name" => workflow.name,
+      "sdk_language" => "elixir",
+      "worker_id" => config.worker_id,
+      "blueprint" => JoobQ.Workflow.to_blueprint(workflow)
+    }
+
+    with {:ok, encoded} <- Transport.encode(body) do
+      if IO.iodata_length(encoded) > @max_blueprint,
+        do: {:error, :too_large},
+        else:
+          Transport.send_encoded(config.name, :post, "/blueprints", encoded,
+            timeout: timeout(config)
+          )
+    end
+  end
 
   @doc "The body of `POST /sdk/workers/register` for the worker of `config`, holding `active` leases."
   @spec register_body(Config.t(), non_neg_integer()) :: map()

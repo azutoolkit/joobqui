@@ -11,6 +11,7 @@ defmodule JoobQ.TestGateway do
     register: {"/workers/register", 0, ~s({"worker_id":"w-1","status":"running","ttl_ms":60000})},
     heartbeat: {"/tasks/heartbeat", 0, ~s({"leases":[]})},
     poll: {"/tasks/poll", 100, ~s({"tasks":[]})},
+    blueprints: {"/blueprints", 0, ~s({"name":"w","blueprint_hash":"h","created":true})},
     deregister:
       {"/workers/w-1/deregister", 0, ~s({"worker_id":"w-1","status":"stopped","ttl_ms":0})}
   }
