@@ -2,7 +2,9 @@
 """Set the version everywhere: the only way to change the number.
 Usage: script/bump X.Y.Z [--root DIR] [--dry-run] [--force] [--generate]. Rewrites shard.yml and every hand-written
 carrier of script/version_carriers.py (never sdks/ or openapi/: generated), prints how to regenerate those, with
---generate runs it, then ends with script/version-check's status. Exit 2: bad usage, 1: failure or drift.
+--generate runs it (and stops when shards or the built binary is missing), then ends with script/version-check's
+status. Exit 2: bad usage, 1: failure or drift. --root must be a checkout you trust: --generate compiles and runs its
+code. Two bumps at once on one checkout are not supported.
 """
 import argparse, hashlib, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -15,8 +17,8 @@ from version_carriers import CARRIERS, generated, rewrite, shard_version
 SHARD = ("shard.yml", r"^version:\s*(\S+)")
 BINARY = "bin/joobqui-selfhosted"
 STEPS = [
-    "shards build joobqui-selfhosted   # the version is read from shard.yml at compile time",
-    f"{BINARY} sdk:generate           # twice: the second run must change nothing",
+    "shards build joobqui-selfhosted      # the version is read from shard.yml at compile time",
+    f"{BINARY} sdk:generate   # twice: the second run must change nothing",
     f"{BINARY} sdk:openapi",
     "script/version-check",
 ]
@@ -107,8 +109,8 @@ def main() -> int:
     parser.add_argument("--generate", action="store_true",
                         help="build, then run the generated-file steps (stops when shards or the binary is missing)")
     args = parser.parse_args()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
-        die(f"{args.version!r} is not X.Y.Z (digits only)")
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", args.version):
+        die(f"{args.version!r} is not X.Y.Z (ASCII digits, no leading zeros)")
     current = shard_version(args.root)
     if current is None:
         die("shard.yml: no version found", 1)

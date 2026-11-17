@@ -70,7 +70,7 @@ describe "script/bump" do
   it "refuses a version that is not X.Y.Z" do
     VersionFixture.tree do |root|
       before = snapshot(root)
-      ["1.3", "v1.3.0", "1.3.0-rc1", "1.x.0", "", "1.3.0.1", "١.٣.٠"].each do |bad|
+      ["1.3", "v1.3.0", "1.3.0-rc1", "1.x.0", "", "1.3.0.1", "١.٣.٠", "01.3.0", "1.03.0", "1.3.00", "1.3.0\n"].each do |bad|
         bump(root, bad)[0].should eq 2
       end
       snapshot(root).should eq before
