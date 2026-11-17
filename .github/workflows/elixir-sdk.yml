@@ -1,15 +1,13 @@
-name: Elixir SDK (branch check)
+name: Elixir SDK
 
-# Runs the Elixir SDK's own checks (sdks/elixir: format, compile, ExUnit with Bypass, Credo, Dialyzer, docs) on the
-# issue #109 working branch, because the container the SDK is written in cannot fetch Hex packages. It runs on a push
-# that touches the SDK or its templates, and on request (Actions > Elixir SDK > Run workflow). The conformance suite
-# against a real server runs in sdk-conformance.yml. This file stays until #109 merges to master; it is then converted
-# into a master check or removed.
+# Runs the Elixir SDK's own checks (sdks/elixir: format, compile, ExUnit with Bypass, Credo, Dialyzer, docs). It runs
+# on a master push that touches the SDK or its templates, and on request (Actions > Elixir SDK > Run workflow). The
+# conformance suite against a real server runs in sdk-conformance.yml.
 # OTP 27: the test-only dependency cowlib 2.22 (through Bypass) does not compile on OTP 26.2, so the package's own
 # floor (Elixir 1.16, OTP 26) is not exercised here.
 on:
   push:
-    branches: [claude/zen-maxwell-52li42]
+    branches: [master]
     paths:
       - "sdks/elixir/**"
       - "templates/sdks/elixir/**"
