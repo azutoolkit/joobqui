@@ -435,9 +435,9 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
 In the Stripe dashboard:
 
-- **Products and prices** (lookup keys in brackets), no trial (a $0 invoice is not paid evidence): Pro <!--price:pro.monthly-->$79<!--/price-->/month
-  (`pro_monthly`) and <!--price:pro.yearly-->$790<!--/price-->/year (`pro_yearly`); Enterprise <!--price:enterprise.yearly-->$4,788<!--/price-->/year, billed annually (`enterprise_yearly`); an extra
-  Pro deployment <!--price:pro.extraMonthly-->$49<!--/price-->/month (`pro_extra_deployment_monthly`) and <!--price:pro.extraYearly-->$490<!--/price-->/year (`pro_extra_deployment_yearly`), because
+- **Products and prices** (lookup keys in brackets), no trial (a $0 invoice is not paid evidence): Pro <!--price:pro.monthly-->$149<!--/price-->/month
+  (`pro_monthly`) and <!--price:pro.yearly-->$1,490<!--/price-->/year (`pro_yearly`); Enterprise <!--price:enterprise.yearly-->$9,000<!--/price-->/year, billed annually (`enterprise_yearly`); an extra
+  Pro deployment <!--price:pro.extraMonthly-->$75<!--/price-->/month (`pro_extra_deployment_monthly`) and <!--price:pro.extraYearly-->$750<!--/price-->/year (`pro_extra_deployment_yearly`), because
   Stripe bills every item of a subscription on one interval. The extra-deployment prices are never sold in Checkout:
   an operator adds them by hand (below).
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
@@ -457,11 +457,11 @@ Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQU
 
 | Plan | Lookup key | Amount | Price id |
 |---|---|---|---|
-| Pro monthly | `pro_monthly` | <!--price:pro.monthly-->$79<!--/price--> / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
-| Pro yearly | `pro_yearly` | <!--price:pro.yearly-->$790<!--/price--> / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
-| Enterprise yearly | `enterprise_yearly` | <!--price:enterprise.yearly-->$4,788<!--/price--> / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
-| Extra deployment monthly | `pro_extra_deployment_monthly` | <!--price:pro.extraMonthly-->$49<!--/price--> / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
-| Extra deployment yearly | `pro_extra_deployment_yearly` | <!--price:pro.extraYearly-->$490<!--/price--> / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
+| Pro monthly | `pro_monthly` | <!--price:pro.monthly-->$149<!--/price--> / month | `price_1UZctbDYoUbEa0Xr6BT66K0l` |
+| Pro yearly | `pro_yearly` | <!--price:pro.yearly-->$1,490<!--/price--> / year | `price_1UZctbDYoUbEa0XrUQtpaaQU` |
+| Enterprise yearly | `enterprise_yearly` | <!--price:enterprise.yearly-->$9,000<!--/price--> / year | `price_1UZd8ODYoUbEa0XrPswjLnRS` |
+| Extra deployment monthly | `pro_extra_deployment_monthly` | <!--price:pro.extraMonthly-->$75<!--/price--> / month | `price_1UZd2CDYoUbEa0XrxLBzXffi` |
+| Extra deployment yearly | `pro_extra_deployment_yearly` | <!--price:pro.extraYearly-->$750<!--/price--> / year | `price_1UZd2CDYoUbEa0Xrqr4ZgwK3` |
 
 The step-by-step test run (Pro monthly, Pro yearly, one extra deployment, with the expected results) is
 `docs/control-plane/stripe-test-runbook.md`. Support and billing cases (extra deployments, Enterprise licences, refunds,
@@ -531,7 +531,7 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
   ```
 - The migration cannot be undone by `down`: the rows stay Pro.
 
-**Extra deployments (Pro, added by hand).** A Pro licence covers one production deployment. For each extra one:
+**Extra deployments (Pro, added by hand).** A Pro licence covers one deployment (every connected server counts, staging included). For each extra one:
 1. Set the matching `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_*_PRICE` variable first: an add-on whose price is not
    configured is an unknown item and the subscription would license nothing. In the Stripe dashboard, add the *extra deployment* price (`pro_extra_deployment_monthly` for a monthly
    subscription, `pro_extra_deployment_yearly` for a yearly one: Stripe bills every item of a subscription on one
@@ -540,16 +540,16 @@ soft limit of five instances). A manual licence only changes its tier name. Befo
    item, a second Pro item or an add-on of the other interval licenses nothing.
 2. Run `joobqui-control-plane platform:extra-deployments ORG_UUID N` with the same number. It raises that
    organization's server slots to the tier's plus N and writes an audit row (`platform.extra_deployments`, `old->new`).
-   Only Pro takes extras (Enterprise beyond its ten is a custom quote: `platform:grant-license` or the platform
-   override), and a manual licence is refused. The cap is 3 extras (4 deployments in all): a larger N is refused with
-   `extra_deployments_enterprise_only` (409); more is Enterprise. A row already above the cap (sold before it existed) may
-   keep or lower its extras, never raise them. The number is not read from Stripe: keep the two in step. An add-on quantity
-   above 3 in Stripe stays licensed but leaves one `billing.extra_deployments_over_cap` audit row a day (outcome `quantity N
-   > cap 3`): query `control_audit` for it, then fix the Stripe quantity or move the customer to Enterprise.
+   Only Pro takes extras (Enterprise beyond its 100 is a custom quote: `platform:grant-license` or the platform
+   override), and a manual licence is refused. There is no commercial cap: N is 0 to 100 (the ledger's sanity bound, the
+   same as Stripe's add-on quantity), a larger N is refused with `invalid_extra_deployments` (422), and the table's CHECK keeps
+   a stored row in the same range. The number is not read from Stripe: keep the two in step. An add-on quantity
+   above 100 in Stripe leaves one `billing.extra_deployments_over_cap` audit row a day (outcome `quantity N > cap 100`):
+   query `control_audit` for it, then fix the Stripe quantity.
 3. The grant survives renewals, plan switches within Pro and a cancelled subscription; run the command with `0` to
    remove it when the add-on ends. For a tier other than Pro the command accepts only `0`.
 4. Extras ride only on Pro. When a subscription moves to Enterprise, the next Stripe event or re-read clears them:
-   `extra_deployments` becomes 0, `max_deployments` exactly Enterprise's 10, and one `platform.extra_deployments` audit
+   `extra_deployments` becomes 0, `max_deployments` exactly Enterprise's 100, and one `platform.extra_deployments` audit
    row (actor `stripe`, outcome `n->0`) is written; nothing is written when there were none. An Enterprise customer
    who needs more than 10 gets a custom quote, a deliberate separate arrangement (the platform override), not an extras grant.
 

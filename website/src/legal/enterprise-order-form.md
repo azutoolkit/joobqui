@@ -1,6 +1,6 @@
 ## About this template
 
-This is the template of the order form under which **{{companyName}}** ("**JoobQ**") sells the **Enterprise** plan. Enterprise is an annual plan; how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal]. Where this form is used, a signed order form, together with our [Terms of Service](/terms) (the "**Terms**"), is the agreement (Sections 1.5 and 4.8 of the Terms). Where the two conflict, the signed order form controls, as Section 1.5 of the Terms says. Words defined in the Terms have the same meaning here.
+This is the template of the order form under which **{{companyName}}** ("**JoobQ**") sells the **Enterprise** plan. Enterprise is an annual plan, ordered and billed by order form and invoice. Where this form is used, a signed order form, together with our [Terms of Service](/terms) (the "**Terms**"), is the agreement (Sections 1.5 and 4.8 of the Terms). Where the two conflict, the signed order form controls, as Section 1.5 of the Terms says. Words defined in the Terms have the same meaning here.
 
 The fields in [square brackets] are completed for each customer when the form is issued, or are for the owner or counsel to decide. This page does not make an offer; only a form signed by both parties binds them.
 

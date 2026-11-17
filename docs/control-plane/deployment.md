@@ -64,7 +64,7 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | `JOOBQUI_STRIPE_WEBHOOK_SECRET` (or `_FILE`) | Stripe webhook signing secret (`whsec_...`) for `POST /billing/stripe/webhook` |
 | `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE` | Stripe Price ID of **Pro, monthly** (unlimited active users, 1 deployment, no SSO) |
 | `JOOBQUI_STRIPE_PRO_YEARLY_PRICE` | Stripe Price ID of **Pro, yearly** |
-| `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` | Stripe Price ID of **Enterprise, yearly** (unlimited users, 10 deployments, OIDC SSO). Unset: Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
+| `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` | Stripe Price ID of **Enterprise, yearly** (unlimited users, 100 deployments, OIDC SSO). Unset: Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
 | `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE` | Optional. The price of an extra Pro deployment, so a subscription that carries it stays licensed. Never sold in Checkout: an operator adds it to the subscription and runs `platform:extra-deployments` (below). Each needs the Pro price of the same interval |
 | `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default) or `false` (with `sk_test_`/`rk_test_` keys) |
 | `JOOBQUI_BILLING_GRACE_DAYS` | `7` (0 to 30): a renewal that failed keeps the licence active this many days from the unpaid period's start |
@@ -306,7 +306,7 @@ All commands run via `joobqui-control-plane <command>`:
 | `joobqui-control-plane healthcheck` | Probe `GET http://127.0.0.1:$PORT/health/live` (used by container `HEALTHCHECK`) |
 | `joobqui-control-plane bootstrap SLUG NAME EMAIL USERNAME` | Provision the Platform Creator organization and `platform_admin` account (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |
 | `joobqui-control-plane platform:grant-license ORG_UUID TIER [DAYS]` | Grant or override a customer organization's license (`pro` or `enterprise`; default `365` days) with `manual_override = true` |
-| `joobqui-control-plane platform:extra-deployments ORG_UUID N` | Set the deployments an organization has beyond its tier's (0 to 3, Pro only; not on a manual licence); audited as `platform.extra_deployments`. Add the matching add-on item to its Stripe subscription first (see `OPERATIONS.md`, "Stripe") |
+| `joobqui-control-plane platform:extra-deployments ORG_UUID N` | Set the deployments an organization has beyond its tier's (0 to 100, Pro only; not on a manual licence); audited as `platform.extra_deployments`. Add the matching add-on item to its Stripe subscription first (see `OPERATIONS.md`, "Stripe") |
 | `joobqui-control-plane platform:clear-override ORG_UUID` | End a manual grant: Stripe evidence decides again (no subscription means no licence) |
 | `joobqui-control-plane billing:attach-customer ORG_UUID cus_...` | Attach an existing Stripe customer (for example one invoiced by hand) to an organization, replacing the manual placeholder |
 | `joobqui-control-plane member-add ORG_UUID EMAIL USERNAME admin` | Add an administrator to an organization (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |

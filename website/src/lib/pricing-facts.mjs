@@ -23,8 +23,9 @@ export function pricingFacts({ tiers: { pro, enterprise } }) {
       yearly: usd(pro.prices.yearly.cents),
       extraMonthly: usd(pro.extra_deployment.prices.monthly.cents),
       extraYearly: usd(pro.extra_deployment.prices.yearly.cents),
-      extraMax: String(pro.extra_deployment.max),
-      extraTotal: String(pro.limits.deployments + pro.extra_deployment.max),
+      // `max: null` is no stated cap: no maximum and no total to print.
+      extraMax: pro.extra_deployment.max === null ? null : String(pro.extra_deployment.max),
+      extraTotal: pro.extra_deployment.max === null ? null : String(pro.limits.deployments + pro.extra_deployment.max),
       deployments: String(pro.limits.deployments),
       deploymentsLabel: deployments(pro.limits.deployments),
       seats: seats(pro.limits.seats),

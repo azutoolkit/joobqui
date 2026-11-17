@@ -17,12 +17,9 @@ export const legalConfig = {
   priceProYearly: pro.yearly,
   priceExtraMonthly: pro.extraMonthly,
   priceExtraYearly: pro.extraYearly,
-  priceEnterpriseMonthly: enterprise.monthlyEquivalent,
   priceEnterpriseYearly: enterprise.yearly,
-  // Deployment limits, from the same catalog: Pro's own, the most extras Pro sells and the total, Enterprise's.
+  // Deployment limits, from the same catalog: Pro's own and Enterprise's (Pro extras have no stated maximum).
   deploymentsPro: pro.deployments,
-  extraDeploymentsMax: pro.extraMax,
-  deploymentsProTotal: pro.extraTotal,
   deploymentsEnterprise: enterprise.deployments,
   companyName: 'JoobQ, LLC',
   entityType: 'limited liability company',

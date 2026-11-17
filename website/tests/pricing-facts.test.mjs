@@ -22,8 +22,8 @@ test('usd refuses what is not a whole, non-negative number of cents', () => {
 
 test('the facts are the amounts the cards show today', () => {
   assert.deepEqual(pricingFacts(catalog), {
-    pro: { monthly: '$79', yearly: '$790', extraMonthly: '$49', extraYearly: '$490', extraMax: '3', extraTotal: '4', deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
-    enterprise: { monthlyEquivalent: '$399', yearly: '$4,788', deployments: '10', deploymentsLabel: '10 deployments', seats: 'Unlimited', sso: true },
+    pro: { monthly: '$149', yearly: '$1,490', extraMonthly: '$75', extraYearly: '$750', extraMax: null, extraTotal: null, deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
+    enterprise: { monthlyEquivalent: '$750', yearly: '$9,000', deployments: '100', deploymentsLabel: '100 deployments', seats: 'Unlimited', sso: true },
   });
 });
 
@@ -35,6 +35,12 @@ const changed = (mutate) => {
 
 test('an annual price that is not a whole number of cents a month is refused, not rounded', () => {
   assert.throws(() => pricingFacts(changed((c) => (c.tiers.enterprise.prices.yearly.cents = 478801))), RangeError);
+});
+
+test('a numeric extra-deployment cap gives its maximum and the total, as strings', () => {
+  const facts = pricingFacts(changed((c) => (c.tiers.pro.extra_deployment.max = 3)));
+  assert.equal(facts.pro.extraMax, '3');
+  assert.equal(facts.pro.extraTotal, '4');
 });
 
 test('the deployment and seat labels follow the catalog', () => {
