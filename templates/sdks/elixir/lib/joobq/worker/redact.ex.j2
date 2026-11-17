@@ -7,15 +7,17 @@
   # some Elixir version on, so `@impl` is given only where it does.
 
   defmacro format_status(summary) do
+    redact = __MODULE__
+
     if {:format_status, 1} in GenServer.behaviour_info(:callbacks) do
       quote do
         @impl true
-        def format_status(status), do: JoobQ.Worker.Redact.status(status, unquote(summary))
+        def format_status(status), do: unquote(redact).status(status, unquote(summary))
       end
     else
       quote do
         @doc false
-        def format_status(status), do: JoobQ.Worker.Redact.status(status, unquote(summary))
+        def format_status(status), do: unquote(redact).status(status, unquote(summary))
       end
     end
   end

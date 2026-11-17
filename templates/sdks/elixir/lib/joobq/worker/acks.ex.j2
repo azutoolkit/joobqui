@@ -4,6 +4,7 @@
   # The acker's decisions, without processes: when to send, what one call carries, what its answer means.
 
   alias JoobQ.Error
+  alias JoobQ.Worker.Outcome
 
   @max_batch 100
 
@@ -61,7 +62,7 @@
 
   # A refused item's code, as the gateway's own short text; any other shape is named `unknown`, never read further.
   defp code(%{"error" => %{"code" => code}}) when is_binary(code),
-    do: JoobQ.Worker.Outcome.clean(code, 60)
+    do: Outcome.clean(code, 60)
 
   defp code(_result), do: "unknown"
 

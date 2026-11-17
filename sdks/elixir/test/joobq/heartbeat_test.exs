@@ -10,8 +10,8 @@ defmodule JoobQ.Worker.HeartbeatTest do
   end
 
   test "a failed renewal is made again only while the next round is not due" do
-    assert JoobQ.Worker.Heartbeater.again?(0, 250, 10_000)
-    refute JoobQ.Worker.Heartbeater.again?(9_900, 250, 10_000)
+    assert Heartbeater.again?(0, 250, 10_000)
+    refute Heartbeater.again?(9_900, 250, 10_000)
   end
 
   test "a handler's own beat is due once per window, and never for a lease not held" do
