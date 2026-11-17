@@ -155,3 +155,122 @@ defmodule Conformance.ProduceOptionsJob do
 end
 
 # endregion job-options
+
+defmodule Conformance.SchedJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.sched"
+
+  @impl JoobQ.Worker
+  def perform(job), do: Conformance.report("sched", job.payload)
+end
+
+# region schedule
+defmodule Conformance.RegisterSchedJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.register_sched"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: p}) do
+    name = "conf-sched-#{Conformance.lang()}-#{p["probe"]}"
+    opts = [every: "3 seconds", payload: %{probe: p["probe"]}]
+    {:ok, %{"id" => id}} = JoobQ.register_schedule(name, Conformance.queue(), "conf.sched", opts)
+    Conformance.report("register_sched", p, %{id: id})
+  end
+end
+
+# endregion schedule
+
+# region rate-limit
+defmodule Conformance.RateLimitJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.ratelimit"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: p}) do
+    key = "rl-#{p["probe"]}"
+    [r1, r2, r3] = for _ <- 1..3, do: elem(JoobQ.rate_limit(key, 2, 60_000), 1)
+
+    Conformance.report("ratelimit", p, %{
+      allowed1: r1["allowed"],
+      allowed2: r2["allowed"],
+      allowed3: r3["allowed"],
+      retry3: r3["retry_after_ms"]
+    })
+  end
+end
+
+# endregion rate-limit
+
+defmodule Conformance.BatchMemberJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.batchmember"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: %{"fail" => true}}), do: raise("batch member failed on purpose")
+  def perform(job), do: {:ok, %{n: job.payload["n"]}}
+end
+
+# region batch
+defmodule Conformance.ProduceBatchJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.produce_batch"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: p}) do
+    queue = Conformance.queue()
+    members = for n <- 1..3, do: {queue, "conf.batchmember", %{probe: p["probe"], n: n, fail: n == 3}, max_retries: 0}
+    done = {queue, "conf.batchdone", %{probe: p["probe"]}}
+    opts = [on_complete: done, on_failure: done, description: "conformance #{p["probe"]}"]
+    {:ok, batch} = JoobQ.create_batch(members, opts)
+    Conformance.report("produce_batch", p, %{batch_id: batch["batch_id"], total: batch["total"]})
+  end
+end
+
+defmodule Conformance.BatchDoneJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.batchdone"
+
+  # The gateway's callback: its payload carries the batch, %{"id", "kind", "total", "succeeded", "failed"}.
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: %{"batch" => batch} = p}) do
+    {:ok, %{"status" => status}} = JoobQ.get_batch(batch["id"])
+    counts = Map.take(batch, ["kind", "total", "succeeded", "failed"])
+    Conformance.report("batchdone", p, Map.put(counts, "status", status))
+  end
+end
+
+# endregion batch
+
+# region client-reads
+defmodule Conformance.WfClientJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.wfclient"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: %{"wf_id" => wf} = p}) do
+    {:ok, doubled} = JoobQ.query_workflow(wf, "doubled")
+    {:ok, run} = JoobQ.describe_workflow(wf)
+    {:ok, events} = JoobQ.workflow_history(wf)
+    {:ok, changed} = JoobQ.upsert_workflow_attributes(wf, set: %{"conf_tag" => p["probe"]})
+    {:ok, _signalled} = JoobQ.signal_workflow(wf, "release", %{by: p["probe"]})
+    {:ok, result} = JoobQ.workflow_result(wf, wait_ms: 20_000)
+
+    Conformance.report("wfclient", p, %{
+      doubled: doubled,
+      status: run["status"],
+      closed: run["closed"],
+      events: length(events),
+      tag: (changed["attributes"] || %{})["conf_tag"],
+      result_status: result["status"],
+      result_closed: result["closed"]
+    })
+  end
+end
+
+# endregion client-reads
+
+# region wf-update-client
+defmodule Conformance.WfUpdateJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.wfupdate"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: p}) do
+    {:ok, outcome} = JoobQ.update_workflow(p["wf_id"], "echo", %{v: p["probe"]}, wait_ms: 10_000)
+    Conformance.report("wfupdate", p, %{status: outcome["status"], got: (outcome["result"] || %{})["got"]})
+  end
+end
+
+# endregion wf-update-client
