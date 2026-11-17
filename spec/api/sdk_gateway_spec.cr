@@ -43,6 +43,22 @@ describe JoobQUI::Api::Resources::SdkGateway do
     paths.any? { |p| p.includes?("pause") || p.includes?("redrive") || p.includes?("cancel") || p.includes?("terminate") }.should be_false
   end
 
+  it "documents the optional X-JoobQ-SDK header and the 426 sdk_too_old answer on every SDK call but its own document" do
+    doc = ApiSpec.get("/api/v1/sdk/openapi.json", headers: {} of String => String, on: AccessSpec.api).json
+    doc["paths"].as_h.each do |path, item|
+      item.as_h.each_value do |operation|
+        header = operation["parameters"]?.try(&.as_a.find { |p| p["in"] == "header" && p["name"] == "X-JoobQ-SDK" })
+        if path == "/api/v1/sdk/openapi.json"
+          {header, operation["responses"]["426"]?}.should eq({nil, nil})
+        else
+          header.not_nil!["required"].as_bool.should be_false
+          operation["responses"]["426"]["$ref"].should eq("#/components/responses/SdkTooOld")
+        end
+      end
+    end
+    doc["components"]["responses"]["SdkTooOld"]["content"]["application/json"]["schema"]["properties"]["error"]["properties"]["details"]?.should_not be_nil
+  end
+
   it "registers and deregisters polyglot workers with language, version, active leases, and poll latency" do
     reg = ApiSpec.post("/api/v1/sdk/workers/register", {
       worker_id:       "py-worker-1",

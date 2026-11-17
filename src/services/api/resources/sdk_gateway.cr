@@ -142,7 +142,42 @@ module JoobQUI::Api::Resources
       cfg.router.head_wrapping = false
       sdk_app = Azu::App.new(cfg)
       routes(cfg.router)
-      Azu::OpenAPI.document(sdk_app, Azu::OpenAPI::Info.new("JoobQ Polyglot SDK Gateway API", @version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+      document = Azu::OpenAPI.document(sdk_app, Azu::OpenAPI::Info.new("JoobQ Polyglot SDK Gateway API", @version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+      describe_sdk_version!(document.root)
+      document
+    end
+
+    alias Doc = Azu::OpenAPI
+
+    SDK_HEADER_PARAMETER = Doc::Map{"name" => SdkVersion::HEADER, "in" => "header", "required" => false, "schema" => Doc::Map{"type" => "string"},
+                                    "description" => "The calling SDK, <lang>/<X.Y.Z> (e.g. python/0.7.0). Optional: a call without it is served."}
+
+    # The licence gate's 426 body: `{error: {code, message, details: {min, server, sdk}}}`.
+    def self.sdk_too_old_response : Doc::Map
+      text = Doc::Map{"type" => "string"}
+      object = ->(properties : Doc::Map) { Doc::Map{"type" => "object", "properties" => properties}.as(Doc::Value) }
+      details = object.call(Doc::Map{"min" => text, "server" => text, "sdk" => text})
+      body = object.call(Doc::Map{"error" => object.call(Doc::Map{"code" => text, "message" => text, "details" => details})})
+      Doc::Map{"description" => "sdk_too_old: the SDK is older than JOOBQUI_SDK_MIN_VERSION",
+               "content"     => Doc::Map{"application/json" => Doc::Map{"schema" => body}}}
+    end
+
+    # The licence gate reads `X-JoobQ-SDK` on every SDK call (not this document) and, with `JOOBQUI_SDK_MIN_VERSION`
+    # set, refuses an older SDK with 426: neither is an endpoint's contract, so both are added here.
+    private def describe_sdk_version!(root : Doc::Map) : Nil
+      components = root["components"].as(Doc::Map)
+      responses = (components["responses"]? || Doc::Map.new).as(Doc::Map)
+      responses["SdkTooOld"] = SdkGateway.sdk_too_old_response
+      components["responses"] = responses
+      too_old = Doc::Map{"$ref" => "#/components/responses/SdkTooOld"}
+      root["paths"].as(Doc::Map).each do |path, item|
+        next if path.ends_with?("/sdk/openapi.json")
+        item.as(Doc::Map).each_value do |value|
+          operation = value.as(Doc::Map)
+          operation["parameters"] = (operation["parameters"]?.as?(Array(Doc::Value)) || [] of Doc::Value) + [SDK_HEADER_PARAMETER.as(Doc::Value)]
+          operation["responses"].as(Doc::Map)["426"] = too_old
+        end
+      end
     end
 
     def routes(router : Azu::Router) : Nil
