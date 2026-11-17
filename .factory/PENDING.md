@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 16:50 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-17 18:00 UTC.
 
 ## Waiting on a decision
 
@@ -40,10 +40,9 @@ Steps not started:
 
 ## Follow-ups (no decision needed, not done yet)
 
+- [ ] **The Elixir site update (`240a1bc`) is on the branch, not on master.** Master (`1c9d871`, the SDK merge) still shows Elixir as "jobs only" on the site while its docs say otherwise. Push when the owner agrees
+- [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. `sdks/elixir/README.md` still shows the Hex line; reported to the SDK session. Recheck the site line when the tag or the Hex package exists
 - [ ] **CI run 296 on master (`1f61d51`) was still queued at 16:01 UTC.** Same Crystal code as run 295, which passed
-- [ ] **Elixir is on the site but not available.** The SDK is only on `claude/zen-maxwell-52li42` (not master) and `joobq_ex` is not on Hex. The site says "new", "not on Hex yet" and "jobs only". When the SDK merges: re-read its README (it has since gained schedules, batches, rate limits and workflow starts; worker-side workflows still missing) and update `website/src/data/languages.ts` (`workflows`), the Elixir tab in `sdks.ts`, and the notes that say "jobs only"
-- [ ] **Docs for Elixir are the SDK session's** (install guide, home page, language counts). After its merge: run the website build and link check against master (the Free card links to `/docs/develop/`) and confirm the counts on the site and the docs agree
-- [ ] **Elixir has no example worker**, so it has no tab in the Languages page's first-worker, cross-language and workflow sections. Add `examples/quickstart/elixir` and conformance regions, then a `SOURCES` entry in `website/src/lib/samples.mjs`
 - [ ] **Retry copy when JoobQ 0.7 is adopted.** The site says "exponential backoff"; 0.7.0 waits a random time between 1 second and the exponential ceiling. Correct for 0.5.6 today; update `features.ts`, `comparison.ts` and `showcase.ts` with the upgrade
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
 - [ ] **Harness-free samples for the Features page (needs a decision on size).** The page now says what the `report` calls are (`a30847b`). Removing them needs application-style example programs that the SDK suite also runs, in nine languages: region markers cannot do it, because some handlers (the sealed job) have no body but `report`. The SDK session declined it as outside #109
@@ -59,3 +58,4 @@ Steps not started:
 - CI passed on master for the merge (`b760e0a`, run 293), which includes the mailed "View Plans" link spec; Website and Docs passed for `88ee6f1`, Website for `927f038`; JoobQ's CI passed for `63e81d9`
 - The Features page says what the `report` calls in its samples are, with a test that keeps the sentence true (`a30847b`)
 - The Features note is on master (`1f61d51`): Website passed (run 111). CI passed for the commit before it (`da75456`, run 295)
+- Elixir SDK merged to master by the SDK session (`1c9d871`). Site updated on the branch: Elixir with workflows, the git install line, tabs in the Languages worker tour, FAQ (`240a1bc`); website tests, build and link check pass
