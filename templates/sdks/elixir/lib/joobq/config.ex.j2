@@ -22,7 +22,7 @@
   @type t :: %__MODULE__{
           name: atom(),
           url: String.t(),
-          token: (() -> String.t()),
+          token: function(),
           request_timeout: pos_integer(),
           pool_size: pos_integer()
         }
@@ -50,24 +50,34 @@
     }
   end
 
-  # The token lives in a closure, so it prints as `#Fun<...>` in `inspect/1` and in Erlang crash reports (`~p`), which print
-  # the supervisor's start arguments and would show a plain string.
+  def new!(opts), do: check_keys!(opts, @keys)
+
+  # The token lives in a closure, so it prints as `#Fun<...>` in `inspect/1` and in Erlang crash reports (`~p`),
+  # which print the supervisor's start arguments and would show a plain string.
   defp wrap(secret), do: fn -> secret end
 
   @doc false
-  # `Keyword.validate!/2` prints the whole list on an unknown key, which would print the token: name the unknown keys only.
+  # `Keyword.validate!/2` prints the whole list on an unknown key, which would print the token: this names the
+  # unknown or repeated keys only.
   @spec check_keys!(term(), [atom()]) :: keyword()
   def check_keys!(opts, allowed) do
     unless Keyword.keyword?(opts),
       do: raise(ArgumentError, "JoobQ options must be a keyword list, got #{kind(opts)}")
 
-    case opts |> Keyword.keys() |> Enum.uniq() |> Enum.reject(&(&1 in allowed)) do
-      [] ->
-        opts
+    keys = Keyword.keys(opts)
+    unknown = keys |> Enum.uniq() |> Enum.reject(&(&1 in allowed))
+    repeated = (keys -- Enum.uniq(keys)) |> Enum.uniq()
 
-      unknown ->
+    cond do
+      unknown != [] ->
         raise ArgumentError,
               "unknown JoobQ option(s) #{inspect(unknown)}, the allowed options are #{inspect(allowed)}"
+
+      repeated != [] ->
+        raise ArgumentError, "JoobQ option(s) #{inspect(repeated)} given more than once"
+
+      true ->
+        opts
     end
   end
 

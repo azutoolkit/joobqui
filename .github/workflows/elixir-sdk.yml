@@ -4,6 +4,8 @@ name: Elixir SDK (branch check)
 # issue #109 working branch, because the container the SDK is written in cannot fetch Hex packages. It runs on a push
 # that touches the SDK or its templates, and on request (Actions > Elixir SDK > Run workflow). The conformance suite
 # against a real server joins sdk-conformance.yml in milestone 4 of #109; this file is then deleted.
+# OTP 27: the test-only dependency cowlib 2.22 (through Bypass) does not compile on OTP 26.2, so the package's own
+# floor (Elixir 1.16, OTP 26) is not exercised here.
 on:
   push:
     branches: [claude/zen-maxwell-52li42]
@@ -22,7 +24,7 @@ concurrency:
 
 jobs:
   elixir-sdk:
-    name: Elixir SDK (OTP 26, Elixir 1.16)
+    name: Elixir SDK (OTP 27, Elixir 1.17)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -32,8 +34,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: "26.2"
-          elixir-version: "1.16.3"
+          otp-version: "27.2"
+          elixir-version: "1.17.3"
       - uses: actions/cache@v4
         with:
           path: |

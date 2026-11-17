@@ -49,6 +49,20 @@ defmodule JoobQ.ConfigTest do
     assert_raise ArgumentError, ~r/keyword list/, fn -> Config.new!(["s3cr3t-token"]) end
   end
 
+  test "a repeated option is named without printing the others (the token)" do
+    error =
+      assert_raise ArgumentError, fn ->
+        Config.new!(url: "https://x", token: "s3cr3t-token", url: "https://y")
+      end
+
+    refute error.message =~ "s3cr3t-token"
+    assert error.message =~ ":url"
+  end
+
+  test "options that are not a list raise ArgumentError, not a function clause error" do
+    assert_raise ArgumentError, ~r/keyword list/, fn -> Config.new!(%{token: "s3cr3t-token"}) end
+  end
+
   test "a token is trimmed, and one with a space or control character inside is refused" do
     config = Config.new!(url: "https://x", token: "tok-123\n")
     assert Config.token(config) == "tok-123"
