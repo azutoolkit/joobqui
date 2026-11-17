@@ -10,6 +10,13 @@ defmodule JoobQ.Worker.OutcomeTest do
     def perform(%{payload: :final}), do: raise(JoobQ.NonRetryable, "account closed")
     def perform(%{payload: :exit}), do: exit(:gone)
     def perform(%{payload: :throw}), do: throw(:ball)
+
+    def perform(%{payload: :match}),
+      do: {:ok, _} = Process.get(:nothing, %{"password" => "hunter2"})
+
+    def perform(%{payload: :key}),
+      do: Map.fetch!(Process.get(:nothing, %{"password" => "hunter2"}), "user")
+
     def perform(%{payload: :badarith}), do: :erlang.+(1, Process.get(:nothing, :a))
   end
 
@@ -40,9 +47,46 @@ defmodule JoobQ.Worker.OutcomeTest do
              "retryable" => true
            } = run(:raise)
 
-    assert %{"error_class" => "exit", "error_message" => ":gone"} = run(:exit)
+    assert %{"error_class" => "exit", "error_message" => "gone"} = run(:exit)
     assert %{"error_class" => "throw", "error_message" => ":ball"} = run(:throw)
     assert %{"error_class" => "ArithmeticError", "sdk_language" => "elixir"} = run(:badarith)
+  end
+
+  test "a standard exception that quotes its term sends its class only; an exit its reason's kind" do
+    for payload <- [:match, :key] do
+      outcome = run(payload)
+      assert outcome["error_class"] in ["MatchError", "KeyError"]
+      refute outcome["error_message"] =~ "hunter2"
+    end
+
+    secret = %{"password" => "hunter2"}
+    assert Outcome.caught(:exit, {:shutdown, secret})["error_message"] == "shutdown"
+
+    assert Outcome.caught(:exit, {RuntimeError.exception("hunter2"), []})["error_message"] ==
+             "RuntimeError"
+
+    assert Outcome.caught(:exit, [secret])["error_message"] == "exit"
+  end
+
+  test "class and message are valid UTF-8 without control characters, cut by code points" do
+    assert Outcome.clean(<<"bad ", 0xFF, 0xC3, " end">>, 100) == "bad \uFFFD\uFFFD end"
+    assert Outcome.clean(<<"cut ", 0xE2, 0x82>>, 100) == "cut \uFFFD"
+    assert Outcome.clean("a\u0000b\rc\u001Bd\u007Fe\nf\tg", 100) == "abcde\nf\tg"
+
+    accented =
+      Outcome.returned({:error, RuntimeError.exception(String.duplicate("e\u0301", 4_000))})
+
+    assert length(String.codepoints(accented["error_message"])) == 4_000
+
+    family = String.duplicate("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", 1_000)
+    message = Outcome.returned({:error, RuntimeError.exception(family)})["error_message"]
+    assert length(String.codepoints(message)) == 4_000 and String.valid?(message)
+
+    raw = RuntimeError.exception(<<0xFF, 0xFE>>)
+    assert Outcome.returned({:error, raw})["error_message"] == "\uFFFD\uFFFD"
+
+    assert Outcome.returned({:error, RuntimeError.exception("\u0000\u0001")})["error_message"] ==
+             "RuntimeError"
   end
 
   test "JoobQ.NonRetryable, raised or returned, is not retried" do

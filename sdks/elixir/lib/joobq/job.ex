@@ -28,7 +28,8 @@ defmodule JoobQ.Job do
     * `:encrypt_fields`: payload fields the gateway seals before it stores the job (atoms or strings).
   """
 
-  @derive {Inspect, except: [:lease_token]}
+  # The payload and context can hold sealed fields the gateway opened: `inspect/1` leaves them out with the token.
+  @derive {Inspect, except: [:lease_token, :payload, :context]}
   defstruct [
     :jid,
     :queue,

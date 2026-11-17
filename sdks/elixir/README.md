@@ -23,6 +23,11 @@ and it does not deduplicate by jid. Give a job a `unique_key` to make sending it
 - Pooled connections idle for 5 seconds are closed, below the usual proxy keep-alive limits.
 - Finch emits its own `[:finch, :request, :*]` telemetry events whose metadata carries the request, headers included: do
   not attach a handler to them that logs the metadata, or the token is logged.
+  Their request also carries the URL, and a worker's own heartbeat call (`/sdk/tasks/<lease token>/heartbeat`, the
+  gateway's only route for it) has a lease token in it; JoobQ's `[:joobq, :request]` events name that call by its
+  pattern, `/tasks/:token/heartbeat`.
+- A worker keeps its lease tokens in a public named ETS table (`<instance>.Leases`) that any process in the VM can
+  read; `inspect/1` of a `JoobQ.Job` leaves out its lease token, payload and context.
 - The size of an answer is not capped yet (a follow-up); the gateway's own answers are small.
 - `:url` must be `https://`; `http://` only for a loopback host or with `allow_insecure: true` (development only).
 

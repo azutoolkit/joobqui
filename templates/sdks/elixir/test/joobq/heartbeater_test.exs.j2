@@ -18,6 +18,53 @@
     end
   end
 
+  test "a renewal that hangs does not hold back the next round" do
+    bypass = Bypass.open()
+    test_pid = self()
+    polls = TestGateway.counter()
+    renewals = TestGateway.counter()
+
+    task = %{
+      "lease_token" => "lease-2",
+      "kind" => "job",
+      "id" => "j2",
+      "name" => "until_cancelled"
+    }
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      answer = if TestGateway.tick(polls) == 0, do: [task], else: []
+      if answer == [], do: Process.sleep(100)
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/heartbeat", fn conn ->
+      send(test_pid, {:renewal, System.monotonic_time(:millisecond)})
+
+      if TestGateway.tick(renewals) == 0 do
+        Process.sleep(700)
+        send(test_pid, :slow_answered)
+      end
+
+      lease = %{lease_token: "lease-2", cancel_requested: true, lease_until_ms: 0, error: nil}
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{leases: [lease]}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      Plug.Conn.resp(conn, 200, ~s({"results":[]}))
+    end)
+
+    TestGateway.start_worker(bypass,
+      workers: [UntilCancelled],
+      lease_ttl_ms: 1_500,
+      except: [:poll, :heartbeat]
+    )
+
+    assert_receive {:renewal, first}, 2_000
+    assert_receive {:renewal, second}, 1_000
+    assert second - first < 650
+    assert_receive :slow_answered, 1_000
+  end
+
   test "renews the leases it holds and hands a cancellation to the handler" do
     bypass = Bypass.open()
     test_pid = self()

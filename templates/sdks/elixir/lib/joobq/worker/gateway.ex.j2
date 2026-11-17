@@ -48,12 +48,17 @@
     })
   end
 
-  @doc "The tasks of a poll's answer that carry a lease token; anything else cannot be settled and is left out."
-  @spec tasks(term()) :: [map()]
-  def tasks(%{"tasks" => tasks}) when is_list(tasks),
-    do: Enum.filter(tasks, &match?(%{"lease_token" => token} when is_binary(token), &1))
+  @doc """
+  The tasks of a poll's answer that carry a lease token, at most `max` (the poll's own `max_tasks`: a gateway that
+  answers more is not believed, and the surplus is left to its leases), or `:error` for an answer without a list.
+  """
+  @spec tasks(term(), non_neg_integer()) :: {:ok, [map()]} | :error
+  def tasks(%{"tasks" => tasks}, max) when is_list(tasks) do
+    leased = Enum.filter(tasks, &match?(%{"lease_token" => token} when is_binary(token), &1))
+    {:ok, Enum.take(leased, max)}
+  end
 
-  def tasks(_answer), do: []
+  def tasks(_answer, _max), do: :error
 
   @doc "Settles up to 100 leases with their outcomes (`POST /sdk/tasks/ack`); each item carries its `token`."
   @spec ack(Config.t(), [map()]) :: Transport.result()
@@ -74,7 +79,8 @@
   @spec heartbeat_task(Config.t(), String.t()) :: Transport.result()
   def heartbeat_task(config, token) do
     body = %{"worker_id" => config.worker_id, "lease_ttl_ms" => config.lease_ttl_ms}
-    post(config, "/tasks/" <> URI.encode_www_form(token) <> "/heartbeat", body)
+    path = "/tasks/" <> URI.encode_www_form(token) <> "/heartbeat"
+    post(config, path, body, "/tasks/:token/heartbeat")
   end
 
   @doc """
@@ -102,7 +108,8 @@
     {next, next}
   end
 
-  defp post(config, path, body),
-    do: Transport.request(config.name, :post, path, body, timeout: timeout(config))
+  # `route` names the call in telemetry and logs in place of `path`, which can hold a lease token.
+  defp post(config, path, body, route \\ nil),
+    do: Transport.request(config.name, :post, path, body, timeout: timeout(config), route: route)
 end
 {% endraw %}

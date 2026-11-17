@@ -8,11 +8,11 @@ defmodule JoobQ.Worker.OutcomeJsonTest do
     def perform(%{payload: output}), do: {:ok, output}
   end
 
-  test "an output is kept when it is JSON, and fails the run, not retried, when it is not" do
+  test "an output is kept when it is JSON; one that is not is dropped and the job completes" do
     assert Outcome.run(Handler, %JoobQ.Job{payload: %{"sent" => 2}}) ==
              %{"outcome" => "complete", "output" => %{"sent" => 2}}
 
-    assert %{"error_class" => "JoobQ.BadReturn", "retryable" => false} =
-             Outcome.run(Handler, %JoobQ.Job{payload: %{"pid" => self()}})
+    assert Outcome.run(Handler, %JoobQ.Job{type: "receipt", payload: %{"pid" => self()}}) ==
+             %{"outcome" => "complete", "output" => nil}
   end
 end

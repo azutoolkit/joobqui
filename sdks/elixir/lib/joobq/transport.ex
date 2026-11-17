@@ -20,7 +20,8 @@ defmodule JoobQ.Transport do
 
   @doc """
   Sends `body` (a term Jason encodes, or nil for no body) and answers the decoded JSON answer. `opts`: `:timeout`,
-  the milliseconds this call may take (`:request_timeout` of `JoobQ.Config` by default).
+  the milliseconds this call may take (`:request_timeout` of `JoobQ.Config` by default), and `:route`, the path the
+  telemetry metadata names (`path` by default; a path that holds a lease token passes its pattern).
   """
   @spec request(atom(), :get | :post, String.t(), term(), keyword()) :: result()
   def request(name, method, path, body \\ nil, opts \\ []) do
@@ -45,7 +46,7 @@ defmodule JoobQ.Transport do
   def send_encoded(name, method, path, encoded, opts \\ []) do
     config = JoobQ.Supervisor.config(name)
     timeout = Keyword.get(opts, :timeout, config.request_timeout)
-    metadata = %{name: name, method: method, path: path}
+    metadata = %{name: name, method: method, path: Keyword.get(opts, :route) || path}
 
     :telemetry.span([:joobq, :request], metadata, fn ->
       request =

@@ -77,6 +77,8 @@
     assert job.context == %{"tenant_id" => "t1"}
     assert job.lease_token == "lease-s3cr3t"
     refute inspect(job) =~ "lease-s3cr3t"
+    refute inspect(job) =~ "a@b.c"
+    refute inspect(job) =~ "t1"
     assert JoobQ.Job.leased(Map.delete(task, "context"), JoobQ).context == %{}
   end
 end

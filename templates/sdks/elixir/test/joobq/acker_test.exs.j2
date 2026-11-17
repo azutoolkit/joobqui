@@ -29,6 +29,37 @@
     assert Enum.map(items, & &1["token"]) == ["a", "b", "c"]
   end
 
+  test "a full buffer holds settle/2 until a call takes it, and a 413 is sent in halves",
+       %{bypass: bypass, test_pid: test_pid} do
+    calls = TestGateway.counter()
+
+    TestGateway.expect(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      if TestGateway.tick(calls) == 0 do
+        answer(conn, test_pid, 413, ~s({"error":{"code":"too_large","message":"no"}}))
+      else
+        answer(conn, test_pid, 200, ~s({"results":[]}))
+      end
+    end)
+
+    name = TestGateway.start_worker(bypass, ack_buffer: 3, ack_linger: 200)
+    for token <- ["a", "b", "c"], do: :ok = Acker.settle(name, item(token))
+    late = Task.async(fn -> Acker.settle(name, item("d")) end)
+    assert Task.yield(late, 100) == nil
+
+    assert_receive {:ack, %{"items" => first}}, 1_000
+    assert Enum.map(first, & &1["token"]) == ["a", "b", "c"]
+    assert Task.await(late, 2_000) == :ok
+    assert_receive {:ack, %{"items" => [%{"token" => "a"}]}}, 1_000
+    assert collect([]) == ["b", "c", "d"]
+  end
+
+  defp collect(tokens) when length(tokens) >= 3, do: tokens
+
+  defp collect(tokens) do
+    assert_receive {:ack, %{"items" => items}}, 1_000
+    collect(tokens ++ Enum.map(items, & &1["token"]))
+  end
+
   test "a 503 is sent again, a refusal is not", %{bypass: bypass, test_pid: test_pid} do
     calls = TestGateway.counter()
 

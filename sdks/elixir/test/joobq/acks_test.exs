@@ -41,6 +41,10 @@ defmodule JoobQ.Worker.AcksTest do
 
     assert Acks.refused({:ok, %{"results" => results}}) =~ "1 outcome(s) (not_found)"
     assert Acks.refused({:ok, %{"results" => Enum.take(results, 1)}}) == nil
+
+    malformed = [%{"status" => "error", "error" => "x"}, %{"status" => "error"}, "x"]
+    assert Acks.refused({:ok, %{"results" => malformed}}) =~ "2 outcome(s) (unknown)"
+    assert Acks.refused({:ok, %{"results" => "x"}}) == nil
   end
 
   test "leases are held, renewed, cancelled and released; without a table nothing breaks" do

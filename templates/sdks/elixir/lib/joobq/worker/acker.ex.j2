@@ -11,16 +11,24 @@
 
   require Logger
 
-  alias JoobQ.Worker.{Acks, Gateway, Leases}
+  alias JoobQ.Worker.{Acks, Gateway, Leases, Redact}
+
+  require Redact
 
   @spec start_link(JoobQ.Config.t()) :: GenServer.on_start()
   def start_link(config),
     do: GenServer.start_link(__MODULE__, config, name: Module.concat(config.name, Acker))
 
-  @doc "Queues `item` (an ack item with its `token`), waiting while `:ack_buffer` outcomes wait already."
-  @spec settle(atom(), map()) :: :ok
-  def settle(name, item),
-    do: GenServer.call(Module.concat(name, Acker), {:settle, item}, :infinity)
+  @doc """
+  Queues `item` (an ack item with its `token`), waiting while `:ack_buffer` outcomes wait already; `:error` when the
+  acker is gone (the exit is caught: its reason quotes the call, and so the item, in a crash report).
+  """
+  @spec settle(atom(), map()) :: :ok | :error
+  def settle(name, item) do
+    GenServer.call(Module.concat(name, Acker), {:settle, item}, :infinity)
+  catch
+    :exit, _reason -> :error
+  end
 
   @impl true
   def init(config) do
@@ -54,6 +62,12 @@
   def handle_info(:linger, state), do: {:noreply, flush(%{state | linger: :due})}
   def handle_info(:retry, state), do: {:noreply, flush(%{state | retry: nil})}
   def handle_info(_message, state), do: {:noreply, state}
+
+  Redact.format_status(fn state ->
+    sending = with {_ref, batch} <- state.sending, do: length(batch)
+    counts = %{queue: :queue.len(state.queue), waiting: :queue.len(state.waiting)}
+    Map.merge(state, Map.put(counts, :sending, sending))
+  end)
 
   defp queue(state, item), do: %{state | queue: :queue.in(item, state.queue)}
 

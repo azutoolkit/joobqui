@@ -3,11 +3,15 @@ defmodule JoobQ.Worker.Heartbeater do
   @moduledoc false
   # Renews every lease the worker holds (buffered, running, waiting for its ack) every third of `:lease_ttl_ms`,
   # 500 per `POST /sdk/tasks/heartbeat`, and keeps what each renewal says: a lease the gateway no longer knows is
-  # dropped, a cancellation is kept for `JoobQ.Job.heartbeat/1`. A failed call is not repeated: the next round renews.
+  # dropped, a cancellation is kept for `JoobQ.Job.heartbeat/1`. A round starts on time whatever the last one is
+  # doing: each call runs in a task of its own, so neither a slow call nor another chunk holds it back. A failed call
+  # is made again after `Gateway.backoff/1` until the next round, which renews the same leases, is due.
 
   use GenServer
 
-  alias JoobQ.Worker.{Gateway, Leases}
+  alias JoobQ.Worker.{Gateway, Leases, Redact}
+
+  require Redact
 
   @max_batch 500
 
@@ -19,25 +23,47 @@ defmodule JoobQ.Worker.Heartbeater do
   @spec every(pos_integer()) :: pos_integer()
   def every(lease_ttl_ms), do: max(500, div(lease_ttl_ms, 3))
 
+  @doc "Whether a call that failed at `now` is made again after `backoff`: only if that is before `deadline`."
+  @spec again?(integer(), pos_integer(), integer()) :: boolean()
+  def again?(now, backoff, deadline), do: now + backoff < deadline
+
   @impl true
   def init(config), do: {:ok, schedule(config)}
 
   @impl true
   def handle_info(:renew, config) do
+    # The next round is timed from this one's start: a slow call must not push it back.
+    schedule(config)
+    deadline = now() + every(config.lease_ttl_ms)
+
     config.name
     |> Leases.tokens()
     |> Enum.chunk_every(@max_batch)
-    |> Enum.each(&renew(config, &1))
+    |> Enum.each(fn tokens -> Task.start_link(fn -> renew(config, tokens, deadline, nil) end) end)
 
-    {:noreply, schedule(config)}
+    {:noreply, config}
   end
 
-  defp renew(config, tokens) do
+  def handle_info(_late, config), do: {:noreply, config}
+
+  Redact.format_status(fn config -> config end)
+
+  defp renew(config, tokens, deadline, backoff) do
     case Gateway.heartbeat(config, tokens) do
-      {:ok, %{"leases" => leases}} when is_list(leases) -> Leases.renewed(config.name, leases)
-      _failed -> :ok
+      {:ok, %{"leases" => leases}} when is_list(leases) ->
+        Leases.renewed(config.name, leases)
+
+      _failed ->
+        backoff = Gateway.backoff(backoff)
+
+        if again?(now(), backoff, deadline) do
+          Process.sleep(backoff)
+          renew(config, tokens, deadline, backoff)
+        end
     end
   end
+
+  defp now, do: System.monotonic_time(:millisecond)
 
   defp schedule(config) do
     Process.send_after(self(), :renew, every(config.lease_ttl_ms))

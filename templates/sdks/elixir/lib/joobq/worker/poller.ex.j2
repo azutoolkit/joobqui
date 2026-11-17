@@ -17,7 +17,9 @@
 
   require Logger
 
-  alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome}
+  alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome, Redact}
+
+  require Redact
 
   @spec start_link(JoobQ.Config.t()) :: GenServer.on_start()
   def start_link(config),
@@ -66,7 +68,7 @@
   end
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{poll: ref} = state),
-    do: {:noreply, polled(%{state | poll: nil}, {:error, reason})}
+    do: {:noreply, polled(%{state | poll: nil}, {0, {:error, reason}})}
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{running: running} = state)
       when is_map_key(running, ref),
@@ -81,6 +83,10 @@
   def handle_info(:poll, state), do: {:noreply, poll(%{state | retry: nil})}
   def handle_info(_late, state), do: {:noreply, state}
 
+  Redact.format_status(fn state ->
+    %{state | buffer: :queue.len(state.buffer), running: map_size(state.running)}
+  end)
+
   defp poll(%{poll: nil, retry: nil} = state) do
     held = :queue.len(state.buffer) + map_size(state.running)
 
@@ -90,22 +96,32 @@
 
       max ->
         config = state.config
-        task = Task.Supervisor.async_nolink(state.handlers, fn -> Gateway.poll(config, max) end)
+        poll = fn -> {max, Gateway.poll(config, max)} end
+        task = Task.Supervisor.async_nolink(state.handlers, poll)
         %{state | poll: task.ref}
     end
   end
 
   defp poll(state), do: state
 
-  defp polled(state, {:ok, answer}) do
-    tasks = Gateway.tasks(answer)
+  defp polled(state, {max, {:ok, answer}}) do
+    case Gateway.tasks(answer, max) do
+      {:ok, tasks} -> leased(state, tasks)
+      :error -> failed(state, :bad_answer)
+    end
+  end
+
+  defp polled(state, {_max, {:error, reason}}), do: failed(state, reason)
+
+  defp leased(state, tasks) do
     Leases.hold(state.config.name, Enum.map(tasks, & &1["lease_token"]))
     jobs = Enum.map(tasks, &JoobQ.Job.leased(&1, state.config.name))
     buffer = :queue.join(state.buffer, :queue.from_list(jobs))
     %{state | buffer: buffer, backoff: nil} |> start() |> poll()
   end
 
-  defp polled(state, {:error, reason}) do
+  # A failed poll, or an answer without a list of tasks (a proxy's empty 200), waits before the next.
+  defp failed(state, reason) do
     if state.backoff == nil, do: report(reason)
     backoff = Gateway.backoff(state.backoff)
     %{state | backoff: backoff, retry: Process.send_after(self(), :poll, backoff)}
@@ -150,7 +166,7 @@
 
   defp settled(state, _job, {:ok, :ok}), do: state
 
-  defp settled(state, job, {:down, _reason}) do
+  defp settled(state, job, _not_queued) do
     Logger.warning("joobq: an outcome could not be queued; its task is left to its lease")
     Leases.release(state.config.name, [job.lease_token])
     state

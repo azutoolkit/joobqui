@@ -49,7 +49,7 @@ defmodule JoobQ.Worker.Acks do
   @doc "What to log about the items of an answered call the gateway refused, nil when it took them all."
   @spec refused(JoobQ.Transport.result()) :: String.t() | nil
   def refused({:ok, %{"results" => results}}) when is_list(results) do
-    codes = for %{"status" => "error"} = result <- results, do: get_in(result, ["error", "code"])
+    codes = for %{"status" => "error"} = result <- results, do: code(result)
 
     if codes != [] do
       kinds = codes |> Enum.uniq() |> Enum.join(", ")
@@ -58,6 +58,12 @@ defmodule JoobQ.Worker.Acks do
   end
 
   def refused(_result), do: nil
+
+  # A refused item's code, as the gateway's own short text; any other shape is named `unknown`, never read further.
+  defp code(%{"error" => %{"code" => code}}) when is_binary(code),
+    do: JoobQ.Worker.Outcome.clean(code, 60)
+
+  defp code(_result), do: "unknown"
 
   @doc "What to log about a call of `size` outcomes the gateway refused."
   @spec dropped(JoobQ.Transport.result(), pos_integer()) :: String.t()

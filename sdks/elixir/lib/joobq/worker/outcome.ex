@@ -2,16 +2,45 @@
 defmodule JoobQ.Worker.Outcome do
   @moduledoc false
   # How a handler ended, as an item of `POST /sdk/tasks/ack` without its token: a return, a raise, an exit or a
-  # throw. A failure names the error's class and message (cut to the gateway's limits), never the payload's own
-  # terms unless the handler put them in its error. Stack frames (`stack_frames`, `raw_stacktrace`) come in M2b.
+  # throw. A failure sends the error's class and a message, made valid UTF-8 without control characters (but newline
+  # and tab) and cut to the gateway's limits in code points (200 for the class, 4000 for the message):
+  #
+  #   * an exception's own message, except for the standard exceptions that quote the term they failed on
+  #     (`MatchError`, `KeyError`, `FunctionClauseError`, ... in `@quoting`): only their class is sent, since that
+  #     term can be the payload or a sealed field the gateway opened. A message you raise yourself IS sent: keep
+  #     secrets out of it;
+  #   * for an exit, only the exit reason's kind (`killed`, `shutdown`, an exception's class), never its terms;
+  #   * the `reason` of `{:error, reason}` and the value of a throw, inspected: what the handler chose to return.
+  #
+  # Stack frames (`stack_frames`, `raw_stacktrace`) come in M2b.
+
+  require Logger
 
   @max_class 200
   @max_message 4_000
 
+  @withheld " (its message can quote the job's data: not sent)"
+
+  @quoting [
+    MatchError,
+    CaseClauseError,
+    WithClauseError,
+    TryClauseError,
+    FunctionClauseError,
+    KeyError,
+    BadMapError,
+    BadStructError,
+    BadBooleanError,
+    BadFunctionError,
+    BadArityError,
+    ErlangError,
+    Protocol.UndefinedError
+  ]
+
   @doc "Runs `module.perform(job)` and answers its outcome; nothing it raises, exits or throws escapes."
   @spec run(module(), JoobQ.Job.t()) :: map()
   def run(module, job) do
-    job |> module.perform() |> returned() |> encodable()
+    job |> module.perform() |> returned() |> encodable(job)
   catch
     kind, reason -> caught(kind, Exception.normalize(kind, reason, __STACKTRACE__))
   end
@@ -35,11 +64,14 @@ defmodule JoobQ.Worker.Outcome do
   def caught(:error, %JoobQ.NonRetryable{} = error),
     do: fail("JoobQ.NonRetryable", Exception.message(error), false)
 
+  def caught(:error, %module{__exception__: true}) when module in @quoting,
+    do: fail(inspect(module), inspect(module) <> @withheld, true)
+
   def caught(:error, error) when is_exception(error),
     do: fail(inspect(error.__struct__), Exception.message(error), true)
 
   def caught(:error, reason), do: fail("error", describe(reason), true)
-  def caught(:exit, reason), do: fail("exit", Exception.format_exit(reason), true)
+  def caught(:exit, reason), do: fail("exit", exit_kind(reason), true)
   def caught(:throw, value), do: fail("throw", describe(value), true)
 
   @doc "The outcome of a run stopped after `timeout` milliseconds."
@@ -52,30 +84,71 @@ defmodule JoobQ.Worker.Outcome do
   def unknown(job_type),
     do: fail("JoobQ.UnknownJob", "no worker in :workers handles #{describe(job_type)}", false)
 
-  # An output Jason cannot encode would fail the call carrying it and every outcome beside it.
-  defp encodable(%{"output" => output} = outcome) do
+  @doc "`text` as the gateway takes it: valid UTF-8, no control characters but newline and tab, `max` code points."
+  @spec clean(String.t(), pos_integer()) :: String.t()
+  def clean(text, max) do
+    text
+    |> scrub()
+    |> String.replace(~r/[\x00-\x08\x0B-\x1F\x7F]/u, "")
+    |> String.codepoints()
+    |> Enum.take(max)
+    |> Enum.join()
+  end
+
+  # The work is done: an output Jason cannot encode (a struct, a tuple) is dropped, not the job, and the call that
+  # carries it and every outcome beside it still encodes.
+  defp encodable(%{"output" => output} = outcome, job) do
     case JoobQ.Transport.encode(output) do
-      {:ok, _encoded} -> outcome
-      {:error, _error} -> fail("JoobQ.BadReturn", "the output of perform/1 is not JSON", false)
+      {:ok, _encoded} ->
+        outcome
+
+      {:error, _error} ->
+        Logger.warning(
+          "joobq: the output of a #{inspect(job.type)} job is #{output_kind(output)}, not JSON: " <>
+            "the job completes without it"
+        )
+
+        complete(nil)
     end
   end
 
-  defp encodable(outcome), do: outcome
+  defp encodable(outcome, _job), do: outcome
+
+  defp output_kind(%module{}), do: inspect(module)
+  defp output_kind(output), do: JoobQ.Config.kind(output)
+
+  defp exit_kind(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp exit_kind({error, _stacktrace}) when is_exception(error), do: inspect(error.__struct__)
+
+  defp exit_kind(reason) when is_tuple(reason) and is_atom(elem(reason, 0)),
+    do: exit_kind(elem(reason, 0))
+
+  defp exit_kind(_reason), do: "exit"
 
   defp complete(output), do: %{"outcome" => "complete", "output" => output}
 
   defp fail(class, message, retryable) do
+    class = class |> clean(@max_class) |> non_empty("error")
+
     %{
       "outcome" => "fail",
-      "error_class" => String.slice(class, 0, @max_class),
-      "error_message" => message |> String.slice(0, @max_message) |> non_empty(class),
+      "error_class" => class,
+      "error_message" => message |> clean(@max_message) |> non_empty(class),
       "retryable" => retryable,
       "sdk_language" => "elixir"
     }
   end
 
-  defp non_empty("", class), do: class
-  defp non_empty(message, _class), do: message
+  defp non_empty(text, fallback), do: if(String.trim(text) == "", do: fallback, else: text)
 
   defp describe(term), do: inspect(term, limit: 50, printable_limit: @max_message)
+
+  # Valid UTF-8: each byte that is not is replaced with U+FFFD.
+  defp scrub(text) do
+    case :unicode.characters_to_binary(text) do
+      valid when is_binary(valid) -> valid
+      {:error, valid, <<_byte, rest::binary>>} -> valid <> "\uFFFD" <> scrub(rest)
+      {:incomplete, valid, _rest} -> valid <> "\uFFFD"
+    end
+  end
 end

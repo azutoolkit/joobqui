@@ -15,13 +15,30 @@ defmodule JoobQ.Worker.PollerTest do
     end
   end
 
-  defp task(token, payload) do
+  defmodule Linked do
+    use JoobQ.Worker, queue: "mail", job_type: "linked"
+
+    @impl JoobQ.Worker
+    def perform(_job) do
+      spawn_link(fn -> exit(:boom) end)
+      Process.sleep(1_000)
+    end
+  end
+
+  defmodule Slow do
+    use JoobQ.Worker, queue: "mail", job_type: "slow", timeout: 50
+
+    @impl JoobQ.Worker
+    def perform(_job), do: Process.sleep(2_000)
+  end
+
+  defp task(token, payload, name \\ "echo") do
     %{
       "lease_token" => token,
       "kind" => "job",
       "id" => "jid-" <> token,
       "queue" => "mail",
-      "name" => "echo",
+      "name" => name,
       "attempt" => 2,
       "max_retries" => 3,
       "payload" => payload,
@@ -63,6 +80,36 @@ defmodule JoobQ.Worker.PollerTest do
 
     assert %{"outcome" => "fail", "error_class" => "RuntimeError", "retryable" => true} =
              items["b"]
+  end
+
+  test "a linked crash, a timeout and an unknown job type each end in a failed outcome" do
+    bypass = Bypass.open()
+    test_pid = self()
+    polls = TestGateway.counter()
+    tasks = [task("x", %{}, "linked"), task("y", %{}, "slow"), task("z", %{}, "nope")]
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/poll", fn conn ->
+      answer = if TestGateway.tick(polls) == 0, do: tasks, else: []
+      if answer == [], do: Process.sleep(100)
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{tasks: answer}))
+    end)
+
+    TestGateway.stub(bypass, "POST", "/api/v1/sdk/tasks/ack", fn conn ->
+      {body, conn} = TestGateway.read_json(conn)
+      send(test_pid, {:ack, body["items"]})
+      Plug.Conn.resp(conn, 200, ~s({"results":[]}))
+    end)
+
+    name = TestGateway.start_worker(bypass, workers: [Linked, Slow], except: [:poll])
+    items = collect_acks([], 3)
+
+    assert %{"error_class" => "exit", "error_message" => "boom", "retryable" => true} = items["x"]
+    assert %{"error_class" => "JoobQ.Timeout", "retryable" => true} = items["y"]
+    assert %{"error_class" => "JoobQ.UnknownJob", "retryable" => false} = items["z"]
+
+    status = name |> Module.concat("Poller") |> :sys.get_status() |> inspect()
+    refute status =~ "t0ken"
+    refute status =~ "lease_token"
   end
 
   defp collect_acks(items, wanted) when length(items) >= wanted,

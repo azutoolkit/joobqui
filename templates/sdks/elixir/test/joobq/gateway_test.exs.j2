@@ -37,6 +37,14 @@
     assert Gateway.retry_after({:ok, %{}}, 500, 10_000) == {10_000, nil}
   end
 
+  test "a poll's answer gives at most the tasks asked for, and one without a list is an error" do
+    tasks = for n <- 1..10, do: %{"lease_token" => "l#{n}"}
+    assert {:ok, three} = Gateway.tasks(%{"tasks" => [%{"id" => "no token"} | tasks]}, 3)
+    assert Enum.map(three, & &1["lease_token"]) == ["l1", "l2", "l3"]
+    assert Gateway.tasks(%{}, 3) == :error
+    assert Gateway.tasks(%{"tasks" => "x"}, 3) == :error
+  end
+
   test "a worker call may take the poll's wait and a sixth of a lease" do
     assert Gateway.timeout(config()) == 10_000
   end
