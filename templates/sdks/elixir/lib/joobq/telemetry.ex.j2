@@ -17,8 +17,8 @@
   `:exception` adds `kind` (`:error`, `:exit`, `:throw`) and `error_class` (an exception's module name, or the kind),
   never the reason or the stack trace. A job's `:exception` is a raise, an exit or a throw out of its handler or
   middleware, or a run stopped by its `:timeout`; a returned `{:error, reason}` is a `:stop` with `outcome: :fail`.
-  An enqueue whose options are wrong raises after its `:exception` event. No event carries a payload, an output, a
-  lease token or the SDK token.
+  An enqueue whose options are wrong raises after its `:exception` event. None of these events carries a payload, an
+  output, a lease token or the SDK token (Finch's own `[:finch, ...]` events carry the request, token included).
   """
 
   @doc false

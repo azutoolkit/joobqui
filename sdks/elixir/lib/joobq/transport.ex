@@ -11,7 +11,8 @@ defmodule JoobQ.Transport do
   rarely meets a stale one. `:request_timeout` (`JoobQ.Config`) bounds the whole answer.
 
   Every call is a `:telemetry` span `[:joobq, :request]` (`:start`, `:stop`, `:exception`) with the metadata
-  `%{name: name, method: method, path: path}`, and `:status` on `:stop` (nil when there was no answer).
+  `%{name: name, method: method, path: path}`, and `:status` on `:stop` (nil when there was no answer); an
+  `:exception` adds `kind` and `error_class` only (`JoobQ.Telemetry`).
   """
 
   alias JoobQ.Error
@@ -48,7 +49,7 @@ defmodule JoobQ.Transport do
     timeout = Keyword.get(opts, :timeout, config.request_timeout)
     metadata = %{name: name, method: method, path: Keyword.get(opts, :route) || path}
 
-    :telemetry.span([:joobq, :request], metadata, fn ->
+    span(metadata, fn ->
       request =
         Finch.build(
           method,
@@ -65,9 +66,15 @@ defmodule JoobQ.Transport do
         )
         |> outcome()
 
-      {result, Map.put(metadata, :status, status)}
+      {result, %{status: status}}
     end)
   end
+
+  @doc false
+  # `[:joobq, :request, *]` around `fun` (`JoobQ.Telemetry.span/3`): an `:exception` carries the kind and the class,
+  # never the reason or the stack, whose frames can hold the request and its token.
+  @spec span(map(), function()) :: term()
+  def span(metadata, fun), do: JoobQ.Telemetry.span([:joobq, :request], metadata, fun)
 
   @doc "The status (nil without an answer) and the result of what Finch answered; nothing here sends again."
   @spec outcome({:ok, Finch.Response.t()} | {:error, term()}) :: {pos_integer() | nil, result()}

@@ -51,8 +51,9 @@ Spans (`:start`, then `:stop` or `:exception`, with `duration` in native units; 
 | `[:joobq, :job, *]` | `instance`, `queue`, `job_type`, `jid`, `attempt` | `outcome`, `retryable`, `error_class` |
 | `[:joobq, :request, *]` | `name`, `method`, `path` | `status` |
 
-`:exception` adds `kind` and `error_class` only. No event carries a payload, an output, a lease token or the SDK
-token.
+`:exception` adds `kind` and `error_class` only. None of JoobQ's own events carries a payload, an output, a lease
+token or the SDK token. Finch's own `[:finch, ...]` events carry the request (the token in its headers, the body):
+do not forward those to a sink you do not trust.
 
 ## Retries and limits
 

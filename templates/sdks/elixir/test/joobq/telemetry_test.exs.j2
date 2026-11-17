@@ -94,6 +94,22 @@
     refute inspect([start, exception]) =~ "PAYLOADSECRET"
   end
 
+  test "a request that raises is an exception event with its kind and class, never the reason or the stack" do
+    id = "joobq-request-#{System.unique_integer([:positive])}"
+    :ok = :telemetry.attach(id, [:joobq, :request, :exception], &__MODULE__.forward/4, self())
+    on_exit(fn -> :telemetry.detach(id) end)
+    metadata = %{name: :nowhere, method: :post, path: "/tasks/:token/heartbeat"}
+
+    assert_raise RuntimeError, fn ->
+      JoobQ.Transport.span(metadata, fn -> raise "Bearer TOKENSECRET" end)
+    end
+
+    assert_receive {:event, [:joobq, :request, :exception], _measures, failed}
+    assert keys(failed) == [:error_class, :kind, :method, :name, :path]
+    assert %{kind: :error, error_class: "RuntimeError"} = failed
+    refute inspect(failed) =~ "TOKENSECRET"
+  end
+
   defp keys(map), do: map |> Map.keys() |> Enum.sort()
 
   defp start?({measures, meta}),
