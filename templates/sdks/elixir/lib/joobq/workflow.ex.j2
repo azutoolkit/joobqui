@@ -115,8 +115,15 @@
     Config.check_keys!(opts, @leaf ++ [:signal, :timeout_ms])
     name = node_name!(wf, name)
 
-    unless Config.text?(opts[:signal], 200),
-      do: invalid!(wf, name, "signal: a string of at most 200 characters")
+    signal = opts[:signal]
+
+    unless Config.text?(signal, 200) and String.trim(signal) == signal,
+      do:
+        invalid!(
+          wf,
+          name,
+          "signal: a string of at most 200 characters, without surrounding spaces"
+        )
 
     timeout = ms!(wf, "#{name}, timeout_ms", Keyword.get(opts, :timeout_ms, 600_000), 1)
 
@@ -181,8 +188,8 @@
     unless is_binary(name) and Regex.match?(@id, name) and name not in ["state", "steps"],
       do: invalid!(wf, "a query", "the name is not letters, digits, _ and - (nor state or steps)")
 
-    if map_size(wf.queries) >= 100 and not Map.has_key?(wf.queries, name),
-      do: invalid!(wf, name, "a workflow has at most 100 queries")
+    if Map.has_key?(wf.queries, name), do: invalid!(wf, name, "the query is declared twice")
+    if map_size(wf.queries) >= 100, do: invalid!(wf, name, "a workflow has at most 100 queries")
 
     %{wf | queries: Map.put(wf.queries, name, condition!(wf, name, ref, "the query"))}
   end
@@ -234,12 +241,12 @@
   """
   @spec parallel(t(), (t() -> t())) :: t()
   def parallel(%__MODULE__{} = wf, fun),
-    do: group(wf, "parallel", "parallel_#{length(wf.nodes) + 1}", fun, %{})
+    do: group(wf, "parallel", generated(wf, "parallel"), fun, %{})
 
   @doc "A group whose nodes run one after the other, named `sequence_<n>` (see `parallel/2`)."
   @spec sequence(t(), (t() -> t())) :: t()
   def sequence(%__MODULE__{} = wf, fun),
-    do: group(wf, "sequence", "sequence_#{length(wf.nodes) + 1}", fun, %{})
+    do: group(wf, "sequence", generated(wf, "sequence"), fun, %{})
 
   @doc """
   A cancellation scope `id` around the nodes `fun` adds: `timeout_ms:` cancels them when it passes,
@@ -384,15 +391,19 @@
   end
 
   @doc "A reference to the run's input, or to `key` in it (a name, a dotted path or a list index)."
+  @spec input(term()) :: Ref.t()
   def input(key \\ nil), do: Ref.input(key)
 
   @doc "A reference to the output of the earlier step `step`, or to `key` in it."
+  @spec output(String.t(), term()) :: Ref.t()
   def output(step, key \\ nil), do: Ref.output(step, key)
 
   @doc "A reference to the input of the update being handled, or to `key` in it."
+  @spec update_input(term()) :: Ref.t()
   def update_input(key \\ nil), do: Ref.update_input(key)
 
   @doc "A reference given as a path, such as `signals.approve` or `${updates.rename}`."
+  @spec ref(String.t()) :: Ref.t()
   def ref(path), do: Ref.ref(path)
 
   defp add(wf, node, name) do
@@ -406,6 +417,23 @@
         leaves: leaves,
         count: wf.count + 1
     }
+  end
+
+  # The name the other SDKs give a group: its kind and its position in the enclosing list. Two groups of one kind at
+  # the same position of two lists get the same name, which the gateway refuses: say so, not only "used twice".
+  defp generated(wf, kind) do
+    position = length(wf.nodes) + 1
+    name = "#{kind}_#{position}"
+
+    if MapSet.member?(wf.names, name),
+      do:
+        invalid!(
+          wf,
+          name,
+          "the name generated for the #{kind} at position #{position} of its list is used twice"
+        )
+
+    name
   end
 
   defp group(wf, kind, name, fun, fields) do
@@ -440,15 +468,20 @@
 
   defp leaf(wf, name, opts) do
     fields = %{}
-    fields = if opts[:compensate], do: compensate(wf, name, opts[:compensate]), else: fields
+
+    # `nil` is an option left out; `false` (or anything else not made for it) is refused, never dropped.
+    fields =
+      if opts[:compensate] != nil, do: compensate(wf, name, opts[:compensate]), else: fields
 
     fields =
-      if opts[:only_if],
+      if opts[:only_if] != nil,
         do: Map.put(fields, "only_if", condition!(wf, name, opts[:only_if], "only_if")),
         else: fields
 
     fields =
-      if opts[:gate], do: Map.put(fields, "gate", gate!(wf, name, opts[:gate])), else: fields
+      if opts[:gate] != nil,
+        do: Map.put(fields, "gate", gate!(wf, name, opts[:gate])),
+        else: fields
 
     case after!(wf, name, Keyword.get(opts, :after, [])) do
       [] -> fields

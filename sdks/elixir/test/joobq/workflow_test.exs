@@ -373,7 +373,7 @@ defmodule JoobQ.WorkflowTest do
   test "group names, scopes, depth and node counts are checked" do
     wf = new("w")
     ok = &reserve/2
-    one = fn wf -> step(wf, "x#{wf.count}", ok) end
+    one = fn wf -> step(wf, "x#{System.unique_integer([:positive])}", ok) end
     # Each level puts its group at another position, so the generated names differ.
     nest = fn levels ->
       Enum.reduce(1..levels, one, fn i, inner ->
@@ -385,9 +385,9 @@ defmodule JoobQ.WorkflowTest do
 
     for {bad, says} <- [
           {fn -> wf |> step("parallel_2", &reserve/2) |> parallel(one) end,
-           "parallel_2: the name is used twice"},
+           "parallel_2: the name generated for the parallel at position 2"},
           {fn -> parallel(wf, fn wf -> parallel(wf, one) end) end,
-           "parallel_1: the name is used twice"},
+           "parallel_1: the name generated"},
           {fn -> parallel(wf, & &1) end, "no nodes"},
           {fn -> parallel(wf, fn _ -> :ok end) end, "must return"},
           {fn -> sequence(wf, nest.(7)) end, "8 levels"},
@@ -548,5 +548,36 @@ defmodule JoobQ.WorkflowTest do
     end
 
     assert inspect(wf) == ~s(#JoobQ.Workflow<name: "w", version: 1, task_queue: "workflows", ...>)
+  end
+
+  test "options left falsy, signals with spaces, repeated queries and groups at the same position are refused" do
+    ok = &reserve/2
+    wf = new("w") |> step("a", ok) |> query("q", input())
+    twice = fn wf -> wf |> parallel(&step(&1, "x", ok)) |> parallel(&step(&1, "y", ok)) end
+
+    for {bad, says} <- [
+          {fn -> step(wf, "b", ok, only_if: false) end, "only_if"},
+          {fn -> step(wf, "b", ok, gate: false) end, "gate/2"},
+          {fn -> step(wf, "b", ok, compensate: false) end, "compensation/2"},
+          {fn -> wait_for(wf, "b", signal: " approve") end, "surrounding spaces"},
+          {fn -> wait_for(wf, "b", signal: String.duplicate("s", 201)) end, "at most 200"},
+          {fn -> query(wf, "q", input()) end, "declared twice"},
+          {fn -> scope(wf, "s", [non_cancellable: "yes"], &step(&1, "b", ok)) end,
+           "true or false"},
+          {fn -> parallel(wf, :steps) end, "1-arity function"},
+          {fn -> update(wf, "u", :handler) end, "2-arity"},
+          {fn -> update(wf, "u", [1]) end, "keyword list"},
+          {fn -> sequence(wf, twice) |> sequence(twice) end,
+           "generated for the parallel at position 1"}
+        ] do
+      assert_raise ArgumentError, ~r/#{says}/, bad
+    end
+
+    assert [%{"compensate" => _}, %{"compensate" => _}] =
+             new("w")
+             |> wait_for("approve", signal: "approve", compensate: compensation(ok))
+             |> timer("pause", for_ms: 1, compensate: compensation(ok), only_if: nil)
+             |> to_blueprint()
+             |> Map.fetch!("nodes")
   end
 end
