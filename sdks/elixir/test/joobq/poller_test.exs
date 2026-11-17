@@ -15,6 +15,16 @@ defmodule JoobQ.Worker.PollerTest do
     end
   end
 
+  defmodule Wrap do
+    @behaviour JoobQ.Middleware
+
+    @impl JoobQ.Middleware
+    def call(job, next, tag) do
+      send(:joobq_poller_test, {tag, job.jid})
+      next.()
+    end
+  end
+
   defmodule Linked do
     use JoobQ.Worker, queue: "mail", job_type: "linked"
 
@@ -68,10 +78,16 @@ defmodule JoobQ.Worker.PollerTest do
       Plug.Conn.resp(conn, 200, ~s({"results":[]}))
     end)
 
-    TestGateway.start_worker(bypass, workers: [Echo], except: [:poll])
+    TestGateway.start_worker(bypass,
+      workers: [Echo],
+      middleware: [{Wrap, :wrapped}],
+      except: [:poll]
+    )
 
     assert_receive {:poll, %{"max_tasks" => 6, "timeout_ms" => 5_000} = poll}, 1_000
     assert poll["task_queues"] == ["mail"]
+    # The instance's middleware wraps the runs the poller starts.
+    assert_receive {:wrapped, "jid-a"}, 1_000
     assert_receive {:performed, "jid-a", 2, %{"tenant_id" => "t1"}}, 1_000
     assert_receive {:performed, "jid-b", 2, _context}, 1_000
 
