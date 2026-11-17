@@ -17,7 +17,6 @@ export const legalConfig = {
   priceProYearly: pro.yearly,
   priceExtraMonthly: pro.extraMonthly,
   priceExtraYearly: pro.extraYearly,
-  priceEnterpriseMonthly: enterprise.monthlyEquivalent,
   priceEnterpriseYearly: enterprise.yearly,
   // Deployment limits, from the same catalog: Pro's own and Enterprise's (Pro extras have no stated maximum).
   deploymentsPro: pro.deployments,

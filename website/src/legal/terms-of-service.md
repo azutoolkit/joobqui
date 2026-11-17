@@ -54,9 +54,7 @@ Nothing in these Terms restricts rights the MIT License grants you in JoobQ OSS.
 |---|---|---|
 | **Free Forever** | $0 | JoobQ OSS under the MIT License. No account or key. |
 | **Pro** | {{priceProMonthly}} per month, or {{priceProYearly}} per year, bought self-serve in the Portal | A licensed self-hosted JoobQUI console with unlimited console accounts, {{deploymentsPro}} deployment and JoobQ Pro included. No single sign-on. Extra deployments at {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each, added by us on request (every registered deployment address counts, production or not). |
-| **Enterprise** | {{priceEnterpriseMonthly}} per month, billed annually ({{priceEnterpriseYearly}} per year); how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal] | Unlimited console accounts, {{deploymentsEnterprise}} deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an [order form](/order-form). |
-
-[COUNSEL: the pricing cards on the website call the Pro add-ons "extra production deployments", but the license server counts every registered deployment address against the limit, whatever environment it serves (`licensed_deployments` has no environment field). This draft keeps "production or not"; the owner should align the pricing copy or the product.]
+| **Enterprise** | From {{priceEnterpriseYearly}} per year, by order form and invoice | Unlimited console accounts, {{deploymentsEnterprise}} deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an [order form](/order-form). |
 
 The features, console-account limits and deployment limits of each tier are those shown on our pricing page when you subscribe, or in your Enterprise order form. A "**deployment**" is one logical installation of JoobQUI identified by a single public origin and instance credential; application replicas that share an origin and instance credential count as one deployment. Every paid tier includes the JoobQ Pro entitlement; there is no separate Pro charge. We may change tier contents for new subscriptions at any time, and for existing subscriptions as described in Section 4.5.
 
@@ -144,7 +142,7 @@ Paid subscriptions are billed through **Stripe**, our payment processor. By subs
 
 ### 4.2 Subscriptions renew automatically
 
-Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. Enterprise is an annual plan, billed yearly in advance; how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal] (Section 4.8). A subscription **renews automatically** for the same period at the then-current price until cancelled. Fees are quoted in U.S. dollars unless stated otherwise. [COUNSEL: some U.S. states (for example California and New York) require specific auto-renewal disclosures, a renewal reminder before a yearly term renews, and an online way to cancel; confirm that Stripe Checkout, the receipt emails and the Stripe customer portal meet them.]
+Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. Enterprise is an annual plan, billed yearly in advance; it is ordered and billed by order form and invoice (Section 4.8). A subscription **renews automatically** for the same period at the then-current price until cancelled. Fees are quoted in U.S. dollars unless stated otherwise. [COUNSEL: some U.S. states (for example California and New York) require specific auto-renewal disclosures, a renewal reminder before a yearly term renews, and an online way to cancel; confirm that Stripe Checkout, the receipt emails and the Stripe customer portal meet them.]
 
 **Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request we add extra deployments as an additional item on your Pro subscription, on the same billing period, at {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each (the price in Section 2.3); they are not bought in self-serve checkout. Removing one takes effect at the next renewal. [OWNER: confirm how an extra deployment added mid-period is charged (prorated by Stripe, or from the next renewal), and that removing one is done by us on request.]
 
@@ -176,7 +174,7 @@ If a renewal payment fails, we will retry and notify you. Your access continues 
 
 ### 4.8 Enterprise
 
-Enterprise is an annual plan; how it is ordered and billed is [OWNER: by order form and invoice, or by self-serve checkout in the Portal]. Where an order form is used, Enterprise fees, term, renewal, invoicing and payment terms are set out in it; our [Enterprise order form template](/order-form) shows what it covers (an annual term, the number of deployments, support and, where you ask for it, the [Data Processing Addendum](/dpa)). We may grant Enterprise entitlements manually, and invoice outside Stripe.
+Enterprise is an annual plan, ordered and billed by order form and invoice. Where an order form is used, Enterprise fees, term, renewal, invoicing and payment terms are set out in it; our [Enterprise order form template](/order-form) shows what it covers (an annual term, the number of deployments, support and, where you ask for it, the [Data Processing Addendum](/dpa)). We may grant Enterprise entitlements manually, and invoice outside Stripe.
 
 ---
 
