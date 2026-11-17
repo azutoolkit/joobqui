@@ -151,7 +151,7 @@
     refute status =~ "lease_token"
   end
 
-  test "a run that answers after the poller took its span at the timeout: one :exception, its outcome kept" do
+  test "a run that answers after the poller took its span at the timeout: one :stop with its outcome" do
     Process.register(self(), :joobq_poller_test)
     bypass = Bypass.open()
     test_pid = self()
@@ -180,7 +180,9 @@
     send(job, :go)
 
     assert_receive {:ack, [%{"token" => "w", "outcome" => "complete"}]}, 2_000
-    assert [:start, :exception] == job_events("jid-w")
+    # The ack carries the run's outcome, and the span ends with it.
+    assert [:start, :stop] == job_events("jid-w")
+    assert_received {:job_event, :stop, %{jid: "jid-w", outcome: :complete}}
   end
 
   defp timed_out(state) do

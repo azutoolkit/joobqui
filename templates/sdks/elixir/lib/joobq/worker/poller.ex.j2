@@ -237,10 +237,11 @@
     finished(result, run)
   end
 
-  # The poller took the span at the timeout, but the run answered before the kill reached it: its outcome is kept,
-  # and the span ends here, once.
-  defp finished({:ok, outcome}, %{timed_out: true, timer: {_timer, timeout}} = run) do
-    stopped(run, Outcome.timed_out(timeout))
+  # The poller took the span at the timeout, but the run answered before the kill reached it: its outcome is what
+  # the ack carries, so the span ends here, once, with a `:stop` of that outcome.
+  defp finished({:ok, outcome}, %{timed_out: true} = run) do
+    metadata = Map.merge(Telemetry.job(run.job), Telemetry.ended(outcome))
+    Telemetry.stop([:joobq, :job], run.started, metadata)
     outcome
   end
 

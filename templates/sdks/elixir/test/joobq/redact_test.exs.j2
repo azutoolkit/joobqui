@@ -29,6 +29,7 @@
     message = {:settle, item}
     crash = %FunctionClauseError{args: [item]}
     reason = {crash, [{Acker, :pick, [item], [file: ~c"a.ex", line: 1]}]}
+    {:stop, guarded, _state} = Redact.guard(%{}, fn -> raise "boom #{@secret}" end)
 
     for {module, state} <- [{Poller, poller}, {Acker, acker}, {Heartbeater, {config(), self()}}] do
       status =
@@ -39,6 +40,11 @@
       refute printed =~ "hunter2"
       refute printed =~ "t0ken"
       assert status.message == {:settle, :redacted}
+
+      # The stop of a guarded callback, as a crash report shows it: its class and frames, not the message.
+      %{reason: shown} = module.format_status(%{state: state, reason: guarded})
+      assert {:crashed, RuntimeError, [_frame | _more]} = shown
+      refute inspect(shown) =~ @secret
     end
 
     assert Redact.tag(:renew) == :renew
@@ -60,6 +66,10 @@
     assert Redact.reason({badmatch, []}) == {Redact.tag(badmatch), []}
     assert Redact.tag(badmatch) == {:badmatch, :redacted}
     assert Redact.reason(:normal) == :normal
+
+    # A guarded callback's stop keeps its class and frames.
+    {:stop, stop, _state} = Redact.guard(%{}, fn -> raise "boom" end)
+    assert {:crashed, RuntimeError, [_frame | _more]} = Redact.reason(stop)
     assert Redact.safely(fn -> raise @secret end, :failed) == :failed
     assert Redact.safely(fn -> exit(@secret) end, :failed) == :failed
 

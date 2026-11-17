@@ -39,6 +39,9 @@
 
   @doc "A crash reason without terms: an exception as its class, a stack frame's arguments as their count."
   @spec reason(term()) :: term()
+  # A guarded callback's stop: already without terms.
+  def reason({:crashed, tag, frames}) when is_list(frames), do: {:crashed, tag, frames}
+
   def reason({error, stacktrace}) when is_list(stacktrace),
     do: {error_tag(error), Enum.map(stacktrace, &frame/1)}
 
