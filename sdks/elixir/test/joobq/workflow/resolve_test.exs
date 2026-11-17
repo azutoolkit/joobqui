@@ -35,4 +35,11 @@ defmodule JoobQ.Workflow.ResolveTest do
     spec = %{sku: input("sku"), at: ~D[2026-01-01], tags: ["x", output("reserve", "id")], n: 1}
     assert resolve(spec) == %{sku: "A1", at: ~D[2026-01-01], tags: ["x", "r-1"], n: 1}
   end
+
+  test "keyword lists and tuples resolve in place" do
+    assert resolve(sku: input("sku"), pair: {output("reserve", "id"), 1}) == [
+             sku: "A1",
+             pair: {"r-1", 1}
+           ]
+  end
 end

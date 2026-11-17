@@ -49,8 +49,8 @@
   def ref(path), do: invalid!("ref/1 takes a string, got #{JoobQ.Config.kind(path)}")
 
   @doc """
-  The references a node's input makes, in a stable order: maps are walked by key (sorted), lists in order, each
-  reference once. The gateway keeps them as sent and they are part of the blueprint's version.
+  The references a node's input makes, in a stable order: maps are walked by key (sorted), lists and tuples in order
+  (keyword lists included), each reference once. The gateway keeps them as sent and they are part of the blueprint's version.
   """
   @spec references(term()) :: [String.t()]
   def references(spec), do: spec |> walk([]) |> Enum.reverse() |> Enum.uniq()
@@ -64,7 +64,16 @@
   end
 
   defp walk(%__MODULE__{expr: expr}, found), do: [expr | found]
-  defp walk(%_{}, found), do: found
+
+  # A struct is a literal, unless a reference hides inside it: it would never be sent nor resolved.
+  defp walk(%_{} = struct, found) do
+    if walk(Map.from_struct(struct), []) != [],
+      do: invalid!("a reference inside a struct is never resolved: put it in a map or a list")
+
+    found
+  end
+
+  defp walk(tuple, found) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> walk(found)
 
   defp walk(map, found) when is_map(map) do
     map
@@ -73,7 +82,9 @@
   end
 
   defp walk(list, found) when is_list(list) do
-    if JoobQ.Config.proper_list?(list), do: Enum.reduce(list, found, &walk/2), else: found
+    if JoobQ.Config.proper_list?(list),
+      do: Enum.reduce(list, found, &walk/2),
+      else: invalid!("an input is made of maps, proper lists, tuples, references and literals")
   end
 
   defp walk(_literal, found), do: found

@@ -49,5 +49,17 @@
     assert Ref.steps(spec) == ["s1", "s2"]
     assert Ref.references(nil) == []
   end
+
+  test "keyword lists and tuples are walked; a reference inside a struct or an improper list is refused" do
+    spec = [sku: Ref.input("sku"), pair: {Ref.output("a", nil), 1}]
+    assert Ref.references(spec) == ["${input.sku}", "${steps.a.output}"]
+    assert Ref.steps([{:x, Ref.output("nope", nil)}]) == ["nope"]
+    assert Ref.references(%{at: ~D[2026-01-01], uri: URI.parse("https://secret.example")}) == []
+
+    for bad <- [%{wrap: %URI{host: Ref.input("secret")}}, [Ref.input("a") | Ref.input("secret")]] do
+      error = assert_raise ArgumentError, fn -> Ref.references(bad) end
+      refute error.message =~ "secret"
+    end
+  end
 end
 {% endraw %}

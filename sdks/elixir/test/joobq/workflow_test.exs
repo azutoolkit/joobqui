@@ -77,6 +77,7 @@ defmodule JoobQ.WorkflowTest do
           {fn -> step(wf, "b", fn _ -> :ok end) end, "2-arity"},
           {fn -> step(wf, "b", ok, input: %{x: output("later")}) end, "step later"},
           {fn -> step(wf, "b", ok, input: output("b")) end, "step b"},
+          {fn -> step(wf, "b", ok, input: [sku: output("nope")]) end, "step nope"},
           {fn -> step(wf, "b", ok, secret: 1) end, "secret"}
         ] do
       error = assert_raise ArgumentError, bad

@@ -18,6 +18,9 @@
   def spec(list, input, checkpoints) when is_list(list),
     do: Enum.map(list, &spec(&1, input, checkpoints))
 
+  def spec(tuple, input, checkpoints) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> spec(input, checkpoints) |> List.to_tuple()
+
   def spec(literal, _input, _checkpoints), do: literal
 
   @doc false
