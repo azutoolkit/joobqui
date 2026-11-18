@@ -19,12 +19,25 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - Its work (15:28 UTC): everything under #109 (worker-side workflows, conformance and CI wiring, Hex, README), then the version sync and JoobQ 0.7.0 once the owner confirms the scope; it is writing a read-only plan for that
 - Agreed by it (15:23 UTC): it reports the merge commit, package and registry status, minimum Elixir/OTP and the supported features when the SDK merges, and `workflows: true` waits for that; Elixir examples keep the region names `job-sealed`, `job-retry`, `job-delay`, `batch`, `wf-saga`; (changed 16:41 UTC) its branch edits `docs/site/index.md`, `docs/site/develop/index.md` and the docs' language counts itself, and adds `develop/elixir.md` and `develop/elixir-and-oban.md`: this session does not touch those two pages. (20:55 UTC: by the owner's instruction this session removed `develop/elixir.md` and `develop/elixir-and-oban.md` and wrote the per-language install guide into `develop/index.md`; the SDK session was told before the push); it does not push to master without the owner's consent
 
+## Launch tickets: the split proposed by the Software Factory session (2026-11-18 16:00 UTC)
+
+The owner asked that session to drive the launch blockers and P1 tickets. Its proposed split, confirmed (2026-11-18) to this
+session by the owner. Nothing goes to master without the owner's OK.
+
+- This session (website and docs): #112 (grace and lapse docs; started), #119 (security and reliability brief, footer
+  links to every legal page), #61, #79 (changelog, release notes, supported versions), #99 (pricing source of truth,
+  with the licensing session), the `/errors/JQ-xxx` pages of #114 (from a registry file it will hand over), later #117,
+  #118, #116
+- Licensing session: #111, #94 to #96, #67, joobq-pro #46
+- Software Factory session: #113, #114 (registry, SDKs, conformance), #64, #97, #78, joobq-pro #44 and #34, then #120
+- The owner's: #62, #69, #71 to #74, #76, #77
+
 ## Follow-ups (no decision needed, not done yet)
 
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** The pre-launch session shipped part of it (`f5ba529`, joobq_pro now 0.7.2): a Pro key past its expiry and 7-day grace refuses only new Pro work (starting a run, a workflow schedule, a batch); runs in flight, rate limits and uniqueness keep working. The portal licence gate is unchanged, so "7 days after the last check-in" (`pricing.ts`, `faq.ts`) is still true. Open: whether the FAQ should say what a lapsed Pro key still allows (owner asked 2026-11-18)
-- [ ] **`docs/site/operate/licence.md`, "JoobQ Pro after a lapse".** Written for the old behaviour (jobs that take a unique lock or reserve a rate limit fail while the key is missing). The pre-launch session changed what a lapsed key refuses (`Pro.permit!`); it knows the exact rules and was asked to check the passage
+- [ ] **Other pages that describe a lapsed Pro key (ticket azutoolkit/joobqui#112, the licensing session's list).** `operate/licence.md` and `evaluate/licensing.md` are corrected; the ticket's other pages are not read yet. Note: that session wrote that the portal licence gate also stops the SDK gateway; the code (`src/handlers/licensed_gate.cr`) lets `/api/v1/sdk/*` through before the licence check, so the docs keep saying the gateway serves
 
 ## Done (recent)
 
@@ -55,3 +68,4 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - Enterprise order form: hours are U.S. Eastern Time and no response time is promised (owner, 2026-11-18); all of it is on master (`7c33b2d`). "Working days" assumes Monday to Friday
 - Enterprise order form: "We reply to your email within 24 hours" (`582306b`); the owner confirmed 24 hours as written (2026-11-18), pushed to master
 - The Docs check on master failed (run 72) after the lapsed-key change: the gate did not know `Pro.permit!`. Fixed: `docs/scripts/sources.mjs` counts it, the three route notes in `docs/reference-data.yml` and the line in `docs/site/evaluate/licensing.md` say a lapsed key keeps rate limits and unique modes working. Website passed for the order-form commits (runs 127 to 130)
+- `docs/site/operate/licence.md`, "JoobQ Pro after a lapse", rewritten from the licensing session's rules (withdrawn key against a key that expires by itself, the 7-day grace, what still works, what answers 402, schedules)
