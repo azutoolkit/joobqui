@@ -24,7 +24,7 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **Enterprise support: time zone and response target.** The order form (`website/src/legal/enterprise-order-form.md`) says 9:00 to 17:00 on working days without a time zone, and gives no response target (an OWNER marker)
+- [ ] **Enterprise support: response target.** The order form (`website/src/legal/enterprise-order-form.md`) gives hours (9:00 to 17:00 U.S. Eastern Time, working days) and no response target (an OWNER marker); "working days" assumes Monday to Friday
 
 ## Done (recent)
 
