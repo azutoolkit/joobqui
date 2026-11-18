@@ -92,6 +92,49 @@ type GatewayError struct {
 
 func (e *GatewayError) Error() string { return fmt.Sprintf("joobq gateway %d: %s", e.Status, e.Body) }
 
+// SdkTooOldError is the gateway's 426 sdk_too_old: this SDK is older than the oldest the server supports. Retrying
+// cannot help, so no call is retried on it and a worker that gets it stops. It unwraps to its *GatewayError, so
+// errors.As(err, &gw) still matches; Code is empty when the answer's body could not be read.
+type SdkTooOldError struct {
+	GatewayError
+	Code    string
+	Message string
+	Details SdkTooOldDetails
+}
+
+// SdkTooOldDetails is the 426 answer's details: the oldest version served, the server's version and this SDK's.
+type SdkTooOldDetails struct {
+	Min    string `json:"min"`
+	Server string `json:"server"`
+	SDK    string `json:"sdk"`
+}
+
+func (e *SdkTooOldError) Error() string {
+	if e.Message == "" {
+		return e.GatewayError.Error()
+	}
+	return "joobq gateway 426: " + e.Message
+}
+
+func (e *SdkTooOldError) Unwrap() error { return &e.GatewayError }
+
+func sdkTooOld(raw []byte) *SdkTooOldError {
+	var body struct {
+		Error struct {
+			Code    string           `json:"code"`
+			Message string           `json:"message"`
+			Details SdkTooOldDetails `json:"details"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &body) // an unreadable body still means too old, with an empty code
+	return &SdkTooOldError{
+		GatewayError: GatewayError{Status: http.StatusUpgradeRequired, Body: string(raw)},
+		Code:         body.Error.Code,
+		Message:      body.Error.Message,
+		Details:      body.Error.Details,
+	}
+}
+
 func callers(skip int) []PolyglotFrame {
 	pcs := make([]uintptr, 32)
 	n := runtime.Callers(skip, pcs)
@@ -1775,6 +1818,9 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusUpgradeRequired {
+		return sdkTooOld(raw)
+	}
 	if resp.StatusCode >= 300 {
 		return &GatewayError{Status: resp.StatusCode, Body: string(raw)}
 	}
@@ -1818,6 +1864,7 @@ type Worker struct {
 	stopOnce    sync.Once
 	transport   atomic.Pointer[transport]
 	refused     atomic.Int64 // the status the gateway last refused this worker with (0: none), so it is said once
+	tooOld      atomic.Pointer[SdkTooOldError]
 }
 
 func NewWorker(client *Client, workerID string, queues []string) *Worker {
@@ -1865,7 +1912,8 @@ type transport struct {
 	giveUp     chan struct{} // closed: the drain timeout passed, unsent outcomes are left to their leases
 	beatStop   chan struct{}
 	changed    chan struct{}
-	held       atomic.Int64 // buffered + running
+	halt       func(error) bool // stops the worker when err is a 426 sdk_too_old
+	held       atomic.Int64     // buffered + running
 	mu         sync.Mutex
 	leased     map[string]bool
 	cancelled  map[string]bool
@@ -1942,6 +1990,9 @@ func (t *transport) sendAcks(batch []map[string]any) {
 		if err == nil {
 			break // a refused item (its lease is gone) is not sent again either
 		}
+		if t.halt(err) {
+			break
+		}
 		var gw *GatewayError
 		if errors.As(err, &gw) && gw.Status == 413 && len(batch) > 1 { // too large for one call: in halves
 			half := len(batch) / 2
@@ -1968,7 +2019,7 @@ func (t *transport) sendAcks(batch []map[string]any) {
 	}
 }
 
-func (t *transport) heartbeat(register func()) {
+func (t *transport) heartbeat(register func() error) {
 	every := max(time.Duration(t.leaseTTLMs/3)*time.Millisecond, 500*time.Millisecond)
 	lastRegister := time.Now()
 	ticker := time.NewTicker(every)
@@ -1988,6 +2039,9 @@ func (t *transport) heartbeat(register func()) {
 		for start := 0; start < len(tokens); start += 500 {
 			chunk := tokens[start:min(start+500, len(tokens))]
 			renewed, err := t.client.HeartbeatTasks(context.Background(), t.workerID, t.leaseTTLMs, chunk)
+			if t.halt(err) {
+				return
+			}
 			if err != nil {
 				continue // renewed with the next heartbeat
 			}
@@ -2002,13 +2056,17 @@ func (t *transport) heartbeat(register func()) {
 			t.mu.Unlock()
 		}
 		if time.Since(lastRegister) > 10*time.Second {
-			register()
+			if t.halt(register()) {
+				return
+			}
 			lastRegister = time.Now()
 		}
 	}
 }
 
-// Run blocks until SIGTERM/SIGINT, ctx is done or Stop is called.
+// Run blocks until SIGTERM/SIGINT, ctx is done or Stop is called. When the gateway answers 426 sdk_too_old it stops at
+// once, without the drain (outcomes and the deregistration would be refused too: the leases bring the tasks back), and
+// returns the *SdkTooOldError.
 func (w *Worker) Run(ctx context.Context) error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
@@ -2032,6 +2090,14 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	capacity := int64(concurrency + prefetch)
 	taskCtx := context.Background() // running tasks finish even after ctx is cancelled
+	pollCtx, cancelPoll := context.WithCancel(taskCtx)
+	defer cancelPoll()
+	go func() {
+		<-w.stop
+		if w.tooOld.Load() != nil {
+			cancelPoll() // the poll in flight would be refused too
+		}
+	}()
 	// One hung call must not outlast the leases: a poll waits PollTimeout at the gateway, and a sixth of a lease on top
 	// keeps a renewal that hangs well inside the lease (10 s with the defaults).
 	if hc := w.Client.HTTPClient; hc != nil {
@@ -2046,6 +2112,9 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.refused.Store(0)
 			break
 		}
+		if w.halt(err) {
+			return err
+		}
 		w.reportRefusal("register", err)
 		w.pause(&backoff)
 	}
@@ -2054,7 +2123,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		client: w.Client, workerID: w.WorkerID, leaseTTLMs: w.LeaseTTLMs, linger: max(w.AckLinger, 0),
 		ready: make(chan LeasedTask, capacity), acks: make(chan map[string]any, ackBuffer),
 		ackDone: make(chan struct{}), giveUp: make(chan struct{}), beatStop: make(chan struct{}),
-		changed: make(chan struct{}, 1), leased: map[string]bool{}, cancelled: map[string]bool{},
+		changed: make(chan struct{}, 1), leased: map[string]bool{}, cancelled: map[string]bool{}, halt: w.halt,
 	}
 	w.transport.Store(t)
 	var handlers sync.WaitGroup
@@ -2063,7 +2132,9 @@ func (w *Worker) Run(ctx context.Context) error {
 		go func() {
 			defer handlers.Done()
 			for task := range t.ready {
-				_ = w.ProcessTask(taskCtx, task)
+				if w.tooOld.Load() == nil { // refused: a buffered task is left to its lease
+					_ = w.ProcessTask(taskCtx, task)
+				}
 				t.held.Add(-1)
 				t.signal(t.changed)
 			}
@@ -2073,10 +2144,11 @@ func (w *Worker) Run(ctx context.Context) error {
 	go func() { t.ack(); close(ackerDone) }()
 	beatDone := make(chan struct{})
 	go func() {
-		t.heartbeat(func() {
-			if !w.stopped() {
-				_ = w.register(context.Background(), concurrency)
+		t.heartbeat(func() error {
+			if w.stopped() {
+				return nil
 			}
+			return w.register(context.Background(), concurrency)
 		})
 		close(beatDone)
 	}()
@@ -2092,8 +2164,11 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			continue
 		}
-		tasks, err := w.Client.PollTasksWithLease(taskCtx, w.WorkerID, w.TaskQueues, int(min(room, 100)), w.PollTimeout.Milliseconds(), w.LeaseTTLMs)
+		tasks, err := w.Client.PollTasksWithLease(pollCtx, w.WorkerID, w.TaskQueues, int(min(room, 100)), w.PollTimeout.Milliseconds(), w.LeaseTTLMs)
 		if err != nil {
+			if w.halt(err) {
+				break
+			}
 			w.reportRefusal("poll for tasks", err)
 			w.pause(&backoff)
 			continue
@@ -2111,6 +2186,16 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 	}
 
+	if tooOld := w.tooOld.Load(); tooOld != nil {
+		// No drain: running handlers finish and their outcomes are dropped (settle), the acker and the heartbeater end
+		// with their call in flight.
+		close(t.ready)
+		close(t.giveUp)
+		close(t.ackDone)
+		close(t.beatStop)
+		w.transport.Store(nil)
+		return tooOld
+	}
 	deadline := time.Now().Add(w.DrainTimeout)
 	for t.held.Load() > 0 && time.Now().Before(deadline) {
 		select {
@@ -2149,7 +2234,8 @@ func (w *Worker) register(ctx context.Context, concurrency int) error {
 		}
 		if _, err := w.Client.RegisterBlueprint(ctx, name, bp, w.WorkerID); err != nil {
 			var gw *GatewayError
-			if !errors.As(err, &gw) || gw.Status >= 500 {
+			var tooOld *SdkTooOldError
+			if !errors.As(err, &gw) || gw.Status >= 500 || errors.As(err, &tooOld) {
 				return err
 			}
 			fmt.Fprintf(os.Stderr, "joobq: blueprint of %s refused: %v\n", name, err)
@@ -2169,6 +2255,19 @@ func (w *Worker) reportRefusal(what string, err error) {
 	if w.refused.Swap(int64(gw.Status)) != int64(gw.Status) {
 		fmt.Fprintf(os.Stderr, "joobq: the gateway refuses this worker (%s): %v. Retrying; check the SDK token and the server's licence.\n", what, err)
 	}
+}
+
+// halt stops the worker when err is a 426 sdk_too_old (said once, with the server's message) and answers whether it was.
+func (w *Worker) halt(err error) bool {
+	var tooOld *SdkTooOldError
+	if !errors.As(err, &tooOld) {
+		return false
+	}
+	if w.tooOld.CompareAndSwap(nil, tooOld) {
+		fmt.Fprintf(os.Stderr, "joobq: worker stopped: %v\n", tooOld)
+		w.Stop()
+	}
+	return true
 }
 
 func (w *Worker) pause(backoff *time.Duration) {
@@ -2320,6 +2419,9 @@ func failItem(class string, err error, retryable bool) map[string]any {
 // settle hands the outcome to the acker (waiting while its queue is full); outside Run (ProcessTask called directly) it is sent here.
 func (w *Worker) settle(ctx context.Context, task LeasedTask, item map[string]any) error {
 	item["token"] = task.LeaseToken
+	if w.tooOld.Load() != nil {
+		return nil // the gateway refuses this SDK: the outcome is left to the lease
+	}
 	if t := w.transport.Load(); t != nil {
 		t.settle(item)
 		return nil
