@@ -628,6 +628,86 @@
       "layer": "api",
       "since": "0.7.2",
       "api_code": "unavailable"
+    },
+    {
+      "code": "JQ-881",
+      "title": "Unsupported media type",
+      "summary": "The request has a body but its Content-Type is not application/json (415). Azu's body check refuses it before the action runs.",
+      "fix": "Send the body as JSON with the header Content-Type: application/json. A call without a body needs no Content-Type.",
+      "url": "https://joobq.io/errors/JQ-881",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "unsupported_media_type"
+    },
+    {
+      "code": "JQ-882",
+      "title": "Internal server error",
+      "summary": "The server hit an unexpected error while answering (500). The message is generic on purpose: nothing about the cause is sent to the caller.",
+      "fix": "Retry once; if it repeats, report the request_id from the error to the operator, who finds the cause in the server log.",
+      "url": "https://joobq.io/errors/JQ-882",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "internal_server_error"
+    },
+    {
+      "code": "JQ-883",
+      "title": "Request body is not valid JSON",
+      "summary": "The body could not be parsed as JSON. Azu's body check answers 400; the setup page and the control plane answer 422 with this code. The API's own contract checks answer invalid_request (JQ-820) first. Nothing was read from the body and nothing changed.",
+      "fix": "Send a syntactically valid JSON object body with Content-Type: application/json.",
+      "url": "https://joobq.io/errors/JQ-883",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_json"
+    },
+    {
+      "code": "JQ-884",
+      "title": "Request body is not a JSON object",
+      "summary": "The body is valid JSON but not a JSON object, or a field has a type the call cannot read (422, Azu's own body check, reached when an endpoint leaves the body to Azu). The API's contract checks and rule failures answer invalid_request (JQ-820) instead.",
+      "fix": "Send a JSON object ({...}) whose fields have the types the API contract gives.",
+      "url": "https://joobq.io/errors/JQ-884",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "validation_failed"
+    },
+    {
+      "code": "JQ-885",
+      "title": "Authentication temporarily unavailable",
+      "summary": "The server could not verify the caller's credentials just now because a store behind authentication did not answer (503 with Retry-After: 1, Azu's authentication stage). The credentials were not judged.",
+      "fix": "Retry after the Retry-After delay; if it persists, check that Redis and PostgreSQL are reachable.",
+      "url": "https://joobq.io/errors/JQ-885",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "temporarily_unavailable"
+    },
+    {
+      "code": "JQ-886",
+      "title": "Missing CSRF header",
+      "summary": "A state-changing call made with a cookie session did not send the X-Requested-With: joobqui header (403, Azu's CSRF guard). Bearer-token calls are exempt.",
+      "fix": "Send X-Requested-With: joobqui on every POST, PUT, PATCH and DELETE made with a session cookie, or authenticate with a bearer token.",
+      "url": "https://joobq.io/errors/JQ-886",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "csrf"
+    },
+    {
+      "code": "JQ-887",
+      "title": "Single sign-on refused",
+      "summary": "The identity provider confirmed the person, but the account they map to is missing or deactivated, so no session is made (403).",
+      "fix": "Ask an admin to activate the account, or to create it, then sign in again.",
+      "url": "https://joobq.io/errors/JQ-887",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sso_refused"
+    },
+    {
+      "code": "JQ-888",
+      "title": "Setup settings need attention",
+      "summary": "The setup page's Save and start was refused (422): the Redis connection or the database URL did not check out. details names each setting and the problem.",
+      "fix": "Correct the settings named in details (host, port, password, database URL) and submit again.",
+      "url": "https://joobq.io/errors/JQ-888",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "setup_invalid"
     }
   ]
 }

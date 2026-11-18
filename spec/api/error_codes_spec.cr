@@ -16,6 +16,22 @@ module ErrorCodesSpec
     "src/handlers/licensed_gate.cr",
   ]
 
+  # Codes customers can receive that no scanned file spells as a literal. Each is registered in errors/codes.json:
+  #   unsupported_media_type, internal_server_error, invalid_json, validation_failed, temporarily_unavailable
+  #     come from Azu itself (lib/azu/src: hygiene.cr and response.cr for the body checks and the 500, handler/authentication.cr
+  #     for temporarily_unavailable), written through the envelope `AzuAuth.configure` turns on. invalid_json and
+  #     validation_failed are Azu's own body check, which the API's `Contract` normally answers first with invalid_request;
+  #     invalid_json is also the setup page's answer (src/services/bootstrap/setup_server.cr) and the control plane's;
+  #   csrf is the guard's `csrf.error_code` in src/initializers/azu.cr;
+  #   sso_refused is raised in src/initializers/api.cr (`AccountCredentials#sign_in_sso`);
+  #   setup_invalid is answered by src/services/bootstrap/setup_server.cr (the setup page).
+  # `Api::ErrorCodes` still adds `jq_code` to the first seven because the registry maps them. The "no stale entry"
+  # example skips this list; two examples keep it honest (every name registered, none of them a scanned literal).
+  ELSEWHERE = %w[
+    unsupported_media_type internal_server_error invalid_json validation_failed temporarily_unavailable
+    csrf sso_refused setup_invalid
+  ]
+
   # `code: "x"`, `Api.error(422, "x"`, `Failure.new(402, "x"` (and so `super(..., code: "x")`).
   LITERAL = /(?:\bcode: |\bApi\.error\(\s*\d+,\s*|\bFailure\.new\(\s*\d+,\s*)"([a-z][a-z0-9_]*)"/
 
@@ -143,8 +159,54 @@ describe "the registry's API and console codes" do
 
   it "has no stale entry: every api_code still appears in the source" do
     source = ErrorCodesSpec.source
-    stale = ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }.reject { |code| source.includes?(%("#{code}")) }
+    stale = ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+      .reject { |code| ErrorCodesSpec::ELSEWHERE.includes?(code) || source.includes?(%("#{code}")) }
 
     stale.should be_empty, "registry entries whose api_code is no longer in the source: #{stale.join(", ")}"
+  end
+
+  it "registers every code in ELSEWHERE" do
+    missing = ErrorCodesSpec::ELSEWHERE - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+
+    missing.should be_empty, "ELSEWHERE names codes the registry lacks: #{missing.join(", ")}"
+  end
+
+  it "keeps ELSEWHERE to codes the scanned source does not spell (move a code out once it does)" do
+    source = ErrorCodesSpec.source
+    spelled = ErrorCodesSpec::ELSEWHERE.select { |code| source.includes?(%("#{code}")) }
+
+    spelled.should be_empty, "ELSEWHERE codes now found in the scanned source, so the list is stale: #{spelled.join(", ")}"
+  end
+end
+
+describe "the codes that come from elsewhere" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
+
+  it "answers 415 unsupported_media_type to a body that is not JSON" do
+    headers = ApiSpec::HEADER.merge({"Content-Type" => "text/plain"})
+    request = HTTP::Request.new("POST", "/api/v1/session", HTTP::Headers.new, "user=a")
+    headers.each { |k, v| request.headers[k] = v }
+    request.headers["X-Requested-With"] = "joobqui"
+    io = IO::Memory.new
+    response = HTTP::Server::Response.new(io)
+    ApiSpec.server.handler.call(HTTP::Server::Context.new(request, response))
+    response.close
+    parsed = HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
+    reply = ApiSpec::Reply.new(parsed.status_code, parsed.headers, parsed.body)
+
+    reply.status.should eq 415
+    reply["error"]["code"].as_s.should eq "unsupported_media_type"
+    ErrorCodesSpec.carries_its_jq_code(reply)
+  end
+
+  it "answers 403 csrf to a cookie call without the header" do
+    reply = ApiSpec.call("POST", "/api/v1/session", "{}", headers: {} of String => String, csrf: false)
+
+    reply.status.should eq 403
+    reply["error"]["code"].as_s.should eq "csrf"
+    ErrorCodesSpec.carries_its_jq_code(reply)
   end
 end
