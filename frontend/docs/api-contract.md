@@ -1,7 +1,7 @@
 # Console ⇄ server contract (`/api/v1`)
 
 Same origin; session cookie or `Authorization: Bearer`. Mutations made with the cookie need `X-Requested-With: joobqui`.
-Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` means sign in. Lists:
+Errors: `{ "error": { "code", "jq_code"?, "docs_url"?, "message", "details", "request_id" } }`; `401` means sign in. Lists:
 `{ "items": [...], "next_cursor": string|null }`, `limit ≤ 200`. Every route has a least role (`viewer`, `operator`, `admin`; see
 "Roles" below), and `GET /openapi.json` lists them all (`x-required-role`).
 
@@ -103,6 +103,7 @@ An account made by sign-up is a `viewer`; an invite carries the role it was made
 from the command line (`accounts:create --role`) or by single sign-on (the role comes from the provider's groups), and changed with `PUT /users/:id`.
 
 **Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response (a caller's own id is kept only if it is 1 to 64 of `A-Za-z0-9_.-`).
+A code with an entry in `errors/codes.json` also carries, right after `code`, `jq_code` (its `JQ-8xx` number) and `docs_url` (`https://joobq.io/errors/<jq_code>`); both are optional, and a code without an entry has neither.
 `400 bad_request` (a parameter that does not apply, e.g. `queue` for `delayed` jobs) ·
 `401 unauthenticated` · `401 mfa_required` (right password, second factor needed; `details.challenge`) · `401 mfa_challenge_invalid` · `401 mfa_code_invalid` ·
 `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `403 forbidden_role` (the role is too low for the route; the console disables those controls and, if one is still refused, toasts "You need the operator role for that") ·

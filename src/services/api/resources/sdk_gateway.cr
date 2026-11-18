@@ -148,6 +148,7 @@ module JoobQUI::Api::Resources
       routes(cfg.router)
       document = Azu::OpenAPI.document(sdk_app, Azu::OpenAPI::Info.new("JoobQ Polyglot SDK Gateway API", @version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
       describe_sdk_version!(document.root)
+      ErrorCodes.describe!(document.root)
       document
     end
 
@@ -156,12 +157,12 @@ module JoobQUI::Api::Resources
     SDK_HEADER_PARAMETER = Doc::Map{"name" => SdkVersion::HEADER, "in" => "header", "required" => false, "schema" => Doc::Map{"type" => "string"},
                                     "description" => "The calling SDK, <lang>/<X.Y.Z> (e.g. python/0.7.0). Optional: a call without it is served."}
 
-    # The licence gate's 426 body: `{error: {code, message, details: {min, server, sdk}}}`.
+    # The licence gate's 426 body: `{error: {code, jq_code, docs_url, message, details: {min, server, sdk}}}`.
     def self.sdk_too_old_response : Doc::Map
       text = Doc::Map{"type" => "string"}
       object = ->(properties : Doc::Map) { Doc::Map{"type" => "object", "properties" => properties}.as(Doc::Value) }
       details = object.call(Doc::Map{"min" => text, "server" => text, "sdk" => text})
-      body = object.call(Doc::Map{"error" => object.call(Doc::Map{"code" => text, "message" => text, "details" => details})})
+      body = object.call(Doc::Map{"error" => object.call(Doc::Map{"code" => text}.merge(ErrorCodes.properties).merge(Doc::Map{"message" => text, "details" => details}))})
       Doc::Map{"description" => "sdk_too_old: the SDK is older than JOOBQUI_SDK_MIN_VERSION",
                "content"     => Doc::Map{"application/json" => Doc::Map{"schema" => body}}}
     end

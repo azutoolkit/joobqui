@@ -325,6 +325,7 @@ Code that must run on one instance of the web process asks `Leaders.start(role, 
 ### Error Handling
 
 - API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_server_error` with Azu's generic message (logged with the request id; the API's config is never in the development environment, so the message is never an exception's)
+- API errors carry `jq_code`/`docs_url` after `code` from `errors/codes.json` (`Api::ErrorCodes`, read at compile time): the registry is the single source, and a new API code needs an 8xx entry there (`spec/api/error_codes_spec.cr` fails otherwise)
 - Services raise their own error class (`AccountService::Error`, `Directory::LastAdmin`, ...) for refusals; the resource turns it into an `Api::Error`
 - Log errors with `Log.error { }`, `JoobQUI.log.error { }` or, inside the API, `Api::Handler::Log`. Anything that comes from a caller and goes into a log line or an audit row goes through `Api.clean(text, max)` first (it strips control and invisible characters and cuts the length)
 - A secret (password, token, code, webhook URL, key) never appears in a log, an audit row, an error message or a response, except the one answer that hands it out once

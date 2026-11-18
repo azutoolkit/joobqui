@@ -375,7 +375,8 @@ describe "Mandatory shared login and license enforcement" do
       old = client.get("/api/v1/sdk/probe", headers: sdk.call("python/0.7.0"))
       old.status_code.should eq(426)
       old.headers["X-JoobQ-Server"]?.should eq(JoobQUI::VERSION)
-      JSON.parse(old.body).should eq(JSON.parse({error: {code: "sdk_too_old",
+      jq = JoobQUI::Api::ErrorCodes.jq("sdk_too_old").not_nil!
+      JSON.parse(old.body).should eq(JSON.parse({error: {code: "sdk_too_old", jq_code: jq, docs_url: JoobQUI::Api::ErrorCodes.docs_url(jq),
                                                          message: "joobq python 0.7.0 is older than the oldest this server supports (0.7.1); upgrade to #{JoobQUI::VERSION} or later",
                                                          details: {min: "0.7.1", server: JoobQUI::VERSION, sdk: "0.7.0"}}}.to_json))
       endpoint.calls.should eq(0)

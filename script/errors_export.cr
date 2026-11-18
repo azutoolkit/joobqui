@@ -4,6 +4,13 @@
 # codes at the end of their range. Ranges: JQ-1xx..5xx JoobQ, 6xx Pro licensing, 7xx Pro workflows, 8xx API,
 # gateway and console, 9xx SDKs.
 #
+# The 8xx codes are the API's (layer "api", or "console" for codes only the console raises), each with the string
+# `api_code` the error envelope carries; this script never touches them. Groups of ten, numbered for good:
+#   80x authentication and sessions    81x access and roles             82x request validation and media
+#   83x conflicts and limits           84x licence and Pro              85x settings and setup
+#   86x SDK gateway                    87x workflows and jobs           88x server and availability
+# A new API error code gets the next free number of its group (spec/api/error_codes_spec.cr fails without an entry).
+#
 # Usage: script/errors-export [--write]. Without --write: exit 0 when errors/codes.json holds JoobQ's current codes,
 # exit 1 with a summary of the differences when it does not. With --write: rewrite the file, replacing only the
 # entries of layer "joobq" (every other layer's entries are kept as they are). Needs neither Redis nor PostgreSQL.
