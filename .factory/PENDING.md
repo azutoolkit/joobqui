@@ -21,7 +21,7 @@ from the Elixir install caption, and look at the live site (the banner and the E
 
 ## Launch tickets: the split proposed by the Software Factory session (2026-11-18 16:00 UTC)
 
-The owner asked that session to drive the launch blockers and P1 tickets. Its proposed split, not yet confirmed to this
+The owner asked that session to drive the launch blockers and P1 tickets. Its proposed split, confirmed (2026-11-18) to this
 session by the owner. Nothing goes to master without the owner's OK.
 
 - This session (website and docs): #112 (grace and lapse docs; started), #119 (security and reliability brief, footer
