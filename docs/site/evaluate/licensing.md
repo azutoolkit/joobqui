@@ -3,7 +3,8 @@
 A self-hosted deployment deals with two keys, and you copy neither. The server checks them itself: no request waits on the portal.
 
 The free offering is the open-source JoobQ Core library. The self-hosted console needs a paid deployment licence, and
-JoobQ Pro can be tried with one 14-day trial key per organization.
+JoobQ can be tried with one 14-day trial key per organization: a new server [runs on that key alone](/licensing/pro-keys#try-a-server-on-the-trial-key),
+with JoobQ Pro, and needs no licence until the trial ends.
 
 | Key | Where it comes from | What it unlocks | Without it |
 |---|---|---|---|

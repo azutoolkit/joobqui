@@ -38,6 +38,7 @@ session by the owner. Nothing goes to master without the owner's OK.
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** The pre-launch session shipped part of it (`f5ba529`, joobq_pro now 0.7.2): a Pro key past its expiry and 7-day grace refuses only new Pro work (starting a run, a workflow schedule, a batch); runs in flight, rate limits and uniqueness keep working. The portal licence gate is unchanged, so "7 days after the last check-in" (`pricing.ts`, `faq.ts`) is still true. Open: whether the FAQ should say what a lapsed Pro key still allows (owner asked 2026-11-18)
 - [ ] **Owner, once live:** open `https://joobq.io/errors/JQ-101` and confirm the bare domain redirects to www and keeps the path (this session cannot reach the live site)
+- [ ] **Trial mode docs (#111, the customer pages): on the branch, not on master.** The Quickstart, `licensing/pro-keys.md` (new "Start the trial" and "Try a server on the trial key"), `licensing/index.md`, `evaluate/licensing.md`, `operate/licence.md` and the pricing page's trial line say a new server runs on the trial key alone. Rules from the licensing session, checked in `src/services/bootstrap/setup_server.cr` and `frontend/pages/setup.vue`. Not verified by anyone: the setup page in a browser, and connecting a paid licence from a trial server against a real portal
 
 ## Done (recent)
 
