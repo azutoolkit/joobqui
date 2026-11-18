@@ -17,7 +17,7 @@ defmodule JoobQ.Transport do
 
   alias JoobQ.Error
 
-  @type result :: {:ok, term()} | {:error, Error.t()}
+  @type result :: {:ok, term()} | {:error, Error.t() | JoobQ.SdkTooOldError.t()}
 
   @doc """
   Sends `body` (a term Jason encodes, or nil for no body) and answers the decoded JSON answer. `opts`: `:timeout`,
@@ -83,7 +83,10 @@ defmodule JoobQ.Transport do
 
   def outcome({:error, exception}), do: {nil, {:error, Error.transport(exception)}}
 
-  @doc "The result for an answer with `status` and the raw `body` the gateway sent."
+  @doc """
+  The result for an answer with `status` and the raw `body` the gateway sent; a 426 is a `JoobQ.SdkTooOldError`,
+  whatever its body.
+  """
   @spec result(pos_integer(), binary()) :: result()
   def result(status, body) when status in 200..299 do
     case decode(body) do
@@ -92,14 +95,14 @@ defmodule JoobQ.Transport do
     end
   end
 
-  def result(status, body) do
-    decoded =
-      case decode(body) do
-        {:ok, decoded} -> decoded
-        :error -> body
-      end
+  def result(426, body), do: {:error, JoobQ.SdkTooOldError.from_response(decoded(body))}
+  def result(status, body), do: {:error, Error.from_response(status, decoded(body))}
 
-    {:error, Error.from_response(status, decoded)}
+  defp decoded(body) do
+    case decode(body) do
+      {:ok, decoded} -> decoded
+      :error -> body
+    end
   end
 
   defp headers(config, encoded) do

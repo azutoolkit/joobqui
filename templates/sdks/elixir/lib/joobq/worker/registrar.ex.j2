@@ -11,6 +11,9 @@
   # Blueprints are never sent while the instance stops. The blueprints of a round share one deadline, a request's
   # timeout: those it leaves go with the next round, so a registration never waits for more than one timeout.
   #
+  # A blueprint or a registration answered 426 (this SDK's version is refused) stops the round and the worker
+  # (`JoobQ.Worker.Refusal`): nothing is sent again, and a stop for that refusal does not deregister.
+  #
   # When the instance stops, it deregisters the worker (`terminate/2`, so after a registration under way: none can
   # follow the deregistration). It stops after the drainer and the worker's processes, so the outcomes are sent by
   # then. Its shutdown allows a registration under way, the pool's wait for a connection and the deregistration.
@@ -20,7 +23,8 @@
   require Logger
 
   alias JoobQ.Telemetry
-  alias JoobQ.Worker.{Gateway, Redact}
+  alias JoobQ.SdkTooOldError
+  alias JoobQ.Worker.{Gateway, Redact, Refusal}
 
   require Redact
 
@@ -66,40 +70,69 @@
   # A crash is no stop of the worker: the registrar restarts and registers again.
   def terminate(_crash, _state), do: :ok
 
-  defp deregister(config), do: Redact.safely(fn -> Gateway.deregister(config) end, :ok)
+  # Refused (426): the gateway would refuse the deregistration too.
+  defp deregister(config) do
+    unless Refusal.refused?(config.name),
+      do: Redact.safely(fn -> Gateway.deregister(config) end, :ok)
+
+    :ok
+  end
 
   defp register({config, backoff, pending}) do
-    pending =
-      blueprints(config, pending, System.monotonic_time(:millisecond) + Gateway.timeout(config))
+    deadline = System.monotonic_time(:millisecond) + Gateway.timeout(config)
 
-    result = Gateway.register(config)
+    case blueprints(config, pending, deadline) do
+      {pending, %SdkTooOldError{} = error} -> refused(config, backoff, pending, error)
+      {pending, nil} -> registered(config, backoff, pending, Gateway.register(config))
+    end
+  end
+
+  defp registered(config, backoff, pending, {:error, %SdkTooOldError{} = error}),
+    do: refused(config, backoff, pending, error)
+
+  defp registered(config, backoff, pending, result) do
     if backoff == nil, do: report(result)
     {delay, backoff} = Gateway.retry_after(result, backoff, @every)
     Process.send_after(self(), :register, delay)
     {config, backoff, pending}
   end
 
-  # The blueprints still to send: those the gateway did not take for good, and those the deadline left.
-  defp blueprints(config, pending, deadline) do
-    pending
-    |> Enum.reduce([], fn workflow, kept ->
-      left = deadline - System.monotonic_time(:millisecond)
+  # No round follows: the worker stops.
+  defp refused(config, backoff, pending, error) do
+    Refusal.refuse(config, error)
+    {config, backoff, pending}
+  end
 
-      if left < 100 or blueprint(config, workflow, left) == :retry,
-        do: [workflow | kept],
-        else: kept
-    end)
-    |> Enum.reverse()
+  # The blueprints still to send (those the gateway did not take for good, and those the deadline left), and the
+  # refusal (426) that ended the round, nil when none did.
+  defp blueprints(config, pending, deadline) do
+    {kept, refusal} =
+      Enum.reduce(pending, {[], nil}, fn workflow, {kept, refusal} ->
+        left = deadline - System.monotonic_time(:millisecond)
+
+        if refusal != nil or left < 100 do
+          {[workflow | kept], refusal}
+        else
+          {result, refusal} = blueprint(config, workflow, left)
+          {if(result == :retry, do: [workflow | kept], else: kept), refusal}
+        end
+      end)
+
+    {Enum.reverse(kept), refusal}
   end
 
   defp blueprint(config, workflow, within) do
     metadata = %{instance: config.name, workflow: Telemetry.label(workflow.name)}
 
     Telemetry.span([:joobq, :blueprint], metadata, fn ->
-      result = sent(workflow.name, Gateway.blueprint(config, workflow, within))
-      {result, %{result: result}}
+      answer = Gateway.blueprint(config, workflow, within)
+      result = sent(workflow.name, answer)
+      {{result, refusal(answer)}, %{result: result}}
     end)
   end
+
+  defp refusal({:error, %SdkTooOldError{} = error}), do: error
+  defp refusal(_answer), do: nil
 
   @doc false
   # What became of a blueprint sent: `:registered`, `:refused` (logged once, never sent again) or `:retry`.

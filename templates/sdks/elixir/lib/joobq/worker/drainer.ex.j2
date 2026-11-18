@@ -9,7 +9,7 @@
 
   use GenServer
 
-  alias JoobQ.Worker.{Acker, Poller, Redact}
+  alias JoobQ.Worker.{Acker, Poller, Redact, Refusal}
   alias JoobQ.Worker.Supervisor, as: Workers
 
   require Redact
@@ -46,8 +46,9 @@
   def terminate(_crash, _config), do: :ok
 
   defp drain(config) do
-    # Without the worker's supervisor there is nothing to drain (it is being restarted, or gone).
-    if config.name |> Workers.name() |> Process.whereis() do
+    # Without the worker's supervisor there is nothing to drain (it is being restarted, or gone); a stop for a
+    # refusal (426, `JoobQ.Worker.Refusal`) does not drain: the gateway would refuse the outcomes.
+    if not Refusal.refused?(config.name) and config.name |> Workers.name() |> Process.whereis() do
       deadline = now() + config.drain_timeout
       Poller.drain(config.name, left(deadline))
       Acker.drain(config.name, left(deadline))

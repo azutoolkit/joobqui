@@ -10,6 +10,9 @@ defmodule JoobQ do
       children = [{JoobQ, url: "https://joobqui.example.com", token: System.fetch_env!("JOOBQ_SDK_TOKEN")}]
 
   Calls answer `{:ok, answer}` or `{:error, %JoobQ.Error{}}`; their `!` variants answer the answer or raise the error.
+  A 426 (the gateway refuses this SDK's version) answers `{:error, %JoobQ.SdkTooOldError{}}` instead, and is never
+  sent again: an instance whose worker meets it logs the server's message and stops at once (no drain, no
+  deregistration) with the exit `{:shutdown, %JoobQ.SdkTooOldError{}}`, which its supervisor gets.
   """
 
   @sdk_version "{{ version }}"

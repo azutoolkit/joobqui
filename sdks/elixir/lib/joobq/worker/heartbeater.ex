@@ -8,10 +8,12 @@ defmodule JoobQ.Worker.Heartbeater do
   # is made again after `Gateway.backoff/1` until the next round, which renews the same leases, is due. The tasks run
   # under the heartbeater's own `Task.Supervisor`, unlinked, through `Redact.safely/2`: one that fails stops nothing
   # else and prints nothing. With a lease shorter than a call's timeout rounds can overlap; each is bounded by it.
+  # A renewal answered 426 (this SDK's version is refused) is not made again: the worker stops
+  # (`JoobQ.Worker.Refusal`), and no round starts while it does.
 
   use GenServer
 
-  alias JoobQ.Worker.{Gateway, Leases, Redact}
+  alias JoobQ.Worker.{Gateway, Leases, Redact, Refusal}
 
   require Redact
 
@@ -43,10 +45,12 @@ defmodule JoobQ.Worker.Heartbeater do
     schedule(config)
     deadline = now() + every(config.lease_ttl_ms)
 
-    config.name
-    |> Leases.tokens()
-    |> Enum.chunk_every(@max_batch)
-    |> Enum.each(&start_renewal(tasks, config, &1, deadline))
+    unless Refusal.refused?(config.name) do
+      config.name
+      |> Leases.tokens()
+      |> Enum.chunk_every(@max_batch)
+      |> Enum.each(&start_renewal(tasks, config, &1, deadline))
+    end
 
     {:noreply, state}
   end
@@ -64,6 +68,9 @@ defmodule JoobQ.Worker.Heartbeater do
     case Gateway.heartbeat(config, tokens) do
       {:ok, %{"leases" => leases}} when is_list(leases) ->
         Leases.renewed(config.name, leases)
+
+      {:error, %JoobQ.SdkTooOldError{} = error} ->
+        Refusal.refuse(config, error)
 
       _failed ->
         backoff = Gateway.backoff(backoff)

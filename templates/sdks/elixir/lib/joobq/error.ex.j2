@@ -9,6 +9,9 @@
   `:bad_response` (a 2xx answer that is not JSON) or `:gateway` (any other status). `code`, `message`, `details` and
   `request_id` are the gateway's error envelope; `message` is cut to 300 characters.
 
+  A 426 (the gateway refuses this SDK's version) is a `JoobQ.SdkTooOldError` instead, with the same fields and the
+  reason `:sdk_too_old`: match on `{:error, %{reason: reason}}` to handle both.
+
   A producer call that answers `:transport` or `:bad_response` MAY have stored the job: the gateway can have stored it
   before the connection broke. A retry is safe only with a `unique_key` (`JoobQ.Job`).
   """

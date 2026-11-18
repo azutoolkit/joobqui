@@ -5,7 +5,9 @@ defmodule JoobQ.Worker.Acker do
   # `:ack_linger` milliseconds after the first. At most `:ack_buffer` outcomes wait; then `settle/2` waits too
   # (back-pressure). A call that fails (no answer, 5xx, 429) is sent again after `Gateway.backoff/1`; a call refused
   # as too large is sent in halves; items the gateway refuses (their leases are gone) and a call it refuses are not
-  # sent again. An outcome stays leased, and renewed, until its call is answered (`JoobQ.Worker.Leases`).
+  # sent again. An outcome stays leased, and renewed, until its call is answered (`JoobQ.Worker.Leases`). A call
+  # answered 426 (this SDK's version is refused) stops the worker (`JoobQ.Worker.Refusal`): the acker sends nothing
+  # more, and what it holds is left to its leases.
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
   # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
 
@@ -13,7 +15,7 @@ defmodule JoobQ.Worker.Acker do
 
   require Logger
 
-  alias JoobQ.Worker.{Acks, Gateway, Leases, Redact}
+  alias JoobQ.Worker.{Acks, Gateway, Leases, Redact, Refusal}
 
   require Redact
 
@@ -58,7 +60,8 @@ defmodule JoobQ.Worker.Acker do
       linger: nil,
       retry: nil,
       backoff: nil,
-      draining: nil
+      draining: nil,
+      refused: false
     }
 
     {:ok, state}
@@ -112,7 +115,7 @@ defmodule JoobQ.Worker.Acker do
   defp drained(state), do: state
 
   defp flush(state) do
-    busy = state.sending != nil or state.retry != nil
+    busy = state.sending != nil or state.retry != nil or state.refused
     size = :queue.len(state.queue)
 
     # While draining, an outcome does not wait for others.
@@ -140,7 +143,13 @@ defmodule JoobQ.Worker.Acker do
       :drop -> state |> release(batch) |> report(Acks.dropped(result, length(batch)))
       :split -> %{requeue(state, batch) | limit: max(1, div(length(batch), 2))}
       :retry -> retry(requeue(state, batch))
+      :sdk_too_old -> refused(state, batch, result)
     end
+  end
+
+  defp refused(state, batch, {:error, error}) do
+    Refusal.refuse(state.config, error)
+    %{release(state, batch) | refused: true}
   end
 
   defp release(state, batch) do

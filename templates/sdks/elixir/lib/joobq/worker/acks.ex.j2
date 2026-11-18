@@ -34,10 +34,13 @@
 
   @doc """
   What the answer to a call of `size` outcomes means: `:done`, `:split` (too large: send it in halves), `:retry`
-  (no answer, 5xx or 429: send it again) or `:drop` (refused: its tasks are left to their leases).
+  (no answer, 5xx or 429: send it again), `:drop` (refused: its tasks are left to their leases) or `:sdk_too_old`
+  (426: the gateway refuses this SDK's version, nothing is sent again and the worker stops).
   """
-  @spec verdict(JoobQ.Transport.result(), pos_integer()) :: :done | :split | :retry | :drop
+  @spec verdict(JoobQ.Transport.result(), pos_integer()) ::
+          :done | :split | :retry | :drop | :sdk_too_old
   def verdict({:ok, _answer}, _size), do: :done
+  def verdict({:error, %JoobQ.SdkTooOldError{}}, _size), do: :sdk_too_old
   def verdict({:error, %Error{status: 413}}, size) when size > 1, do: :split
   def verdict({:error, %Error{status: 429}}, _size), do: :retry
 
