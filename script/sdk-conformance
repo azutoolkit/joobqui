@@ -49,12 +49,13 @@ SCENARIOS = [
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "job_batch", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
     "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout",
-    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_scope", "wf_update", "wf_change_gate", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_scope", "wf_update", "wf_change_gate", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "sdk_header",
+    "ack_backpressure",
 ]
-# The last five kill, stop or reconnect the worker. Before them, alone: wf_resume (it kills the worker too, which
-# would take the leases of every scenario running beside it), wf_parallel_overlap (each branch is a step task of its
-# own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
-CONCURRENT = SCENARIOS[:-8]
+# The last five kill, stop or reconnect the worker. Before them, alone: wf_change_gate, wf_resume (it kills the worker
+# too, which would take the leases of every scenario running beside it), wf_parallel_overlap (each branch is a step task
+# of its own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
+CONCURRENT = SCENARIOS[:-9]
 # The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
 # queued before handlers wait, and the most outcomes one `POST /sdk/tasks/ack` carries.
 def PREFETCH(c: int) -> int: return max(1, c // 2)
@@ -65,6 +66,10 @@ ACK_BATCH = 100
 with open(os.path.join(ROOT, "examples", "conformance", "known-gaps.json")) as _f:
     KNOWN_GAPS: Dict[str, str] = json.load(_f)
 LEASE_TTL_MS = 4000
+# Every SDK sends `X-JoobQ-SDK: <lang>/<version>`, the version being the repository's (sdk_header).
+with open(os.path.join(ROOT, "shard.yml")) as _f:
+    VERSION = next(l.split(":", 1)[1].strip() for l in _f if l.startswith("version:"))
+SDK_HEADER = "X-JoobQ-SDK"
 
 
 class Fail(Exception):
@@ -219,7 +224,7 @@ class Worker:
 class SlowGateway:
     """A proxy in front of the gateway that delays, or holds until `release()`, the calls that report outcomes and renew
     leases (`/api/v1/sdk/tasks/<...>` other than the poll). Everything else, the poll and the handlers' enqueues among it,
-    passes at once."""
+    passes at once. It records each call's `X-JoobQ-SDK` values, those it forwarded, and the answer's `X-JoobQ-Server`."""
 
     def __init__(self, upstream: str, delay_ms: int = 0, hold: bool = False, hold_limit_s: float = 10.0,
                  heartbeats: bool = False) -> None:
@@ -231,6 +236,7 @@ class SlowGateway:
         self.hold_limit = hold_limit_s
         self.heartbeats = heartbeats
         self.held = 0
+        self.seen: List[dict] = []
         self.lock = threading.Lock()
         proxy = self
 
@@ -252,9 +258,17 @@ class SlowGateway:
                         proxy.held -= 1
                 conn = getattr(proxy.local, "conn", None) or http.client.HTTPConnection(proxy.upstream.hostname, proxy.upstream.port, timeout=60)
                 proxy.local.conn = conn
-                headers = {k: v for k, v in self.headers.items() if k.lower() in ("authorization", "content-type")}
+                headers = [(k, v) for k, v in self.headers.items()
+                           if k.lower() in ("authorization", "content-type", SDK_HEADER.lower())]
+                call = {"path": self.path, "sdk": self.headers.get_all(SDK_HEADER) or [],
+                        "sent": [v for k, v in headers if k.lower() == SDK_HEADER.lower()], "answered": False}
+                with proxy.lock:
+                    proxy.seen.append(call)
                 try:
-                    conn.request("POST", self.path, body, headers)
+                    conn.putrequest(self.command, self.path)
+                    for k, v in headers + [("Content-Length", str(len(body)))]:
+                        conn.putheader(k, v)
+                    conn.endheaders(body)
                     res = conn.getresponse()
                     data = res.read()
                 except (http.client.HTTPException, OSError):
@@ -264,11 +278,14 @@ class SlowGateway:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                call.update(answered=True, server=res.getheader("X-JoobQ-Server"))
                 self.send_response(res.status)
                 self.send_header("Content-Type", res.getheader("Content-Type") or "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+
+            do_GET = do_POST
 
         self.local = threading.local()
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -283,6 +300,10 @@ class SlowGateway:
 
     def release(self) -> None:
         self.gate.set()
+
+    def calls(self) -> List[dict]:
+        with self.lock:
+            return [dict(c) for c in self.seen]
 
     def close(self) -> None:
         self.gate.set()
@@ -983,6 +1004,34 @@ class Suite:
         finally:
             proxy.close()
             self.restart()
+
+    def sdk_header(self) -> None:
+        # Every gateway call names the SDK once, as `<lang>/<version>` (CONTRACT.md, "SDK version header"), and every
+        # answer names the server.
+        if self.native:
+            raise NotApplicable("the Crystal worker makes no gateway calls")
+        expected = f"{self.lang}/{VERSION}"
+        proxy = SlowGateway(self.api.base)
+        try:
+            self.restart(proxy.url)
+            probe = self.probe("sdk_header")
+            self.enqueue("conf.context", {"probe": probe, "x": 21})
+            self.result("context", probe)
+            outcome = ("/tasks/ack", "/complete")
+            wait_for("the outcome call", lambda: any(c["path"].endswith(outcome) for c in proxy.calls()), 15)
+            calls = proxy.calls()
+            paths = sorted({c["path"].split("?")[0] for c in calls})
+            for what, end in (("register", "/workers/register"), ("poll", "/poll")):
+                check(any(p.endswith(end) for p in paths), f"no {what} call went through the proxy: {paths[:10]}")
+            wrong = [f"{c['path']}: {c['sdk']}" for c in calls if c["sdk"] != [expected]]
+            check(not wrong, f"{len(wrong)} of {len(calls)} calls did not carry exactly one {SDK_HEADER}: {expected}: "
+                             f"{wrong[:5]}")
+            check(all(c["sent"] == c["sdk"] for c in calls), f"the proxy did not forward {SDK_HEADER} unchanged")
+            bare = [c["path"] for c in calls if c["answered"] and not c["server"]]  # a long poll may still be open
+            check(not bare, f"{len(bare)} answers carried no X-JoobQ-Server: {bare[:5]}")
+        finally:
+            self.restart()
+            proxy.close()
 
     def ack_backpressure(self) -> None:
         # With every outcome call held, the worker takes at most what its slots, buffer and outcome queue hold.
