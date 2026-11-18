@@ -99,7 +99,7 @@ export const site: SiteConfig = {
     `Open-source Redis job queues for Crystal, worker SDKs for ${languageCount.sdks} more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.`,
   controlPlaneUrl,
   controlPlaneLogin: 'Licence portal',
-  // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
+  // An alias of support@joobq.io (confirmed by the owner, 2026-11-18); the console's NUXT_PUBLIC_SALES_URL uses the same address.
   contactUrl: 'mailto:sales@joobq.io',
   // core and pro are the joobq and joobq_pro releases joobqui is built on (shard.lock); sdk is joobqui's own version
   // (shard.yml), which every SDK in sdks/ carries. All three are read from those files at build time

@@ -26,7 +26,7 @@ The fields in [square brackets] are completed for each customer when the form is
 | **Subscription term** | 12 months from the start date | [start date] to [end date] |
 | **Fees** | {{priceEnterpriseYearly}} per year, billed annually in advance | [annual fee and any extra deployments, in U.S. dollars, excluding taxes] |
 | **Invoicing and payment** | Invoiced annually in advance | [invoice date; payment due within OWNER: number of days; payment method: card through Stripe, or bank transfer] |
-| **Support** | [OWNER: what Enterprise support includes (channels, hours, response targets); the pricing page does not state it yet] | [any agreed changes] |
+| **Support** | Priority live support [OWNER: channels, hours and response targets; the pricing page says "Priority live support" and no more] | [any agreed changes] |
 | **Service levels** | None: the Terms give no uptime guarantee for the Portal or license server and no service-level credits (Section 10 of the Terms) | [OWNER: whether any service level is offered to Enterprise] |
 | **Data Processing Addendum** | Available on request | [Yes: the [Data Processing Addendum](/dpa) is signed with this order / No] |
 | **Offline or restricted-network arrangement** | None: deployments check in with app.joobq.io, with the offline grace of Section 2.5 of the Terms | [OWNER: whether an arrangement is offered for networks that forbid outbound connections (Section 2.5 of the Terms)] |

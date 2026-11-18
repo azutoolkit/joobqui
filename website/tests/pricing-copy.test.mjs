@@ -29,6 +29,12 @@ test('the comparison does not call the tiers flat monthly', () => {
   assert.doesNotMatch(read('../src/data/comparison.ts'), /flat monthly/i);
 });
 
-test('the open support question points at its ticket', () => {
-  assert.match(pricing, /TODO\(#61\)/);
+test('each paid card says what support it includes', () => {
+  assert.doesNotMatch(pricing, /TODO\(#61\)/);
+  const pro = pricing.slice(pricing.indexOf("id: 'pro'"), pricing.indexOf("id: 'enterprise'"));
+  assert.match(pro, /'Email support'/);
+  assert.match(pro, /'Unlimited workers'/);
+  for (const line of ['Priority live support', 'Multi-year licences', 'Payment by invoice or purchase order', 'procurement process']) {
+    assert.ok(enterprise.includes(line), line);
+  }
 });

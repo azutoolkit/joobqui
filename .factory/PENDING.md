@@ -1,20 +1,15 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-17 21:40 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-18 01:10 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
+Docs passed for `7a1169c`.
 
-## JoobQ 0.7.0 release (the Software Factory session's version-sync run)
+## The 0.7.0 version number (the Software Factory session's run)
 
-The owner decided 0.7.0 everywhere in strict lockstep (the server and all nine SDKs, one tag `v0.7.0`), and that
-session carries it: `script/bump X.Y.Z` is the only way to change the number and `script/version-check` (in CI, the
-Website and Docs workflows too) verifies it. It waits for a JoobQ Pro release that accepts JoobQ 0.7.0. Master is
-still 0.1.1 with JoobQ 0.5.6 and JoobQ Pro 0.4.4, and the repository has no tag.
-
-What this session found before handing it over: JoobQ Pro type-checks against JoobQ 0.7.0 with its requirement
-widened to `>= 0.7.0, < 0.8.0`, but no test ran here (`libgmp` is not installed in this container).
-
-This session's part when the release is reported: the docs upgrade note and the Elixir caption (both under
-Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the randomized retry wording).
+Master runs on JoobQ 0.7.1 and JoobQ Pro 0.5.0 since `7f1f2b6` (2026-11-17). The product version is still 0.1.1: the
+0.7.0 number for the server and all nine SDKs comes with that session's `script/bump`, and the repository has no tag
+yet. This session's part when it reports the bump and the tag: drop the "until the repository has the tag" sentence
+from the Elixir install caption, and look at the live site (the banner and the Elixir tag line follow by themselves).
 
 ## Coordination with the Software Factory session (Elixir SDK, branch `claude/zen-maxwell-52li42`)
 
@@ -27,12 +22,10 @@ Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the rand
 ## Follow-ups (no decision needed, not done yet)
 
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
-- [ ] **CI on master**: runs 299 to 301 passed. Run 303 (`6e46015`, website files only) was pending at 20:50 UTC
-- [ ] **Docs for the 0.7.0 release (drafted, not applied; nothing under `docs/site` can say this before the release).** `docs/site/operate/upgrading.md`, under "Order": "Coming from a server built on JoobQ 0.5: stop every `--worker` process of the old version before the first new process starts. From JoobQ 0.6 each process claims jobs into its own processing list and recovers only lists of processes that stopped answering; an old worker's jobs are in the shared list, which a new process does not recover." Then check against JoobQ's CHANGELOG at release time. `docs/site/develop/jobs.md` needs no change for retries: SDK jobs are re-enqueued by the gateway's own formula (`retry_delay_ms` in `src/services/api/resources/sdk_gateway.cr`, 2^attempt seconds up to an hour), not by JoobQ's retry middleware, unless the version-sync run changes that
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **`sales@joobq.io`** is the Enterprise button's address; `site.config.ts` carries a TODO to confirm the mailbox exists
-- [ ] **Support per tier** is undecided (`TODO(#61)` in `pricing.ts`, pinned by a test)
+- [ ] **The support lines on the pricing cards (`4a43bf8`) are on the branch, not on master.** The push to master was not permitted from this session; it needs the owner's go-ahead
+- [ ] **Enterprise support details and term.** The pricing page says "Priority live support" and "Multi-year licences" (owner, 2026-11-18). The Enterprise order form (`website/src/legal/enterprise-order-form.md`) still needs the channels, hours and response targets (an OWNER marker), and its "Subscription term" row says 12 months: decide how a multi-year licence is written there
 
 ## Done (recent)
 
@@ -54,3 +47,5 @@ Follow-ups), and a look at the live site (0.7.0 in the banner and hero, the rand
 - On master and live (`6e46015`, Website run 118 passed): the Pro pricing card without its top line, the two visual fixes, every language on the Features rows
 - Docs: an install guide for every language on `docs/site/develop/index.md`; the Elixir and Elixir-and-Oban pages removed, links and sidebar fixed, old addresses redirect (`7a6f9fd`). `script/version-check` now has 21 carriers. What those pages said beyond install (every Elixir call, telemetry, the Oban comparison) is no longer on the docs site; the SDK's README covers the calls, nothing covers the Oban comparison
 - Workflows page: four rows of examples in all ten languages with console screenshots, three of them new (`63abbb2`). The website's tests now require the regions `wf-steps`, `wf-parallel`, `wf-signal`, `wf-timer` and `wf-saga` in every conformance worker
+- Live from passing builds: the docs install guide (`80b97ea`: Website run 119, Docs run 66) and the Workflows page examples (`ec12999`: Website run 120, Docs run 67)
+- Docs for the move to JoobQ 0.7.1: the upgrade order and what changes (`docs/site/operate/upgrading.md`), whose retry delay is whose (`docs/site/develop/jobs.md`, the Features row) (`b44704b`). The site shows 0.7.1 / 0.5.0 and the randomized retry wording by itself. CI on master: runs 306 to 308 passed, including the version-check spec changes
