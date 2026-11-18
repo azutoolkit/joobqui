@@ -371,6 +371,18 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   `onProcessStart`.
   The other SDKs run `concurrency` tasks concurrently in one process.
 
+## SDK version header
+
+- Every gateway request (producer, worker and client calls alike) carries exactly one `X-JoobQ-SDK: <lang>/<version>`:
+  `<lang>` is the `sdk_language` the worker registers with, `<version>` the SDK's own version constant (the
+  repository's version when it was generated). It is set in the one place the SDK sets its other fixed headers, and an
+  application's extra headers cannot replace or repeat it.
+- Every gateway answer carries `X-JoobQ-Server: <version>`. The gateway logs once an SDK whose `MAJOR.MINOR` is older
+  than its own; only when `JOOBQUI_SDK_MIN_VERSION` is set (it is not by default) does it refuse an SDK below it with
+  426 `sdk_too_old`. A call without the header, or with a garbled one, is served as before.
+- Handling that 426 (a typed error that is not retried) is not yet part of this contract.
+- `script/sdk-conformance` (`sdk_header`) checks the header on every call a worker makes through a recording proxy.
+
 ## Batched calls
 
 - `POST /sdk/tasks/ack` `{worker_id, items: [{token, outcome: "complete", output} |
