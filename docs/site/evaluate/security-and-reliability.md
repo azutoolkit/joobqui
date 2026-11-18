@@ -64,7 +64,7 @@ Two limits to know:
 - **A worker that dies loses no job.** An SDK worker holds each task under a lease (30 seconds by default) that it
   renews while it works. A lease that is not renewed returns the task to its queue with one retry used, or to the dead
   letters when none is left. Crystal workers keep the jobs they hold in a list of their own with a heartbeat; another
-  process takes the list over once the heartbeat lapses.
+  process takes the list over once the heartbeat has been silent for 30 seconds.
 - **Retries.** A failed job is retried after a random wait of between one second and an exponential cap (at most one
   hour), three times by default. An error marked non-retryable goes to the dead letters at once.
 - **Dead letters** are kept until you re-drive or delete them, or until the retention you set.
@@ -72,7 +72,7 @@ Two limits to know:
 What is not guaranteed:
 
 - **Timing.** No job is promised to run within a given time.
-- **Two known gaps in crash recovery.** If the reply to a claim is lost on the way from Redis, the job waits in that
+- **Two known gaps in crash recovery of Crystal workers.** If the reply to a claim is lost on the way from Redis, the job waits in that
   process's list until the process restarts. And two processes with the same host name and process id (containers on
   host networking, each running as process 1) share one list: give each container its own host name.
 - **A Redis that evicts keys** can drop queues: set its eviction policy to `noeviction`.
@@ -121,8 +121,8 @@ See [Jobs](/develop/jobs), [Dead letters](/develop/dead-letters) and [Best pract
   (Ed25519). A release build checks both against public keys compiled into the binary and accepts no other.
 - **What they bind to.** The licence names your organization and the one server it was issued to. A paid Pro key works
   only for that organization and that server.
-- **Check-ins are signed** with a key pair the server makes when it connects; the private half stays in the server's
-  encrypted settings file. A copy of the whole volume can still check in: the key identifies an installation, it does
+- **Check-ins are authenticated** with the server's own secret, and signed with a key pair the server makes when it
+  connects; the private half stays in the server's encrypted settings file. A copy of the whole volume can still check in: the key identifies an installation, it does
   not prevent cloning.
 - **The Pro key is checked offline.** No call to us is made when a job or a workflow runs.
 
@@ -135,6 +135,8 @@ We have no bug bounty.
 ## 8. What we do not have
 
 - No SOC 2 or ISO 27001 report, and no other certification.
+- No independent security audit or penetration test yet. The licensing code has had an internal review; an outside
+  review has not been done.
 - No service-level agreement and no uptime guarantee for the licence portal.
 - No Redis Sentinel or Redis Cluster support.
 - No SAML: single sign-on is OpenID Connect only.

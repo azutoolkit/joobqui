@@ -8,9 +8,6 @@ to us privately rather than in a public issue or pull request.
 Write to **support@joobq.io** with the subject `Security`. This is the address the Terms and the
 [Acceptable Use Policy](https://www.joobq.io/acceptable-use) give for security reports; the Policy also sets out the
 rules for testing and reporting (Section 4), and they apply to every report.
-<!-- OWNER: confirm the address. The site config (website/src/legal/legal-config.mjs, securityEmail) and the Terms use
-support@joobq.io; website/LEGAL_REVIEW.md says security@joobq.io must exist. If you create that mailbox, change it here,
-in security.txt and in legal-config.mjs together, and send a test message. -->
 
 Please do not open a public issue, pull request or discussion for a vulnerability, and do not post details anywhere
 until we have fixed it or the disclosure date below has passed.

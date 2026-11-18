@@ -1,8 +1,7 @@
 # Sources for `docs/site/evaluate/security-and-reliability.md` (ticket #119)
 
-Each claim of the brief and where it comes from. A claim without a source was removed. JoobQ Core facts were read at
-joobq 0.7.0 (the checkout), while joobqui pins 0.7.2: re-check them against the pinned release before the page is linked
-from the pricing page.
+Each claim of the brief and where it comes from. A claim without a source was removed. JoobQ Core facts were re-read
+at the pinned release, tag v0.7.2 (2026-11-18): the two known gaps, the retry rule and `OWNER_TTL = 30.seconds` hold.
 
 | Section | Claim | Source |
 |---|---|---|
@@ -50,7 +49,17 @@ from the pricing page.
 - Response targets for vulnerability reports: `SECURITY.md` marks them as proposals (ticket #71).
 - A supported-versions policy beyond "the latest release" (ticket #79).
 - Anything about the Content Security Policy: it allows `unsafe-inline` and `unsafe-eval`.
-- A recovery time for a dead Crystal worker: 30 seconds in joobq 0.7.0, not re-read at 0.7.2.
+- The third known gap of joobq 0.7.2 (queue names that extend another's, during an upgrade from 0.5): it concerns
+  only an upgrade from 0.5, which no new buyer does.
+
+## Review against the open security tickets (2026-11-18)
+
+| Ticket | What it says | Effect on the brief |
+|---|---|---|
+| #72 | The licensing, entitlement and billing code has had no independent review | Section 8 now says no outside audit or penetration test has been done |
+| #106 | Low and info findings of the first-pass review. T4: a server created by the register API, or without a public key, checks in with its secret alone. T6: the licence shares the RS256 identity key. G7: the live stream stays open after a lapse | Section 6 says check-ins are authenticated with the secret and signed, not "always signed"; nothing else in the brief contradicts a finding |
+| #64 | Redis TLS host name check | Done in the code and the docs (`README.md`, `OPERATIONS.md`, `src/initializers/redis/config.cr`); the ticket is still open. The brief's "chain and host name checked" stands |
+| #98 | Raw OpenSSL text at boot; uncapped setup checks | No claim of the brief touches either |
 
 ## Decided by the owner (2026-11-18)
 
@@ -58,8 +67,8 @@ from the pricing page.
 - Single sign-on is an Enterprise feature: the feature matrix (`docs/features.yml`), `operate/access.md`,
   `evaluate/security.md` and `evaluate/licensing.md` now say so.
 - `docs/site/licensing/index.md` lists the six check-in fields the code sends.
+- Security reports go to support@joobq.io; there is no security@ mailbox.
 
 ## Still open
 
-- The security contact: `SECURITY.md` and the legal config use support@joobq.io, with an OWNER note that
-  security@joobq.io was expected.
+- Nothing.
