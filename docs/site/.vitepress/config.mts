@@ -98,6 +98,7 @@ export default defineConfig({
           { text: 'Understanding JoobQ', link: '/evaluate/' },
           { text: 'Architecture and deployment', link: '/evaluate/architecture' },
           { text: 'Security model', link: '/evaluate/security' },
+          { text: 'Security and reliability brief', link: '/evaluate/security-and-reliability' },
           { text: 'Licensing: Core and Pro', link: '/evaluate/licensing' },
           { text: 'Feature matrix', link: '/reference/feature-matrix' },
         ],
