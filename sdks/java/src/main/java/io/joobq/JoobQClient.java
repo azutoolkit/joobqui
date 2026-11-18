@@ -91,7 +91,7 @@ public final class JoobQClient {
         private GatewayException(int status, String body, Envelope envelope) {
             this(envelope.jqCode() == null
                 ? "JoobQ Gateway " + status + ": " + (body.length() > 300 ? body.substring(0, 300) : body)
-                : "JoobQ Gateway " + status + ": " + (envelope.message().isEmpty() ? envelope.code() : envelope.message()),
+                : "JoobQ Gateway " + status + text(envelope.message().isEmpty() ? envelope.code() : envelope.message()),
                 status, envelope.code(), envelope.jqCode());
         }
 
@@ -106,6 +106,11 @@ public final class JoobQClient {
             this.code = code == null ? "" : code;
             this.jqCode = jqCode != null && JQ_CODE.matcher(jqCode).matches() ? jqCode : null;
             this.docsUrl = this.jqCode == null ? null : "https://joobq.io/errors/" + this.jqCode;
+        }
+
+        // ": text", or nothing for an empty text (no dangling colon and space before the suffix).
+        private static String text(String text) {
+            return text.isEmpty() ? "" : ": " + text;
         }
 
         private static String withCode(String message, String jqCode) {
