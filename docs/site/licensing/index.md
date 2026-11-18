@@ -55,8 +55,9 @@ yes on the portal, and the server fetches its licence itself.
 
 ## What a check-in carries
 
-The server sends its version, how many accounts it has, and an id for the running instance, signed with a
-key that never leaves its data volume. The portal answers with a renewed licence and, when the licence includes it, a
+The server sends its address, its version, how many active accounts it has, an id for the running instance, a worker
+count and a list of the Pro features in use (the last two are sent empty today), signed with a key that never leaves
+its data volume. Nothing else is sent. The portal answers with a renewed licence and, when the licence includes it, a
 JoobQ Pro key.
 
 ## What happens when things go wrong

@@ -426,14 +426,24 @@
   conformance: []
   source: 'spec/golden/openapi.json (x-required-role), src/handlers/licensed_gate.cr (authenticate_sdk_token!)'
 
-- id: sso-mfa
-  name: 'Two-factor authentication and OpenID Connect single sign-on'
+- id: mfa
+  name: 'Two-factor authentication'
   tier: core
   page: operate/access.md
   status: shipped
   languages: console
   conformance: []
-  source: 'deploy/selfhosted.env.example (JOOBQUI_MFA_*, JOOBQUI_OIDC_*), src/handlers/licensed_gate.cr (sso_upgrade_required)'
+  source: 'deploy/selfhosted.env.example (JOOBQUI_MFA_*), src/services/api/mfa/'
+
+# Single sign-on needs the Enterprise plan of the licence, which is not a Core/Pro tier: the name says so.
+- id: sso
+  name: 'OpenID Connect single sign-on (Enterprise plan)'
+  tier: core
+  page: operate/access.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'deploy/selfhosted.env.example (JOOBQUI_OIDC_*), src/services/licensing/contracts.cr (default_sso_allowed), src/handlers/licensed_gate.cr (sso_upgrade_required)'
 
 - id: audit
   name: 'Audit log'

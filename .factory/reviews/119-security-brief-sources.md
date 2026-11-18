@@ -52,9 +52,14 @@ from the pricing page.
 - Anything about the Content Security Policy: it allows `unsafe-inline` and `unsafe-eval`.
 - A recovery time for a dead Crystal worker: 30 seconds in joobq 0.7.0, not re-read at 0.7.2.
 
-## Found while collecting, not part of the brief
+## Decided by the owner (2026-11-18)
 
-- `docs/site/licensing/index.md` lists three check-in fields; the code sends six (two empty).
-- `docs/site/reference/feature-matrix.md` lists single sign-on as Core; the code allows it on Enterprise only.
+- The licence stays signed with RS256; the brief says RS256 for the licence and Ed25519 for the Pro key.
+- Single sign-on is an Enterprise feature: the feature matrix (`docs/features.yml`), `operate/access.md`,
+  `evaluate/security.md` and `evaluate/licensing.md` now say so.
+- `docs/site/licensing/index.md` lists the six check-in fields the code sends.
+
+## Still open
+
 - The security contact: `SECURITY.md` and the legal config use support@joobq.io, with an OWNER note that
   security@joobq.io was expected.
