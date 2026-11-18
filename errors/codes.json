@@ -162,8 +162,8 @@
     {
       "code": "JQ-806",
       "title": "JoobQ sign-in refused",
-      "summary": "The JoobQ portal answered the sign-in callback with an error, so no session was opened.",
-      "fix": "Sign in through the portal again; if it keeps failing, check the account's access on the portal.",
+      "summary": "The JoobQ portal answered the sign-in with JoobQ with an error (declined or refused), so no session was opened. It never comes as an error envelope: the console's login page shows it, as saas_error=login_denied in its address.",
+      "fix": "Sign in with JoobQ again; if it keeps failing, check the account's access on the portal.",
       "url": "https://joobq.io/errors/JQ-806",
       "layer": "api",
       "since": "0.7.2",
@@ -182,7 +182,7 @@
     {
       "code": "JQ-808",
       "title": "Request header missing on sign-out",
-      "summary": "The portal sign-out call came without the X-Requested-With: joobqui header, so it was refused.",
+      "summary": "The sign-out of a JoobQ portal session came without the X-Requested-With: joobqui header, so it was refused. Other state-changing calls made with a session cookie answer csrf (JQ-886) for the same missing header.",
       "fix": "Send X-Requested-With: joobqui with the call, as the console does.",
       "url": "https://joobq.io/errors/JQ-808",
       "layer": "api",
@@ -312,8 +312,8 @@
     {
       "code": "JQ-821",
       "title": "Bad request",
-      "summary": "The query combines options that do not go together, such as a queue filter on scheduled jobs.",
-      "fix": "Remove or change the option the message names.",
+      "summary": "The request could not be read or combines options that do not go together: a query or body parameter that cannot be decoded, a body that cannot be read as its Content-Type says, or a query option that does not apply (such as a queue filter on scheduled jobs).",
+      "fix": "Correct the parameter, body or option the message names, then send the request again.",
       "url": "https://joobq.io/errors/JQ-821",
       "layer": "api",
       "since": "0.7.2",
@@ -360,6 +360,46 @@
       "api_code": "not_found"
     },
     {
+      "code": "JQ-826",
+      "title": "Licence for another address",
+      "summary": "The JoobQ portal issued the licence for another address than this server's public address (JOOBQUI_PUBLIC_URL). Nothing was saved.",
+      "fix": "Set JOOBQUI_PUBLIC_URL to the https address the server is reached at, then connect again.",
+      "url": "https://joobq.io/errors/JQ-826",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_origin_mismatch"
+    },
+    {
+      "code": "JQ-827",
+      "title": "Server clock off",
+      "summary": "The JoobQ portal refused a call this server signed, because the server's clock is too far from the portal's; the message says by how much when the portal sent its time.",
+      "fix": "Fix the server's time (NTP), then try again.",
+      "url": "https://joobq.io/errors/JQ-827",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "signature_clock_skew"
+    },
+    {
+      "code": "JQ-828",
+      "title": "Address already connected",
+      "summary": "Another server is already connected to the JoobQ portal at this address.",
+      "fix": "To replace it with this one, create an enrollment token for this exact address on the portal's licensing page, or connect with a code from the setup page.",
+      "url": "https://joobq.io/errors/JQ-828",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "deployment_already_connected"
+    },
+    {
+      "code": "JQ-829",
+      "title": "Installation key missing",
+      "summary": "The server connected at this address signs its check-ins with an installation key this server does not have.",
+      "fix": "Reconnect from the server that keeps the original data volume, or disable the old server on the portal's licensing page first.",
+      "url": "https://joobq.io/errors/JQ-829",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "installation_key_required"
+    },
+    {
       "code": "JQ-830",
       "title": "Conflict",
       "summary": "The call conflicts with the current state of the record, for example a name already taken or a run in the wrong state.",
@@ -381,13 +421,33 @@
     },
     {
       "code": "JQ-832",
-      "title": "Too many attempts",
-      "summary": "The caller made too many attempts in a short time; the Retry-After header gives the wait in seconds.",
+      "title": "Too many requests",
+      "summary": "Too many requests or a busy limit: the caller made too many attempts in a short time, a limit on calls running at once (such as archive reads) is full, or another settings change is being saved. The Retry-After header gives the wait in seconds.",
       "fix": "Wait the number of seconds in Retry-After, then try again.",
       "url": "https://joobq.io/errors/JQ-832",
       "layer": "api",
       "since": "0.7.2",
       "api_code": "rate_limited"
+    },
+    {
+      "code": "JQ-833",
+      "title": "Different installation key",
+      "summary": "A server with a different installation key is connected at this address.",
+      "fix": "Reconnect from the server that keeps the original data volume, or disable the old server on the portal's licensing page first.",
+      "url": "https://joobq.io/errors/JQ-833",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "installation_key_mismatch"
+    },
+    {
+      "code": "JQ-834",
+      "title": "Connecting not available",
+      "summary": "This server process was started without the connection to the JoobQ portal (only the self-hosted server has one), so the licence cannot be connected, reconnected or disconnected from Settings (404).",
+      "fix": "Manage the licence from the self-hosted server (joobqui-selfhosted), its Settings licence card or its setup page.",
+      "url": "https://joobq.io/errors/JQ-834",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "connect_unavailable"
     },
     {
       "code": "JQ-840",
@@ -402,8 +462,8 @@
     {
       "code": "JQ-841",
       "title": "Paid licence required",
-      "summary": "The deployment's licence is not an active paid self-hosted licence, so the API is not served.",
-      "fix": "Check the licence on the JoobQ portal and renew or upgrade it.",
+      "summary": "The deployment's licence is not an active paid self-hosted licence, so the console's API calls are refused (402). The SDK gateway (/api/v1/sdk/*, authenticated by its token) stays served, so workers keep running, and so do sign-in, accounts, the licence and the settings routes, so an admin can fix it.",
+      "fix": "Check the licence on the JoobQ portal and renew or upgrade it; reconnect the server from Settings, Licence if it was disconnected.",
       "url": "https://joobq.io/errors/JQ-841",
       "layer": "api",
       "since": "0.7.2",
@@ -462,8 +522,8 @@
     {
       "code": "JQ-853",
       "title": "Secrets key required",
-      "summary": "The server has no key to seal secrets with, so two-factor authentication or secret settings cannot be saved.",
-      "fix": "Set JOOBQUI_SECRETS_KEY (or SESSION_SECRET) on the server and restart it.",
+      "summary": "The server has no key to seal a secret with. Turning on two-factor authentication in production needs JOOBQUI_SECRETS_KEY itself (SESSION_SECRET does not count for it); saving a secret setting needs JOOBQUI_SECRETS_KEY, or else SESSION_SECRET.",
+      "fix": "Set JOOBQUI_SECRETS_KEY on the server and restart it. Keep the value: changing it makes the secrets sealed with it unreadable.",
       "url": "https://joobq.io/errors/JQ-853",
       "layer": "api",
       "since": "0.7.2",
@@ -492,8 +552,8 @@
     {
       "code": "JQ-856",
       "title": "Sign-up not available",
-      "summary": "This server has no account store, so accounts cannot be created through the API.",
-      "fix": "Create accounts with the server's accounts:create command, or run a server with accounts in PostgreSQL.",
+      "summary": "This server runs without an account store (only API tokens sign in), so the API creates no accounts. It is not a sign-up policy: see sign_up_closed (JQ-818) for that.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL); then create accounts with joobqui-selfhosted accounts:create, an invite, or open sign-up.",
       "url": "https://joobq.io/errors/JQ-856",
       "layer": "api",
       "since": "0.7.2",
@@ -502,8 +562,8 @@
     {
       "code": "JQ-857",
       "title": "Single sign-on not configured",
-      "summary": "Single sign-on is not set up on this server.",
-      "fix": "Set JOOBQUI_OIDC_ISSUER, JOOBQUI_OIDC_CLIENT_ID, JOOBQUI_OIDC_CLIENT_SECRET and JOOBQUI_PUBLIC_URL, or sign in with a password.",
+      "summary": "This server runs without an account store, so it cannot sign anyone in through single sign-on, whatever the single sign-on settings say.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL); meanwhile, use an API token.",
       "url": "https://joobq.io/errors/JQ-857",
       "layer": "api",
       "since": "0.7.2",
@@ -512,8 +572,8 @@
     {
       "code": "JQ-858",
       "title": "Password reset not available",
-      "summary": "This server has no account store, so passwords cannot be reset through the API.",
-      "fix": "Ask whoever runs the server to set the password from the command line.",
+      "summary": "This server runs without an account store, so there are no passwords to reset through the API.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL); a password is then reset from the console's Forgot password page. Meanwhile, use an API token.",
       "url": "https://joobq.io/errors/JQ-858",
       "layer": "api",
       "since": "0.7.2",
@@ -522,8 +582,8 @@
     {
       "code": "JQ-859",
       "title": "Email confirmation not available",
-      "summary": "This server has no account store, so email addresses cannot be confirmed through the API.",
-      "fix": "Ask whoever runs the server to activate the account.",
+      "summary": "This server runs without an account store, so there are no email addresses to confirm through the API.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL). An account made with joobqui-selfhosted accounts:create needs no confirmation.",
       "url": "https://joobq.io/errors/JQ-859",
       "layer": "api",
       "since": "0.7.2",
@@ -602,8 +662,8 @@
     {
       "code": "JQ-872",
       "title": "Workflow history too large",
-      "summary": "The run's history has more events or bytes than the server reads or replays at once.",
-      "fix": "Read the history in pages, or use continue-as-new so runs keep shorter histories.",
+      "summary": "The run's history has more events or bytes than the server loads at once: a replay or a version migration needs the whole history, and an archived history over the read limits cannot be replayed.",
+      "fix": "Paging does not help a replay or a migration: they load the whole history. Use continue-as-new so runs keep shorter histories; the run itself can still be read, cancelled or terminated.",
       "url": "https://joobq.io/errors/JQ-872",
       "layer": "api",
       "since": "0.7.2",
@@ -632,7 +692,7 @@
     {
       "code": "JQ-881",
       "title": "Unsupported media type",
-      "summary": "The request has a body but its Content-Type is not application/json (415). Azu's body check refuses it before the action runs.",
+      "summary": "The request has a body but its Content-Type is not application/json (415), so it is refused before the call runs.",
       "fix": "Send the body as JSON with the header Content-Type: application/json. A call without a body needs no Content-Type.",
       "url": "https://joobq.io/errors/JQ-881",
       "layer": "api",
@@ -652,7 +712,7 @@
     {
       "code": "JQ-883",
       "title": "Request body is not valid JSON",
-      "summary": "The body could not be parsed as JSON. Azu's body check answers 400; the setup page and the control plane answer 422 with this code. The API's own contract checks answer invalid_request (JQ-820) first. Nothing was read from the body and nothing changed.",
+      "summary": "The body could not be parsed as JSON (400; the setup page answers 422 with this code). The API's own request checks usually answer invalid_request (JQ-820) first. Nothing was read from the body and nothing changed.",
       "fix": "Send a syntactically valid JSON object body with Content-Type: application/json.",
       "url": "https://joobq.io/errors/JQ-883",
       "layer": "api",
@@ -662,7 +722,7 @@
     {
       "code": "JQ-884",
       "title": "Request body is not a JSON object",
-      "summary": "The body is valid JSON but not a JSON object, or a field has a type the call cannot read (422, Azu's own body check, reached when an endpoint leaves the body to Azu). The API's contract checks and rule failures answer invalid_request (JQ-820) instead.",
+      "summary": "The body is valid JSON but not a JSON object, or a field has a type the call cannot read (422, from the general body check, reached when a call leaves the body to it). The API's request checks and rule failures answer invalid_request (JQ-820) instead.",
       "fix": "Send a JSON object ({...}) whose fields have the types the API contract gives.",
       "url": "https://joobq.io/errors/JQ-884",
       "layer": "api",
@@ -672,7 +732,7 @@
     {
       "code": "JQ-885",
       "title": "Authentication temporarily unavailable",
-      "summary": "The server could not verify the caller's credentials just now because a store behind authentication did not answer (503 with Retry-After: 1, Azu's authentication stage). The credentials were not judged.",
+      "summary": "The server could not verify the caller's credentials just now because a store behind authentication did not answer (503 with Retry-After: 1). The credentials were not judged.",
       "fix": "Retry after the Retry-After delay; if it persists, check that Redis and PostgreSQL are reachable.",
       "url": "https://joobq.io/errors/JQ-885",
       "layer": "api",
@@ -682,7 +742,7 @@
     {
       "code": "JQ-886",
       "title": "Missing CSRF header",
-      "summary": "A state-changing call made with a cookie session did not send the X-Requested-With: joobqui header (403, Azu's CSRF guard). Bearer-token calls are exempt.",
+      "summary": "A state-changing call made with a session cookie did not send the X-Requested-With: joobqui header (403). Bearer-token calls are exempt. The sign-out of a JoobQ portal session answers csrf_required (JQ-808) for the same missing header.",
       "fix": "Send X-Requested-With: joobqui on every POST, PUT, PATCH and DELETE made with a session cookie, or authenticate with a bearer token.",
       "url": "https://joobq.io/errors/JQ-886",
       "layer": "api",
@@ -708,6 +768,116 @@
       "layer": "api",
       "since": "0.7.2",
       "api_code": "setup_invalid"
+    },
+    {
+      "code": "JQ-889",
+      "title": "JoobQ portal unreachable",
+      "summary": "The server could not reach the JoobQ portal, or the portal's answer could not be used (503 from the licence check). On the Settings licence card (502) it also stands for a portal refusal the API has no code of its own for; the message then says what the portal answered.",
+      "fix": "Check that the server reaches the JoobQ portal over HTTPS (DNS, firewall, outbound proxy), then try again.",
+      "url": "https://joobq.io/errors/JQ-889",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_service_unavailable"
+    },
+    {
+      "code": "JQ-890",
+      "title": "Licence check timed out",
+      "summary": "A call to the JoobQ portal to check the licence or a sign-in with JoobQ did not finish within 8 seconds (503).",
+      "fix": "Try again; if it repeats, check the network path from the server to the portal.",
+      "url": "https://joobq.io/errors/JQ-890",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "remote_deadline_exceeded"
+    },
+    {
+      "code": "JQ-891",
+      "title": "Licence checks busy",
+      "summary": "Too many calls to the JoobQ portal were already running, and none finished within a second (503).",
+      "fix": "Try again shortly.",
+      "url": "https://joobq.io/errors/JQ-891",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_verification_busy"
+    },
+    {
+      "code": "JQ-892",
+      "title": "Portal answer not trusted",
+      "summary": "An answer from the JoobQ portal (a sign-in, a token check or a renewed licence) failed verification: its signature, issuer, audience, deployment or subject did not match (503). Nothing from it was used.",
+      "fix": "Check that the server talks to the JoobQ portal directly (no proxy rewriting its answers) and that its clock is right; if it persists, contact JoobQ support with the request time.",
+      "url": "https://joobq.io/errors/JQ-892",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_response"
+    },
+    {
+      "code": "JQ-893",
+      "title": "Deployment credentials refused",
+      "summary": "The JoobQ portal did not accept this server's deployment credentials (401): the deployment may have been disconnected, or its licence replaced by another server's.",
+      "fix": "Reconnect the server from Settings, Licence, or from the setup page.",
+      "url": "https://joobq.io/errors/JQ-893",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_credentials"
+    },
+    {
+      "code": "JQ-894",
+      "title": "Deployment disabled",
+      "summary": "This server's deployment has been disabled on the JoobQ portal (403), so its licence is not served.",
+      "fix": "Contact JoobQ support, or have an organization admin enable or replace the deployment on the portal's licensing page.",
+      "url": "https://joobq.io/errors/JQ-894",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "deployment_disabled"
+    },
+    {
+      "code": "JQ-895",
+      "title": "Sign-in with JoobQ expired",
+      "summary": "The sign-in with JoobQ came back without this browser's sign-in state, or more than five minutes after it started, so it was refused. It never comes as an error envelope: the console's login page shows it, as saas_error=invalid_login_state in its address.",
+      "fix": "Start the sign-in with JoobQ again from the console's login page, in the same browser.",
+      "url": "https://joobq.io/errors/JQ-895",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_login_state"
+    },
+    {
+      "code": "JQ-896",
+      "title": "Licence unreadable",
+      "summary": "The licence saved on this server, or sent to a worker that joined by token, cannot be read or verified against the keys built into the binary.",
+      "fix": "Reconnect the server from Settings, Licence, or from the setup page, to get a new licence.",
+      "url": "https://joobq.io/errors/JQ-896",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_configuration"
+    },
+    {
+      "code": "JQ-897",
+      "title": "No licence connected",
+      "summary": "The server has no licence saved. It is seen at start-up: the server then serves the setup page, or refuses to start with JOOBQUI_SETUP=off.",
+      "fix": "Connect the server to the JoobQ portal from the setup page, with joobqui-selfhosted connect, or with JOOBQUI_ENROLLMENT_TOKEN.",
+      "url": "https://joobq.io/errors/JQ-897",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_not_connected"
+    },
+    {
+      "code": "JQ-898",
+      "title": "Licence secret malformed",
+      "summary": "The deployment secret in the saved licence is not 64 hexadecimal characters, so the licence cannot be used. It is seen at start-up.",
+      "fix": "Reconnect the server to the JoobQ portal to get a new licence.",
+      "url": "https://joobq.io/errors/JQ-898",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_client_secret"
+    },
+    {
+      "code": "JQ-899",
+      "title": "Licence signer not trusted",
+      "summary": "The licence the JoobQ portal sent could not be verified against the keys built into this binary, or the binary has none (502 on the Settings licence card). Nothing was saved.",
+      "fix": "Run an official release build, and check that the server talks to the JoobQ portal directly.",
+      "url": "https://joobq.io/errors/JQ-899",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "untrusted_license_signer"
     }
   ]
 }

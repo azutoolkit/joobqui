@@ -355,6 +355,20 @@ describe "the Settings API" do
     AccessSpec.audit.events.count { |e| e.action == "licence.disconnect" && e.outcome != "pending" }.should eq(5)
   end
 
+  it "answers a portal code the API gives another meaning as license_service_unavailable, and keeps a connect code" do
+    built = SettingsSpec.build
+
+    built.portal.refuse_disconnect = {"rate_limited", 429}
+    foreign = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
+    {foreign.status, foreign["error"]["code"].as_s, foreign["error"]["message"].as_s}.should eq({502, "license_service_unavailable", "The portal refused."})
+    foreign["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("license_service_unavailable"))
+
+    built.portal.refuse_disconnect = {"installation_key_mismatch", 409}
+    own = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
+    {own.status, own["error"]["code"].as_s}.should eq({502, "installation_key_mismatch"})
+    own["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("installation_key_mismatch").not_nil!)
+  end
+
   it "reconnects by device code from the console, saves the new licence and restarts to use it" do
     built = SettingsSpec.build
     ApiSpec.get("/api/v1/settings/licence/reconnect", headers: SettingsSpec.admin, on: built.server).status.should eq(404)

@@ -10,6 +10,16 @@ module JoobQUI::Api::Resources
     # The audit-streaming settings: Enterprise only (`enterprise`, read on each call).
     SIEM_NAMES = %w[JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL]
 
+    # The codes a refusal from the JoobQ portal (or from this server's check of what the portal sent) keeps in the
+    # answer: each has its own entry in errors/codes.json. Any other portal code, such as the portal's `rate_limited`
+    # or `not_found`, would read as the API's code of the same name, so it is answered as license_service_unavailable
+    # (the message, which says what the portal answered, is kept).
+    PORTAL_CODES = Set{
+      "license_service_unavailable", "invalid_license_configuration", "untrusted_license_signer", "license_origin_mismatch",
+      "signature_clock_skew", "deployment_already_connected", "installation_key_required", "installation_key_mismatch",
+      "deployment_disabled",
+    }
+
     def initialize(@admin : ::JoobQUI::Settings::Admin, @audit : AuditLog = NoAuditLog.new, @enterprise : -> Bool = -> { false })
     end
 
@@ -135,10 +145,11 @@ module JoobQUI::Api::Resources
     rescue ex : ::JoobQUI::Settings::Unavailable
       raise Api.error(ex.http_status, ex.code, ex.message.to_s)
     rescue ex : ::JoobQUI::Bootstrap::Connector::Refused
+      code = PORTAL_CODES.includes?(ex.code) ? ex.code : "license_service_unavailable"
       if ex.forceable?
-        raise Api.error(409, ex.code, "#{ex.message} Disconnect with force to remove the licence here anyway.", JSON::Any.new({"force_available" => JSON::Any.new(true)}))
+        raise Api.error(409, code, "#{ex.message} Disconnect with force to remove the licence here anyway.", JSON::Any.new({"force_available" => JSON::Any.new(true)}))
       end
-      raise Api.error(502, ex.code, ex.message.to_s)
+      raise Api.error(502, code, ex.message.to_s)
     rescue ex : ::JoobQUI::Bootstrap::Invalid
       raise Api.error(503, "data_dir_not_writable", ex.message.to_s)
     rescue ex : DB::Error | IO::Error | ::Redis::Error

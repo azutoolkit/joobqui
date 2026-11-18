@@ -359,6 +359,9 @@ describe "Mandatory shared login and license enforcement" do
       denied = client.get("/api/v1/sdk/probe", headers: HTTP::Headers{"Authorization" => "Bearer wrong"})
       denied.status_code.should eq(401)
       denied.headers["X-JoobQ-Server"]?.should be_nil
+      error = JSON.parse(denied.body)["error"]
+      {error["code"].as_s, error["jq_code"].as_s, error["docs_url"].as_s}.should eq(
+        {"sdk_token_required", JoobQUI::Api::ErrorCodes.jq("sdk_token_required"), "https://joobq.io/errors/#{JoobQUI::Api::ErrorCodes.jq("sdk_token_required")}"})
     ensure
       client.close
       JoobQUI::Settings::Live.reset
@@ -609,6 +612,9 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       q_resp = client.get("/api/v1/queues")
       q_resp.status_code.should eq(402)
       JSON.parse(q_resp.body)["error"]["code"].as_s.should eq("paid_license_required")
+      # The gate's envelope names the JQ code too (it is not the API's Azu envelope, so it writes them itself).
+      JSON.parse(q_resp.body)["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("paid_license_required"))
+      JSON.parse(q_resp.body)["error"]["docs_url"].as_s.should eq("https://joobq.io/errors/#{JoobQUI::Api::ErrorCodes.jq("paid_license_required")}")
       client.post("/api/v1/session", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
       # Workers that joined by token keep running Core (Pro stays off through the key binding), and an admin can still
       # see and revoke their tokens.

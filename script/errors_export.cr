@@ -1,15 +1,16 @@
 # The registry of error codes, errors/codes.json: this script imports the "joobq" layer from the JoobQ the app pins.
 #
-# Codes are permanent: never renumber a code, never reuse a retired one, never change what a code means. Add new
-# codes at the end of their range. Ranges: JQ-1xx..5xx JoobQ, 6xx Pro licensing, 7xx Pro workflows, 8xx API,
-# gateway and console, 9xx SDKs.
+# Codes are permanent: never renumber a code, never reuse a retired one, never change what a code means. Ranges:
+# JQ-1xx..5xx JoobQ, 6xx Pro licensing, 7xx Pro workflows, 8xx API, gateway and console, 9xx SDKs. Within its range a
+# code is assigned in order as it is added: the next number after the last one given (in 8xx, once JQ-899 is given, the
+# lowest number never given). The number says nothing about the code's area.
+#
+# `since` is the family release that first shipped the code: JoobQ, JoobQ Pro, the server and the SDKs share one
+# version number.
 #
 # The 8xx codes are the API's (layer "api", or "console" for codes only the console raises), each with the string
-# `api_code` the error envelope carries; this script never touches them. Groups of ten, numbered for good:
-#   80x authentication and sessions    81x access and roles             82x request validation and media
-#   83x conflicts and limits           84x licence and Pro              85x settings and setup
-#   86x SDK gateway                    87x workflows and jobs           88x server and availability
-# A new API error code gets the next free number of its group (spec/api/error_codes_spec.cr fails without an entry).
+# `api_code` the error envelope carries; this script never touches them (spec/api/error_codes_spec.cr fails when an
+# API error code has no entry).
 #
 # Usage: script/errors-export [--write]. Without --write: exit 0 when errors/codes.json holds JoobQ's current codes,
 # exit 1 with a summary of the differences when it does not. With --write: rewrite the file, replacing only the
@@ -42,12 +43,15 @@ module ErrorsExport
     end
   end
 
+  # Every other layer's entries as they are, then JoobQ's. An entry with one of JoobQ's codes is JoobQ's, whatever its layer.
   def self.merged(document : JSON::Any) : Array(JSON::Any)
-    others = entries(document).reject { |entry| entry["layer"]?.try(&.as_s?) == LAYER }
-    (others + joobq_entries(entries(document))).sort_by! { |entry| entry["code"].as_s }
+    shipped = joobq_entries(entries(document))
+    codes = shipped.map(&.["code"].as_s).to_set
+    others = entries(document).reject { |entry| entry["layer"]?.try(&.as_s?) == LAYER || codes.includes?(entry["code"].as_s) }
+    (others + shipped).sort_by! { |entry| entry["code"].as_s }
   end
 
-  def self.render(document : JSON::Any, codes : Array(JSON::Any)) : String
+  def self.render(codes : Array(JSON::Any)) : String
     JSON.build(indent: "  ") do |json|
       json.object do
         json.field "format", 1
@@ -63,13 +67,20 @@ module ErrorsExport
     end + "\n"
   end
 
+  # What differs between the registry's entries and the wanted ones, JoobQ's layer only: whole entries, field by field
+  # (title, summary, fix, url, layer and since included).
   def self.differences(current : Array(JSON::Any), wanted : Array(JSON::Any)) : Array(String)
-    have = current.to_h { |entry| {entry["code"].as_s, entry} }
-    want = wanted.to_h { |entry| {entry["code"].as_s, entry} }
+    want = wanted.select { |entry| entry["layer"].as_s == LAYER }.to_h { |entry| {entry["code"].as_s, entry.as_h} }
+    have = current.select { |entry| want.has_key?(entry["code"].as_s) || entry["layer"]?.try(&.as_s?) == LAYER }
+      .to_h { |entry| {entry["code"].as_s, entry.as_h} }
     lines = [] of String
     want.each do |code, entry|
-      lines << "  #{code}: missing" unless have.has_key?(code)
-      lines << "  #{code}: differs from JoobQ's" if have.has_key?(code) && have[code] != entry
+      if found = have[code]?
+        fields = (entry.keys | found.keys).reject { |field| entry[field]? == found[field]? }
+        lines << "  #{code}: #{fields.join(", ")} differ from JoobQ's" unless fields.empty?
+      else
+        lines << "  #{code}: missing"
+      end
     end
     have.each_key { |code| lines << "  #{code}: not in the registry's source" unless want.has_key?(code) }
     lines
@@ -77,7 +88,7 @@ module ErrorsExport
 
   def self.run(write : Bool) : Int32
     document = existing
-    wanted = render(document, merged(document))
+    wanted = render(merged(document))
     return 0 if File.exists?(REGISTRY) && File.read(REGISTRY) == wanted
     if write
       Dir.mkdir_p(File.dirname(REGISTRY))

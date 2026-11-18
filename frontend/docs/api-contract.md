@@ -104,6 +104,8 @@ from the command line (`accounts:create --role`) or by single sign-on (the role 
 
 **Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response (a caller's own id is kept only if it is 1 to 64 of `A-Za-z0-9_.-`).
 A code with an entry in `errors/codes.json` also carries, right after `code`, `jq_code` (its `JQ-8xx` number) and `docs_url` (`https://joobq.io/errors/<jq_code>`); both are optional, and a code without an entry has neither.
+Only answers from the API stack and the licence gate are tagged: the setup page (`/api/v1/setup*`, its own JSON), the probes (`/healthz`, `/readyz`), the static console, `JoobQGuard`'s `404` under `/joobq` and an answer rendered by the outermost Rescuer carry neither.
+On the Settings licence card a portal refusal keeps its code only when it is a connect code of the registry (`ServerSettings::PORTAL_CODES`); any other portal code (a portal `rate_limited`, `not_found`, ...) is answered as `license_service_unavailable`, with the portal's message.
 `400 bad_request` (a parameter that does not apply, e.g. `queue` for `delayed` jobs) ·
 `401 unauthenticated` · `401 mfa_required` (right password, second factor needed; `details.challenge`) · `401 mfa_challenge_invalid` · `401 mfa_code_invalid` ·
 `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `403 forbidden_role` (the role is too low for the route; the console disables those controls and, if one is still refused, toasts "You need the operator role for that") ·

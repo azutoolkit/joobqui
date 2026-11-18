@@ -14,26 +14,45 @@ module ErrorCodesSpec
     "src/requests/api/**/*.cr",
     "src/responses/api/**/*.cr",
     "src/handlers/licensed_gate.cr",
+    # Read only for their codes: the licence client's failures reach the gate's envelope, the connector's refusals and
+    # the settings' own refusals reach the Settings API (`Resources::ServerSettings#translate`).
+    "src/services/licensing/client.cr",
+    "src/services/bootstrap/connect*.cr",
+    "src/services/bootstrap/joobq_connect.cr",
+    "src/services/settings/admin.cr",
   ]
 
-  # Codes customers can receive that no scanned file spells as a literal. Each is registered in errors/codes.json:
-  #   unsupported_media_type, internal_server_error, invalid_json, validation_failed, temporarily_unavailable
-  #     come from Azu itself (lib/azu/src: hygiene.cr and response.cr for the body checks and the 500, handler/authentication.cr
-  #     for temporarily_unavailable), written through the envelope `AzuAuth.configure` turns on. invalid_json and
-  #     validation_failed are Azu's own body check, which the API's `Contract` normally answers first with invalid_request;
-  #     invalid_json is also the setup page's answer (src/services/bootstrap/setup_server.cr) and the control plane's;
-  #   csrf is the guard's `csrf.error_code` in src/initializers/azu.cr;
-  #   sso_refused is raised in src/initializers/api.cr (`AccountCredentials#sign_in_sso`);
-  #   setup_invalid is answered by src/services/bootstrap/setup_server.cr (the setup page).
-  # `Api::ErrorCodes` still adds `jq_code` to the first seven because the registry maps them. The "no stale entry"
-  # example skips this list; two examples keep it honest (every name registered, none of them a scanned literal).
-  ELSEWHERE = %w[
-    unsupported_media_type internal_server_error invalid_json validation_failed temporarily_unavailable
-    csrf sso_refused setup_invalid
-  ]
+  # Codes customers can receive that no scanned file spells in a literal form, each with the file that does spell it
+  # (checked, so a comment here cannot outlive the code). Each is registered in errors/codes.json. The Azu ones are
+  # written through the envelope `AzuAuth.configure` turns on (invalid_json and validation_failed are Azu's own body
+  # check, which the API's `Contract` normally answers first with invalid_request).
+  ELSEWHERE = {
+    "unsupported_media_type"  => "lib/azu/src/azu/response.cr",
+    "internal_server_error"   => "lib/azu/src/azu/response.cr",
+    "invalid_json"            => "lib/azu/src/azu/hygiene.cr",
+    "validation_failed"       => "lib/azu/src/azu/hygiene.cr",
+    "temporarily_unavailable" => "lib/azu/src/azu/handler/authentication.cr",
+    "csrf"                    => "src/initializers/azu.cr",
+    "mfa_enrolment_required"  => "src/initializers/azu.cr",
+    "sso_refused"             => "src/initializers/api.cr",
+    "setup_invalid"           => "src/services/bootstrap/setup_server.cr",
+  }
 
-  # `code: "x"`, `Api.error(422, "x"`, `Failure.new(402, "x"` (and so `super(..., code: "x")`).
-  LITERAL = /(?:\bcode: |\bApi\.error\(\s*\d+,\s*|\bFailure\.new\(\s*\d+,\s*)"([a-z][a-z0-9_]*)"/
+  # Api error classes whose constructor takes the message first and the code second (`Forbidden.new("msg", "code")`).
+  API_ERRORS = %w[Unauthenticated Forbidden NotFound MethodNotAllowed Conflict PayloadTooLarge Invalid BatchMemberUnique
+    UpgradeRequired TooManyRequests Unavailable ProRequired].join("|")
+
+  # The literal forms of an error code: `code: "x"` (and so `super(..., code: "x")`), a default `code : String = "x"`,
+  # `Api.error(422, "x"`, `Failure.new(402, "x"` and a Failure's `super(426, "x"`, an Api error's positional code
+  # `Forbidden.new("message", "x"`, and the code-first `Refused.new("x", ...` / `Unavailable.new("x", ...` of the
+  # connector and the settings.
+  LITERAL = Regex.new(%q[(?:\bcode: |\bcode : String = |\bApi\.error\(\s*\d+,\s*|\b(?:Failure\.new|super)\(\s*\d+,\s*|] +
+                      %q[\b(?:Api::)?(?:] + API_ERRORS + %q[)\.new\(\s*"(?:[^"\\]|\\.)*",\s*|] +
+                      %q[\b(?:Refused|Unavailable)\.new\(\s*(?="[a-z][a-z0-9_]*",))"([a-z][a-z0-9_]*)"])
+
+  # What a portal refusal may keep as its code on the Settings API; any other portal code is answered as
+  # license_service_unavailable there.
+  PORTAL = JoobQUI::Api::Resources::ServerSettings::PORTAL_CODES
 
   def self.entries : Array(JSON::Any)
     JSON.parse(File.read(REGISTRY))["codes"].as_a.select(&.["api_code"]?)
@@ -47,9 +66,14 @@ module ErrorCodesSpec
     source_files.map { |path| File.read(path) }.join("\n")
   end
 
-  # Every string literal the source uses as an API error code.
+  # Every code the source spells in a literal form.
+  def self.literal_codes(text : String = source) : Array(String)
+    text.scan(LITERAL).map { |match| match[1] }.uniq!.sort!
+  end
+
+  # Every code an API answer can carry from the scanned source: its literals and the portal codes passed through.
   def self.used_codes : Array(String)
-    source.scan(LITERAL).map { |match| match[1] }.uniq!.sort!
+    (literal_codes + PORTAL.to_a).uniq!.sort!
   end
 
   def self.number(code : String) : Int32
@@ -157,25 +181,61 @@ describe "the registry's API and console codes" do
     end
   end
 
-  it "has no stale entry: every api_code still appears in the source" do
-    source = ErrorCodesSpec.source
+  it "finds a code passed positionally after the message, and a code-first refusal" do
+    sample = %(raise Forbidden.new("Task lease belongs to another worker", "lease_owner_mismatch")\n) +
+             %(raise Refused.new("untrusted_license_signer", "The licence could not be verified.")\n) +
+             %(raise Rejected.new("claims", "issuer")\n)
+
+    ErrorCodesSpec.literal_codes(sample).should eq ["lease_owner_mismatch", "untrusted_license_signer"]
+    ErrorCodesSpec.literal_codes.should contain("lease_owner_mismatch")
+    ErrorCodesSpec.literal_codes.should contain("connect_unavailable")
+    ErrorCodesSpec.literal_codes.should contain("remote_deadline_exceeded")
+  end
+
+  it "registers every code a portal refusal keeps on the Settings API" do
+    missing = ErrorCodesSpec::PORTAL.to_a - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+
+    missing.should be_empty, "portal codes without a registry entry: #{missing.join(", ")}"
+  end
+
+  it "has no stale entry: every api_code is still spelled in a literal form (or comes from ELSEWHERE)" do
+    used = ErrorCodesSpec.used_codes
     stale = ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
-      .reject { |code| ErrorCodesSpec::ELSEWHERE.includes?(code) || source.includes?(%("#{code}")) }
+      .reject { |code| ErrorCodesSpec::ELSEWHERE.has_key?(code) || used.includes?(code) }
 
     stale.should be_empty, "registry entries whose api_code is no longer in the source: #{stale.join(", ")}"
   end
 
   it "registers every code in ELSEWHERE" do
-    missing = ErrorCodesSpec::ELSEWHERE - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+    missing = ErrorCodesSpec::ELSEWHERE.keys - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
 
     missing.should be_empty, "ELSEWHERE names codes the registry lacks: #{missing.join(", ")}"
   end
 
   it "keeps ELSEWHERE to codes the scanned source does not spell (move a code out once it does)" do
-    source = ErrorCodesSpec.source
-    spelled = ErrorCodesSpec::ELSEWHERE.select { |code| source.includes?(%("#{code}")) }
+    spelled = ErrorCodesSpec::ELSEWHERE.keys & ErrorCodesSpec.used_codes
 
     spelled.should be_empty, "ELSEWHERE codes now found in the scanned source, so the list is stale: #{spelled.join(", ")}"
+  end
+
+  it "keeps each ELSEWHERE code in the file it names" do
+    ErrorCodesSpec::ELSEWHERE.each do |code, path|
+      file = File.join(ErrorCodesSpec::ROOT, path)
+      File.exists?(file).should be_true, "#{path} (named for #{code}) does not exist"
+      File.read(file).should contain(%("#{code}")), "#{path} no longer spells #{code}"
+    end
+  end
+end
+
+describe "the envelope outside the API" do
+  it "has no jq_code under a configuration that does not ask for it (the control plane's, Azu's default)" do
+    Azu::ErrorEnvelopeConfiguration.new.jq_codes?.should be_false
+    Azu::CONFIG.error_envelope.jq_codes?.should be_false
+
+    body = JoobQUI::Api.error(401, "unauthenticated", "Sign in required.").envelope_json
+
+    body.should_not contain("jq_code")
+    body.should_not contain("docs_url")
   end
 end
 
