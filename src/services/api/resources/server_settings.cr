@@ -10,14 +10,26 @@ module JoobQUI::Api::Resources
     # The audit-streaming settings: Enterprise only (`enterprise`, read on each call).
     SIEM_NAMES = %w[JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL]
 
-    # The codes a refusal from the JoobQ portal (or from this server's check of what the portal sent) keeps in the
-    # answer: each has its own entry in errors/codes.json. Any other portal code, such as the portal's `rate_limited`
-    # or `not_found`, would read as the API's code of the same name, so it is answered as license_service_unavailable
-    # (the message, which says what the portal answered, is kept).
-    PORTAL_CODES = Set{
-      "license_service_unavailable", "invalid_license_configuration", "untrusted_license_signer", "license_origin_mismatch",
-      "signature_clock_skew", "deployment_already_connected", "installation_key_required", "installation_key_mismatch",
-      "deployment_disabled",
+    # The API code each refusal from the JoobQ portal (`Connector::Refused`) is answered with here, for every code the
+    # calls this resource waits on can get: a disconnect (the portal's /v1/licensing/self/disable answers unauthorized,
+    # the signature_* codes, rate_limited or licensing_unavailable; this server finds the saved licence unreadable) and
+    # the start of a reconnect (the codes of `JoobQConnect::MESSAGES` the portal's /v1/licensing/device/authorize
+    # answers). A code missing here, such as the portal's `not_found`, would read as the API's code of the same name, so
+    # it is answered as license_service_unavailable. The portal's message is kept either way.
+    PORTAL_CODES = {
+      "unauthorized"                  => "invalid_license_credentials",
+      "signature_invalid"             => "invalid_license_credentials",
+      "signature_required"            => "invalid_license_credentials",
+      "signature_replayed"            => "invalid_license_credentials",
+      "signature_clock_skew"          => "signature_clock_skew",
+      "rate_limited"                  => "license_service_unavailable",
+      "licensing_unavailable"         => "license_service_unavailable",
+      "license_service_unavailable"   => "license_service_unavailable",
+      "invalid_license_configuration" => "invalid_license_configuration",
+      "deployment_disabled"           => "deployment_disabled",
+      "https_origin_required"         => "https_origin_required",
+      "invalid_installation_key"      => "invalid_installation_key",
+      "too_many_pending_requests"     => "too_many_pending_requests",
     }
 
     def initialize(@admin : ::JoobQUI::Settings::Admin, @audit : AuditLog = NoAuditLog.new, @enterprise : -> Bool = -> { false })
@@ -145,7 +157,7 @@ module JoobQUI::Api::Resources
     rescue ex : ::JoobQUI::Settings::Unavailable
       raise Api.error(ex.http_status, ex.code, ex.message.to_s)
     rescue ex : ::JoobQUI::Bootstrap::Connector::Refused
-      code = PORTAL_CODES.includes?(ex.code) ? ex.code : "license_service_unavailable"
+      code = PORTAL_CODES[ex.code]? || "license_service_unavailable"
       if ex.forceable?
         raise Api.error(409, code, "#{ex.message} Disconnect with force to remove the licence here anyway.", JSON::Any.new({"force_available" => JSON::Any.new(true)}))
       end

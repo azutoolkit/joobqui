@@ -1,7 +1,7 @@
 require "./support"
 
 # Slice C of the JQ-xxx error codes: every API/gateway/console error code (`error.code`, a string such as
-# `unauthenticated`) has one JQ-8xx entry in errors/codes.json, whose `api_code` is that string. The registry is the
+# `unauthenticated`) has one JQ-8xx entry (JQ-8xxx once JQ-800..899 is full) in errors/codes.json, whose `api_code` is that string. The registry is the
 # single source of the mapping; `Api::ErrorCodes` reads it and the error envelope carries `jq_code` and `docs_url`.
 module ErrorCodesSpec
   REGISTRY = File.expand_path("../../errors/codes.json", __DIR__)
@@ -36,6 +36,10 @@ module ErrorCodesSpec
     "mfa_enrolment_required"  => "src/initializers/azu.cr",
     "sso_refused"             => "src/initializers/api.cr",
     "setup_invalid"           => "src/services/bootstrap/setup_server.cr",
+    # Reached only while a reconnect polls the portal: the licence card shows them as the reconnect's `error`.
+    "deployment_already_connected" => "src/services/bootstrap/joobq_connect.cr",
+    "installation_key_required"    => "src/services/bootstrap/joobq_connect.cr",
+    "installation_key_mismatch"    => "src/services/bootstrap/joobq_connect.cr",
   }
 
   # Api error classes whose constructor takes the message first and the code second (`Forbidden.new("msg", "code")`).
@@ -50,8 +54,7 @@ module ErrorCodesSpec
                       %q[\b(?:Api::)?(?:] + API_ERRORS + %q[)\.new\(\s*"(?:[^"\\]|\\.)*",\s*|] +
                       %q[\b(?:Refused|Unavailable)\.new\(\s*(?="[a-z][a-z0-9_]*",))"([a-z][a-z0-9_]*)"])
 
-  # What a portal refusal may keep as its code on the Settings API; any other portal code is answered as
-  # license_service_unavailable there.
+  # The API code each portal refusal is answered with on the Settings API (any other portal code: license_service_unavailable).
   PORTAL = JoobQUI::Api::Resources::ServerSettings::PORTAL_CODES
 
   def self.entries : Array(JSON::Any)
@@ -71,9 +74,14 @@ module ErrorCodesSpec
     text.scan(LITERAL).map { |match| match[1] }.uniq!.sort!
   end
 
-  # Every code an API answer can carry from the scanned source: its literals and the portal codes passed through.
+  # Every code an API answer can carry from the scanned source: its literals and the codes portal refusals become.
   def self.used_codes : Array(String)
-    (literal_codes + PORTAL.to_a).uniq!.sort!
+    (literal_codes + PORTAL.values).uniq!.sort!
+  end
+
+  # Whether *code* is in the API's ranges: JQ-800..899 (closed) or its four-digit overflow JQ-8000..8999.
+  def self.api_range?(code : String) : Bool
+    /\AJQ-[1-9]\d{2,3}\z/.matches?(code) && ((800..899).includes?(number(code)) || (8000..8999).includes?(number(code)))
   end
 
   def self.number(code : String) : Int32
@@ -95,11 +103,11 @@ module ErrorCodesSpec
 end
 
 describe JoobQUI::Api::ErrorCodes do
-  it "maps an API string code to its JQ-8xx code, as errors/codes.json says" do
+  it "maps an API string code to its JQ-8xx or JQ-8xxx code, as errors/codes.json says" do
     jq = JoobQUI::Api::ErrorCodes.jq("unauthenticated")
 
     jq.should_not be_nil
-    jq.to_s.should match(/\AJQ-8\d\d\z/)
+    jq.to_s.should match(/\AJQ-8\d{2,3}\z/)
     entry = ErrorCodesSpec.entries.find { |e| e["api_code"].as_s == "unauthenticated" }
     entry.should_not be_nil
     entry.not_nil!["code"].as_s.should eq jq
@@ -111,6 +119,14 @@ describe JoobQUI::Api::ErrorCodes do
 
   it "builds the documentation address from a JQ code" do
     JoobQUI::Api::ErrorCodes.docs_url("JQ-801").should eq "https://joobq.io/errors/JQ-801"
+    JoobQUI::Api::ErrorCodes.docs_url("JQ-8000").should eq "https://joobq.io/errors/JQ-8000"
+  end
+
+  it "maps a code of the four-digit overflow like any other" do
+    entry = ErrorCodesSpec.entries.find { |e| e["code"].as_s.size == 7 }
+    entry.should_not be_nil, "the registry has no JQ-8xxx entry yet"
+    entry = entry.not_nil!
+    JoobQUI::Api::ErrorCodes.jq(entry["api_code"].as_s).should eq entry["code"].as_s
   end
 end
 
@@ -162,7 +178,8 @@ describe "the registry's API and console codes" do
     missing = ErrorCodesSpec.used_codes - registered
 
     missing.should be_empty, "API error codes without a registry entry: #{missing.join(", ")}. " \
-                             "Add them to errors/codes.json in the 8xx range (layer \"api\" or \"console\", with an \"api_code\")."
+                             "Add them to errors/codes.json with the next number from JQ-8000 (JQ-800..899 is closed; layer " \
+                             "\"api\" or \"console\", with an \"api_code\"), and append the code to errors/issued.txt."
   end
 
   it "keeps every api_code unique" do
@@ -172,13 +189,22 @@ describe "the registry's API and console codes" do
     (codes.tally.select { |_, count| count > 1 }.keys).should be_empty
   end
 
-  it "keeps every entry's code in 800..899, on the api or console layer" do
+  it "keeps every entry's code in 800..899 or 8000..8999, on the api or console layer" do
     ErrorCodesSpec.entries.should_not be_empty
     ErrorCodesSpec.entries.each do |entry|
       code = entry["code"].as_s
       ["api", "console"].should contain(entry["layer"].as_s)
-      (800..899).should contain(ErrorCodesSpec.number(code)), "#{code} (api_code #{entry["api_code"]}) is outside 800..899"
+      ErrorCodesSpec.api_range?(code).should be_true, "#{code} (api_code #{entry["api_code"]}) is outside 800..899 and 8000..8999"
     end
+  end
+
+  it "takes JQ-8000 as an API code and refuses the API range's neighbours" do
+    ErrorCodesSpec.api_range?("JQ-8000").should be_true
+    ErrorCodesSpec.api_range?("JQ-899").should be_true
+    ErrorCodesSpec.api_range?("JQ-900").should be_false
+    ErrorCodesSpec.api_range?("JQ-9000").should be_false
+    ErrorCodesSpec.api_range?("JQ-1000").should be_false
+    ErrorCodesSpec.api_range?("JQ-0801").should be_false
   end
 
   it "finds a code passed positionally after the message, and a code-first refusal" do
@@ -188,19 +214,19 @@ describe "the registry's API and console codes" do
 
     ErrorCodesSpec.literal_codes(sample).should eq ["lease_owner_mismatch", "untrusted_license_signer"]
     ErrorCodesSpec.literal_codes.should contain("lease_owner_mismatch")
-    ErrorCodesSpec.literal_codes.should contain("connect_unavailable")
+    ErrorCodesSpec.literal_codes.should contain("secrets_key_required")
     ErrorCodesSpec.literal_codes.should contain("remote_deadline_exceeded")
   end
 
   it "registers every code a portal refusal keeps on the Settings API" do
-    missing = ErrorCodesSpec::PORTAL.to_a - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+    missing = ErrorCodesSpec::PORTAL.values - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
 
     missing.should be_empty, "portal codes without a registry entry: #{missing.join(", ")}"
   end
 
-  it "has no stale entry: every api_code is still spelled in a literal form (or comes from ELSEWHERE)" do
+  it "has no stale entry: every live api_code is still spelled in a literal form (or comes from ELSEWHERE)" do
     used = ErrorCodesSpec.used_codes
-    stale = ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+    stale = ErrorCodesSpec.entries.reject(&.["retired"]?).map { |e| e["api_code"].as_s }
       .reject { |code| ErrorCodesSpec::ELSEWHERE.has_key?(code) || used.includes?(code) }
 
     stale.should be_empty, "registry entries whose api_code is no longer in the source: #{stale.join(", ")}"

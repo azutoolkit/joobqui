@@ -2,20 +2,32 @@
   "format": 1,
   "ranges": {
     "joobq": [
-      "JQ-100",
-      "JQ-599"
+      [
+        "JQ-100",
+        "JQ-599"
+      ]
     ],
     "pro": [
-      "JQ-600",
-      "JQ-799"
+      [
+        "JQ-600",
+        "JQ-799"
+      ]
     ],
     "api": [
-      "JQ-800",
-      "JQ-899"
+      [
+        "JQ-800",
+        "JQ-899"
+      ],
+      [
+        "JQ-8000",
+        "JQ-8999"
+      ]
     ],
     "sdk": [
-      "JQ-900",
-      "JQ-999"
+      [
+        "JQ-900",
+        "JQ-999"
+      ]
     ]
   },
   "codes": [
@@ -362,7 +374,7 @@
     {
       "code": "JQ-826",
       "title": "Licence for another address",
-      "summary": "The JoobQ portal issued the licence for another address than this server's public address (JOOBQUI_PUBLIC_URL). Nothing was saved.",
+      "summary": "The JoobQ portal issued the licence for another address than this server's public address (JOOBQUI_PUBLIC_URL). Nothing was saved. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
       "fix": "Set JOOBQUI_PUBLIC_URL to the https address the server is reached at, then connect again.",
       "url": "https://joobq.io/errors/JQ-826",
       "layer": "api",
@@ -382,7 +394,7 @@
     {
       "code": "JQ-828",
       "title": "Address already connected",
-      "summary": "Another server is already connected to the JoobQ portal at this address.",
+      "summary": "Another server is already connected to the JoobQ portal at this address. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
       "fix": "To replace it with this one, create an enrollment token for this exact address on the portal's licensing page, or connect with a code from the setup page.",
       "url": "https://joobq.io/errors/JQ-828",
       "layer": "api",
@@ -392,7 +404,7 @@
     {
       "code": "JQ-829",
       "title": "Installation key missing",
-      "summary": "The server connected at this address signs its check-ins with an installation key this server does not have.",
+      "summary": "The server connected at this address signs its check-ins with an installation key this server does not have. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
       "fix": "Reconnect from the server that keeps the original data volume, or disable the old server on the portal's licensing page first.",
       "url": "https://joobq.io/errors/JQ-829",
       "layer": "api",
@@ -432,22 +444,12 @@
     {
       "code": "JQ-833",
       "title": "Different installation key",
-      "summary": "A server with a different installation key is connected at this address.",
+      "summary": "A server with a different installation key is connected at this address. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
       "fix": "Reconnect from the server that keeps the original data volume, or disable the old server on the portal's licensing page first.",
       "url": "https://joobq.io/errors/JQ-833",
       "layer": "api",
       "since": "0.7.2",
       "api_code": "installation_key_mismatch"
-    },
-    {
-      "code": "JQ-834",
-      "title": "Connecting not available",
-      "summary": "This server process was started without the connection to the JoobQ portal (only the self-hosted server has one), so the licence cannot be connected, reconnected or disconnected from Settings (404).",
-      "fix": "Manage the licence from the self-hosted server (joobqui-selfhosted), its Settings licence card or its setup page.",
-      "url": "https://joobq.io/errors/JQ-834",
-      "layer": "api",
-      "since": "0.7.2",
-      "api_code": "connect_unavailable"
     },
     {
       "code": "JQ-840",
@@ -662,8 +664,8 @@
     {
       "code": "JQ-872",
       "title": "Workflow history too large",
-      "summary": "The run's history has more events or bytes than the server loads at once: a replay or a version migration needs the whole history, and an archived history over the read limits cannot be replayed.",
-      "fix": "Paging does not help a replay or a migration: they load the whole history. Use continue-as-new so runs keep shorter histories; the run itself can still be read, cancelled or terminated.",
+      "summary": "The run's history has more events or bytes than the server loads at once, and a replay or a version migration needs the whole history, so it is refused (422); the replay of an archived run is held to the same limits. Reading a history is not refused: it comes in pages.",
+      "fix": "A replay or a migration cannot be split: use continue-as-new so runs keep shorter histories. The run itself can still be read, cancelled or terminated.",
       "url": "https://joobq.io/errors/JQ-872",
       "layer": "api",
       "since": "0.7.2",
@@ -772,7 +774,7 @@
     {
       "code": "JQ-889",
       "title": "JoobQ portal unreachable",
-      "summary": "The server could not reach the JoobQ portal, or the portal's answer could not be used (503 from the licence check). On the Settings licence card (502) it also stands for a portal refusal the API has no code of its own for; the message then says what the portal answered.",
+      "summary": "The server could not reach the JoobQ portal, or the portal's answer could not be used: 503 from the licence check, and during the sign-in with JoobQ (/api/v1/saas/callback) no error envelope: the console's login page shows it, as saas_error=license_service_unavailable in its address. On the Settings licence card it also stands for a portal refusal the API has no code of its own for (rate limited, licensing unavailable, anything unknown; the message says what the portal answered): 409 with force_available when the portal no longer accepts or knows the deployment (401 or 404), else 502.",
       "fix": "Check that the server reaches the JoobQ portal over HTTPS (DNS, firewall, outbound proxy), then try again.",
       "url": "https://joobq.io/errors/JQ-889",
       "layer": "api",
@@ -782,7 +784,7 @@
     {
       "code": "JQ-890",
       "title": "Licence check timed out",
-      "summary": "A call to the JoobQ portal to check the licence or a sign-in with JoobQ did not finish within 8 seconds (503).",
+      "summary": "A call to the JoobQ portal to check the licence or a sign-in with JoobQ did not finish within 8 seconds (503 from the licence check). During the sign-in with JoobQ (/api/v1/saas/callback) it never comes as an error envelope: the console's login page shows it, as saas_error=remote_deadline_exceeded in its address.",
       "fix": "Try again; if it repeats, check the network path from the server to the portal.",
       "url": "https://joobq.io/errors/JQ-890",
       "layer": "api",
@@ -802,7 +804,7 @@
     {
       "code": "JQ-892",
       "title": "Portal answer not trusted",
-      "summary": "An answer from the JoobQ portal (a sign-in, a token check or a renewed licence) failed verification: its signature, issuer, audience, deployment or subject did not match (503). Nothing from it was used.",
+      "summary": "An answer from the JoobQ portal that a request was waiting on could not be used: a sign-in token or the token check failed verification (signature, issuer, audience, deployment or subject did not match, or it had expired), or the answer could not be read. Nothing from it was used (503 from the licence check). During the sign-in with JoobQ (/api/v1/saas/callback) it never comes as an error envelope: the console's login page shows it, as saas_error=invalid_license_response in its address. A renewed licence that fails verification in the background check-in is logged, never answered.",
       "fix": "Check that the server talks to the JoobQ portal directly (no proxy rewriting its answers) and that its clock is right; if it persists, contact JoobQ support with the request time.",
       "url": "https://joobq.io/errors/JQ-892",
       "layer": "api",
@@ -812,7 +814,7 @@
     {
       "code": "JQ-893",
       "title": "Deployment credentials refused",
-      "summary": "The JoobQ portal did not accept this server's deployment credentials (401): the deployment may have been disconnected, or its licence replaced by another server's.",
+      "summary": "The JoobQ portal did not accept this server's deployment credentials or its installation key's signature (401 from the licence check): the deployment may have been disconnected, or its licence replaced by another server's. On the Settings licence card a disconnect the portal refused this way answers 409 with force_available: Disconnect with force removes the licence here anyway.",
       "fix": "Reconnect the server from Settings, Licence, or from the setup page.",
       "url": "https://joobq.io/errors/JQ-893",
       "layer": "api",
@@ -872,12 +874,42 @@
     {
       "code": "JQ-899",
       "title": "Licence signer not trusted",
-      "summary": "The licence the JoobQ portal sent could not be verified against the keys built into this binary, or the binary has none (502 on the Settings licence card). Nothing was saved.",
+      "summary": "The licence the JoobQ portal sent could not be verified against the keys built into this binary, or the binary has none. Nothing was saved. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
       "fix": "Run an official release build, and check that the server talks to the JoobQ portal directly.",
       "url": "https://joobq.io/errors/JQ-899",
       "layer": "api",
       "since": "0.7.2",
       "api_code": "untrusted_license_signer"
+    },
+    {
+      "code": "JQ-8000",
+      "title": "Public address refused by the portal",
+      "summary": "The JoobQ portal refused the address this server asked to be connected for, when a reconnect started (502 on the Settings licence card): it must be an https address without a path, query or credentials.",
+      "fix": "Set JOOBQUI_PUBLIC_URL to the server's https address (scheme, host and optionally a port), then reconnect.",
+      "url": "https://joobq.io/errors/JQ-8000",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "https_origin_required"
+    },
+    {
+      "code": "JQ-8001",
+      "title": "Installation key refused by the portal",
+      "summary": "The JoobQ portal refused the public half of this server's installation key when a reconnect started (502 on the Settings licence card). The server generates the key and keeps it in its data directory.",
+      "fix": "Try again; if it repeats, contact JoobQ support with the time of the attempt.",
+      "url": "https://joobq.io/errors/JQ-8001",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_installation_key"
+    },
+    {
+      "code": "JQ-8002",
+      "title": "Too many connect requests",
+      "summary": "The JoobQ portal holds too many connect requests nobody approved yet, from this network or for this address, so it refused a new one when a reconnect started (502 on the Settings licence card).",
+      "fix": "Wait ten minutes (an unapproved request expires), then reconnect.",
+      "url": "https://joobq.io/errors/JQ-8002",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "too_many_pending_requests"
     }
   ]
 }

@@ -1,6 +1,6 @@
 module JoobQUI::Api
-  # The JQ-8xx code of each API error code (`unauthenticated` => `JQ-801`), from errors/codes.json, the one registry of
-  # error codes. The file is read when the program is compiled, so the binary needs no copy of it. The error envelope
+  # The JQ code of each API error code (`unauthenticated` => `JQ-801`; JQ-8xx, then JQ-8xxx once JQ-800..899 was
+  # full), from errors/codes.json, the one registry of error codes. Codes are looked up whole, never by their digits. The file is read when the program is compiled, so the binary needs no copy of it. The error envelope
   # carries the JQ code and its documentation address after `code` (`jq_code`, `docs_url`); a code the registry does not
   # name keeps the envelope as it was.
   module ErrorCodes
@@ -30,7 +30,7 @@ module JoobQUI::Api
     # The two keys as an OpenAPI description of the error object's properties (both optional).
     def self.properties : Azu::OpenAPI::Map
       Azu::OpenAPI::Map{
-        "jq_code"  => Azu::OpenAPI::Map{"type" => "string", "description" => "The code's JQ-8xx entry in the error registry, when it has one"},
+        "jq_code"  => Azu::OpenAPI::Map{"type" => "string", "description" => "The code's JQ-8xx or JQ-8xxx entry in the error registry, when it has one"},
         "docs_url" => Azu::OpenAPI::Map{"type" => "string", "description" => "Where the JQ code is documented: https://joobq.io/errors/<jq_code>"},
       }
     end

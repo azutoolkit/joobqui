@@ -15,6 +15,7 @@ module SettingsSpec
   class Portal < JoobQUI::Bootstrap::Connector
     property approve = true
     property refuse_disconnect : {String, Int32?}? = nil
+    property refuse_authorize : String? = nil
     getter disconnected = [] of String
     getter authorized = [] of String
 
@@ -24,6 +25,9 @@ module SettingsSpec
 
     def authorize(origin : String, name : String, public_key : String) : Authorization
       @authorized << origin
+      if code = @refuse_authorize
+        raise Refused.new(code, "The portal refused the connect.")
+      end
       Authorization.new("device-secret", "ABCD-EFGH", "https://portal.example/ui/connect", "https://portal.example/ui/connect?code=ABCD-EFGH", 600, 1)
     end
 
@@ -334,7 +338,7 @@ describe "the Settings API" do
 
     built.portal.refuse_disconnect = {"unauthorized", 401}
     refused = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
-    {refused.status, refused["error"]["details"]["force_available"].as_bool}.should eq({409, true})
+    {refused.status, refused["error"]["code"].as_s, refused["error"]["details"]["force_available"].as_bool}.should eq({409, "invalid_license_credentials", true})
     built.bootstrap.load.not_nil!.license.should eq(SettingsSpec::OLD_KEY)
     # A clock the portal finds off is fixed on this host: no force is offered for it.
     built.portal.refuse_disconnect = {"signature_clock_skew", 401}
@@ -355,18 +359,49 @@ describe "the Settings API" do
     AccessSpec.audit.events.count { |e| e.action == "licence.disconnect" && e.outcome != "pending" }.should eq(5)
   end
 
-  it "answers a portal code the API gives another meaning as license_service_unavailable, and keeps a connect code" do
+  it "answers each portal refusal with the API code it means, keeping the portal's message and force_available" do
     built = SettingsSpec.build
+    disconnect = -> { ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server) }
 
-    built.portal.refuse_disconnect = {"rate_limited", 429}
-    foreign = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
-    {foreign.status, foreign["error"]["code"].as_s, foreign["error"]["message"].as_s}.should eq({502, "license_service_unavailable", "The portal refused."})
-    foreign["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("license_service_unavailable"))
+    # The portal no longer accepts the deployment's credentials (or the installation key's signature): forceable.
+    {"unauthorized", "signature_invalid", "signature_required", "signature_replayed"}.each do |portal_code|
+      built.portal.refuse_disconnect = {portal_code, 401}
+      refused = disconnect.call
+      {refused.status, refused["error"]["code"].as_s, refused["error"]["message"].as_s, refused["error"]["details"]["force_available"].as_bool}
+        .should eq({409, "invalid_license_credentials", "The portal refused. Disconnect with force to remove the licence here anyway.", true})
+      refused["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("invalid_license_credentials").not_nil!)
+    end
 
-    built.portal.refuse_disconnect = {"installation_key_mismatch", 409}
-    own = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
-    {own.status, own["error"]["code"].as_s}.should eq({502, "installation_key_mismatch"})
-    own["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("installation_key_mismatch").not_nil!)
+    # The portal's own codes with no meaning here (rate_limited is also the API's code for this server's own limit).
+    {"rate_limited" => 429, "licensing_unavailable" => 503, "something_new" => 400}.each do |portal_code, status|
+      built.portal.refuse_disconnect = {portal_code, status}
+      foreign = disconnect.call
+      {foreign.status, foreign["error"]["code"].as_s, foreign["error"]["message"].as_s}.should eq({502, "license_service_unavailable", "The portal refused."})
+      foreign["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("license_service_unavailable").not_nil!)
+    end
+
+    built.portal.refuse_disconnect = {"deployment_disabled", 403}
+    disabled = disconnect.call
+    {disabled.status, disabled["error"]["code"].as_s}.should eq({502, "deployment_disabled"})
+    disabled["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("deployment_disabled").not_nil!)
+
+    built.portal.refuse_disconnect = {"invalid_license_configuration", nil}
+    unreadable = disconnect.call
+    {unreadable.status, unreadable["error"]["code"].as_s}.should eq({502, "invalid_license_configuration"})
+  end
+
+  it "answers the portal's refusal of a reconnect with its own code when the API has one for it" do
+    built = SettingsSpec.build
+    reconnect = -> { ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server) }
+
+    {"https_origin_required", "invalid_installation_key", "too_many_pending_requests"}.each do |portal_code|
+      built.portal.refuse_authorize = portal_code
+      refused = reconnect.call
+      {refused.status, refused["error"]["code"].as_s, refused["error"]["message"].as_s}.should eq({502, portal_code, "The portal refused the connect."})
+      refused["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq(portal_code).not_nil!)
+    end
+    built.portal.refuse_authorize = "rate_limited"
+    reconnect.call["error"]["code"].as_s.should eq("license_service_unavailable")
   end
 
   it "reconnects by device code from the console, saves the new licence and restarts to use it" do

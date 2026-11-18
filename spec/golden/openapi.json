@@ -119,7 +119,7 @@
                 "type": "string"
               },
               "jq_code": {
-                "description": "The code's JQ-8xx entry in the error registry, when it has one",
+                "description": "The code's JQ-8xx or JQ-8xxx entry in the error registry, when it has one",
                 "type": "string"
               },
               "message": {
