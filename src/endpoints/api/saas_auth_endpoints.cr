@@ -60,7 +60,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
     def call : Json(LicenseStatusView)
       header "Cache-Control", "no-store"
       if @verifier
-        Json.new(LicenseStatusView.new(shared_login: false, issuer: @settings.issuer, configured: true, joobq_sign_in: @settings.verified?))
+        Json.new(LicenseStatusView.new(shared_login: false, issuer: @settings.issuer, configured: true, joobq_sign_in: @settings.verified? && !@settings.trial?))
       else
         Json.new(LicenseStatusView.new(shared_login: true, issuer: @settings.issuer, configured: true))
       end

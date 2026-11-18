@@ -119,11 +119,14 @@ module JoobQUI::Bootstrap
   # unless `JOOBQUI_SETUP=off`, when nothing configures it (no saved settings, no PostgreSQL or Redis address in the
   # environment) or, where a licence is required, when it has none yet (never connected, or disconnected): the wizard
   # then asks only for what is missing. A `--worker`, a command-line task and a development build never do the latter.
+  #
+  # *trial*: the process holds its organization's trial Pro key (`Licensing::Settings.trial`), which runs the server
+  # without a licence; the wizard then opens only for missing connections.
   def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV,
-                           license_required : Bool = true) : Bool
+                           license_required : Bool = true, trial : Bool = false) : Bool
     return false unless argv.empty?
     return false if wizard_disabled?(env)
-    return true if license_required && (document.nil? || document.license.nil?)
+    return true if license_required && !trial && (document.nil? || document.license.nil?)
     # Nothing says where PostgreSQL or Redis is: not the environment, not what the wizard saved (a licence can be
     # saved before the connections are).
     CONFIGURED_BY.none? { |name| set?(env, name) || document.try(&.values.has_key?(name)) }
