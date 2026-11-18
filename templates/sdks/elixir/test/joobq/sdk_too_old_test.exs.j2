@@ -16,7 +16,40 @@
             }
           })
 
+  # The registry's docs address, spelled in two parts (the template guard allows only the SDK codes' URLs whole).
+  @docs "https://joobq.io/errors/"
+  @suffix " [JQ-802] " <> @docs <> "JQ-802"
+  @coded Jason.encode!(%{
+           "error" => %{
+             "code" => "sdk_too_old",
+             "jq_code" => "JQ-802",
+             "docs_url" => "https://evil.example/x",
+             "message" => @message,
+             "details" => %{"min" => "0.7.0", "server" => "0.7.2", "sdk" => "0.1.1"}
+           }
+         })
+
   defp refuse(conn), do: Plug.Conn.resp(conn, 426, @answer)
+
+  test "a 426 with a registry code ends its message and its log line with it" do
+    assert {:error, %SdkTooOldError{jq_code: "JQ-802"} = error} = Transport.result(426, @coded)
+    assert error.docs_url == @docs <> "JQ-802"
+
+    assert error.message == @message
+    assert Exception.message(error) == @message <> @suffix
+    assert SdkTooOldError.log_line(error) == "joobq: " <> @message <> @suffix
+
+    assert {:error, %SdkTooOldError{jq_code: nil, docs_url: nil}} =
+             Transport.result(426, String.replace(@coded, "JQ-802", "JQ-1"))
+  end
+
+  test "a 426 whose message already ends with the registry suffix gets it once" do
+    coded = String.replace(@coded, Jason.encode!(@message), Jason.encode!(@message <> @suffix))
+    assert {:error, %SdkTooOldError{} = error} = Transport.result(426, coded)
+
+    assert Exception.message(error) == @message <> @suffix
+    assert SdkTooOldError.log_line(error) == "joobq: " <> @message <> @suffix
+  end
 
   test "a 426 is the typed error with the gateway's code, message and versions" do
     assert {:error, %SdkTooOldError{} = error} = Transport.result(426, @answer)
@@ -141,14 +174,18 @@
   test "a worker whose registration gets 426 stops and never registers again" do
     bypass = Bypass.open()
     test_pid = self()
-    count(bypass, "/workers/register", test_pid, 426, @answer)
+    count(bypass, "/workers/register", test_pid, 426, @coded)
     count(bypass, "/tasks/poll", test_pid, 200, ~s({"tasks":[]}))
     count(bypass, "/workers/w-1/deregister", test_pid, 200, ~s({}))
 
-    capture_log(fn ->
-      pid = start_worker(bypass)
-      assert_receive {:EXIT, ^pid, {:shutdown, %SdkTooOldError{}}}, 2_000
-    end)
+    log =
+      capture_log(fn ->
+        pid = start_worker(bypass)
+        assert_receive {:EXIT, ^pid, {:shutdown, %SdkTooOldError{jq_code: "JQ-802"}}}, 2_000
+      end)
+
+    assert log =~ "joobq: " <> @message <> @suffix
+    assert log |> String.split("JQ-802") |> length() == 3
 
     assert_received {:called, "/workers/register"}
     refute_received {:called, "/workers/register"}

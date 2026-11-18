@@ -189,7 +189,7 @@
   page: develop/index.md
   status: shipped
   languages: sdks
-  conformance: [poll_wakeup, worker_shutdown, ack_shutdown, slow_gateway, sdk_header, sdk_too_old, ack_backpressure]
+  conformance: [poll_wakeup, worker_shutdown, ack_shutdown, slow_gateway, sdk_header, sdk_too_old, error_codes, ack_backpressure]
   source: 'templates/sdks/CONTRACT.md (Worker loop, SDK version header)'
 
 - id: queue-controls

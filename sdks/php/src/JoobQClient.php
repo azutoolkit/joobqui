@@ -39,18 +39,72 @@ class NonRetryableException extends \RuntimeException
 {
 }
 
-/** The gateway answered with an error status. */
+/**
+ * The gateway answered with an error status. For a status of 400 or more the answer's error envelope is read (never
+ * throwing: a body that is not that JSON leaves the fields empty); when it carries a registry code (`jq_code`, JQ-nnn),
+ * the message ends with ` [<jqCode>] <docsUrl>`.
+ */
 class GatewayException extends \RuntimeException
 {
+    protected const MAX_TEXT = 300;
+    private const DOCS = 'https://joobq.io/errors/';
+
+    /** The gateway's error code, e.g. `unauthenticated` ('' when the answer had none or could not be read). */
+    public readonly string $errorCode;
+    /** The error's registry code, e.g. `JQ-801` (null when the answer had none or a malformed one). */
+    public readonly ?string $jqCode;
+    /** Where `jqCode` is documented, built by the SDK, never taken from the answer (null without a `jqCode`). */
+    public readonly ?string $docsUrl;
+    /** The server's message, cleaned to one line of at most 300 characters ('' when the answer had none). */
+    public readonly string $serverMessage;
+
     public function __construct(public readonly int $status, string $body)
     {
-        parent::__construct("JoobQ Gateway {$status}: " . substr($body, 0, 300));
+        $error = $status >= 400 ? self::errorObject($body) : [];
+        $this->errorCode = is_string($error['code'] ?? null) ? self::clean($error['code'], 100) : '';
+        $this->serverMessage = is_string($error['message'] ?? null) ? self::clean($error['message'], self::MAX_TEXT) : '';
+        $jq = $error['jq_code'] ?? null;
+        $this->jqCode = is_string($jq) && preg_match('/\AJQ-\d{3,4}\z/', $jq) === 1 ? $jq : null;
+        $this->docsUrl = $this->jqCode === null ? null : self::DOCS . $this->jqCode;
+        parent::__construct($this->jqCode === null
+            ? "JoobQ Gateway {$status}: " . substr($body, 0, 300)
+            : $this->withCode("JoobQ Gateway {$status}" . ($this->serverMessage === '' ? '' : ": {$this->serverMessage}")));
     }
 
     /** The exception for an error answer: a 426 is an SdkTooOldException, any other status a GatewayException. */
     public static function of(int $status, string $body): self
     {
         return $status === 426 ? new SdkTooOldException($body) : new self($status, $body);
+    }
+
+    /** `text` followed by ` [<jqCode>] <docsUrl>` once (not again when it already ends with it); `text` without a registry code. */
+    protected function withCode(string $text): string
+    {
+        $suffix = $this->jqCode === null ? '' : " [{$this->jqCode}] {$this->docsUrl}";
+        return str_ends_with($text, $suffix) ? $text : $text . $suffix;
+    }
+
+    /** The envelope's `error` object, [] for any other body. */
+    protected static function errorObject(string $body): array
+    {
+        $decoded = json_decode($body, true); // null, never an exception, for any body (depth included)
+        return is_array($decoded) && is_array($decoded['error'] ?? null) ? $decoded['error'] : [];
+    }
+
+    /**
+     * Gateway text goes into messages and log lines: invalid UTF-8, control (C0, C1, DEL) and format/bidi (Cf)
+     * characters removed, every run of whitespace one space, trimmed, cut to `max` characters.
+     */
+    protected static function clean(string $text, int $max): string
+    {
+        if (preg_match('//u', $text) !== 1) {
+            $text = function_exists('mb_scrub') ? mb_scrub($text, 'UTF-8') : (string)preg_replace('/[\x80-\xFF]/', '', $text);
+        }
+        $text = (string)preg_replace('/[\s\p{Z}]+/u', ' ', $text);
+        $text = (string)preg_replace('/[\x{0}-\x{1F}\x{7F}-\x{9F}\p{Cf}]/u', '', $text);
+        $text = trim((string)preg_replace('/ {2,}/', ' ', $text));
+        preg_match('/^.{0,' . $max . '}/us', $text, $cut);
+        return $cut[0] ?? '';
     }
 }
 
@@ -61,13 +115,8 @@ class GatewayException extends \RuntimeException
  */
 final class SdkTooOldException extends GatewayException
 {
-    private const MAX_TEXT = 300;
     private const MAX_EXCERPT = 200;
 
-    /** The gateway's error code, `sdk_too_old` ('' when the answer could not be read). */
-    public readonly string $errorCode;
-    /** The server's message, cleaned to one line of at most 300 characters ('' when the answer had none). */
-    public readonly string $serverMessage;
     /** @var array<string, string> the answer's details: `min`, `server`, `sdk` (empty when the answer had none) */
     public readonly array $details;
     /** The oldest SDK version the server supports. */
@@ -82,10 +131,7 @@ final class SdkTooOldException extends GatewayException
     public function __construct(string $body)
     {
         parent::__construct(426, $body);
-        $decoded = json_decode($body, true); // null, never an exception, for any body (depth included)
-        $error = is_array($decoded) && is_array($decoded['error'] ?? null) ? $decoded['error'] : [];
-        $this->errorCode = is_string($error['code'] ?? null) ? self::clean($error['code'], 100) : '';
-        $this->serverMessage = is_string($error['message'] ?? null) ? self::clean($error['message'], self::MAX_TEXT) : '';
+        $error = self::errorObject($body);
         $details = [];
         foreach (is_array($error['details'] ?? null) ? $error['details'] : [] as $key => $value) {
             if (is_string($key) && is_scalar($value)) {
@@ -97,9 +143,9 @@ final class SdkTooOldException extends GatewayException
         $this->serverVersion = $details['server'] ?? null;
         $this->sdkVersion = $details['sdk'] ?? null;
         $this->excerpt = self::clean(substr($body, 0, 16 * self::MAX_EXCERPT), self::MAX_EXCERPT); // room for what is stripped
-        $this->message = $this->serverMessage !== ''
+        $this->message = $this->withCode($this->serverMessage !== ''
             ? $this->serverMessage
-            : 'JoobQ Gateway 426' . ($this->excerpt === '' ? '' : ": {$this->excerpt}");
+            : 'JoobQ Gateway 426' . ($this->excerpt === '' ? '' : ": {$this->excerpt}"));
     }
 
     /**
@@ -113,22 +159,6 @@ final class SdkTooOldException extends GatewayException
         }
         return 'joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): '
             . $this->excerpt;
-    }
-
-    /**
-     * Gateway text goes into log lines: invalid UTF-8, control (C0, C1, DEL) and format/bidi (Cf) characters removed,
-     * every run of whitespace one space, trimmed, cut to `max` characters.
-     */
-    private static function clean(string $text, int $max): string
-    {
-        if (preg_match('//u', $text) !== 1) {
-            $text = function_exists('mb_scrub') ? mb_scrub($text, 'UTF-8') : (string)preg_replace('/[\x80-\xFF]/', '', $text);
-        }
-        $text = (string)preg_replace('/[\s\p{Z}]+/u', ' ', $text);
-        $text = (string)preg_replace('/[\x{0}-\x{1F}\x{7F}-\x{9F}\p{Cf}]/u', '', $text);
-        $text = trim((string)preg_replace('/ {2,}/', ' ', $text));
-        preg_match('/^.{0,' . $max . '}/us', $text, $cut);
-        return $cut[0] ?? '';
     }
 }
 
@@ -1612,7 +1642,7 @@ final class JoobQWorker
         $name = (string)($task['name'] ?? '');
         $token = (string)($task['lease_token'] ?? '');
         if (!isset($this->handlers[$name])) {
-            $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name}"), false);
+            $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name} [JQ-901] https://joobq.io/errors/JQ-901"), false);
             return [['status' => 'failed'], $item];
         }
         $ctx = new ExecutionContext($task, $this->workerId, $this->client, $this->leaseTtlMs);
@@ -1686,7 +1716,7 @@ final class JoobQWorker
                 if ($e->status >= 500 || $e instanceof SdkTooOldException) {
                     throw $e;
                 }
-                error_log("joobq: blueprint of {$name} refused: {$e->getMessage()}");
+                error_log("joobq: blueprint of {$name} refused: {$e->getMessage()} [JQ-902] https://joobq.io/errors/JQ-902");
             }
             $this->blueprintsSent[$name] = true;
         }

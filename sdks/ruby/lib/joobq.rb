@@ -39,13 +39,59 @@ module JoobQ
 
   class NonRetryableError < StandardError; end
 
-  # The gateway answered with an error status.
+  # The gateway answered with an error status. `code` is the envelope's code, `jq_code` its error registry code
+  # ("JQ-801"; empty when it has none) and `docs_url` where that code is documented, built by the SDK, never read from
+  # the answer. With a `jq_code` the message is the server's, cleaned, followed by " [<jq_code>] <docs_url>".
   class GatewayError < StandardError
-    attr_reader :status
+    JQ_CODE = /\AJQ-[0-9]{3,4}\z/
+    DOCS_BASE = "https://joobq.io/errors/"
+
+    attr_reader :status, :body, :code, :jq_code, :docs_url
 
     def initialize(status, body)
-      super("JoobQ Gateway error (#{status}): #{body.to_s[0, 300]}")
       @status = status
+      @body = body.to_s
+      @error = envelope(@body)
+      @code = @error["code"].is_a?(String) ? clean(@error["code"], 100) : ""
+      jq_code = @error["jq_code"]
+      @jq_code = jq_code.is_a?(String) && jq_code.valid_encoding? && jq_code.match?(JQ_CODE) ? jq_code : ""
+      @docs_url = @jq_code.empty? ? "" : "#{DOCS_BASE}#{@jq_code}"
+      @message = if @jq_code.empty?
+                   "JoobQ Gateway error (#{status}): #{body.to_s[0, 300]}"
+                 else
+                   with_code("JoobQ Gateway error (#{status}): #{server_text}")
+                 end
+      super(@message)
+    end
+
+    def to_s
+      @message
+    end
+
+    private
+
+    # The `error` object of a gateway error body, or {} when the body is not JSON, too deep or not that shape.
+    def envelope(body)
+      parsed = JSON.parse(body)
+      parsed.is_a?(Hash) && parsed["error"].is_a?(Hash) ? parsed["error"] : {}
+    rescue StandardError, SystemStackError # whatever the parser throws (JSON::NestingError, bad bytes): just empty
+      {}
+    end
+
+    # The server's message cleaned, else the cleaned body (at most 200 characters).
+    def server_text
+      message = @error["message"].is_a?(String) ? clean(@error["message"], 300) : ""
+      message.empty? ? clean(@body, 200) : message
+    end
+
+    # `text` followed by " [<jq_code>] <docs_url>", once; `text` itself without a `jq_code`.
+    def with_code(text)
+      suffix = " [#{@jq_code}] #{@docs_url}"
+      @jq_code.empty? || text.end_with?(suffix) ? text : "#{text}#{suffix}"
+    end
+
+    def clean(text, max)
+      JoobQ.send(:clean_gateway_text, text, max)
     end
   end
 
@@ -63,18 +109,11 @@ module JoobQ
   # "sdk" versions (empty when the answer had none). A 426 whose body cannot be read is still this error, with an empty
   # `code`.
   class SdkTooOldError < GatewayError
-    attr_reader :code, :details, :body
+    attr_reader :details
 
     def initialize(status, body)
-      super
-      @body = body.to_s
-      error = begin
-        parsed = JSON.parse(@body)
-        parsed.is_a?(Hash) && parsed["error"].is_a?(Hash) ? parsed["error"] : {}
-      rescue StandardError, SystemStackError # whatever the parser throws (JSON::NestingError, bad bytes): still this error
-        {}
-      end
-      @code = error["code"].is_a?(String) ? clean(error["code"], 100) : ""
+      super # never raises: an unreadable body leaves code and jq_code empty
+      error = @error
       details = error["details"]
       @details = {}
       if details.is_a?(Hash)
@@ -82,16 +121,12 @@ module JoobQ
       end
       message = error["message"].is_a?(String) ? clean(error["message"], 300) : ""
       shown = clean(@body, 200)
-      @server_message = message.empty? ? "JoobQ Gateway error (#{status})#{": #{shown}" unless shown.empty?}" : message
-    end
-
-    def to_s
-      @server_message
+      @message = with_code(message.empty? ? "JoobQ Gateway error (#{status})#{": #{shown}" unless shown.empty?}" : message)
     end
 
     # The one line a worker logs when it stops on this error.
     def log_line
-      return "joobq: #{@server_message}" if @code == "sdk_too_old"
+      return "joobq: #{@message}" if @code == "sdk_too_old"
 
       "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " \
         "#{clean(@body, 200)}"
@@ -107,12 +142,6 @@ module JoobQ
 
     def sdk
       @details["sdk"]
-    end
-
-    private
-
-    def clean(text, max)
-      JoobQ.send(:clean_gateway_text, text, max)
     end
   end
 
@@ -1450,7 +1479,7 @@ module JoobQ
       token = task["lease_token"]
       handler = @handlers[task["name"]]
       unless handler
-        settle(token, { outcome: "fail" }.merge(JoobQ.failure(NonRetryableError.new("No handler registered for #{task['name']}"), retryable: false)))
+        settle(token, { outcome: "fail" }.merge(JoobQ.failure(NonRetryableError.new("No handler registered for #{task['name']} [JQ-901] https://joobq.io/errors/JQ-901"), retryable: false)))
         return { "status" => "failed" }
       end
 
@@ -1626,7 +1655,7 @@ module JoobQ
         rescue GatewayError => e
           raise if e.status >= 500 || e.is_a?(SdkTooOldError)
 
-          warn "joobq: blueprint of #{name} refused: #{e.message}"
+          warn "joobq: blueprint of #{name} refused: #{e.message} [JQ-902] https://joobq.io/errors/JQ-902"
         end
         @blueprints_sent[name] = true
       end

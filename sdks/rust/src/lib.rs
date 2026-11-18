@@ -64,6 +64,12 @@ pub struct Error {
     /// `Error` with a struct literal (`Error { class, message, .. }` without `..Default`-style spreading) no longer
     /// compiles until it sets it (`sdk_too_old: None`); the constructors (`Error::new`, `Error::fatal`, ...) are unaffected.
     pub sdk_too_old: Option<SdkTooOld>,
+    /// The string code of the gateway's error answer (`unauthenticated`, `sdk_too_old`, ...), when it had one.
+    pub code: Option<String>,
+    /// The JoobQ registry code of the gateway's error answer (`JQ-801`), when it had a valid one (JQ- and 3 or 4
+    /// digits; anything else is ignored). The message then ends with ` [JQ-801] https://joobq.io/errors/<jq_code>`.
+    /// Like `sdk_too_old`, `code` and `jq_code` are new fields: a struct literal must set them (`None`).
+    pub jq_code: Option<String>,
     pub backtrace: String,
 }
 
@@ -106,8 +112,57 @@ impl Error {
             retryable,
             status: None,
             sdk_too_old: None,
+            code: None,
+            jq_code: None,
             backtrace: std::backtrace::Backtrace::force_capture().to_string(),
         }
+    }
+
+    /// The page of `jq_code` in the error registry (`https://joobq.io/errors/<jq_code>`), built by the SDK.
+    pub fn docs_url(&self) -> Option<String> {
+        self.jq_code.as_ref().map(|jq| format!("https://joobq.io/errors/{}", jq))
+    }
+
+    /// Ends `text` with ` [<jq_code>] <docs_url>`, once; `text` is unchanged without a registry code.
+    fn with_code(&self, text: String) -> String {
+        match (&self.jq_code, self.docs_url()) {
+            (Some(jq), Some(url)) => {
+                let suffix = format!(" [{}] {}", jq, url);
+                if text.ends_with(&suffix) {
+                    text
+                } else {
+                    format!("{}{}", text, suffix).trim_start().to_string()
+                }
+            }
+            _ => text,
+        }
+    }
+
+    /// Reads the error envelope of a gateway answer (`{"error": {"code", "jq_code", "message", ...}}`): sets `code` and
+    /// `jq_code`. A body that is not JSON, is nested too deep (serde_json's recursion limit) or has another shape sets
+    /// nothing. Returns the envelope (`Null` when there is none) and its message, cleaned.
+    fn read_envelope(&mut self, body: &str) -> (Value, String) {
+        let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let error = parsed["error"].clone();
+        let code = clean_text(error["code"].as_str().unwrap_or_default(), 100);
+        self.code = (!code.is_empty()).then_some(code);
+        self.jq_code = error["jq_code"].as_str().filter(|jq| is_jq_code(jq)).map(str::to_string);
+        let message = clean_text(error["message"].as_str().unwrap_or_default(), 300);
+        (error, message)
+    }
+
+    /// The error of a gateway answer of status `status` (400 or above) other than 426.
+    fn gateway(status: u16, body: &str) -> Self {
+        let mut e = Self::make("GatewayError", String::new(), true);
+        e.status = Some(status);
+        let (_, message) = e.read_envelope(body);
+        e.message = if e.jq_code.is_some() {
+            let text = if message.is_empty() { e.code.clone().unwrap_or_default() } else { message };
+            e.with_code(format!("gateway answered {}: {}", status, text))
+        } else {
+            format!("gateway answered {}: {}", status, &body[..floor_char_boundary(body, 300)])
+        };
+        e
     }
 
     /// Whether the gateway answered 426 `sdk_too_old` (`sdk_too_old` holds the details).
@@ -119,18 +174,18 @@ impl Error {
     /// Any body gives this error: one that is not JSON or is nested too deep (serde_json's recursion limit) has an
     /// empty code.
     fn too_old(body: &str) -> Self {
-        let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-        let error = &parsed["error"];
+        let mut e = Self::make("SdkTooOldError", String::new(), false);
+        let (error, mut message) = e.read_envelope(body);
+        let error = &error;
         let text = |v: &Value, max: usize| clean_text(v.as_str().unwrap_or_default(), max);
         let excerpt = clean_text(body, 200);
-        let mut message = text(&error["message"], 300);
         if message.is_empty() {
             message = "the gateway refuses this SDK's version (sdk_too_old): upgrade the SDK".to_string();
             if !excerpt.is_empty() {
                 message = format!("{} (answer: {})", message, excerpt);
             }
         }
-        let mut e = Self::make("SdkTooOldError", message, false);
+        e.message = e.with_code(message);
         e.status = Some(426);
         e.sdk_too_old = Some(SdkTooOld {
             code: text(&error["code"], 100),
@@ -1419,12 +1474,7 @@ impl JoobQClient {
             }
             // Whatever the body (unreadable, too large for `into_string`), a 426 is the typed error.
             Err(ureq::Error::Status(426, r)) => Err(Error::too_old(&r.into_string().unwrap_or_default())),
-            Err(ureq::Error::Status(code, r)) => {
-                let body = r.into_string().unwrap_or_default();
-                let mut e = Error::new(format!("gateway answered {}: {}", code, &body[..body.len().min(300)])).with_class("GatewayError");
-                e.status = Some(code);
-                Err(e)
-            }
+            Err(ureq::Error::Status(code, r)) => Err(Error::gateway(code, &r.into_string().unwrap_or_default())),
             Err(e) => Err(Error::new(e.to_string()).with_class("TransportError")),
         }
     }
@@ -1709,6 +1759,20 @@ fn clean_text(text: &str, max: usize) -> String {
     out
 }
 
+/// The largest index of at most `max` bytes that cuts `text` on a character boundary.
+fn floor_char_boundary(text: &str, max: usize) -> usize {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
+/// Whether `code` is a JoobQ registry code: `JQ-` and 3 or 4 ASCII digits.
+fn is_jq_code(code: &str) -> bool {
+    code.strip_prefix("JQ-").is_some_and(|digits| (3..=4).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Unicode general category Cf (format), which the standard library has no test for.
 fn is_format_char(c: char) -> bool {
     matches!(c as u32,
@@ -1974,7 +2038,7 @@ impl Worker {
     pub fn process_task(&self, task: LeasedTask) {
         let token = task.lease_token.clone();
         let Some(handler) = self.handlers.get(&task.name).cloned() else {
-            let err = Error::non_retryable(format!("No handler registered for {}", task.name));
+            let err = Error::non_retryable(format!("No handler registered for {} [JQ-901] https://joobq.io/errors/JQ-901", task.name));
             self.settle(&token, fail_item(&err));
             return;
         };
@@ -2014,7 +2078,7 @@ impl Worker {
                 if e.status.map(|s| s >= 500).unwrap_or(true) || e.is_sdk_too_old() {
                     return Err(e);
                 }
-                eprintln!("joobq: blueprint of {} refused: {}", name, e);
+                eprintln!("joobq: blueprint of {} refused: {} [JQ-902] https://joobq.io/errors/JQ-902", name, e);
             }
             sent.lock().unwrap().insert(name.clone());
         }
