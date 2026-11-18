@@ -41,3 +41,17 @@ test('the retry copy comes from retryWording', () => {
     assert.doesNotMatch(readFileSync(join(src, file), 'utf8'), /exponential[- ]backoff/i, file);
   }
 });
+
+// The announcement banner: its version is a placeholder filled from shard.yml, whatever the number is that day.
+const announcement = readFileSync(join(src, 'data/site.config.ts'), 'utf8').match(/announcement: \{[\s\S]*?\n  \},/)[0];
+const announced = [...announcement.matchAll(/^\s*(?:text|linkLabel): '([^']*)'/gm)].map((m) => m[1]);
+
+test('the announcement names no version by hand', () => {
+  assert.equal(announced.length, 2);
+  for (const line of announced) assert.doesNotMatch(line, /\bv?\d+\.\d+(\.\d+)?\b/, line);
+});
+
+test('a sentence of the announcement about the SDKs shows the SDK version of shard.yml', () => {
+  for (const sentence of announced[0].split('. ').filter((s) => /\bSDKs?\b/.test(s))) assert.match(sentence, /\{sdk\}/, sentence);
+  assert.match(announced[0], /\{sdk\}/);
+});

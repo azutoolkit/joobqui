@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-18 12:55 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
+removed from Done once it is no longer useful to see. Last updated 2026-11-18 13:20 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
 Docs passed for `7a1169c`.
 
 ## The 0.7.0 version number (the Software Factory session's run)
@@ -49,3 +49,4 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - Live from passing builds: the docs install guide (`80b97ea`: Website run 119, Docs run 66) and the Workflows page examples (`ec12999`: Website run 120, Docs run 67)
 - Docs for the move to JoobQ 0.7.1: the upgrade order and what changes (`docs/site/operate/upgrading.md`), whose retry delay is whose (`docs/site/develop/jobs.md`, the Features row) (`b44704b`). The site shows 0.7.1 / 0.5.0 and the randomized retry wording by itself. CI on master: runs 306 to 308 passed, including the version-check spec changes
 - The support lines on the pricing cards and the sales-address note are on master (`4a43bf8`, pushed as `ddeea5c` with the owner's approval, 12:51 UTC); CI run 310 queued, Website run to confirm
+- The announcement banner cannot drift from the running version: its number is `shard.yml`'s (already so), and now a test refuses a typed number and `pnpm build` checks the built page (`scripts/check-banner.mjs`). It reads v0.1.1 until `script/bump` sets 0.7.0
