@@ -11,6 +11,7 @@ Find what you see in the left column. Every entry on the pages behind it says wh
 | The setup page instead of the console; a lost setup code | [Setup and licence](./licence.md) |
 | Connecting to JoobQ does not finish; reconnect; disconnect | [Setup and licence](./licence.md#connecting-the-server-does-not-finish) |
 | `402 paid_license_required`, `402 pro_required` | [Setup and licence](./licence.md#_402-paid-license-required-licence-expired) |
+| `402 pro_required` saying the key expired; a console banner about Pro; workflow schedules that did not fire | [Setup and licence](./licence.md#_402-pro-required-with-a-message-that-the-key-expired) |
 | Nobody can sign in; locked out; a lost second factor | [Sign-in and access](./access.md) |
 | `403` on a call that should work; `429 rate_limited` | [Sign-in and access](./access.md#_403-forbidden-csrf-from-a-script) |
 | Single sign-on fails; reset mail never arrives | [Sign-in and access](./access.md#single-sign-on-fails-or-the-provider-is-down) |

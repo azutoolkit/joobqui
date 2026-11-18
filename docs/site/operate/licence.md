@@ -66,12 +66,14 @@ run `license:refresh` or wait for the next check-in.
 lasts at most 8 days (`JOOBQUI_PRO_KEY_TTL_DAYS`) and never beyond the paid-through date plus the grace period. Two
 things can happen to it:
 
-- **The portal withdraws it.** When the portal tells a server its licence has lapsed, is unpaid or is disabled, the
-  server drops the key at its next check-in, for itself and its workers. The server then has no key: every Pro route
-  answers `402 pro_required`, rate limits and the two release modes of unique jobs included. Core keeps working.
-- **It expires by itself**, for example on a server that cannot reach the portal for longer than the key lasts. A paid
-  key is honoured for 7 more days after its expiry, restarts included, with a warning in the log at each start. A trial
-  key has no such grace. After that the key has lapsed.
+- **It stops being renewed and expires by itself.** That is what happens when the licence is unpaid, and on a server
+  that cannot reach the portal: the server keeps the last key it has, for itself and its workers. A paid key is
+  honoured for 7 more days after its expiry, restarts included, with a warning in the log at each start. A trial key
+  has no such grace. After that the key has lapsed.
+- **The server drops it at once.** That happens when the server is disabled in the portal, when the portal refuses the
+  server's credentials, and when a successful check-in brings no key (the portal withdrew it). The server then has no
+  key: every Pro route answers `402 pro_required`, rate limits and the two release modes of unique jobs included. Core
+  keeps working.
 
 On a lapsed key no job fails because of the licence:
 
@@ -83,8 +85,10 @@ On a lapsed key no job fails because of the licence:
   still inside the schedule's catch-up window (60 seconds by default) run; older ones count as missed, and a backfill
   runs them.
 
-`GET /api/v1/capabilities` reports `features.pro_lapsed: true`, and the console shows a banner and keeps its workflow
-pages.
+The console keeps its workflow pages and shows a banner, and `GET /api/v1/capabilities` reports
+`features.pro_lapsed: true`. The server works these out when it starts: a server that was running when its key lapsed
+keeps reporting `pro: true` (its calls are refused correctly all the same), and after a renewal the banner stays until
+the web process is restarted.
 
 ## The JoobQ Pro key
 

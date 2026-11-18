@@ -61,11 +61,12 @@ The server turns its Pro features on **when it starts**, with the key it has the
 
 - a key that arrives later, for example on the first check-in of a new deployment, serves the Pro routes after the next
   restart;
-- when a key expires by itself and its 7-day grace has passed (a paid key; a trial key has none), new Pro work answers
-  `402`: starting a workflow run, writing a workflow schedule, creating a batch. Rate limits, unique jobs and runs
-  already in flight keep working. See [what a lapsed key still allows](/operate/licence);
-- when the deployment is unpaid or its Pro entitlement is revoked, the server drops its Pro key, so Pro is off at the next
-  start. Core keeps working throughout.
+- when a key is no longer renewed (the deployment is unpaid, or cannot reach the portal) the server keeps it. Once it
+  has expired and its 7-day grace has passed (a paid key; a trial key has none), new Pro work answers `402`: starting
+  a workflow run, writing a workflow schedule, creating a batch. Rate limits, unique jobs and runs already in flight
+  keep working. See [what a lapsed key still allows](/operate/licence);
+- when the deployment is disabled or its Pro entitlement is withdrawn, the server drops its Pro key, so every Pro route
+  answers `402` and Pro is off at the next start. Core keeps working throughout.
 
 ```mermaid
 stateDiagram-v2
