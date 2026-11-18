@@ -9,12 +9,16 @@ module JoobQUI
   # - *request_log* replaces the access log (the licensed products log without the query string);
   # - *outermost* sees every request before anything else, even before errors are rescued (the operations
   #   agent's credential gate);
+  # - *probes* answers `/healthz` and `/readyz` right after the security headers, before *before_console*, so a
+  #   lapsed licence still reports health;
   # - *before_console* sits after the security headers and before the console and the API (the license gate).
   def self.handler_stack(api : Api::Server, request_log : HTTP::Handler = Handler::Logger.new,
-                         outermost : HTTP::Handler? = nil, before_console : HTTP::Handler? = nil) : Array(HTTP::Handler)
+                         outermost : HTTP::Handler? = nil, before_console : HTTP::Handler? = nil,
+                         probes : HTTP::Handler? = nil) : Array(HTTP::Handler)
     stack = [] of HTTP::Handler
     outermost.try { |handler| stack << handler }
     stack << Handler::Rescuer.new << request_log << security_headers
+    probes.try { |handler| stack << handler }
     before_console.try { |handler| stack << handler }
     stack << Api::StaticUi.new(default_ui_dir)
     stack << Handlers::SessionManager.new(session)

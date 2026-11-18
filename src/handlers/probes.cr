@@ -16,6 +16,26 @@ module JoobQUI::Handlers
       @lock = Sync::Mutex.new
     end
 
+    # The checks the server runs: JoobQ's Redis answers PONG, PostgreSQL answers with the migrations applied.
+    def self.default : Probes
+      new({"redis" => -> { redis_check }, "database" => -> { database_check }})
+    end
+
+    def self.redis_check : Bool
+      JoobQ::RedisStore.instance.redis.ping == "PONG"
+    rescue
+      false
+    end
+
+    def self.database_check : Bool
+      JOOBQ_DB.with_connection do |connection|
+        connection.scalar("SELECT 1")
+        JoobQUI::Migrations.ready?(connection)
+      end
+    rescue
+      false
+    end
+
     def call(context : HTTP::Server::Context) : Nil
       path = context.request.path
       return call_next(context) unless PATHS.includes?(path)
