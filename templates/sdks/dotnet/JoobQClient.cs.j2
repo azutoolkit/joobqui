@@ -68,7 +68,7 @@ namespace JoobQ
         /// <paramref name="jqCode"/> is dropped, and a kept one is appended to <paramref name="message"/>.
         /// </summary>
         protected GatewayException(string message, int status, string code, string serverMessage, string? jqCode)
-            : base(message + Suffix(JqCodeOf(jqCode)))
+            : base(WithSuffix(message, JqCodeOf(jqCode)))
         {
             Status = status;
             Code = Clean(code, 100);
@@ -87,7 +87,12 @@ namespace JoobQ
             return text == "" ? $"JoobQ Gateway {status}" : $"JoobQ Gateway {status}: {text}";
         }
 
-        private static string Suffix(string? jqCode) => jqCode == null ? "" : $" [{jqCode}] {Docs}{jqCode}";
+        // The message followed by " [JqCode] DocsUrl" once: a server message that already ends with it is left as it is.
+        private static string WithSuffix(string message, string? jqCode)
+        {
+            var suffix = jqCode == null ? "" : $" [{jqCode}] {Docs}{jqCode}";
+            return message.EndsWith(suffix, StringComparison.Ordinal) ? message : message + suffix;
+        }
 
         // JQ- and 3 or 4 ASCII digits, else null.
         private static string? JqCodeOf(string? value) =>
