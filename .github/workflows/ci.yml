@@ -386,7 +386,7 @@ jobs:
           expected=$(awk '/^version:/{print $2; exit}' shard.yml)
           docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
-          docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q joobq/health/check
+          docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q healthz
       # The Compose smoke (the test-only integration image and the two-replica check) runs on request:
       # compose-smoke.yml. Compiling its runner needs about 11 GiB, more than this runner has.
 
@@ -433,7 +433,7 @@ jobs:
           expected=$(awk '/^version:/{print $2; exit}' shard.yml)
           docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' "$LOCAL_IMAGE")" = 10001
-          docker inspect -f '{{json .Config.Healthcheck.Test}}' "$LOCAL_IMAGE" | grep -q joobq/health/check
+          docker inspect -f '{{json .Config.Healthcheck.Test}}' "$LOCAL_IMAGE" | grep -q healthz
       - name: Boot smoke (an empty /data opens the setup page)
         run: |
           docker run -d --name "$SMOKE_CONTAINER" -p 127.0.0.1:4000:4000 \
