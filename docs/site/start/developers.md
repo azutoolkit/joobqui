@@ -35,6 +35,7 @@ language references the SDK (by path, since it runs against the checkout):
 <Card title="Schedules" link="/develop/schedules" icon="refresh">Cron or every, from code or YAML; workflow schedules with Pro.</Card>
 <Card title="Unique jobs" link="/develop/unique-jobs" icon="key">A unique key held while locked (Core) or until executed (Pro).</Card>
 <Card title="Middleware and request context" link="/develop/middleware" icon="network">Your application's own dependencies and the request context in every handler.</Card>
+<Card title="Request context" link="/develop/request-context" icon="layers">Attach a tenant and request id to a job, and read them in any language.</Card>
 <Card title="Payload encryption" link="/develop/encryption" icon="shield">Fields sealed before the job is stored.</Card>
 <Card title="Sagas and compensation" link="/develop/workflows/sagas" icon="workflow" tag="Pro">Undo the completed steps when a later one fails for good.</Card>
 <Card title="Signals and timers" link="/develop/workflows/signals-timers" icon="activity" tag="Pro">Durable waits that survive any worker crash.</Card>

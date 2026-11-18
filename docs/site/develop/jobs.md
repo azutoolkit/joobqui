@@ -5,9 +5,9 @@ all of them. A returned value completes the job; an exception fails it.
 
 ## Define a job
 
-The handler receives the payload and a context: `ctx.context` is the request context the producer attached. The worker
-runs inside your booted application, so the handler uses the application's own dependencies (see
-[Middleware and request context](./middleware.md)).
+The handler receives the payload and a context: `ctx.context` is the request context the producer attached
+([Request context](./request-context.md)). The worker runs inside your booted application, so the handler uses the
+application's own dependencies (see [Middleware and request context](./middleware.md)).
 
 <!--@include: ../snippets/job-define.md-->
 
@@ -62,7 +62,7 @@ now runs at once, and it is clamped to at most a year out.
 |---|---|---|
 | `queue`, `job_type` | (required) | Where the job goes and which handler runs it (1 to 128 and 1 to 200 characters) |
 | `payload` | `{}` | The job's input |
-| `context` | `{}` | Request context handed to the handler (`ctx.context`) |
+| `context` | `{}` | Request context handed to the handler (`ctx.context`); [Request context](./request-context.md) |
 | `jid` | a random UUID | The job's id; the answer carries it |
 | `max_retries` | 3 | 0 to 100 |
 | `delay_ms` | 0 | 0 to 86,400,000 |
