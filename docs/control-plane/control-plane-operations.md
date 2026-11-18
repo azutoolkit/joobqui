@@ -397,23 +397,6 @@ permissions for `joobqui:admission:v1:*` and the selected queues. Worker publish
 uses its own registry-write permission. This transport does not require CONFIG.
 The next phase's optional durability probe will declare its additional commands.
 
-### Repeatable real TLS checks
-
-Install a TLS-enabled `redis-server`, OpenSSL, Python 3 and the locked Crystal
-shards, then run:
-
-```sh
-CONTROL_TEST_DATABASE_URL=postgres://postgres:password@localhost/disposable_test \
-  CRYSTAL_WORKERS=4 python3 scripts/test-control-plane-tls.py
-```
-
-The script creates a short-lived private CA, starts loopback-only Redis with a
-restricted ACL user, runs the control-plane specs and removes the fixture. Its
-private-address routing adapter exists only in test code. Tests exercise TLS trust
-and hostname refusal, ACL failures, worker-compatible serialization, real Lua
-admission, selected Redis databases, tenant isolation, cookie CSRF, simultaneous
-requests, idempotency recovery, pool budgets, rotation and resource cleanup.
-
 ## Phase 2 acceptance record — 2026-10-31
 
 - Final full Crystal regression suite: **980 examples, zero failures/errors/pending**

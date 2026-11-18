@@ -4,10 +4,10 @@ A thin worker and producer client for the JoobQ SDK gateway of a self-hosted Joo
 workflow blueprints, run their tasks with retries, heartbeats and graceful shutdown, and enqueue jobs (up to 500 in one
 call with `enqueueMany`) or start workflows. With JoobQ Pro on the server: batches with completion callbacks (`createBatch`,
 `getBatch`) and a shared sliding-window rate limit (`rateLimit`).
-JoobQUI version 0.1.1; an SDK talks to a server of its own version or later.
+JoobQUI version 0.7.2; an SDK talks to a server of its own version or later.
 
 - Requirements: Java 17 or newer; JDK only (java.net.http).
-- Install: the Maven coordinate `io.joobq:joobq:0.1.1` (Gradle: `implementation("io.joobq:joobq:0.1.1")`).
+- Install: the Maven coordinate `io.joobq:joobq:0.7.2` (Gradle: `implementation("io.joobq:joobq:0.7.2")`).
 - Use: the class `io.joobq.JoobQClient`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
