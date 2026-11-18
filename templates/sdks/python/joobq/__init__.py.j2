@@ -10,12 +10,14 @@ import json
 import os
 import queue as _queue
 import random
+import re
 import signal as _signal
 import socket
 import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.parse
 import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -814,27 +816,48 @@ class GatewayError(Exception):
         self.body = body
 
 
+def _clean_text(text: str, limit: int) -> str:
+    """Gateway text made fit for one log line: control (C0, C1, DEL) and format/bidi characters removed, every run of
+    whitespace one space, trimmed, at most `limit` characters. Reads at most `limit * 64` characters of `text`."""
+    spaced = re.sub(r"\s+", " ", text[: limit * 64])
+    kept = "".join(ch for ch in spaced if unicodedata.category(ch) not in ("Cc", "Cf"))
+    return re.sub(r"\s+", " ", kept).strip()[:limit].rstrip()
+
+
 class SdkTooOldError(GatewayError):
     """The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
-    stops. `message` is the server's, `details` its `min`, `server` and `sdk` versions (empty when the answer had none)."""
+    stops. `message` is the server's (cleaned for a log line), `details` its `min`, `server` and `sdk` versions (empty
+    when the answer had none). A 426 whose body cannot be read is still this error, with an empty `code`."""
 
     def __init__(self, status: int, body: str) -> None:
         super().__init__(status, body)
         error: Dict[str, Any] = {}
-        try:
+        try:  # whatever the parser throws (a deeply nested body raises RecursionError), the error stays this one
             parsed = json.loads(body)
             if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
                 error = parsed["error"]
-        except ValueError:
+        except Exception:
             pass
-        self.code: str = error.get("code") if isinstance(error.get("code"), str) else ""
+        code = error.get("code")
+        self.code: str = _clean_text(code, 100) if isinstance(code, str) else ""
         details = error.get("details")
         self.details: Dict[str, str] = (
-            {k: v for k, v in details.items() if isinstance(v, str)} if isinstance(details, dict) else {}
+            {_clean_text(k, 100): _clean_text(v, 100) for k, v in details.items() if isinstance(k, str) and isinstance(v, str)}
+            if isinstance(details, dict) else {}
         )
         server_message = error.get("message")
-        self.message: str = server_message if isinstance(server_message, str) and server_message else str(self)
+        cleaned = _clean_text(server_message, 300) if isinstance(server_message, str) else ""
+        shown = _clean_text(body, 200)
+        fallback = f"gateway answered {status}: {shown}" if shown else f"gateway answered {status}"
+        self.message: str = cleaned or fallback
         self.args = (self.message,)
+
+    def log_line(self) -> str:
+        """The one line a worker logs when it stops on this error."""
+        if self.code == "sdk_too_old":
+            return f"joobq: {self.message}"
+        return ("joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): "
+                f"{_clean_text(self.body, 200)}")
 
     @property
     def min(self) -> Optional[str]:
@@ -1406,7 +1429,7 @@ class _Transport:
 
     def send_acks(self, batch: List[Dict[str, Any]]) -> None:
         delay = 0.25
-        while True:
+        while self.worker._fatal is None:  # refused meanwhile: nothing more is sent, the leases bring these back
             try:
                 self.client.ack_tasks(self.worker.worker_id, batch)
                 break  # a refused item (its lease is gone) is not sent again either
@@ -1473,30 +1496,25 @@ class _Transport:
         for t in threads + [acker, beat]:
             t.start()
         self.poll(poll_interval_sec)  # until stop()
-        if w._fatal is not None:
-            # The gateway refuses every call of this SDK: no drain (outcomes would be refused too); the leases bring the
-            # tasks back. A handler already running finishes on its own thread.
-            self.give_up.set()
-            self.acker_done.set()
-            self.stopped.set()
-            for _ in threads:
-                self.ready.put(None)
-            self.running = False
-            return
+        # The drain. A refusal (426), before it or during it (on an outcome or a heartbeat), ends it at once: the gateway
+        # refuses every call of this SDK, so outcomes would be refused too; the leases bring the tasks back. A handler
+        # already running finishes on its own thread.
         deadline = time.monotonic() + w.drain_timeout_sec
         with self.lock:
-            while self.held > 0 and time.monotonic() < deadline:
+            while self.held > 0 and time.monotonic() < deadline and w._fatal is None:
                 self.lock.wait(0.05)
         for _ in threads:
             self.ready.put(None)
         self.acker_done.set()
-        acker.join(max(0.0, deadline - time.monotonic()))
-        if acker.is_alive():
+        while acker.is_alive() and time.monotonic() < deadline and w._fatal is None:
+            acker.join(0.05)
+        if acker.is_alive() and w._fatal is None:
             self.give_up.set()
             acker.join(5.0)
         self.give_up.set()
         self.stopped.set()
-        beat.join(5.0)
+        if w._fatal is None:
+            beat.join(5.0)
         self.running = False
 
 
@@ -1614,7 +1632,9 @@ class JoobQWorker:
             if self._fatal is not None:
                 return
             self._fatal = exc
-        print(f"joobq: {exc.message}", file=sys.stderr)
+        print(exc.log_line(), file=sys.stderr)
+        self._transport.give_up.set()  # no outcome waits for room or for a retry
+        self._transport.stopped.set()  # the heartbeater ends
         self.stop()
 
     def _settle(self, task: LeasedTask, item: Dict[str, Any]) -> None:
@@ -1670,7 +1690,8 @@ class JoobQWorker:
     def start(self, poll_interval_sec: float = 0.25, install_signal_handlers: bool = True) -> None:
         """Runs the worker until SIGTERM/SIGINT or `stop()`, then drains the running tasks, sends their outcomes and
         deregisters. Raises `SdkTooOldError` (without draining or deregistering) when the gateway refuses this SDK's
-        version."""
+        version, also when the refusal comes during the drain. A worker is single-use after a refusal: build a new one
+        (with an upgraded SDK) rather than calling `start` again."""
         if install_signal_handlers and threading.current_thread() is threading.main_thread():
             for sig in (_signal.SIGTERM, _signal.SIGINT):
                 _signal.signal(sig, lambda *_: self.stop())
