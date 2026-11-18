@@ -13,8 +13,9 @@ runs inside your booted application, so the handler uses the application's own d
 
 ## Retries and the dead letter queue
 
-A failed job is retried while it has retries left (`max_retries`, 3 by default, 0 to 100), with JoobQ's exponential
-backoff (2^attempt seconds, capped at an hour); then it goes to the [dead letter queue](./dead-letters.md). A
+A failed job is retried while it has retries left (`max_retries`, 3 by default, 0 to 100), after the gateway's
+exponential backoff (2^attempt seconds, capped at an hour, the same delay every time); then it goes to the
+[dead letter queue](./dead-letters.md). (Crystal jobs run by JoobQ itself wait a random time up to that delay.) A
 **non-retryable** error goes to the dead letter queue at once: `NonRetryableError` (Python, TypeScript),
 `JoobQ::NonRetryableError` (Ruby, Crystal), `joobq.NewNonRetryableError` (Go), `Error::non_retryable` (Rust),
 `NonRetryableException` (Java, PHP, .NET).
