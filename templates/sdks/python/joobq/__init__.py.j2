@@ -807,15 +807,6 @@ def failure(exc: BaseException, retryable: bool = True) -> Dict[str, Any]:
     }
 
 
-class GatewayError(Exception):
-    """The gateway answered with an error status (`status`, the JSON error envelope as `body`)."""
-
-    def __init__(self, status: int, body: str) -> None:
-        super().__init__(f"gateway answered {status}: {body[:300]}")
-        self.status = status
-        self.body = body
-
-
 def _clean_text(text: str, limit: int) -> str:
     """Gateway text made fit for one log line: control (C0, C1, DEL) and format/bidi characters removed, every run of
     whitespace one space, trimmed, at most `limit` characters. Reads at most `limit * 64` characters of `text`."""
@@ -824,32 +815,71 @@ def _clean_text(text: str, limit: int) -> str:
     return re.sub(r"\s+", " ", kept).strip()[:limit].rstrip()
 
 
+_JQ_CODE = re.compile(r"JQ-[0-9]{3,4}")
+_DOCS_BASE = "https://joobq.io/errors/"
+
+
+def _envelope(body: str) -> Dict[str, Any]:
+    """The `error` object of a gateway error body, or `{}` when the body is not JSON, too deep or not that shape."""
+    try:  # whatever the parser throws (a deeply nested body raises RecursionError), the answer is just empty
+        parsed = json.loads(body)
+        if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+            return parsed["error"]
+    except Exception:
+        pass
+    return {}
+
+
+class GatewayError(Exception):
+    """The gateway answered with an error status (`status`, the JSON error envelope as `body`). `code` is the envelope's
+    code, `jq_code` its error registry code (`JQ-801`; empty when it has none) and `docs_url` where that code is
+    documented, built by the SDK, never read from the answer. With a `jq_code` the message is the server's, cleaned,
+    followed by ` [<jq_code>] <docs_url>`."""
+
+    def __init__(self, status: int, body: str) -> None:
+        self.status = status
+        self.body = body
+        self._error = _envelope(body)
+        code = self._error.get("code")
+        self.code: str = _clean_text(code, 100) if isinstance(code, str) else ""
+        jq_code = self._error.get("jq_code")
+        self.jq_code: str = jq_code if isinstance(jq_code, str) and _JQ_CODE.fullmatch(jq_code) else ""
+        self.docs_url: str = _DOCS_BASE + self.jq_code if self.jq_code else ""
+        if self.jq_code:
+            self.message: str = self._with_code(f"gateway answered {status}: {self._server_text()}")
+        else:
+            self.message = f"gateway answered {status}: {body[:300]}"
+        super().__init__(self.message)
+
+    def _server_text(self) -> str:
+        """The server's message cleaned, else the cleaned body (at most 200 characters)."""
+        server_message = self._error.get("message")
+        cleaned = _clean_text(server_message, 300) if isinstance(server_message, str) else ""
+        return cleaned or _clean_text(self.body, 200)
+
+    def _with_code(self, text: str) -> str:
+        """`text` followed by ` [<jq_code>] <docs_url>`, once; `text` itself without a `jq_code`."""
+        suffix = f" [{self.jq_code}] {self.docs_url}"
+        return text if not self.jq_code or text.endswith(suffix) else text + suffix
+
+
 class SdkTooOldError(GatewayError):
     """The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
     stops. `message` is the server's (cleaned for a log line), `details` its `min`, `server` and `sdk` versions (empty
     when the answer had none). A 426 whose body cannot be read is still this error, with an empty `code`."""
 
     def __init__(self, status: int, body: str) -> None:
-        super().__init__(status, body)
-        error: Dict[str, Any] = {}
-        try:  # whatever the parser throws (a deeply nested body raises RecursionError), the error stays this one
-            parsed = json.loads(body)
-            if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
-                error = parsed["error"]
-        except Exception:
-            pass
-        code = error.get("code")
-        self.code: str = _clean_text(code, 100) if isinstance(code, str) else ""
-        details = error.get("details")
+        super().__init__(status, body)  # never throws: an unreadable body leaves code and jq_code empty
+        details = self._error.get("details")
         self.details: Dict[str, str] = (
             {_clean_text(k, 100): _clean_text(v, 100) for k, v in details.items() if isinstance(k, str) and isinstance(v, str)}
             if isinstance(details, dict) else {}
         )
-        server_message = error.get("message")
+        server_message = self._error.get("message")
         cleaned = _clean_text(server_message, 300) if isinstance(server_message, str) else ""
         shown = _clean_text(body, 200)
         fallback = f"gateway answered {status}: {shown}" if shown else f"gateway answered {status}"
-        self.message: str = cleaned or fallback
+        self.message = self._with_code(cleaned or fallback)
         self.args = (self.message,)
 
     def log_line(self) -> str:
@@ -1592,7 +1622,7 @@ class JoobQWorker:
     def process_task(self, task: LeasedTask) -> Dict[str, Any]:
         handler = self._handlers.get(task.name)
         if not handler:
-            self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r}"), False)})
+            self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r} [JQ-901] https://joobq.io/errors/JQ-901"), False)})
             return {"status": "failed"}
         # Everything that can raise for this task is inside the try: a task with no outcome keeps its lease renewed for
         # ever. BaseException, so that a handler calling sys.exit() (or raising anything else that is not an Exception)
@@ -1685,7 +1715,7 @@ class JoobQWorker:
                 if err.status >= 500 or isinstance(err, SdkTooOldError):
                     raise
                 self._blueprints_sent.add(name)
-                print(f"joobq: blueprint of {name!r} refused: {err}", file=sys.stderr)
+                print(f"joobq: blueprint of {name!r} refused: {err} [JQ-902] https://joobq.io/errors/JQ-902", file=sys.stderr)
 
     def start(self, poll_interval_sec: float = 0.25, install_signal_handlers: bool = True) -> None:
         """Runs the worker until SIGTERM/SIGINT or `stop()`, then drains the running tasks, sends their outcomes and
