@@ -24,7 +24,6 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **Enterprise support: response target.** The order form (`website/src/legal/enterprise-order-form.md`) gives hours (9:00 to 17:00 U.S. Eastern Time, working days) and no response target (an OWNER marker); "working days" assumes Monday to Friday
 
 ## Done (recent)
 
@@ -52,3 +51,4 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - The announcement banner cannot drift from the running version: its number is `shard.yml`'s (already so), and now a test refuses a typed number and `pnpm build` checks the built page (`scripts/check-banner.mjs`). It reads v0.1.1 until `script/bump` sets 0.7.0
 - CI passed for `ddeea5c` (run 310) and `a08cbbf` (run 312), Website for both (runs 124, 126); the owner confirmed the live pricing page and the wording "We work through your procurement process"
 - Enterprise order form (owner, 2026-11-18): support is by email first with the details, then email or a live session on Zoom or Google Meet, 9:00 to 17:00 on working days; the term is 12 months or an agreed number of whole years
+- Enterprise order form: hours are U.S. Eastern Time and no response time is promised (owner, 2026-11-18); the form and the term change are on master (`1d761ab`). "Working days" assumes Monday to Friday
