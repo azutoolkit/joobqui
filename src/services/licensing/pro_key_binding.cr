@@ -54,9 +54,13 @@ module JoobQUI::Licensing
     # Why a verified token is not honoured for this licence, or nil when it is. Only a licence key whose signature
     # was checked names the organization and deployment to compare with: ids from the environment could be copied out
     # of any Pro key (its claims are readable), so they bind nothing.
-    def self.refusal(claims : ProToken::Claims, settings : Settings?, now : Time = Time.utc) : String?
+    #
+    # `expired_ok`: an expired key of this licence is still handed to joobq-pro, which honours a paid key for 7 days
+    # past its expiry and after that refuses only new Pro work (runs in flight finish, rate limits and uniqueness keep
+    # working). Whose key it is gets checked either way.
+    def self.refusal(claims : ProToken::Claims, settings : Settings?, now : Time = Time.utc, expired_ok : Bool = false) : String?
       return "this process has no verified licence key" unless settings && settings.verified?
-      return "it has expired" if claims.expired?(now)
+      return "it has expired" if claims.expired?(now) && !expired_ok
       return "it was issued to another organization" unless claims.subject == settings.organization_id.to_s
       if claims.type.paid?
         deployment = claims.deployment || return "it names no deployment"
@@ -101,21 +105,35 @@ module JoobQUI::Licensing
     end
 
     # The first acceptable key among the candidates, or nil. Logs one line for each key it skips (never the key).
+    #
+    # A key that is still valid always wins. With none, the first EXPIRED key of this licence is kept instead of no
+    # key at all: joobq-pro reads its expiry itself (7 days of grace for a paid key, then only new Pro work is
+    # refused), so a lapse or a restart does not fail the work in flight. A key of another organization or
+    # deployment, or one that does not verify, is never kept.
     def self.choose(settings : Settings?, delivered : String?, env = ENV, keys : Hash(String, Bytes) = trusted_keys,
                     now : Time = Time.utc, bundled : String? = state.bundled) : String?
-      {
+      candidates = {
         {"the server's join bundle", bundled},
         {"the deployment's licence check-in", delivered},
         {ENV_KEY, env[ENV_KEY]?},
         {ENV_FILE, read_file(env[ENV_FILE]?)},
-      }.each do |source, raw|
+      }
+      expired = nil
+      candidates.each do |source, raw|
         token = raw.try(&.strip.presence) || next
         claims = ProToken.verify?(token, keys)
         reason = claims ? refusal(claims, settings, now) : "it is not a valid JoobQ Pro key"
         return token unless reason
-        Log.warn { "Ignoring the JoobQ Pro key from #{source}: #{reason}." }
+        if claims && expired.nil? && refusal(claims, settings, now, expired_ok: true).nil?
+          expired = {source, token}
+        else
+          Log.warn { "Ignoring the JoobQ Pro key from #{source}: #{reason}." }
+        end
       end
-      nil
+      expired.try do |source, token|
+        Log.warn { "The JoobQ Pro key from #{source} has expired and no valid key replaces it: keeping it for its grace and for work in flight." }
+        token
+      end
     end
 
     # The Pro verification keys, or none when an override (non-release builds only) cannot be read.

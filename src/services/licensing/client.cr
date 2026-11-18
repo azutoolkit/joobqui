@@ -485,12 +485,14 @@ module JoobQUI::Licensing
 
     # Verifies a raw Pro token against the embedded Ed25519 keys and, when it is valid and issued to this licence
     # (`ProKeyBinding.refusal`), stores it in Redis for this deployment's `--worker` processes and makes it this
-    # process's joobq-pro key. A token that does not verify, has expired or belongs to another organization or
-    # deployment is NOT trusted — and when the portal returns no usable Pro token (ineligible/revoked) the previously
-    # distributed token is CLEARED, so a revocation takes effect at the next renewal. Returns the verified claims, or nil.
+    # process's joobq-pro key. A token that does not verify or belongs to another organization or deployment is NOT
+    # trusted — and when a successful check-in returns no usable Pro token (withdrawn) the previously distributed
+    # token is CLEARED, so a revocation takes effect at the next renewal. An EXPIRED token of this licence is kept
+    # (the one a restart finds in Redis): joobq-pro applies its grace and then refuses only new Pro work. Returns the
+    # verified claims, or nil.
     private def adopt_pro_token(raw : String?) : ProToken::Claims?
       claims = ProToken.verify?(raw, @pro_public_keys)
-      claims = nil if claims && ProKeyBinding.refusal(claims, @settings)
+      claims = nil if claims && ProKeyBinding.refusal(claims, @settings, expired_ok: true)
       if claims.nil?
         clear_pro_token!
         return nil
@@ -727,9 +729,11 @@ module JoobQUI::Licensing
       updated
     rescue ex : Failure
       if ex.http_status.in?(401, 402, 403)
-        # The portal refused this deployment (credentials rotated or wrong, disabled, unpaid): the Pro key it delivered
-        # earlier goes too, here and for the workers, instead of lasting until its own expiry.
-        clear_pro_token!
+        # The portal refused this deployment. Disabled, or credentials rotated or wrong (403, 401): a revocation, so
+        # the Pro key it delivered earlier goes too, here and for the workers. Unpaid (402): the key stays and runs
+        # out by itself (its expiry, 7 days of grace for a paid key, then only new Pro work is refused), so a late
+        # payment does not fail the work in flight.
+        clear_pro_token! unless ex.http_status == 402
         @lock.synchronize do
           new_status = ex.http_status == 403 ? "disabled" : "unpaid"
           @entitlement = Entitlement.new(

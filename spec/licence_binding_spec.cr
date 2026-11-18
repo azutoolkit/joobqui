@@ -30,9 +30,11 @@ module LicenceBindingSpec
       {PRO_KID => L::Ed25519.public_key_for(@pro_seed)}
     end
 
-    def pro_token : String
-      L::ProToken.mint(subject: @org.to_s, type: L::ProToken::Type::Paid, tier: "team", servers: 3, issued_at: Time.utc,
-        expires_at: Time.utc + 30.days, signing_key: @pro_seed, kid: PRO_KID, deployment: @dep.to_s)
+    getter pro_token_last : String? = nil
+
+    def pro_token(expires_at : Time = Time.utc + 30.days) : String
+      @pro_token_last = L::ProToken.mint(subject: @org.to_s, type: L::ProToken::Type::Paid, tier: "team", servers: 3,
+        issued_at: expires_at - 30.days, expires_at: expires_at, signing_key: @pro_seed, kid: PRO_KID, deployment: @dep.to_s)
     end
 
     def settings(iat : Time = Time.utc) : L::Settings
@@ -179,8 +181,46 @@ describe "Self-hosted licence binding" do
     end
   end
 
-  it "takes the delivered Pro key away when the portal refuses the deployment" do
-    {401, 402, 403}.each do |status|
+  # Unpaid is not a revocation: the key the server holds runs out by itself (its expiry, joobq-pro's 7-day grace, then
+  # only new Pro work is refused), so a late payment does not fail the work in flight.
+  it "keeps the delivered Pro key when the portal answers unpaid (402), and locks the console" do
+    fx = LB::Fixture.new
+    fx.forget
+    portal = LB::Portal.new(fx.licence)
+    portal.pro = fx.pro_token
+    verifier = fx.verifier(portal)
+    begin
+      verifier.heartbeat!(active_users: 0, version: "spec")
+      portal.refuse = 402
+      expect_raises(LB::L::Failure) { verifier.heartbeat!(active_users: 0, version: "spec") }
+      verifier.active_pro_token.should_not be_nil
+      JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(fx.pro_token_last)
+      JoobQPro::Licensing.key.should eq(fx.pro_token_last)
+      verifier.eligible?.should be_false
+    ensure
+      fx.forget
+      restore_pro_key_after_binding_spec
+    end
+  end
+
+  it "adopts its own expired Pro key from Redis at start, so a restart keeps the grace" do
+    fx = LB::Fixture.new
+    fx.forget
+    expired = fx.pro_token(expires_at: Time.utc - 2.days)
+    verifier = fx.verifier(LB::Portal.new(fx.licence))
+    begin
+      JoobQ::RedisStore.instance.redis.set(verifier.pro_redis_key, expired)
+      verifier.load_pro_from_redis!.should_not be_nil
+      JoobQPro::Licensing.key.should eq(expired)
+      JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(expired)
+    ensure
+      fx.forget
+      restore_pro_key_after_binding_spec
+    end
+  end
+
+  it "takes the delivered Pro key away when the portal disables the deployment or refuses its credentials" do
+    {401, 403}.each do |status|
       fx = LB::Fixture.new
       fx.forget
       portal = LB::Portal.new(fx.licence)
