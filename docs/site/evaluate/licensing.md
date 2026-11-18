@@ -61,7 +61,9 @@ The server turns its Pro features on **when it starts**, with the key it has the
 
 - a key that arrives later, for example on the first check-in of a new deployment, serves the Pro routes after the next
   restart;
-- when a key expires, `rate-limit`, batches and the unique release modes answer `402`, and the next start comes up without Pro;
+- when a key lapses, new Pro work answers `402`: starting a workflow run, writing a workflow schedule, creating a batch.
+  Rate limits and the unique release modes keep working, and so do runs already in flight. The next start comes up
+  without Pro;
 - when the deployment is unpaid or its Pro entitlement is revoked, the server drops its Pro key, so Pro is off at the next
   start. Core keeps working throughout.
 

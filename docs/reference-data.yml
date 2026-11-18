@@ -108,18 +108,21 @@ pro_gateway_routes:
   "POST /api/v1/sdk/workflows/:id/query": When the server started without a valid Pro key (client read).
   "POST /api/v1/sdk/workflows/:id/search-attributes": When the server started without a valid Pro key (client read).
   "POST /api/v1/sdk/blueprints": When the server started without a valid Pro key (a blueprint registers a workflow definition).
-  "POST /api/v1/sdk/rate-limit": Whenever the key is not valid at the time of the call.
+  "POST /api/v1/sdk/rate-limit": >-
+    When the server has no Pro key at the time of the call. A key that has lapsed keeps this route working: rate limits
+    are a protection for jobs already in the system.
   "POST /api/v1/sdk/batches": Whenever the key is not valid, or does not cover batches, at the time of the call.
   "GET /api/v1/sdk/batches/:id": Whenever the key is not valid, or does not cover batches, at the time of the call.
   "POST /api/v1/sdk/schedules": >-
     Only for `kind` `workflow`, when the key is not valid at the time of the call (the call is audited first). A server
     that started without a key but has one now answers `503 unavailable` instead. A `job` schedule is Core.
   "POST /api/v1/sdk/jobs": >-
-    Only with a `unique_key` and a `unique_mode` other than `while_locked`, when the key is not valid at the time of the
-    call. Every other enqueue is Core.
+    Only with a `unique_key` and a `unique_mode` other than `while_locked`, when the server has no Pro key at the time
+    of the call. A key that has lapsed keeps it working. Every other enqueue is Core.
   "POST /api/v1/sdk/jobs/batch": >-
-    When one job of the batch has a `unique_key` and a `unique_mode` other than `while_locked` and the key is not valid
-    at the time of the call: the whole batch is refused and no job is stored.
+    When one job of the batch has a `unique_key` and a `unique_mode` other than `while_locked` and the server has no
+    Pro key at the time of the call: the whole batch is refused and no job is stored. A key that has lapsed keeps it
+    working.
 
 # Public methods of the reference SDK (templates/sdks/python) that are the worker's transport, not something an
 # application calls: the pages describe the routes they call instead. Any other public method must be named on a page.
