@@ -381,8 +381,16 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   `GET /sdk/openapi.json`). The gateway logs once per language and version, per server process (up to 256 pairs), an SDK whose
   `MAJOR.MINOR` is older than its own; only when `JOOBQUI_SDK_MIN_VERSION` is set (it is not by default) does it refuse an SDK below it with
   426 `sdk_too_old`. A call without the header, or with a garbled one, is served as before.
-- Handling that 426 (a typed error that is not retried) is not yet part of this contract.
-- `script/sdk-conformance` (`sdk_header`) checks the header on every call a worker makes through a recording proxy.
+- **A 426 is final.** Every SDK has a typed error for it (`SdkTooOldError` / `SdkTooOldException`; in Python, TypeScript, Ruby,
+  Go, Java, PHP and .NET a subclass of the SDK's gateway error; in Rust an `Error` with class `SdkTooOldError`; in Elixir
+  `JoobQ.SdkTooOldError`). It carries the status (426), the code `sdk_too_old`, the server's message and the details
+  `min`, `server` and `sdk` (empty when the body cannot be read: any 426 is this error). A call that gets it is made once,
+  never retried or backed off. A worker that gets it on any of its calls (registration, blueprints, poll, outcomes,
+  heartbeat) stops at once: it logs the server's message one time, does not drain, does not deregister (the gateway refuses
+  that too) and does not start buffered tasks, leaving every lease to expire; a handler already running is not killed.
+  The call that runs the worker raises or returns the error (the process exits non-zero), and a later `stop()` is safe.
+- `script/sdk-conformance` checks the header on every call a worker makes through a recording proxy (`sdk_header`) and the
+  worker's behaviour against a proxy that answers every call 426 (`sdk_too_old`).
 
 ## Batched calls
 
