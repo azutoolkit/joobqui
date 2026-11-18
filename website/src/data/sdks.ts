@@ -5,8 +5,9 @@
 //   (`joobqui-selfhosted sdk:generate [--lang LANG]`). One version for all (site.versions.sdk); published (checked against the
 //   registries' own APIs on 2026-11-17): Python on PyPI (`joobq`), TypeScript on npm (`joobq`), Ruby on RubyGems (`joobq`),
 //   Rust on crates.io (`joobq`), Go through the module proxy (`github.com/azutoolkit/joobq-sdk-go`, a mirror
-//   repository tagged by .github/workflows/sdks-publish.yml). Not on a registry yet: Java (Maven Central), PHP
-//   (Packagist) and .NET (NuGet); their tabs copy the SDK from sdks/<lang>/ and reference it by path, as
+//   repository tagged by .github/workflows/sdks-publish.yml), PHP on Packagist (`azutoolkit/joobq`, checked on
+//   2026-11-18, read from the mirror `azutoolkit/joobq-sdk-php`). Not on a registry yet: Java (Maven Central)
+//   and .NET (NuGet); their tabs copy the SDK from sdks/<lang>/ and reference it by path, as
 //   examples/polyglot-demo/ does for every SDK. Elixir (`joobq_ex`, Elixir 1.16+) is new: it is not on Hex yet
 //   (hex.pm answered 404 on 2026-11-17); its tab shows the git dependency of docs/site/develop/index.md, whose
 //   tag is the server's release tag (v + site.versions.sdk), which does not exist before the first tagged release.
@@ -21,7 +22,7 @@ export const sdkHeading = {
   eyebrow: `${languageCount.TotalWord} languages`,
   title: 'Workers in the language your service is written in',
   intro: `Crystal jobs and workflows run natively on the JoobQ shards. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.`,
-  note: `Python, TypeScript, Ruby, Go and Rust install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io). Java, PHP and .NET are not on Maven Central, Packagist or NuGet yet: copy \`sdks/<language>\` from the joobqui repository and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
+  note: `Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io, Packagist). Java and .NET are not on Maven Central or NuGet yet: copy \`sdks/<language>\` from the joobqui repository and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
 };
 
 /** Where the tabs of the SDKs that are not on a registry yet (Java, PHP, .NET) expect the copied SDK. */
@@ -196,20 +197,19 @@ JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.
     id: 'php',
     label: 'PHP',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `src/JoobQClient.php`, namespace `JoobQ` (readonly properties). Not on Packagist: require it by path.',
+    caption: 'The Composer package `azutoolkit/joobq`, on Packagist: one file, namespace `JoobQ` (readonly properties), on the `curl` and `json` extensions.',
     files: [
       {
         filename: 'terminal',
         lang: 'bash',
-        code: `mkdir -p ${vendor}/php
-cp -r joobqui/sdks/php/src ${vendor}/php/
+        code: `composer require azutoolkit/joobq
 ${gateway}`,
       },
       {
         filename: 'app.php',
         lang: 'php',
         code: `<?php
-require_once __DIR__ . '/${vendor}/php/src/JoobQClient.php';
+require __DIR__ . '/vendor/autoload.php';
 
 use JoobQ\\JoobQClient;
 use JoobQ\\JoobQWorker;

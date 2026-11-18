@@ -1,8 +1,8 @@
 # SDKs: install and connect
 
 Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other nine languages use a
-thin SDK (source in the joobqui repository, `sdks/<language>/`). Python, TypeScript, Ruby, Go and Rust install from their
-package registries; Java, PHP and .NET are **not on Maven Central, Packagist or NuGet yet**: copy the SDK into your project
+thin SDK (source in the joobqui repository, `sdks/<language>/`). Python, TypeScript, Ruby, Go, Rust and PHP install from
+their package registries; Java and .NET are **not on Maven Central or NuGet yet**: copy the SDK into your project
 and reference it by path. Elixir is **not on Hex yet**: take it from the repository as a git dependency pinned to your
 server's release tag.
 
@@ -15,7 +15,7 @@ server's release tag.
 | [Go](#go) | Go 1.22 or newer | `go get github.com/azutoolkit/joobq-sdk-go` | `import joobq "github.com/azutoolkit/joobq-sdk-go"` |
 | [Rust](#rust) | Rust, 2021 edition | `cargo add joobq` (crates.io) | `use joobq::{JoobQClient, ...}` |
 | [Java](#java) | Java 17 or newer | not on Maven Central yet: copy `sdks/java/src` | compile it with your sources |
-| [PHP](#php) | PHP 8.1 or newer | not on Packagist yet: copy `sdks/php/src/JoobQClient.php` | `require_once` |
+| [PHP](#php) | PHP 8.1 or newer | `composer require azutoolkit/joobq` (Packagist) | `require 'vendor/autoload.php'` |
 | [.NET](#net) | .NET 8 or newer | not on NuGet yet: copy `sdks/dotnet/JoobQClient.cs` | put it in the project folder |
 | [Elixir](#elixir) | Elixir 1.16 or newer | not on Hex yet: a git dependency on `sdks/elixir` | `{JoobQ, opts}` in your supervision tree, `use JoobQ.Worker` |
 
@@ -87,10 +87,14 @@ class is `io.joobq.JoobQClient`) from the joobqui repository into your project a
 ### PHP
 
 PHP 8.1 or newer with the `curl` and `json` extensions; `pcntl` and `posix` for a pool of worker processes and a graceful
-shutdown. **Not on Packagist yet**: copy `sdks/php/src/JoobQClient.php` (namespace `JoobQ`) into your project.
+shutdown. The namespace is `JoobQ`.
+
+```sh
+composer require azutoolkit/joobq
+```
 
 ```php
-require_once __DIR__ . '/JoobQClient.php';
+require __DIR__ . '/vendor/autoload.php';
 ```
 
 ### .NET
