@@ -1,3 +1,4 @@
+import { languageCount } from './languages';
 // Code shown in the hero's tabs. Every sample is copied from code that is run, never written for the page:
 // - job and workflow: regions of the conformance workers (examples/conformance/<lang>/, the `# region NAME` markers
 //   that docs/snippets.yml also uses), which script/sdk-conformance builds and runs against a real server;
@@ -18,7 +19,9 @@ export type CodeLang =
   | 'toml'
   | 'java'
   | 'php'
-  | 'csharp';
+  | 'csharp'
+  | 'rust'
+  | 'elixir';
 
 export interface CodeFile {
   filename: string;
@@ -85,7 +88,7 @@ when "conf.produce"
   },
   {
     id: 'sdk',
-    label: 'Jobs in 8 More Languages',
+    label: `Jobs in ${languageCount.sdks} More Languages`,
     caption: 'The same kind of jobs in Python, through the SDK gateway of a self-hosted JoobQUI: retries, a non-retryable failure and a delayed enqueue.',
     product: 'console',
     status: ['SDK gateway', 'retry until attempt 3', 'NonRetryableError → dead letter', 'delay_ms=1500'],

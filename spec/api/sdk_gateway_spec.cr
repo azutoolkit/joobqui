@@ -43,6 +43,22 @@ describe JoobQUI::Api::Resources::SdkGateway do
     paths.any? { |p| p.includes?("pause") || p.includes?("redrive") || p.includes?("cancel") || p.includes?("terminate") }.should be_false
   end
 
+  it "documents the optional X-JoobQ-SDK header and the 426 sdk_too_old answer on every SDK call but its own document" do
+    doc = ApiSpec.get("/api/v1/sdk/openapi.json", headers: {} of String => String, on: AccessSpec.api).json
+    doc["paths"].as_h.each do |path, item|
+      item.as_h.each_value do |operation|
+        header = operation["parameters"]?.try(&.as_a.find { |p| p["in"] == "header" && p["name"] == "X-JoobQ-SDK" })
+        if path == "/api/v1/sdk/openapi.json"
+          {header, operation["responses"]["426"]?}.should eq({nil, nil})
+        else
+          header.not_nil!["required"].as_bool.should be_false
+          operation["responses"]["426"]["$ref"].should eq("#/components/responses/SdkTooOld")
+        end
+      end
+    end
+    doc["components"]["responses"]["SdkTooOld"]["content"]["application/json"]["schema"]["properties"]["error"]["properties"]["details"]?.should_not be_nil
+  end
+
   it "registers and deregisters polyglot workers with language, version, active leases, and poll latency" do
     reg = ApiSpec.post("/api/v1/sdk/workers/register", {
       worker_id:       "py-worker-1",
@@ -71,6 +87,14 @@ describe JoobQUI::Api::Resources::SdkGateway do
     dereg = ApiSpec.post("/api/v1/sdk/workers/py-worker-1/deregister", nil, headers: headers, on: AccessSpec.api)
     dereg.status.should eq(200)
     dereg.json["status"].as_s.should eq("stopped")
+  end
+
+  it "records a worker that sends no sdk_version as unknown, not as a version it never reported" do
+    body = {worker_id: "silent-worker", sdk_language: "go", task_queues: ["default"]}
+    ApiSpec.post("/api/v1/sdk/workers/register", body, headers: headers, on: AccessSpec.api).status.should eq(200)
+
+    workers = ApiSpec.get("/api/v1/workers", headers: headers, on: AccessSpec.api).json["items"].as_a
+    workers.find { |w| w["id"].as_s == "silent-worker" }.not_nil!["sdk_version"].as_s.should eq("")
   end
 
   it "enqueues encrypted and deduplicated jobs, respects queue pause & concurrency, and moves failed jobs to DLQ" do
@@ -292,5 +316,11 @@ describe JoobQUI::Api::Resources::SdkGateway do
     ApiSpec.store.redis.exists("joobqui:sdk:callbacks").should eq(0)
     ApiSpec.get("/api/v1/workers", headers: headers, on: AccessSpec.api).json["items"].as_a
       .any? { |w| w["id"].as_s == "push-worker" }.should be_false
+  end
+end
+
+describe "JoobQUI::Api::Resources::SdkGateway::SUPPORTED_LANGUAGES" do
+  it "names every SDK language a worker may register as, Elixir included" do
+    JoobQUI::Api::Resources::SdkGateway::SUPPORTED_LANGUAGES.should contain("elixir")
   end
 end

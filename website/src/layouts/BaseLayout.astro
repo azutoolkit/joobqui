@@ -12,13 +12,11 @@ import monoLatin from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-
 interface Props {
   title?: string;
   description?: string;
-  /** True on the landing page: nav anchors then scroll in place. */
-  landing?: boolean;
   /** Keeps the page out of search results (drafts that are not reviewed yet). */
   noindex?: boolean;
 }
 
-const { title, description = site.description, landing = false, noindex = false } = Astro.props;
+const { title, description = site.description, noindex = false } = Astro.props;
 const pageTitle = title ? `${title} · ${site.name}` : site.title;
 // No trailing slash (except the root): the sitemap and the legal pages' canonical URLs are /terms, not /terms/.
 const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site).toString();
@@ -59,7 +57,7 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site
       class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-surface focus:px-3 focus:py-2"
       >Skip to content</a
     >
-    <Navbar landing={landing} />
+    <Navbar />
     <main id="main">
       <slot />
     </main>
@@ -168,35 +166,6 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site
           }, 2000);
         });
       });
-
-      // Scroll-spy: the nav link of the section in view gets aria-current="true".
-      const spyLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-spy]'));
-      const spyTargets = Array.from(new Set(spyLinks.map((a) => a.dataset.spy!)))
-        .map((id) => document.getElementById(id))
-        .filter((el): el is HTMLElement => el !== null);
-      if (spyTargets.length && 'IntersectionObserver' in window) {
-        const visible = new Map<string, number>();
-        const observer = new IntersectionObserver(
-          (entries) => {
-            entries.forEach((e) => visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
-            let current = '';
-            let best = 0;
-            spyTargets.forEach((t) => {
-              const r = visible.get(t.id) ?? 0;
-              if (r > best) {
-                best = r;
-                current = t.id;
-              }
-            });
-            spyLinks.forEach((a) => {
-              if (a.dataset.spy === current) a.setAttribute('aria-current', 'true');
-              else a.removeAttribute('aria-current');
-            });
-          },
-          { rootMargin: '-35% 0px -55% 0px', threshold: [0, 0.01, 0.25, 0.5, 1] },
-        );
-        spyTargets.forEach((t) => observer.observe(t));
-      }
     </script>
   </body>
 </html>

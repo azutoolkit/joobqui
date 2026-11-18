@@ -184,7 +184,7 @@ module JoobQUI::Api
       end
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
-      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.1", blueprints,
+      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || ::JoobQUI::VERSION, blueprints,
         SdkNotify.new(redis, listen), JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
         workflow_lifecycle: workflow_lifecycle)
       @sdk_gateway.routes(router)

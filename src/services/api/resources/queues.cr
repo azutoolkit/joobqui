@@ -28,9 +28,14 @@ module JoobQUI::Api::Resources
       config = @catalog.config(name)
       serving = workers.select(&.queues.includes?(name))
       concurrency = override(name, serving) || config.try(&.workers) || serving.sum(&.concurrency)
-      Views::Queue.new(name, @store.queue_size(name), @store.processing_queue_size(name), @dead.count(name),
+      Views::Queue.new(name, @store.queue_size(name), processing(name), @dead.count(name),
         serving.sum(&.concurrency), serving.sum(&.fibers_active), concurrency, @store.paused?(name),
         config.try(&.throttle) || @throttles.get(name), @throughput.rate(name))
+    end
+
+    # JoobQ's processing lists of the queue plus the tasks SDK workers hold (kept apart: `SdkGateway::PROCESSING_PREFIX`).
+    private def processing(name : String) : Int64
+      @store.processing_queue_size(name) + @store.redis.llen(SdkGateway::PROCESSING_PREFIX + name)
     end
 
     # What an operator asked for, as long as some worker would still follow it: a worker applies a request only

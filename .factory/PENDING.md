@@ -1,0 +1,51 @@
+# Pending items
+
+Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
+removed from Done once it is no longer useful to see. Last updated 2026-11-18 01:10 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
+Docs passed for `7a1169c`.
+
+## The 0.7.0 version number (the Software Factory session's run)
+
+Master runs on JoobQ 0.7.1 and JoobQ Pro 0.5.0 since `7f1f2b6` (2026-11-17). The product version is still 0.1.1: the
+0.7.0 number for the server and all nine SDKs comes with that session's `script/bump`, and the repository has no tag
+yet. This session's part when it reports the bump and the tag: drop the "until the repository has the tag" sentence
+from the Elixir install caption, and look at the live site (the banner and the Elixir tag line follow by themselves).
+
+## Coordination with the Software Factory session (Elixir SDK, branch `claude/zen-maxwell-52li42`)
+
+- It owns `templates/sdks/**`, `sdks/**`, `src/services/sdk_generator.cr`, `examples/conformance/**`, `examples/quickstart/elixir`, `script/sdk-*`, the SDK workflows and the Elixir docs pages. This session owns `website/**`, pricing, copy, the rest of `docs/site` and this file
+- Nobody bumps `shard.yml`'s version, the SDK version or the `joobq` / `joobq_pro` pins until the 0.7.0 decision
+- Master is fast-forward only; each session tells the other before it pushes there
+- Its work (15:28 UTC): everything under #109 (worker-side workflows, conformance and CI wiring, Hex, README), then the version sync and JoobQ 0.7.0 once the owner confirms the scope; it is writing a read-only plan for that
+- Agreed by it (15:23 UTC): it reports the merge commit, package and registry status, minimum Elixir/OTP and the supported features when the SDK merges, and `workflows: true` waits for that; Elixir examples keep the region names `job-sealed`, `job-retry`, `job-delay`, `batch`, `wf-saga`; (changed 16:41 UTC) its branch edits `docs/site/index.md`, `docs/site/develop/index.md` and the docs' language counts itself, and adds `develop/elixir.md` and `develop/elixir-and-oban.md`: this session does not touch those two pages. (20:55 UTC: by the owner's instruction this session removed `develop/elixir.md` and `develop/elixir-and-oban.md` and wrote the per-language install guide into `develop/index.md`; the SDK session was told before the push); it does not push to master without the owner's consent
+
+## Follow-ups (no decision needed, not done yet)
+
+- [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
+- [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
+- [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
+- [ ] **The support lines on the pricing cards (`4a43bf8`) are on the branch, not on master.** The push to master was not permitted from this session; it needs the owner's go-ahead
+- [ ] **Enterprise support details and term.** The pricing page says "Priority live support" and "Multi-year licences" (owner, 2026-11-18). The Enterprise order form (`website/src/legal/enterprise-order-form.md`) still needs the channels, hours and response targets (an OWNER marker), and its "Subscription term" row says 12 months: decide how a multi-year licence is written there
+
+## Done (recent)
+
+- Page per nav item, ten languages, Free card with all languages, copy audit: merged to master (`b760e0a`)
+- Delivery claims (at least once; no deduplication or execution timeout in the open-source queue): on master (`88ee6f1`)
+- Features examples and screenshots, the Languages worker tour, the SDK version banner: on master (`d22a9a0`)
+- JoobQ README: no execution timeout, deduplication or throughput figure claimed: on JoobQ's master (`63e81d9`)
+- CI passed on master for the merge (`b760e0a`, run 293), which includes the mailed "View Plans" link spec; Website and Docs passed for `88ee6f1`, Website for `927f038`; JoobQ's CI passed for `63e81d9`
+- The Features page says what the `report` calls in its samples are, with a test that keeps the sentence true (`a30847b`)
+- The Features note is on master (`1f61d51`): Website passed (run 111). CI passed for the commit before it (`da75456`, run 295)
+- Elixir SDK merged to master by the SDK session (`1c9d871`). Site updated on the branch: Elixir with workflows, the git install line, tabs in the Languages worker tour, FAQ (`240a1bc`); website tests, build and link check pass
+- The Elixir site update is on master (`807a9b7`): Website passed (run 113). For the SDK merge (`1c9d871`): CI (run 297), Website, Docs and the Elixir SDK workflow passed
+- The website reads its versions from `shard.yml` and `shard.lock`, and words retries by the pinned JoobQ (`89abb4e`, on master): the 0.7.0 release changes the site with no edit
+- Website passed for `0b8d20f` (run 116): the versions change and the Render build filter are live
+- Features samples stay as tested code with the sentence explaining `report` (owner's decision, 19:58 UTC): no application-style examples, no filtering
+- `script/version-check` no longer reads the website and runs in CI (the SDK session, `7cfd4bc`): 25 carriers, 0 problems on master
+- Visual check of all seven pages at 390 and 1440 px in both themes (28 views, plus close-ups of the Elixir tabs, the Features note, the Free card and the banner): two problems found and fixed (`689c458`), nothing else off
+- Features rows show every language (`798c9b7`): ten tabs for sealed fields, retries and delays; the nine SDKs for batches (Crystal runs them on the shard, said on the row); the queues row adds the SDKs' named rate limit. Crystal has no tested batch or rate-limit sample in this repository, so it has no tab on those two
+- On master and live (`6e46015`, Website run 118 passed): the Pro pricing card without its top line, the two visual fixes, every language on the Features rows
+- Docs: an install guide for every language on `docs/site/develop/index.md`; the Elixir and Elixir-and-Oban pages removed, links and sidebar fixed, old addresses redirect (`7a6f9fd`). `script/version-check` now has 21 carriers. What those pages said beyond install (every Elixir call, telemetry, the Oban comparison) is no longer on the docs site; the SDK's README covers the calls, nothing covers the Oban comparison
+- Workflows page: four rows of examples in all ten languages with console screenshots, three of them new (`63abbb2`). The website's tests now require the regions `wf-steps`, `wf-parallel`, `wf-signal`, `wf-timer` and `wf-saga` in every conformance worker
+- Live from passing builds: the docs install guide (`80b97ea`: Website run 119, Docs run 66) and the Workflows page examples (`ec12999`: Website run 120, Docs run 67)
+- Docs for the move to JoobQ 0.7.1: the upgrade order and what changes (`docs/site/operate/upgrading.md`), whose retry delay is whose (`docs/site/develop/jobs.md`, the Features row) (`b44704b`). The site shows 0.7.1 / 0.5.0 and the randomized retry wording by itself. CI on master: runs 306 to 308 passed, including the version-check spec changes

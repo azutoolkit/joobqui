@@ -31,7 +31,7 @@ bench/allocations.cr` measures bytes and microseconds per request.
 | Framework | Azu (NOT Kemal or Lucky) |
 | ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `db/migrations/` (repository root) |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |
-| Cache/Queue | Redis (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
+| Cache/Queue | Redis 6.2+ (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
 | Console | Nuxt 4 / Vue 3 / Pinia / Tailwind in `frontend/`, built with `nuxt generate` |
 | Session | azutoolkit/session library (cookie store: encrypted and signed) |
 
@@ -91,11 +91,12 @@ script/e2e
 
 # Local stack: the licence portal and a licensed self-hosted console on https://localhost:4444/ui/ (docs/local-development.md)
 script/dev-console
-# Then SDK workers in 8 languages and continuous traffic against it (examples/polyglot-demo/README.md)
+# Then SDK workers in 9 languages and continuous traffic against it (examples/polyglot-demo/README.md)
 script/polyglot-demo
 
-# Regenerate the 8 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
+# Regenerate the 9 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
 ./bin/joobqui-selfhosted sdk:generate [--lang LANG]
+script/bump X.Y.Z   # the only way to change the version (--generate rebuilds, then regenerates sdks/ and openapi/; it stops when shards or the binary is missing); script/version-check verifies it
 # The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
 script/sdk-conformance [--languages python,go,...]   # --first-worker: only the Quickstart's first worker (examples/quickstart), no Pro key needed
 # Every SDK built as its registry receives it, installed into an empty directory and loaded (CI: --require-all)
@@ -143,7 +144,7 @@ src/
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
 script/e2e              # End to end run against the real stack (also dev-console, polyglot-demo, sdk-conformance, docs-check)
-sdks/                   # The 8 generated SDKs (python, typescript, ruby, go, rust, java, php, dotnet): never edit by hand
+sdks/                   # The 9 generated SDKs (python, typescript, ruby, go, rust, java, php, dotnet, elixir): never edit by hand
 templates/sdks/         # Their Crinja templates and CONTRACT.md, the worker contract every SDK implements
 examples/               # conformance/<lang>/ (the workers script/sdk-conformance drives), quickstart/<lang>/ (the docs Quickstart's first worker, whole files shown as the `first-worker` sample) and polyglot-demo/
 openapi/                # joobq-sdk.openapi.json, written by `joobqui-selfhosted sdk:openapi`
@@ -275,7 +276,9 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 writes SDK jobs onto their queues or the delayed set, with sealed fields, uniqueness, lifetimes and timeouts; the schedule runner writes through it too), schedules, Pro rate limits, Pro batches
 (`SdkBatches`, `src/services/api/sdk_batches.cr`), workflow starts, signals, updates and client reads (Pro), blueprints
 (`SdkBlueprints`, compiled into engine definitions), and leased tasks (poll, heartbeat, complete, fail, ack) with a
-sweeper that takes back expired leases and promotes delayed jobs. `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
+sweeper that takes back expired leases and promotes delayed jobs. A leased task's in-flight copy is in
+`joobqui:sdk:processing:<queue>` (`SdkGateway::PROCESSING_PREFIX`), never in `joobq:processing:`, so JoobQ 0.7's recovery of
+dead owners' lists never sees it (`spec/api/sdk_gateway_leases_spec.cr`). `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
 describes only these routes.
 
 The SDKs in `sdks/` are rendered from `templates/sdks/<lang>/` by `SdkGenerator` (`src/services/sdk_generator.cr`,
@@ -283,7 +286,7 @@ The SDKs in `sdks/` are rendered from `templates/sdks/<lang>/` by `SdkGenerator`
 batches, workflows, the worker loop) and `script/sdk-conformance` checks it in every language. A worker runs inside the
 customer's application, headless, with the application's own singletons: no SDK carries an application object, and a
 handler reads the producer's request context from `ctx.context` (`ec.Meta` in Go, `ctx.context()` in Java,
-`$ctx->context` in PHP, `ctx.Context` in .NET).
+`$ctx->context` in PHP, `ctx.Context` in .NET, `job.context` in Elixir).
 
 ### 8. Leader leases and several instances
 
@@ -378,6 +381,7 @@ None for the self-hosted server: the setup page saves `DATABASE_URL` and the Red
 | `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | What the setup page prefills (`SetupServer#suggested`, `suggested` in `GET /api/v1/setup` after the code; `frontend/utils/setupPrefill.ts`): the URL without password, query or fragment, nil when the environment sets that connection. The Compose file sets `redis://redis:6379` and `postgres://joobqui@postgres:5432/joobqui` |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes, each optionally `:viewer`, `:operator` (default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`, `src/handlers/licensed_gate.cr`) for every SDK worker and producer; unset, it answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE` |
+| `JOOBQUI_SDK_MIN_VERSION` | none | Oldest SDK the gateway serves (`X.Y.Z`, live, Settings → Security): an `X-JoobQ-SDK: <lang>/<version>` below it gets `426 sdk_too_old` (`SdkVersion.below?`); unset, invalid or no header: served |
 | `JOOBQUI_LICENSE_DEV_BYPASS` | false | Self-hosted: skip licensing, only in a binary built with `-Ddev_bypass` (production refuses it). There is no licence key variable: the server connects by device code (`Bootstrap::JoobQConnect`/`DeviceSession`, `src/services/bootstrap/`: `POST /v1/licensing/device/authorize`, the admin approves the user code on the portal's `/ui/connect`, the server polls `POST /v1/licensing/device/token`; from the setup page or `joobqui-selfhosted connect`) or by enrollment token (`POST /v1/licensing/enroll`), and keeps the licence and its Ed25519 installation key (`Document#installation_key`; it signs check-ins, `Licensing::InstallationKey`) in the bootstrap store. The portal registers or reconnects the deployment only when the server collects its licence (`Ledger#connect_deployment`, `src/services/licensing/ledger_connect.cr`). Guide: `docs/how-to/get-a-licence-and-connect.md` |
 | `JOOBQUI_DEPLOYMENT_NAME` | none | Self-hosted: the name the server proposes to the portal when it connects |
 | `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`) | none | Self-hosted unattended installs: a portal enrollment token (`jq_enroll_…`, a secret, single use and 24 h by default, at most 10 uses / 7 days). A web process with no usable licence connects with it before anything else (`Bootstrap::Enrollment.enroll`, under a lock file in the data dir), saves licence + installation key + generated secrets, and deletes the variable from its environment. Needs `JOOBQUI_PUBLIC_URL`. Failure: exit 1 with `JOOBQUI_SETUP=off`, else the wizard shows why |

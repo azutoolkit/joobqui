@@ -9,7 +9,7 @@ pnpm dev       # http://localhost:4321
 pnpm build     # astro check + static build into dist/, then the docs site into dist/docs
 pnpm check:links  # after a build: every internal link and #anchor of dist/ resolves
 pnpm test      # node specs: pricing facts, grid, copy, legal prices (CI runs them, and `node --test script/*.test.mjs` from the root)
-pnpm check:pricing # after a build, needs Playwright: #pricing at 360-1440 px, light and dark (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
+pnpm check:pricing # after a build, needs Playwright: the cards of /pricing at 360-1440 px, light and dark (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
 pnpm preview   # serve dist/
 ```
 
@@ -57,6 +57,10 @@ The console has no documentation of its own: its Documentation link opens `https
 | What | File |
 | --- | --- |
 | Prices, limits, Stripe lookup keys | `../catalog/pricing.json` only, then `node script/catalog.mjs generate` from the repository root: it rewrites the generated copies (website, console) and every price marker in the docs and OPERATIONS.md; `check` (CI, `script/docs-check`) fails on a stale copy or a price typed anywhere else. A price in prose is `<!--price:pro.monthly-->$79<!--/price-->`, in a legal page `{{priceProMonthly}}` |
+| Pages of the navigation (Features, Languages, Workflows, Console, Comparison, Pricing) | One file each in `src/pages/<slug>.astro`, composed of the section components with `page` (their heading becomes the page's `h1`) and closed by `PageCta.astro`. Titles, meta descriptions and the home page's cards are `src/data/pages.ts`; the nav itself is `nav` in `src/data/site.config.ts`. A new page: the `.astro` file, an entry in `pages.ts`, a nav link (the sitemap follows `pages.ts`) |
+| Examples and screenshots on the Features and Languages pages | `src/data/showcase.ts` (copy, which regions and screenshots). The code is read at build time by `src/lib/samples.mjs` from `../examples/quickstart/<language>/` (whole files) and the `region NAME` blocks of `../examples/conformance/<language>/`, the samples the docs use (`../docs/snippets.yml`): never paste code into the site, and a missing region fails the build. Screenshots are the docs' (`../docs/site/public/screenshots`, both themes), through `Shot.astro`, whose glob names the ones bundled |
+| Home page | `src/pages/index.astro`: the hero, the guarantees, the three pillars, the cards of `HomeTeasers.astro` (one per page, each keeping the id of the old one-page section, so `/#pricing` still lands) and the FAQ |
+| Languages (the list, every "N languages", the Free card's chips) | `src/data/languages.ts`: one entry per language (`native`, `isNew`, `workflows: false` for an SDK that runs jobs only), plus its install tab in `src/data/sdks.ts`. List a language only when its SDK exists, and say so when it is not on its registry yet |
 | Card copy and bullets | `src/data/pricing.ts` (amounts and limits come from the catalog through `src/lib/pricing-facts.mjs`; the grid follows the number of plans, `src/lib/pricing-grid.mjs`) |
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false`, a short string or `{ text, partial?, note? }` (footnotes in `comparisonNotes`). The first group is the summary shown folded |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |

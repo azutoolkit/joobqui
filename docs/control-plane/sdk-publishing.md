@@ -11,7 +11,7 @@ icon: box
 > **Audience:** maintainers. Customers read `docs/site/develop/` (which says the SDKs are not on a registry yet: change
 > it, and `website/src/data/sdks.ts`, only once a package is really published).
 
-The eight SDKs in `sdks/<language>` are generated from `templates/sdks/<language>` by
+The nine SDKs in `sdks/<language>` are generated from `templates/sdks/<language>` by
 `joobqui-selfhosted sdk:generate`, package metadata included. Every package carries one version, `JoobQUI::VERSION`
 (`src/joobqui.cr`). The SDK conformance workflow (Actions > SDK conformance > Run workflow) fails when `sdks/` differs from what the
 templates generate; it is run on request, so run it before publishing.
@@ -24,6 +24,7 @@ templates generate; it is run on request, so run it before publishing.
 | Rust | `joobq` | crates.io | `cargo package` |
 | .NET | `JoobQ` | NuGet | `dotnet pack` (`JoobQ.csproj`) |
 | Java | `io.joobq:joobq` | Maven Central | `mvn package`; `mvn -P release deploy` signs and uploads |
+| Elixir | `joobq_ex` | Hex | `mix hex.build` (`sdks/elixir`) |
 | PHP | `azutoolkit/joobq` | Packagist | `composer.json` in `sdks/php`, read from the public repository `azutoolkit/joobq-sdk-php` |
 | Go | `github.com/azutoolkit/joobq-sdk-go` | the Go module proxy | `go.mod` in `sdks/go`, read from the public repository of that name |
 
@@ -49,7 +50,16 @@ a missing one is a warning, not a failure. A registry refuses a version it alrea
 | crates.io | `CARGO_REGISTRY_TOKEN` | crates.io > Account Settings > API Tokens, scopes `publish-new` and `publish-update` |
 | RubyGems | `RUBYGEMS_API_KEY` | rubygems.org > Settings > API keys, scope "Push rubygem" |
 | NuGet | `NUGET_API_KEY` | nuget.org > API Keys, "Push new packages and package versions", glob `JoobQ` |
+| Hex (Elixir) | `HEX_API_KEY` | hex.pm > Dashboard > Keys, permission `API` (write); after the first release replace it with a key scoped to the package (`mix hex.user key generate --permission package:joobq_ex`). Never put it in a variable or a file |
 | Maven Central | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | central.sonatype.com: verify the namespace `io.joobq` (a DNS TXT record on joobq.io), then Account > Generate User Token (username and password). A GPG key for signing: `gpg --quick-gen-key`, publish its public key (`gpg --keyserver keys.openpgp.org --send-keys <id>`), and store `gpg --armor --export-secret-keys <id>` and its passphrase |
+
+## Hex (Elixir): by hand only
+
+`joobq_ex` (`sdks/elixir`) is published to Hex by Actions > Publish SDKs > Run workflow with `hex` in `registries`. `all`
+and the master build never select it: a Hex release can be reverted only within an hour, so the first one is a
+deliberate act. Without `hex_publish` the run only builds and validates the package (`mix hex.build`, `mix docs`) and uses
+no secret; with `hex_publish` ticked, and after `sdk-publish` approval (only when that environment has required reviewers: give it reviewers and limit its deployment branches to `master`, or a modified workflow on another branch could use the key), it runs `mix hex.publish --yes` with
+`HEX_API_KEY`. The first release is the lockstep version of the whole family, not an interim one.
 
 ## Go and PHP: a public repository each
 

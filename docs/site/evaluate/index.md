@@ -6,12 +6,12 @@ JoobQ is three things that work together:
 |---|---|---|
 | **JoobQ Core** (`azutoolkit/joobq`, a Crystal shard) | Redis-backed queues and jobs: retries with backoff, a dead letter queue, delayed and scheduled jobs, cron schedules, throttling, middleware, field encryption | MIT |
 | **JoobQ Pro** (`azutoolkit/joobq-pro`, a Crystal shard) | A durable workflow engine (event-sourced histories in Redis), workflow schedules, rate limiting, unique jobs, batches, timeouts, metrics and alerting | Needs a licence key |
-| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the eight non-Crystal SDKs talk to | Self-hosted with a deployment licence |
+| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the nine non-Crystal SDKs talk to | Self-hosted with a deployment licence |
 
 ## How a job runs
 
 A **Crystal** application uses the shards directly: its jobs and workflows run on JoobQ and the JoobQ Pro engine against
-Redis. An application in **Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET** uses a thin SDK that talks only to
+Redis. An application in **Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir** uses a thin SDK that talks only to
 the JoobQUI server's SDK gateway over HTTP(S) with one shared token (`JOOBQUI_SDK_TOKEN`):
 
 1. A producer enqueues a job (`POST /api/v1/sdk/jobs`) or starts a workflow (`POST /api/v1/sdk/workflows`).

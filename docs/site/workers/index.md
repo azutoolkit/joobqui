@@ -3,7 +3,7 @@
 A worker is a process that runs your jobs and workflow steps. The server hands out the work and shows it; workers do
 it. This section is for the people who deploy and run them; [Develop](/develop/) is how to write the code inside.
 
-A worker is your own program, in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET, with the JoobQ SDK in it. It
+A worker is your own program, in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir, with the JoobQ SDK in it. It
 reaches the server over HTTPS with one token, and never holds the Redis credentials, the payload keys or the licence.
 
 ```mermaid

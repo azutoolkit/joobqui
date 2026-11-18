@@ -18,5 +18,8 @@ export default defineConfig({
   trailingSlash: 'ignore',
   vite: {
     plugins: [tailwindcss()],
+    // The site reads the repository's examples (src/lib/samples.ts) and the docs' console screenshots
+    // (src/components/Shot.astro), which live above website/.
+    server: { fs: { allow: ['..'] } },
   },
 });

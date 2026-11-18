@@ -1,3 +1,6 @@
+import { retry } from './retry';
+import { languageCount, jobsOnlySdks } from './languages';
+
 // The edition comparison table. A cell is `true` (included), `false` (not included), a short string (included, with a
 // qualifier) or `{ text, partial?, note? }`: `partial` draws the amber "partial" badge, `note` points at a footnote of
 // `comparisonNotes` (1-based). Add a row by appending to a group's `rows`. There are no competitor columns: the site
@@ -52,8 +55,8 @@ export const comparison: ComparisonGroup[] = [
     group: 'At a glance',
     rows: [
       { feature: 'Self-hosting', oss: 'In your process, on your Redis', pro: 'In your process, on your Redis', console: { text: 'Your servers, Docker Compose', note: 3 } },
-      // joobqui sdks/ + src/endpoints/api/sdk_endpoints.cr (the gateway the 8 SDKs call).
-      { feature: 'Polyglot workers', oss: 'Crystal', pro: 'Crystal', console: '+ 8 SDK languages via /api/v1/sdk' },
+      // joobqui sdks/ + src/endpoints/api/sdk_endpoints.cr (the gateway the SDKs call).
+      { feature: 'Polyglot workers', oss: 'Crystal', pro: 'Crystal', console: `+ ${languageCount.sdks} SDK languages via /api/v1/sdk` },
       { feature: 'Native sagas and signals', oss: false, pro: true, console: { text: 'Inspect, signal, cancel, re-drive', note: 1 } },
       { feature: 'Encrypted payloads (AES-256-GCM)', oss: '`encrypted_property`', pro: true, console: 'SDK `encrypted_fields`; shown as [encrypted]' },
       { feature: 'RBAC, SSO and audit log', oss: false, pro: false, console: { text: '3 roles · OIDC · TOTP · audit', note: 2 } },
@@ -63,8 +66,11 @@ export const comparison: ComparisonGroup[] = [
   {
     group: 'Queues and jobs',
     rows: [
+      // No part claims exactly-once: delivery is at least once everywhere (joobq-pro README "Guarantees and limits"; the
+      // gateway requeues a task whose lease expires). Keep it the first row of the group.
+      { feature: 'Delivery', oss: 'At least once', pro: 'At least once', console: 'At least once, SDK tasks under a lease' },
       { feature: 'Typed jobs, Redis queues, per-queue workers', oss: true, pro: true, console: 'Pause, resume, clear, resize' },
-      { feature: 'Retries with exponential backoff', oss: true, pro: true, console: 'Retry and delete jobs' },
+      { feature: `Retries with ${retry.noun}`, oss: true, pro: true, console: 'Retry and delete jobs' },
       { feature: 'Dead-letter set and redrive', oss: true, pro: true, console: 'Bulk redrive and purge' },
       { feature: 'Delayed, recurring and cron jobs', oss: true, pro: true, console: 'Pause, resume, run now' },
       // joobqui sdk_gateway.cr (claim_tasks, queue_throttle): only queues defined in the server's own JoobQ config.
@@ -72,16 +78,18 @@ export const comparison: ComparisonGroup[] = [
       // joobq ships no OpenAPI file (docs/openapi.yaml does not exist); its management API is off by default and
       // needs the JOOBQ_API_*_TOKEN bearer tokens. JoobQUI serves Azu::OpenAPI.document at /api/v1/openapi.json.
       { feature: 'HTTP management API', oss: 'Bearer tokens, no OpenAPI file', pro: 'Same as JoobQ', console: 'OpenAPI 3.1, /api/v1' },
-      // joobq src/joobq/middlewares/timeout.cr: a job past `expires` is dead-lettered before it runs.
-      { feature: 'Job expiry', oss: true, pro: true, console: false },
+      // joobq src/joobq/middlewares/timeout.cr: a job past `expires` is dead-lettered before it runs. It is a deadline for
+      // starting, not a limit on how long a job runs: the open-source engine has no execution timeout.
+      { feature: 'Job expiry (a job past its deadline is not started)', oss: true, pro: true, console: false },
       // joobqui sdk_gateway.cr: POST /sdk/jobs/batch (Core, 1 to 500 jobs), unique `while_locked` Core, the two release
       // modes, POST /sdk/rate-limit and POST /sdk/batches (callbacks as jobs) answer 402 pro_required without a Pro key.
       // joobq-pro: Batch (callbacks), UniqueJobs, RateLimiter, Timeout.
       { feature: 'Batch enqueue', oss: false, pro: false, console: 'SDK `enqueue_many`, 1 to 500 jobs' },
       { feature: 'Batches with completion callbacks', oss: false, pro: true, console: 'SDK `create_batch`, callbacks run as jobs' },
-      { feature: 'Unique jobs', oss: false, pro: true, console: 'SDKs: `while_locked`; the release modes need Pro' },
+      { feature: 'Unique jobs (enqueue deduplication)', oss: false, pro: { text: 'While a lock is held', partial: true }, console: 'SDKs: `while_locked`; the release modes need Pro' },
       { feature: 'Rate limiting (per key, across processes)', oss: false, pro: true, console: { text: 'SDK `rate_limit`', note: 1 } },
-      { feature: 'Run timeouts', oss: false, pro: true, console: false },
+      // joobq-pro's Timeout is cooperative: the job is failed with JobTimeoutError, its fiber is not killed.
+      { feature: 'Execution timeouts', oss: false, pro: { text: 'Cooperative: the job fails, its fiber is not killed', partial: true }, console: false },
     ],
   },
   {
@@ -89,7 +97,7 @@ export const comparison: ComparisonGroup[] = [
     rows: [
       { feature: 'Event-sourced history in Redis', oss: false, pro: true, console: 'Event history, time travel' },
       // joobqui: the gateway compiles SDK blueprints into engine definitions (templates/sdks/CONTRACT.md "Workflows").
-      { feature: 'Workflows written with the 8 SDKs', oss: false, pro: 'The engine conducts them', console: { text: 'Through the gateway', note: 1 } },
+      { feature: 'Workflows written with the SDKs', oss: false, pro: 'The engine conducts them', console: { text: jobsOnlySdks ? `Through the gateway (not ${jobsOnlySdks} yet)` : 'Through the gateway', note: 1 } },
       { feature: 'Sagas: compensation newest first', oss: false, pro: true, console: 'Cancel with compensation' },
       { feature: 'Signals, queries, timers, child workflows', oss: false, pro: true, console: 'Signal, query' },
       { feature: 'Validated updates', oss: false, pro: 'Handlers in all; named validators in Crystal', console: 'Send updates' },
@@ -112,6 +120,8 @@ export const comparison: ComparisonGroup[] = [
       { feature: 'Email, Slack, PagerDuty and signed webhook channels', oss: false, pro: false, console: 'They deliver Pro alerts' },
       { feature: 'Prometheus metrics endpoint', oss: false, pro: false, console: '/metrics' },
       { feature: 'Roles, API tokens and audit log', oss: false, pro: false, console: 'viewer · operator · admin' },
+      // docs/site/operate/audit-streaming.md: Enterprise only (403 enterprise_required otherwise).
+      { feature: 'Audit log streaming to a SIEM', oss: false, pro: false, console: 'Enterprise tier, NDJSON over HTTPS' },
       { feature: 'TOTP two-factor and OIDC single sign-on', oss: false, pro: false, console: { text: 'TOTP; SSO', note: 2 } },
       { feature: 'Secret-looking payload keys masked', oss: false, pro: 'History archive redaction', console: 'Every view and export' },
     ],

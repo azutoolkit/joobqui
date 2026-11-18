@@ -1,0 +1,19 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import FeatureGrid from '../components/FeatureGrid.astro';
+import FeatureShowcase from '../components/FeatureShowcase.astro';
+import TrustBar from '../components/TrustBar.astro';
+import PageCta from '../components/PageCta.astro';
+import { featureSections } from '../data/features';
+import { page } from '../data/pages';
+
+const meta = page('features');
+const queues = featureSections.find((s) => s.id === 'features')!;
+---
+
+<BaseLayout title={meta.title} description={meta.description}>
+  <FeatureGrid section={queues} page />
+  <FeatureShowcase />
+  <TrustBar />
+  <PageCta slug="features" />
+</BaseLayout>

@@ -17,7 +17,7 @@ Ensure the following tools are installed and running on your machine:
 - **Redis** (`redis-server` and `redis-cli` on `PATH`)
 - **Node.js** `20+` & **pnpm** (`corepack enable`)
 - **OpenSSL** & **Python 3** (used by local dev scripts to generate TLS certs and secrets)
-- *(Optional for the Polyglot Demo)* the toolchains of the SDK languages you want to see: Python 3 runs the Python worker and the traffic generator, Node the TypeScript worker; Ruby, Go, Rust (`cargo`), Java (`javac`), PHP and .NET each run one worker (a worker whose toolchain is missing only fails in its log in `tmp/polyglot-demo/`)
+- *(Optional for the Polyglot Demo)* the toolchains of the SDK languages you want to see: Python 3 runs the Python worker and the traffic generator, Node the TypeScript worker; Ruby, Go, Rust (`cargo`), Java (`javac`), PHP, .NET and Elixir (1.16 or newer, Hex) each run one worker (a worker whose toolchain is missing only fails in its log in `tmp/polyglot-demo/`)
 
 Install Crystal shards and frontend dependencies once from the repository root:
 
@@ -148,10 +148,11 @@ The `examples/polyglot-demo/` directory contains realistic Acme Commerce microse
 | **Java** | `examples/polyglot-demo/java/App.java` | `risk-compliance-kyc-service` | `compliance-java` | `risk-compliance` |
 | **PHP** | `examples/polyglot-demo/php/app.php` | `invoice-vat-pdf-service` | `invoicing-php` | `finance-ops` |
 | **.NET** | `examples/polyglot-demo/dotnet/Program.cs` | `erp-inventory-sync-service` | `erp-dotnet` | `supply-chain-ops` |
+| **Elixir** | `examples/polyglot-demo/elixir/app.exs` | `reporting-service` | `reporting-elixir` | `data-platform` |
 
 The demo runs on the stack of section 2: `script/polyglot-demo` starts no server of its own, and stops with an error
 when `https://localhost:4444` does not answer. The stack's own Crystal workers (`--worker`, `--demo-worker`) are the
-ninth language; the script starts the other eight and a continuous traffic generator (`workload_simulator.py`).
+tenth language; the script starts the other nine and a continuous traffic generator (`workload_simulator.py`).
 
 In Terminal 1, start the stack and wait for its "ready" line:
 

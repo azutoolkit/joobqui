@@ -1,10 +1,11 @@
 require "json"
+require "./version"
 require "./services/licensing/trusted_keys"
 
 # A lightweight diagnostic path before legacy configuration/engine initialization.
 if ARGV == ["version"]
   puts({
-    joobqui:        "0.1.1",
+    joobqui:        JoobQUI::VERSION,
     crystal:        Crystal::VERSION,
     mode:           "self-hosted",
     authentication: "local",

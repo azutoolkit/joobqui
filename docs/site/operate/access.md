@@ -34,6 +34,9 @@ worker builds). The table of every route and its role is [Roles and permissions]
   off: what such a token creates cannot be revoked through an account.
 - **The SDK token** (**Settings → Security**, or `JOOBQUI_SDK_TOKEN`) is separate: it is accepted on `/api/v1/sdk/*`
   only. Saved in the console it applies within seconds; rotating it means restarting the workers with the new value.
+  **Oldest SDK served** (`JOOBQUI_SDK_MIN_VERSION`, `X.Y.Z`, empty by default) refuses SDKs that name an older version
+  with `426 sdk_too_old`; SDKs that send no version are still served. Upgrade or drain the workers before you raise it:
+  a refused worker cannot complete, fail or heartbeat its tasks, so they expire and run again. Raise it only on a minor release.
 
 ## Two-factor authentication
 

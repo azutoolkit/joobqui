@@ -14,7 +14,7 @@ ensure
 end
 
 private ALLOWED = ["https://www.joobq.io/terms", "https://www.joobq.io/privacy", "https://www.joobq.io/docs/quickstart.html",
-                   "https://www.joobq.io/#pricing", JoobQUI::EmailService::PORTAL, JoobQUI::EmailService::CONTACT]
+                   "https://www.joobq.io/pricing", JoobQUI::EmailService::PORTAL, JoobQUI::EmailService::CONTACT]
 
 private def bodies : Array(String)
   service = JoobQUI::EmailService.new

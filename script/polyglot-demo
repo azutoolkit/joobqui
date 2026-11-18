@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the JoobQUI Polyglot Demo on the local stack of script/dev-console:
-#   - 8 SDK workers (Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET) and a continuous Acme Commerce traffic generator
+#   - 9 SDK workers (Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET, Elixir) and a continuous Acme Commerce traffic generator
 #   - against the Self-Hosted Console that script/dev-console serves on https://localhost:4444/ui/ (its own Crystal
 #     workers, `--worker` and `--demo-worker`, are the ninth language)
 #
@@ -196,7 +196,7 @@ if [[ -z "$relay_ready" ]]; then
   exit 1
 fi
 
-echo "Starting Polyglot Application Workers (8 SDK languages; the stack's own workers are the Crystal ones)..."
+echo "Starting Polyglot Application Workers (9 SDK languages; the stack's own workers are the Crystal ones)..."
 start_proc "worker-python"     env JOOBQ_TEAM="payments-fintech"   python3 "$ROOT/examples/polyglot-demo/python/app.py"
 start_proc "worker-typescript" env JOOBQ_TEAM="commerce-checkout"  node "$ROOT/examples/polyglot-demo/typescript/app.ts"
 start_proc "worker-ruby"       env JOOBQ_TEAM="commerce-checkout"  ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"
@@ -205,6 +205,7 @@ start_proc "worker-rust"       bash -c "cd '$ROOT/examples/polyglot-demo/rust' &
 start_proc "worker-java"       bash -c "cd '$ROOT/examples/polyglot-demo/java' && mkdir -p classes && javac -d classes '$ROOT/sdks/java/src/main/java/io/joobq/JoobQClient.java' App.java && JOOBQ_TEAM='risk-compliance' exec java -cp classes App"
 start_proc "worker-php"        env JOOBQ_TEAM="finance-ops"        php "$ROOT/examples/polyglot-demo/php/app.php"
 start_proc "worker-dotnet"     bash -c "cd '$ROOT/examples/polyglot-demo/dotnet' && dotnet build -nologo -v q -o out && JOOBQ_TEAM='supply-chain-ops' exec dotnet out/erp-sync.dll"
+start_proc "worker-elixir"     bash -c "cd '$ROOT/examples/polyglot-demo/elixir' && JOOBQ_TEAM='data-platform' exec elixir app.exs"
 start_proc "polyglot-cluster"  python3 "$ROOT/examples/polyglot-demo/workload_simulator.py"
 
 echo ""

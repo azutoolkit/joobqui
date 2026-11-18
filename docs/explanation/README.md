@@ -25,6 +25,6 @@ The concepts behind JoobQ, Pro and JoobQUI live in the Evaluate section of the [
 | Topic | What it explains |
 | --- | --- |
 | [Security model](security-audit-and-redaction.md) | Tokens and roles, the audit log, masked and sealed payloads, and the checks on outgoing webhooks. |
-| [Polyglot SDKs and the gateway](how-workers-run-your-code.md) | How workers in eight languages run jobs and workflows through the SDK gateway. |
+| [Polyglot SDKs and the gateway](how-workers-run-your-code.md) | How workers in nine languages run jobs and workflows through the SDK gateway. |
 
 For the architecture, workflows and sagas, see [Architecture and deployment](https://www.joobq.io/docs/evaluate/architecture.html) and [Durable workflows](https://www.joobq.io/docs/develop/workflows/).

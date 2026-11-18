@@ -3,10 +3,10 @@ require "file_utils"
 
 module JoobQUI
   # Exports the canonical Polyglot SDK Gateway OpenAPI 3.1 specification (`openapi/joobq-sdk.openapi.json`)
-  # and renders the 8 thin language SDKs (`Go`, `Ruby`, `Python`, `Java`, `Rust`, `TypeScript`, `PHP`, `.NET`)
+  # and renders the 9 thin language SDKs (`Go`, `Ruby`, `Python`, `Java`, `Rust`, `TypeScript`, `PHP`, `.NET`, `Elixir`)
   # from Crinja (Jinja2) templates under `templates/sdks/<lang>/`.
   module SdkGenerator
-    LANGUAGES = %w[go ruby python java rust typescript php dotnet]
+    LANGUAGES = %w[go ruby python java rust typescript php dotnet elixir]
 
     def self.openapi_json : String
       store = JoobQ::RedisStore.instance
@@ -28,11 +28,13 @@ module JoobQUI
 
     def self.generate_all(templates_dir : String = "templates/sdks", output_dir : String = "sdks",
                           only_lang : String? = nil) : Array(String)
+      targets = only_lang ? [only_lang.strip.downcase] : LANGUAGES
+      unknown = targets - LANGUAGES
+      raise ArgumentError.new("Unknown SDK language #{unknown.first.inspect} (one of #{LANGUAGES.join(", ")})") unless unknown.empty?
+
       spec = JSON.parse(openapi_json)
       operations = extract_operations(spec)
       env = Crinja.new
-
-      targets = only_lang ? [only_lang.strip.downcase] : LANGUAGES
       written = [] of String
 
       targets.each do |lang|

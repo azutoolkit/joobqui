@@ -37,6 +37,21 @@ function loadPlaywright() {
   throw new Error('playwright is not installed (docs/node_modules, NODE_PATH or the global npm root)');
 }
 
+// Opens the first run of the Workflows page's Runs tab and one tab of its detail page; returns that tab.
+async function openRun(page, tab) {
+  const runs = page.locator('[role="tab"]:has-text("Runs")');
+  if (await runs.count()) await runs.first().click();
+  const link = page.locator('table a[href^="/workflows/"]').filter({ hasNotText: /schedules/i }).first();
+  await link.waitFor({ timeout: 60000 });
+  await link.click();
+  await page.waitForURL(/\/workflows\/[^/]+$/);
+  await page.waitForTimeout(1000);
+  const target = page.locator(`[role="tab"]:has-text("${tab}")`).first();
+  await target.click();
+  await page.waitForTimeout(600);
+  return target;
+}
+
 // name, path, what to wait for, and an optional step before the shot.
 const SHOTS = [
   { name: 'overview', path: '/' },
@@ -46,18 +61,18 @@ const SHOTS = [
   { name: 'workers', path: '/workers' },
   { name: 'workflows', path: '/workflows' },
   {
+    name: 'workflow-runs',
+    path: '/workflows',
+    async before(page) {
+      await page.locator('[role="tab"]:has-text("Runs")').first().click();
+      await page.locator('table a[href^="/workflows/"]').first().waitFor({ timeout: 60000 });
+    },
+  },
+  {
     name: 'workflow-graph',
     path: '/workflows',
     async before(page) {
-      const runs = page.locator('[role="tab"]:has-text("Runs")');
-      if (await runs.count()) await runs.first().click();
-      const link = page.locator('table a[href^="/workflows/"]').filter({ hasNotText: /schedules/i }).first();
-      await link.waitFor({ timeout: 60000 });
-      await link.click();
-      await page.waitForURL(/\/workflows\/[^/]+$/);
-      await page.waitForTimeout(1000);
-      const graph = page.locator('[role="tab"]:has-text("Graph")');
-      if (await graph.count()) await graph.first().click();
+      await openRun(page, 'Graph');
       await page.locator('[data-testid="graph"] .vue-flow__node').first().waitFor({ timeout: 30000 });
       // Bring the graph and its tabs into the viewport.
       await page.locator('[data-testid="graph"]').evaluate((el) => {
@@ -66,6 +81,18 @@ const SHOTS = [
       });
     },
   },
+  // The same run's Timeline and History tabs, with the tab row at the top of the viewport.
+  ...['Timeline', 'History'].map((tab) => ({
+    name: `workflow-${tab.toLowerCase()}`,
+    path: '/workflows',
+    async before(page) {
+      const opened = await openRun(page, tab);
+      await opened.evaluate((el) => {
+        el.scrollIntoView({ block: 'start' });
+        window.scrollBy(0, -90);
+      });
+    },
+  })),
   { name: 'schedules', path: '/schedules' },
   { name: 'alerts', path: '/alerts' },
   { name: 'access', path: '/access' },

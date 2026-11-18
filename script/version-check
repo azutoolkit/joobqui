@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Fail when a version carrier disagrees with shard.yml, the one source of the number (src/version.cr reads it).
+Usage: script/version-check [--root DIR] [--tag vX.Y.Z]. A carrier is a file and a one-group pattern (a JSON file: a
+key path); a missing file or a pattern matching nothing is drift too. Exit 0: all agree, 1: drift, 2: usage.
+"""
+import argparse, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from version_carriers import CARRIERS, problems, shard_version
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--tag", help="a release tag vX.Y.Z that must equal the version")
+    args = parser.parse_args()
+    expected = shard_version(args.root)
+    if not expected:
+        print("shard.yml: no version found", file=sys.stderr)
+        return 1
+    issues = problems(args.root, expected)
+    if args.tag is not None and args.tag != f"v{expected}":
+        issues.append(f"tag {args.tag}: shard.yml says v{expected}")
+    for issue in issues:
+        print(f"DRIFT {issue}", file=sys.stderr)
+    print(f"version {expected}: {len(CARRIERS)} carriers checked, {len(issues)} problems")
+    return 1 if issues else 0
+
+
+sys.exit(main())

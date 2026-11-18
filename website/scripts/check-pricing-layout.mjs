@@ -1,4 +1,4 @@
-// Checks the #pricing section of the built site (dist/, after `astro build`) in a real browser at 360, 768, 1024 and 1440 px,
+// Checks the pricing cards of the built site's /pricing page (dist/, after `astro build`) in a real browser at 360, 768, 1024 and 1440 px,
 // in the light and the dark theme: no horizontal scroll, no card whose content overflows it, no empty column, no card alone
 // on a row, every plan on one row from desktop width. `pnpm check:pricing`; exits 1 on a failure. Needs Playwright (not a
 // dependency of the site): without it the check is skipped, unless REQUIRE_PLAYWRIGHT=1. PRICING_DIST points at another
@@ -73,7 +73,7 @@ try {
       try {
         // The site takes its theme from localStorage before first paint (BaseLayout.astro), not from prefers-color-scheme.
         await page.addInitScript((name) => localStorage.setItem('joobq-theme', name), theme);
-        await page.goto(`http://127.0.0.1:${server.address().port}/`);
+        await page.goto(`http://127.0.0.1:${server.address().port}/pricing`);
         await page.evaluate(() => document.fonts.ready);
         const m = await page.evaluate(measure);
         const at = `${width}px ${theme}`;
