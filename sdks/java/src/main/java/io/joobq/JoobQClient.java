@@ -69,12 +69,63 @@ public final class JoobQClient {
     }
 
     /** The gateway answered with an error status. */
-    public static final class GatewayException extends IOException {
+    public static class GatewayException extends IOException {
         public final int status;
 
         public GatewayException(int status, String body) {
-            super("JoobQ Gateway " + status + ": " + (body.length() > 300 ? body.substring(0, 300) : body));
+            this("JoobQ Gateway " + status + ": " + (body.length() > 300 ? body.substring(0, 300) : body), status);
+        }
+
+        protected GatewayException(String message, int status) {
+            super(message);
             this.status = status;
+        }
+
+        /** The exception for an error answer: a 426 is a {@link SdkTooOldException}. */
+        static GatewayException of(int status, String body) {
+            return status == 426 ? SdkTooOldException.from(body) : new GatewayException(status, body);
+        }
+    }
+
+    /**
+     * The gateway answered 426 {@code sdk_too_old}: this SDK is older than the oldest the server supports. Retrying
+     * cannot help, so no call is retried on it and a worker that gets it stops ({@link JoobQWorker#run()} throws it).
+     * {@code code} is empty when the answer's body could not be read, the details ({@code min}, {@code server},
+     * {@code sdk}) when they are absent; {@link #getMessage()} is the server's message.
+     */
+    public static final class SdkTooOldException extends GatewayException {
+        public final String code;
+        /** The oldest SDK version the server supports. */
+        public final String min;
+        /** The server's version. */
+        public final String server;
+        /** This SDK's version, as the server read it. */
+        public final String sdk;
+
+        public SdkTooOldException(String code, String message, String min, String server, String sdk) {
+            super(message, 426);
+            this.code = code;
+            this.min = min;
+            this.server = server;
+            this.sdk = sdk;
+        }
+
+        static SdkTooOldException from(String body) {
+            Map<?, ?> error = Map.of();
+            try {
+                if (Json.parse(body) instanceof Map<?, ?> m && m.get("error") instanceof Map<?, ?> e) error = e;
+            } catch (RuntimeException unreadable) {
+                // still too old, with an empty code
+            }
+            Map<?, ?> details = error.get("details") instanceof Map<?, ?> d ? d : Map.of();
+            String message = error.get("message") instanceof String m ? m
+                : "JoobQ Gateway 426: " + (body.length() > 300 ? body.substring(0, 300) : body);
+            return new SdkTooOldException(text(error.get("code")), message, text(details.get("min")),
+                text(details.get("server")), text(details.get("sdk")));
+        }
+
+        private static String text(Object v) {
+            return v instanceof String s ? s : "";
         }
     }
 
@@ -1254,7 +1305,7 @@ public final class JoobQClient {
     public CompletableFuture<String> enqueueAsync(JobDefinition job, Object payload, EnqueueOptions o) {
         HttpRequest req = request("/api/v1/sdk/jobs", jobBody(job, payload, o));
         return http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
-            if (res.statusCode() >= 300) throw new java.util.concurrent.CompletionException(new GatewayException(res.statusCode(), res.body()));
+            if (res.statusCode() >= 300) throw new java.util.concurrent.CompletionException(GatewayException.of(res.statusCode(), res.body()));
             Object parsed = Json.parse(res.body());
             return parsed instanceof Map<?, ?> m ? String.valueOf(m.get("jid")) : null;
         });
@@ -1651,7 +1702,7 @@ public final class JoobQClient {
     @SuppressWarnings("unchecked")
     private Map<String, Object> send(HttpRequest req) throws IOException, InterruptedException {
         HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() >= 300) throw new GatewayException(res.statusCode(), res.body());
+        if (res.statusCode() >= 300) throw GatewayException.of(res.statusCode(), res.body());
         Object parsed = res.body().isBlank() ? null : Json.parse(res.body());
         return parsed instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
     }
@@ -1675,6 +1726,7 @@ public final class JoobQClient {
         private final Map<String, WorkflowBlueprint> workflows = new LinkedHashMap<>();
         private final Set<String> blueprintsSent = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean stopping = new AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicReference<SdkTooOldException> tooOld = new java.util.concurrent.atomic.AtomicReference<>();
         private final java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
         private int concurrency = 4;
         private int prefetch = -1;
@@ -1730,7 +1782,7 @@ public final class JoobQClient {
                 try {
                     client.registerBlueprint(e.getValue(), workerId);
                 } catch (GatewayException g) {
-                    if (g.status >= 500) throw g;
+                    if (g.status >= 500 || g instanceof SdkTooOldException) throw g;
                     System.err.println("joobq: blueprint of " + e.getKey() + " refused: " + g.getMessage());
                 }
                 blueprintsSent.add(e.getKey());
@@ -1766,6 +1818,16 @@ public final class JoobQClient {
             if (t != null) t.changed();
         }
 
+        /** Stops the worker when {@code e} is a 426 {@code sdk_too_old} (said once, with the server's message); answers whether it was. */
+        private boolean halt(Throwable e) {
+            if (!(e instanceof SdkTooOldException refused)) return false;
+            if (tooOld.compareAndSet(null, refused)) {
+                System.err.println("joobq: worker stopped: " + refused.getMessage());
+                stop();
+            }
+            return true;
+        }
+
         public void processTask(LeasedTask task) {
             Handler handler = handlers.get(task.name());
             String token = task.leaseToken();
@@ -1797,6 +1859,7 @@ public final class JoobQClient {
 
         /** Hands the outcome to the acker (waiting while its queue is full); outside {@link #run()} it is sent here. */
         private void settle(String token, Map<String, Object> item) {
+            if (tooOld.get() != null) return; // the gateway refuses this SDK: the outcome is left to the lease
             item.put("token", token);
             Transport t = transport;
             if (t != null) {
@@ -1908,7 +1971,7 @@ public final class JoobQClient {
                     }
                     if (!(next instanceof LeasedTask task)) return;
                     try {
-                        processTask(task);
+                        if (tooOld.get() == null) processTask(task); // refused: a buffered task is left to its lease
                     } catch (RuntimeException e) {
                         System.err.println("joobq: task " + task.id() + " could not be settled: " + e);
                     } finally {
@@ -1957,6 +2020,7 @@ public final class JoobQClient {
                         client.ackTasks(workerId, batch);
                         break; // a refused item (its lease is gone) is not sent again either
                     } catch (GatewayException e) {
+                        if (halt(e)) break;
                         if (e.status == 413 && batch.size() > 1) { // too large for one call: in halves
                             int half = batch.size() / 2;
                             sendAcks(new ArrayList<>(batch.subList(0, half)));
@@ -2009,6 +2073,7 @@ public final class JoobQClient {
                                 }
                             }
                         } catch (Exception e) {
+                            if (halt(e)) return;
                             // renewed with the next heartbeat
                         }
                     }
@@ -2016,7 +2081,8 @@ public final class JoobQClient {
                     if (!stopping.get() && System.currentTimeMillis() - lastRegister > 10_000) {
                         try {
                             registerAll();
-                        } catch (Exception ignored) {
+                        } catch (Exception e) {
+                            if (halt(e)) return;
                             // retried in 10 s
                         }
                         lastRegister = System.currentTimeMillis();
@@ -2032,8 +2098,12 @@ public final class JoobQClient {
             return t;
         }
 
-        /** Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks, sends their outcomes and deregisters. */
-        public void run() throws InterruptedException {
+        /**
+         * Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks, sends their outcomes and deregisters.
+         * When the gateway answers 426 {@code sdk_too_old} it stops at once, without the drain (outcomes and the
+         * deregistration would be refused too: the leases bring the tasks back), and throws that {@link SdkTooOldException}.
+         */
+        public void run() throws InterruptedException, SdkTooOldException {
             // One hung call must not outlast the leases: a poll waits pollTimeoutMs at the gateway, and a sixth of a
             // lease on top keeps a renewal that hangs well inside the lease (10 s with the defaults).
             long bound = pollTimeoutMs + leaseTtlMs / 6;
@@ -2053,9 +2123,14 @@ public final class JoobQClient {
                     registerAll();
                     break;
                 } catch (Exception e) {
+                    if (halt(e)) break;
                     sleep(backoff);
                     backoff = Math.min(backoff * 2, 5000);
                 }
+            }
+            if (tooOld.get() != null) {
+                finish(hook);
+                throw tooOld.get();
             }
             int extra = prefetch >= 0 ? prefetch : Math.max(1, concurrency / 2);
             int capacity = concurrency + extra;
@@ -2079,6 +2154,7 @@ public final class JoobQClient {
                     tasks = client.pollTasks(workerId, queues, Math.min(room, 100), pollTimeoutMs, leaseTtlMs);
                     backoff = 250;
                 } catch (Exception e) {
+                    if (halt(e)) break;
                     sleep(backoff + (long) (Math.random() * 100));
                     backoff = Math.min(backoff * 2, 5000);
                     continue;
@@ -2090,6 +2166,18 @@ public final class JoobQClient {
                 t.ready.addAll(tasks);
             }
 
+            if (tooOld.get() != null) {
+                // No drain: running handlers finish and their outcomes are dropped (settle); the acker and the
+                // heartbeater end after their call in flight.
+                for (int i = 0; i < threads.size(); i++) t.ready.add(Boolean.FALSE);
+                t.giveUp = true;
+                t.ackDone = true;
+                t.beatStop = true;
+                t.beatWake.release();
+                transport = null;
+                finish(hook);
+                throw tooOld.get();
+            }
             long deadline = System.currentTimeMillis() + drainTimeoutMs;
             synchronized (t.lock) {
                 while (t.held > 0 && System.currentTimeMillis() < deadline) t.lock.wait(50);
@@ -2111,6 +2199,11 @@ public final class JoobQClient {
             } catch (Exception ignored) {
                 // its registration expires
             }
+            finish(hook);
+        }
+
+        /** Lets a shutdown hook waiting on the drain go, and removes it. */
+        private void finish(Thread hook) {
             finished.countDown();
             try {
                 Runtime.getRuntime().removeShutdownHook(hook);
