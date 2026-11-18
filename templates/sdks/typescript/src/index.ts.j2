@@ -28,30 +28,60 @@ export class GatewayError extends Error {
 }
 
 /**
+ * Gateway text made fit for one log line: control (C0, C1, DEL) and format/bidi characters removed, every run of
+ * whitespace one space, trimmed, at most `max` characters (whole code points). Reads at most `max * 64` characters.
+ */
+function cleanGatewayText(text: string, max: number): string {
+  const kept = text
+    .slice(0, max * 64)
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return Array.from(kept).slice(0, max).join('').trimEnd()
+}
+
+/**
  * The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
- * stops and `start()` rejects with it. `message` is the server's, `details` its `min`, `server` and `sdk` versions
- * (empty when the answer had none).
+ * stops and `start()` rejects with it. `message` is the server's (cleaned for a log line), `details` its `min`,
+ * `server` and `sdk` versions (empty when the answer had none). A 426 whose body cannot be read is still this error,
+ * with an empty `code`.
  */
 export class SdkTooOldError extends GatewayError {
   readonly code: string
   readonly details: { min?: string; server?: string; sdk?: string } & Record<string, string>
+  readonly body: string
   constructor(status: number, body: string) {
     super(status, body)
     this.name = 'SdkTooOldError'
+    this.body = body
     let error: Record<string, unknown> = {}
     try {
       const parsed = JSON.parse(body)
       if (parsed && typeof parsed.error === 'object' && parsed.error !== null) error = parsed.error
     } catch {
-      // an unreadable body is still this error, with an empty code
+      // an unreadable body (whatever JSON.parse throws, a RangeError for one nested too deep too) is still this error
     }
-    this.code = typeof error.code === 'string' ? error.code : ''
+    this.code = typeof error.code === 'string' ? cleanGatewayText(error.code, 100) : ''
     const details: Record<string, string> = {}
     if (error.details && typeof error.details === 'object') {
-      for (const [k, v] of Object.entries(error.details as Record<string, unknown>)) if (typeof v === 'string') details[k] = v
+      for (const [k, v] of Object.entries(error.details as Record<string, unknown>)) {
+        if (typeof v === 'string') details[cleanGatewayText(k, 100)] = cleanGatewayText(v, 100)
+      }
     }
     this.details = details
-    if (typeof error.message === 'string' && error.message) this.message = error.message
+    const message = typeof error.message === 'string' ? cleanGatewayText(error.message, 300) : ''
+    const shown = cleanGatewayText(body, 200)
+    this.message = message || (shown ? `JoobQ Gateway ${status}: ${shown}` : `JoobQ Gateway ${status}`)
+  }
+
+  /** The one line a worker logs when it stops on this error. */
+  logLine(): string {
+    if (this.code === 'sdk_too_old') return `joobq: ${this.message}`
+    return (
+      'joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): ' +
+      cleanGatewayText(this.body, 200)
+    )
   }
 }
 
@@ -1445,7 +1475,7 @@ export class JoobQClient {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(Math.max(1, Math.floor(this.requestTimeoutMs))), // whole milliseconds only
     })
-    if (res.status === 426) throw new SdkTooOldError(res.status, await res.text())
+    if (res.status === 426) throw new SdkTooOldError(res.status, await res.text().catch(() => '')) // unreadable: still this error
     if (!res.ok) {
       throw new GatewayError(res.status, await res.text())
     }
@@ -1570,7 +1600,7 @@ export class JoobQWorker {
   private fatalStop(err: SdkTooOldError): void {
     if (this.fatal) return
     this.fatal = err
-    console.error(`joobq: ${err.message}`)
+    console.error(err.logLine())
     this.giveUp = true
     this.ackClosing = true
     this.beatStop = true
@@ -1796,7 +1826,8 @@ export class JoobQWorker {
 
   private async sendAcks(batch: AckItem[]): Promise<void> {
     let delay = 250
-    while (true) {
+    while (!this.fatal) {
+      // refused meanwhile: nothing more is sent, the leases bring these back
       try {
         await this.client.ackTasks(this.options.workerId, batch)
         break // a refused item (its lease is gone) is not sent again either
@@ -1891,29 +1922,27 @@ export class JoobQWorker {
     const acker = this.ackLoop()
     const beat = this.heartbeatLoop()
     await this.pollLoop(pollIntervalMs)
-    if (this.fatal) {
-      // The gateway refuses every call of this SDK: no drain (outcomes would be refused too); the leases bring the
-      // tasks back. A handler already running finishes on its own.
-      await within(Promise.all([acker, beat]), 1000)
-      this.transportOn = false
-      return this.endFatal(onSignal)
-    }
-
+    // The drain. A refusal (426), before it or during it (on an outcome or a heartbeat), ends it at once: the gateway
+    // refuses every call of this SDK, so outcomes would be refused too; the leases bring the tasks back. A handler
+    // already running finishes on its own.
     const deadline = Date.now() + (this.options.drainTimeoutMs ?? 30000)
-    while (this.held > 0 && Date.now() < deadline) await this.changed.wait(Math.min(50, deadline - Date.now()))
+    while (this.held > 0 && Date.now() < deadline && !this.fatal) {
+      await this.changed.wait(Math.min(50, deadline - Date.now()))
+    }
     this.ackClosing = true
     this.ackArrived.wake()
-    if (!(await within(acker, deadline - Date.now()))) {
+    if (!this.fatal && !(await within(acker, deadline - Date.now()))) {
       this.giveUp = true
       this.ackSpace.wake()
       this.changed.wake()
-      await within(acker, 5000)
+      if (!this.fatal) await within(acker, 5000)
     }
     this.giveUp = true
     this.beatStop = true
     this.beatWake.wake()
-    await within(beat, 5000)
+    await within(this.fatal ? Promise.all([acker, beat]) : beat, this.fatal ? 1000 : 5000)
     this.transportOn = false
+    if (this.fatal) return this.endFatal(onSignal)
     process.removeListener('SIGTERM', onSignal)
     process.removeListener('SIGINT', onSignal)
     try {
