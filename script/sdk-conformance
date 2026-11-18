@@ -229,8 +229,8 @@ class SlowGateway:
     passes at once. It records each call's `X-JoobQ-SDK` values, those it forwarded, and the answer's `X-JoobQ-Server`."""
 
     def __init__(self, upstream: str, delay_ms: int = 0, hold: bool = False, hold_limit_s: float = 10.0,
-                 heartbeats: bool = False, refuse_426: bool = False) -> None:
-        self.refuse_426 = refuse_426
+                 heartbeats: bool = False, refuse_426: Any = False) -> None:
+        self.refuse_426 = refuse_426  # True: every call; a function of the path: those calls
         self.upstream = urllib.parse.urlsplit(upstream)
         self.delay = delay_ms / 1000.0
         self.gate = threading.Event()
@@ -251,7 +251,7 @@ class SlowGateway:
 
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                if proxy.refuse_426:
+                if proxy.refuses(self.path):
                     with proxy.lock:
                         proxy.seen.append({"path": self.path, "sdk": self.headers.get_all(SDK_HEADER) or [], "sent": [],
                                            "answered": True, "server": None})
@@ -307,6 +307,10 @@ class SlowGateway:
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def refuses(self, path: str) -> bool:
+        rule = self.refuse_426
+        return bool(rule(path.split("?")[0])) if callable(rule) else bool(rule)
 
     def slowed(self, path: str) -> bool:
         if not path.startswith("/api/v1/sdk/tasks/") or path.endswith("/poll"):
@@ -1050,32 +1054,45 @@ class Suite:
 
     def sdk_too_old(self) -> None:
         # A gateway that refuses this SDK (426 `sdk_too_old`) is not retried: the worker stops, names the reason once and
-        # exits non-zero, instead of backing off for ever (CONTRACT.md, "SDK version header").
+        # exits non-zero, instead of backing off for ever (CONTRACT.md, "SDK version header"). Refused at the first call,
+        # at the poll, and at the outcome call of a task it holds (each reaches a different part of the worker).
         if self.native:
             raise NotApplicable("the Crystal worker makes no gateway calls")
-        proxy = SlowGateway(self.api.base, refuse_426=True)
+        outcome = lambda p: p.endswith(("/tasks/ack", "/complete", "/fail"))
+        phases = [("every call", lambda p: True, False, 6),
+                  ("the poll", lambda p: p.endswith("/poll"), False, 3),
+                  ("the outcome call", outcome, True, 3)]
         try:
-            if self.worker.alive():
-                self.worker.signal(signal.SIGTERM)
+            for name, rule, with_job, most in phases:
+                proxy = SlowGateway(self.api.base, refuse_426=rule)
                 try:
-                    self.worker.proc.wait(40)
-                except subprocess.TimeoutExpired:
-                    self.worker.stop()
-            self.worker.start(proxy.url)
-            wait_for("the worker to stop on the 426", lambda: not self.worker.alive(), 20)
-            code = self.worker.proc.returncode
-            check(code not in (0, None), f"the worker exited {code} on a 426: it must exit non-zero")
-            calls = proxy.calls()
-            paths = [c["path"].split("?")[0] for c in calls]
-            check(calls, "the worker made no call before it stopped")
-            check(len(calls) <= 6, f"the worker made {len(calls)} calls to a gateway that refuses it (retried?): {paths[:8]}")
-            check(not any(p.endswith("/deregister") for p in paths), f"the worker deregistered from a gateway that refuses it: {paths}")
-            log = os.path.join(self.worker.log_dir, f"{self.lang}-worker-{self.worker.generation}.log")
-            text = open(log, errors="replace").read()
-            check("older than the oldest" in text or "sdk_too_old" in text,
-                  f"the worker's log does not name the refusal: {tail(log)}")
+                    if self.worker.alive():
+                        self.worker.signal(signal.SIGTERM)
+                        try:
+                            self.worker.proc.wait(40)
+                        except subprocess.TimeoutExpired:
+                            self.worker.stop()
+                    if with_job:
+                        self.enqueue("conf.context", {"probe": self.probe("sdk_too_old"), "x": 21})
+                    self.worker.start(proxy.url)
+                    wait_for(f"the worker to stop on a 426 at {name}", lambda: not self.worker.alive(), 25)
+                    code = self.worker.proc.returncode
+                    check(code not in (0, None), f"refused at {name}: the worker exited {code}, it must exit non-zero")
+                    calls = proxy.calls()
+                    paths = [c["path"].split("?")[0] for c in calls]
+                    refused = [p for p in paths if rule(p)]
+                    check(refused, f"refused at {name}: the worker never made the call that is refused: {paths[:8]}")
+                    check(len(refused) <= most, f"refused at {name}: {len(refused)} refused calls (at most {most}): retried? {refused[:8]}")
+                    check(not any(p.endswith("/deregister") for p in paths), f"refused at {name}: the worker deregistered: {paths}")
+                    log = os.path.join(self.worker.log_dir, f"{self.lang}-worker-{self.worker.generation}.log")
+                    lines = open(log, errors="replace").read().splitlines()
+                    # the SDK's own line is `joobq: ...<message>`; an uncaught error the example lets through may print it again
+                    shown = [l for l in lines if "joobq: " in l and SDK_TOO_OLD_MESSAGE in l]
+                    check(len(shown) == 1, f"refused at {name}: the worker logged the server's message {len(shown)} times "
+                                           f"(once expected): {tail(log)}")
+                finally:
+                    proxy.close()
         finally:
-            proxy.close()
             self.restart()
 
     def ack_backpressure(self) -> None:
