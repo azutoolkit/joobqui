@@ -1142,6 +1142,8 @@ namespace JoobQ
             using var req = new HttpRequestMessage(method, _gatewayUrl + path);
             if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            // Set on the request, so an X-JoobQ-SDK among the HttpClient's DefaultRequestHeaders is not sent.
+            req.Headers.TryAddWithoutValidation("X-JoobQ-SDK", "dotnet/" + JoobQSdkInfo.Version);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(RequestTimeout);
             using var res = await _http.SendAsync(req, limit.Token);
