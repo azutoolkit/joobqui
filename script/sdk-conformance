@@ -61,6 +61,8 @@ if os.environ.get("CONFORMANCE_ONLY"):
     _only = os.environ["CONFORMANCE_ONLY"].split(",")
     SCENARIOS = [name for name in SCENARIOS if name in _only]
     CONCURRENT = [name for name in CONCURRENT if name in _only]
+    if not SCENARIOS:
+        sys.exit(f"CONFORMANCE_ONLY={os.environ['CONFORMANCE_ONLY']} names no scenario")
 # The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
 # queued before handlers wait, and the most outcomes one `POST /sdk/tasks/ack` carries.
 def PREFETCH(c: int) -> int: return max(1, c // 2)
@@ -242,8 +244,8 @@ class SlowGateway:
 
     def __init__(self, upstream: str, delay_ms: int = 0, hold: bool = False, hold_limit_s: float = 10.0,
                  heartbeats: bool = False, refuse_426: Any = False, refusal: Optional[dict] = None) -> None:
-        self.refuse_426 = refuse_426
-        self.refusal = refusal or {}  # {"status": 422, "error": {...}} instead of the 426 sdk_too_old answer  # True: every call; a function of the path: those calls
+        self.refuse_426 = refuse_426  # True: every call; a function of the path: those calls
+        self.refusal = refusal or {}  # {"status": 422, "error": {...}} instead of the 426 sdk_too_old answer
         self.upstream = urllib.parse.urlsplit(upstream)
         self.delay = delay_ms / 1000.0
         self.gate = threading.Event()
