@@ -63,17 +63,32 @@ licence; the generated secrets cannot be recovered (see [Upgrading and backups](
 run `license:refresh` or wait for the next check-in.
 
 **JoobQ Pro after a lapse.** The Pro key is separate and is checked by joobq-pro itself. It is renewed every 15 minutes,
-lasts at most 8 days (`JOOBQUI_PRO_KEY_TTL_DAYS`) and never beyond the paid-through date plus the grace period. When the
-portal tells a server its licence has lapsed, the server drops the key at its next check-in. After that:
+lasts at most 8 days (`JOOBQUI_PRO_KEY_TTL_DAYS`) and never beyond the paid-through date plus the grace period. Two
+things can happen to it:
 
-- Everything already running keeps running, including plain JoobQ jobs, a workflow worker with its in-flight runs, new
-  workflow starts through an existing client, and schedules.
-- A process that starts after the key is gone (a restart, a deploy, a crash, a new instance) cannot start the workflow
-  engine, create schedules or batches, or build the Pro middlewares and metrics objects.
-- Jobs that call `with_timeout`, take a unique lock on enqueue, or call `RateLimiter.reserve` fail while the key is
-  missing: they are retried with backoff and then dead-lettered. The Pro metrics endpoint stops rendering.
+- **It stops being renewed and expires by itself.** That is what happens when the licence is unpaid, and on a server
+  that cannot reach the portal: the server keeps the last key it has, for itself and its workers. A paid key is
+  honoured for 7 more days after its expiry, restarts included, with a warning in the log at each start. A trial key
+  has no such grace. After that the key has lapsed.
+- **The server drops it at once.** That happens when the server is disabled in the portal, when the portal refuses the
+  server's credentials, and when a successful check-in brings no key (the portal withdrew it). The server then has no
+  key: every Pro route answers `402 pro_required`, rate limits and the two release modes of unique jobs included. Core
+  keeps working.
 
-A spec in joobq-pro (`spec/license/pro_key_expiry_spec.cr`) pins this behaviour.
+On a lapsed key no job fails because of the licence:
+
+- **Still works:** workflow runs in flight finish, child runs and continue-as-new included; signals, cancels and reads;
+  rate limits, unique jobs in every mode, and timeouts.
+- **Refused with `402 pro_required`** (the message says when the key expired): starting a workflow run; creating,
+  changing, resuming, triggering or backfilling a workflow schedule; creating a batch; the Pro metrics and alerting.
+- **Workflow schedules do not fire** while the key is lapsed, and they are kept. When a valid key is back, fire times
+  still inside the schedule's catch-up window (60 seconds by default) run; older ones count as missed, and a backfill
+  runs them.
+
+The console keeps its workflow pages and shows a banner, and `GET /api/v1/capabilities` reports
+`features.pro_lapsed: true`. The server works these out when it starts: a server that was running when its key lapsed
+keeps reporting `pro: true` (its calls are refused correctly all the same), and after a renewal the banner stays until
+the web process is restarted.
 
 ## The JoobQ Pro key
 

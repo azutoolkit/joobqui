@@ -70,17 +70,36 @@ describe JoobQUI::Licensing::ProKeyBinding do
     choose(fx, nil, {"JOOBQ_PRO_LICENSE" => trial}).should eq(trial)
   end
 
-  it "refuses a key issued to another organization or another deployment, or expired" do
+  it "refuses a key issued to another organization or another deployment, expired or not" do
     fx = PKB::Fixture.new
     {
       fx.pro(org: UUID.random.to_s),
       fx.pro(dep: UUID.random.to_s),
       fx.pro(PKB::L::ProToken::Type::Trial, org: UUID.random.to_s),
-      fx.pro(exp: Time.utc - 1.minute),
+      fx.pro(org: UUID.random.to_s, exp: Time.utc - 1.minute),
+      fx.pro(dep: UUID.random.to_s, exp: Time.utc - 1.minute),
     }.each do |foreign|
       choose(fx, foreign).should be_nil
       choose(fx, nil, {"JOOBQ_PRO_LICENSE" => foreign}).should be_nil
     end
+  end
+
+  # joobq-pro reads the expiry itself: 7 days of grace for a paid key, then only new Pro work is refused. Dropping
+  # the key here would turn a lapse (or a restart during one) into "no key", which fails the work in flight.
+  it "keeps this licence's own expired key when no valid key replaces it" do
+    fx = PKB::Fixture.new
+    expired = fx.pro(exp: Time.utc - 1.minute)
+    choose(fx, expired).should eq(expired)
+    choose(fx, nil, {"JOOBQ_PRO_LICENSE" => expired}).should eq(expired)
+    PKB::L::ProKeyBinding.refusal(PKB::L::ProToken.verify?(expired, fx.ring).not_nil!, fx.settings).should eq("it has expired")
+  end
+
+  it "prefers a valid key over an expired one, whatever the order of the sources" do
+    fx = PKB::Fixture.new
+    expired = fx.pro(exp: Time.utc - 1.minute)
+    valid = fx.pro(PKB::L::ProToken::Type::Trial)
+    choose(fx, expired, {"JOOBQ_PRO_LICENSE" => valid}).should eq(valid)
+    choose(fx, valid, {"JOOBQ_PRO_LICENSE" => expired}).should eq(valid)
   end
 
   it "refuses a paid key that names no deployment" do
@@ -205,7 +224,7 @@ describe JoobQUI::Licensing::ProKeyBinding do
       PKB::L::ProKeyBinding.choose(fx.settings, nil, {} of String => String, keys: fx.ring, bundled: own).should eq(own)
       trial = fx.pro(PKB::L::ProToken::Type::Trial)
       PKB::L::ProKeyBinding.choose(fx.settings, nil, {"JOOBQ_PRO_LICENSE" => trial}, keys: fx.ring, bundled: own).should eq(own)
-      {fx.pro(org: UUID.random.to_s), fx.pro(dep: UUID.random.to_s), fx.pro(exp: Time.utc - 1.minute)}.each do |foreign|
+      {fx.pro(org: UUID.random.to_s), fx.pro(dep: UUID.random.to_s), fx.pro(org: UUID.random.to_s, exp: Time.utc - 1.minute)}.each do |foreign|
         PKB::L::ProKeyBinding.choose(fx.settings, nil, {} of String => String, keys: fx.ring, bundled: foreign).should be_nil
       end
     end
@@ -270,8 +289,10 @@ describe JoobQUI::Licensing::ProKeyBinding do
       joined = PKB::L::Settings.from_claims(lapsed.smart_token.not_nil!.jwt_token, fx.public_keys)
       PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: fx.pro).should eq(fx.pro)
       PKB::L::ProKeyBinding.choose(lapsed, nil, {} of String => String, keys: fx.ring, bundled: fx.pro).should eq(fx.pro)
-      # Once the server stops renewing the key, it expires and Pro switches off.
-      PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: fx.pro(exp: Time.utc - 1.second)).should be_nil
+      # Once the server stops renewing the key, it expires. The worker keeps it: joobq-pro applies the grace, then
+      # refuses only new Pro work.
+      expired = fx.pro(exp: Time.utc - 1.second)
+      PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: expired).should eq(expired)
     end
   end
 end
