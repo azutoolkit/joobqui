@@ -18,7 +18,9 @@ const facts = pricingFacts(catalog);
 // registering a deployment needs a paid subscription (`Ledger#register` answers 402 paid_license_required). Prices: OPERATIONS.md "Stripe" (the Stripe products).
 // So the Free card lists every language, in two groups: Crystal runs with no server; the SDKs are MIT and free to
 // install, and their workers run against a JoobQUI server (a paid plan).
-// TODO(#61): confirm what support each tier includes; the cards below only state what the code enforces.
+// Support per tier is the owner's decision of 2026-11-18 (#61): Pro email support; Enterprise priority live support,
+// multi-year licences, payment by invoice or purchase order, and its procurement process. "Unlimited workers": the
+// licence counts deployments and server instances (contracts.cr), never worker processes.
 
 export interface PricingTier {
   id: string;
@@ -86,6 +88,8 @@ export const pricing: PricingTier[] = [
       'A JoobQ Pro key, renewed with each licence check-in',
       'Live KPIs, workflows, alerts, dead-letter triage',
       'Roles, API tokens, audit log, TOTP (no single sign-on)',
+      'Unlimited workers',
+      'Email support',
     ],
     // Yearly is the primary choice: twelve months for the price of ten (the catalog check keeps yearly below 12 x monthly).
     cta: { label: `Get Pro yearly, ${facts.pro.yearly}`, href: signUpUrl('pro', 'yearly') },
@@ -107,6 +111,10 @@ export const pricing: PricingTier[] = [
       // docs/site/operate/audit-streaming.md: Enterprise only.
       'Audit log streaming to your SIEM',
       'More deployments by custom quote',
+      'Priority live support',
+      'Multi-year licences',
+      'Payment by invoice or purchase order',
+      'We work through your procurement process',
     ],
     cta: { label: 'Contact sales', href: 'contact' },
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
