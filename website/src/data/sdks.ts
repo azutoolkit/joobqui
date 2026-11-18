@@ -248,7 +248,7 @@ var client = new JoobQClient(
     id: 'elixir',
     label: 'Elixir',
     badge: 'New · via JoobQUI gateway',
-    caption: `The package \`joobq_ex\` (Elixir 1.16 or newer; on \`finch\`, \`jason\` and \`telemetry\`). Not on Hex yet: it installs from the joobqui repository as a git dependency, pinned to your server’s release tag. Until the repository has the tag \`v${site.versions.sdk}\`, use a path dependency on a checkout.`,
+    caption: `The package \`joobq_ex\` (Elixir 1.16 or newer; on \`finch\`, \`jason\` and \`telemetry\`). Not on Hex yet: it installs from the joobqui repository as a git dependency, pinned to your server’s release tag.`,
     files: [
       {
         filename: 'mix.exs',
