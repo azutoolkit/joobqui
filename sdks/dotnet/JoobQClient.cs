@@ -34,6 +34,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -57,10 +58,67 @@ namespace JoobQ
     }
 
     /// <summary>The gateway answered with an error status.</summary>
-    public sealed class GatewayException : Exception
+    public class GatewayException : Exception
     {
         public int Status { get; }
         public GatewayException(int status, string body) : base($"JoobQ Gateway {status}: {(body.Length > 300 ? body[..300] : body)}") => Status = status;
+        /// <summary>For a subclass that words its own message.</summary>
+        protected GatewayException(string message, int status) : base(message) => Status = status;
+
+        /// <summary>The exception for an error answer: a 426 is an <see cref="SdkTooOldException"/>, any other status a GatewayException.</summary>
+        public static GatewayException Of(int status, string body) => status == 426 ? SdkTooOldException.Parse(body) : new GatewayException(status, body);
+    }
+
+    /// <summary>
+    /// The gateway refuses this SDK's version (426 <c>sdk_too_old</c>, the server's JOOBQUI_SDK_MIN_VERSION): every call
+    /// is refused until the SDK is upgraded, so it is never retried, and a worker that gets it stops and
+    /// <c>RunAsync</c> throws it.
+    /// </summary>
+    public sealed class SdkTooOldException : GatewayException
+    {
+        /// <summary>The gateway's error code, <c>sdk_too_old</c> (empty when the answer could not be read).</summary>
+        public string Code { get; }
+        /// <summary>The server's message (the exception's message, when the answer had one).</summary>
+        public string ServerMessage { get; }
+        /// <summary>The answer's details: <c>min</c>, <c>server</c>, <c>sdk</c> (empty when the answer had none).</summary>
+        public IReadOnlyDictionary<string, string> Details { get; }
+        /// <summary>The oldest SDK version the server supports.</summary>
+        public string? Min => Details.TryGetValue("min", out var v) ? v : null;
+        /// <summary>The server's version.</summary>
+        public string? Server => Details.TryGetValue("server", out var v) ? v : null;
+        /// <summary>This SDK's version, as the server read it.</summary>
+        public string? Sdk => Details.TryGetValue("sdk", out var v) ? v : null;
+
+        public SdkTooOldException(string code, string serverMessage, IReadOnlyDictionary<string, string> details, string body)
+            : base(serverMessage != "" ? serverMessage : $"JoobQ Gateway 426: {(body.Length > 300 ? body[..300] : body)}", 426)
+        {
+            Code = code;
+            ServerMessage = serverMessage;
+            Details = details;
+        }
+
+        /// <summary>Reads a 426 answer's error envelope; an unreadable one gives an empty code, message and details.</summary>
+        public static SdkTooOldException Parse(string body)
+        {
+            string code = "", message = "";
+            var details = new Dictionary<string, string>();
+            try
+            {
+                if (JsonNode.Parse(body) is JsonObject root && root["error"] is JsonObject error)
+                {
+                    if (error["code"] is JsonValue c && c.TryGetValue<string>(out var cs)) code = cs;
+                    if (error["message"] is JsonValue m && m.TryGetValue<string>(out var ms)) message = ms;
+                    if (error["details"] is JsonObject d)
+                        foreach (var (k, v) in d)
+                            if (v is JsonValue jv && jv.TryGetValue<string>(out var dv)) details[k] = dv;
+                }
+            }
+            catch (JsonException)
+            {
+                // not JSON: still the typed error
+            }
+            return new SdkTooOldException(code, message, details, body);
+        }
     }
 
     /// <summary>
@@ -1148,7 +1206,7 @@ namespace JoobQ
             limit.CancelAfter(RequestTimeout);
             using var res = await _http.SendAsync(req, limit.Token);
             var text = await res.Content.ReadAsStringAsync(limit.Token);
-            if ((int)res.StatusCode >= 300) throw new GatewayException((int)res.StatusCode, text);
+            if ((int)res.StatusCode >= 300) throw GatewayException.Of((int)res.StatusCode, text);
             return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
         }
     }
@@ -1172,6 +1230,9 @@ namespace JoobQ
         private readonly List<Middleware> _middlewares = new();
         private readonly HashSet<string> _blueprintsSent = new();
         private readonly CancellationTokenSource _stop = new();
+        // Cancels the poll in flight once the gateway refuses this SDK's version (426): the worker stops at once.
+        private readonly CancellationTokenSource _abort = new();
+        private SdkTooOldException? _refused;
         private Transport? _transport;
         public int Concurrency { get; set; } = 4;
         public long LeaseTtlMs { get; set; } = 30000;
@@ -1225,7 +1286,7 @@ namespace JoobQ
                 {
                     await _client.RegisterBlueprintAsync(wf, _workerId);
                 }
-                catch (GatewayException e) when (e.Status < 500)
+                catch (GatewayException e) when (e.Status < 500 && e is not SdkTooOldException)
                 {
                     Console.Error.WriteLine($"joobq: blueprint of {name} refused: {e.Message}");
                 }
@@ -1268,6 +1329,15 @@ namespace JoobQ
         public void Stop()
         {
             _stop.Cancel();
+            _transport?.Changed.Set();
+        }
+
+        /// <summary>The gateway refused this SDK's version: stop now, without a drain (<c>RunAsync</c> throws <paramref name="e"/>).</summary>
+        private void Refuse(SdkTooOldException e)
+        {
+            Interlocked.CompareExchange(ref _refused, e, null);
+            _stop.Cancel();
+            _abort.Cancel();
             _transport?.Changed.Set();
         }
 
@@ -1315,7 +1385,10 @@ namespace JoobQ
             await ReportAsync(() => _client.AckTasksAsync(_workerId, new[] { item }));
         }
 
-        /// <summary>Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease.</summary>
+        /// <summary>
+        /// Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. An
+        /// <see cref="SdkTooOldException"/> is thrown, not retried.
+        /// </summary>
         private static async Task ReportAsync(Func<Task> call)
         {
             var delay = 250;
@@ -1325,6 +1398,10 @@ namespace JoobQ
                 {
                     await call();
                     return;
+                }
+                catch (SdkTooOldException)
+                {
+                    throw;
                 }
                 catch (GatewayException e) when (e.Status < 500)
                 {
@@ -1397,7 +1474,7 @@ namespace JoobQ
         private async Task AckLoopAsync(Transport t)
         {
             var reader = t.Acks.Reader;
-            while (await reader.WaitToReadAsync())
+            while (Volatile.Read(ref _refused) == null && await reader.WaitToReadAsync())
             {
                 var batch = new List<Dictionary<string, object?>>();
                 while (batch.Count < 100 && reader.TryRead(out var item)) batch.Add(item);
@@ -1406,7 +1483,7 @@ namespace JoobQ
                     await Task.Delay(AckLinger);
                     while (batch.Count < 100 && reader.TryRead(out var item)) batch.Add(item);
                 }
-                if (batch.Count > 0) await SendAcksAsync(t, batch);
+                if (batch.Count > 0 && Volatile.Read(ref _refused) == null) await SendAcksAsync(t, batch);
             }
         }
 
@@ -1419,6 +1496,11 @@ namespace JoobQ
                 {
                     await _client.AckTasksAsync(_workerId, batch);
                     break; // a refused item (its lease is gone) is not sent again either
+                }
+                catch (SdkTooOldException e)
+                {
+                    Refuse(e); // never retried: the outcomes are left to their leases
+                    break;
                 }
                 catch (GatewayException e) when (e.Status == 413 && batch.Count > 1)
                 {
@@ -1466,6 +1548,11 @@ namespace JoobQ
                             else if (t.Leased.ContainsKey(token)) t.Cancelled[token] = lease?["cancel_requested"]?.GetValue<bool>() ?? false;
                         }
                     }
+                    catch (SdkTooOldException e)
+                    {
+                        Refuse(e);
+                        return;
+                    }
                     catch (Exception)
                     {
                         // renewed with the next heartbeat
@@ -1474,13 +1561,21 @@ namespace JoobQ
                 nextAll = DateTime.UtcNow + every;
                 if (!_stop.IsCancellationRequested && lastRegister.Elapsed > TimeSpan.FromSeconds(10))
                 {
-                    try { await RegisterAsync(concurrency); } catch (Exception) { }
+                    try { await RegisterAsync(concurrency); }
+                    catch (SdkTooOldException e) { Refuse(e); return; }
+                    catch (Exception) { }
                     lastRegister.Restart();
                 }
             }
         }
 
-        /// <summary>Runs until SIGTERM/SIGINT, the token, or <c>Stop</c>; then drains the running tasks, sends their outcomes and deregisters.</summary>
+        /// <summary>
+        /// Runs until SIGTERM/SIGINT, the token, or <c>Stop</c>; then drains the running tasks, sends their outcomes and
+        /// deregisters. Throws an <see cref="SdkTooOldException"/> at once when the gateway refuses this SDK's version
+        /// (426 on any of its calls): it logs the server's message, stops polling and its loops, and neither drains nor
+        /// deregisters (the gateway would refuse those calls too; the leases expire and the tasks are queued again). A
+        /// handler already running is not cancelled; its outcome is not sent.
+        /// </summary>
         public async Task RunAsync(CancellationToken cancellationToken = default)
         {
             using var linked = cancellationToken.Register(Stop);
@@ -1501,6 +1596,11 @@ namespace JoobQ
                     await RegisterAsync(concurrency);
                     break;
                 }
+                catch (SdkTooOldException e)
+                {
+                    Console.Error.WriteLine($"joobq: {e.Message}");
+                    throw;
+                }
                 catch (Exception)
                 {
                     await Pause(backoff, stop);
@@ -1513,6 +1613,7 @@ namespace JoobQ
             {
                 await foreach (var task in t.Ready.Reader.ReadAllAsync())
                 {
+                    if (Volatile.Read(ref _refused) != null) break; // buffered tasks are left to their leases
                     try { await ProcessTaskAsync(task); }
                     catch (Exception e) { Console.Error.WriteLine($"joobq: task {task.Id} could not be settled: {e.Message}"); }
                     finally
@@ -1537,8 +1638,13 @@ namespace JoobQ
                 List<LeasedTask> tasks;
                 try
                 {
-                    tasks = await _client.PollTasksAsync(_workerId, _queues, Math.Min(room, 100), PollTimeoutMs, LeaseTtlMs);
+                    tasks = await _client.PollTasksAsync(_workerId, _queues, Math.Min(room, 100), PollTimeoutMs, LeaseTtlMs, _abort.Token);
                     backoff = 250;
+                }
+                catch (SdkTooOldException e)
+                {
+                    Refuse(e);
+                    break;
                 }
                 catch (Exception)
                 {
@@ -1552,7 +1658,9 @@ namespace JoobQ
             }
 
             var deadline = DateTime.UtcNow + DrainTimeout;
-            while (Volatile.Read(ref t.Held) > 0 && DateTime.UtcNow < deadline) await t.Changed.WaitAsync(TimeSpan.FromMilliseconds(50));
+            while (Volatile.Read(ref t.Held) > 0 && Volatile.Read(ref _refused) == null && DateTime.UtcNow < deadline)
+                await t.Changed.WaitAsync(TimeSpan.FromMilliseconds(50));
+            ThrowIfRefused(t);
             t.Ready.Writer.TryComplete();
             t.Acks.Writer.TryComplete();
             var left = deadline - DateTime.UtcNow;
@@ -1565,8 +1673,25 @@ namespace JoobQ
             t.BeatStop = true;
             t.BeatWake.Set();
             await Task.WhenAny(beat, Task.Delay(5000));
+            ThrowIfRefused(t); // refused while the last outcomes were sent
             _transport = null;
             try { await _client.DeregisterWorkerAsync(_workerId); } catch (Exception) { }
+        }
+
+        /// <summary>
+        /// Once the gateway refused this SDK's version: ends the loops without a drain or a deregistration (it refuses
+        /// every call from this SDK), logs the server's message and throws the <see cref="SdkTooOldException"/>.
+        /// </summary>
+        private void ThrowIfRefused(Transport t)
+        {
+            if (Volatile.Read(ref _refused) is not { } refused) return;
+            t.GiveUp.Cancel(); // a handler waiting on a full outcome queue lets go
+            t.Ready.Writer.TryComplete();
+            t.Acks.Writer.TryComplete();
+            t.BeatStop = true;
+            t.BeatWake.Set();
+            Console.Error.WriteLine($"joobq: {refused.Message}");
+            ExceptionDispatchInfo.Capture(refused).Throw();
         }
 
         private static async Task Pause(int ms, CancellationToken stop)
