@@ -222,7 +222,8 @@ export const site: SiteConfig = {
     },
     {
       heading: 'Legal',
-      // The public policies listed in src/legal/docs.json (footer: true), in that order.
+      // Every policy listed in src/legal/docs.json (footer: true), in that order: all but the Enterprise order form, a
+      // template. tests/legal-footer.test.mjs fails when a legal page exists that this list does not link.
       links: [
         ...legalDocs.filter((doc) => doc.footer).map((doc) => ({ label: doc.title, href: `/${doc.slug}` })),
       ],
