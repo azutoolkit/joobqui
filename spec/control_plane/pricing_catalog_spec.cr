@@ -54,13 +54,8 @@ describe "catalog/pricing.json" do
   it "caps the extra deployments of each tier at what Tier#max_extra_deployments enforces" do
     PRICING_CATALOG["tiers"].as_h.each do |name, spec|
       tier = PricingTier.parse(name)
-      expected = if extra = spec["extra_deployment"]?
-                   # `max: null` states no commercial cap: the ledger's own bound (0..100) is the ceiling.
-                   extra["max"].as_i? || 100
-                 else
-                   0
-                 end
-      tier.max_extra_deployments.should eq(expected)
+      cap = spec["extra_deployment"]?.try(&.["max"].as_i?)
+      (cap || 0).should eq(tier.max_extra_deployments)
     end
   end
 

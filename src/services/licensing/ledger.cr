@@ -157,7 +157,7 @@ module JoobQUI::Licensing
       flag_over_cap(row[0], Tier.parse(tier), evidence.add_on_quantity, sql)
     end
 
-    # Stripe sold more add-ons than the ledger's bound for Pro (100): the licence stays as it is, the platform admins see it in the audit
+    # Stripe sold more add-ons than Pro allows: the licence stays as it is, the platform admins see it in the audit
     # (at most once a day per organization) and decide.
     private def flag_over_cap(org : UUID, tier : Tier, quantity : Int32, sql : DB::Connection) : Nil
       cap = tier.max_extra_deployments
@@ -875,9 +875,9 @@ module JoobQUI::Licensing
 
     # Sets how many deployments an organization has beyond its tier's (Pro: extra production deployments, sold by hand
     # as an add-on item on its subscription). `max_deployments`, the limit every reader uses, is rewritten with it under
-    # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras, with no
-    # commercial cap: `Tier#max_extra_deployments` (100) is the same sanity bound as the 422 range check, so the 409
-    # `extra_deployments_enterprise_only` below is not reached any more (the table's CHECK keeps a stored row in 0..100 too). Enterprise beyond its 100 is a custom quote, set with the platform override. The grant outlives a cancelled subscription: set
+    # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras, at most
+    # `Tier#max_extra_deployments` of them (more is Enterprise: 409 `extra_deployments_enterprise_only`; a row already above the
+    # cap may keep or lower its extras, never raise them). Enterprise beyond its 100 is a custom quote, set with the platform override. The grant outlives a cancelled subscription: set
     # 0 to remove it; `update` clears it when the tier becomes Enterprise. Audited as `old->new`.
     def platform_set_extra_deployments(org_id : UUID, extra : Int32, actor : String = "platform-admin") : NamedTuple(extra_deployments: Int32, max_deployments: Int32)
       raise Failure.new(422, "invalid_extra_deployments") unless (0..100).includes?(extra)

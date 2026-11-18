@@ -11,7 +11,7 @@
         "yearly": { "cents": 149000, "lookup_key": "pro_yearly" }
       },
       "extra_deployment": {
-        "max": null,
+        "max": 3,
         "prices": {
           "monthly": { "cents": 7500, "lookup_key": "pro_extra_deployment_monthly" },
           "yearly": { "cents": 75000, "lookup_key": "pro_extra_deployment_yearly" }
