@@ -40,11 +40,59 @@ class NonRetryableException extends \RuntimeException
 }
 
 /** The gateway answered with an error status. */
-final class GatewayException extends \RuntimeException
+class GatewayException extends \RuntimeException
 {
     public function __construct(public readonly int $status, string $body)
     {
         parent::__construct("JoobQ Gateway {$status}: " . substr($body, 0, 300));
+    }
+
+    /** The exception for an error answer: a 426 is an SdkTooOldException, any other status a GatewayException. */
+    public static function of(int $status, string $body): self
+    {
+        return $status === 426 ? new SdkTooOldException($body) : new self($status, $body);
+    }
+}
+
+/**
+ * The gateway refuses this SDK's version (426 `sdk_too_old`, the server's JOOBQUI_SDK_MIN_VERSION): every call will be
+ * refused until the SDK is upgraded, so it is never retried, and a worker that gets it stops and `run()` throws it.
+ */
+final class SdkTooOldException extends GatewayException
+{
+    /** The gateway's error code, `sdk_too_old` ('' when the answer could not be read). */
+    public readonly string $errorCode;
+    /** The server's message (what the exception's message is, when the answer had one). */
+    public readonly string $serverMessage;
+    /** @var array<string, string> the answer's details: `min`, `server`, `sdk` (empty when the answer had none) */
+    public readonly array $details;
+    /** The oldest SDK version the server supports. */
+    public readonly ?string $minVersion;
+    /** The server's version. */
+    public readonly ?string $serverVersion;
+    /** This SDK's version, as the server read it. */
+    public readonly ?string $sdkVersion;
+
+    public function __construct(string $body)
+    {
+        parent::__construct(426, $body);
+        $decoded = json_decode($body, true);
+        $error = is_array($decoded) && is_array($decoded['error'] ?? null) ? $decoded['error'] : [];
+        $this->errorCode = is_string($error['code'] ?? null) ? $error['code'] : '';
+        $this->serverMessage = is_string($error['message'] ?? null) ? $error['message'] : '';
+        $details = [];
+        foreach (is_array($error['details'] ?? null) ? $error['details'] : [] as $key => $value) {
+            if (is_string($key) && is_scalar($value)) {
+                $details[$key] = (string)$value;
+            }
+        }
+        $this->details = $details;
+        $this->minVersion = $details['min'] ?? null;
+        $this->serverVersion = $details['server'] ?? null;
+        $this->sdkVersion = $details['sdk'] ?? null;
+        if ($this->serverMessage !== '') {
+            $this->message = $this->serverMessage;
+        }
     }
 }
 
@@ -1302,7 +1350,7 @@ final class JoobQClient
         }
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         if ($status >= 300) {
-            throw new GatewayException($status, $raw);
+            throw GatewayException::of($status, $raw);
         }
         return $raw === '' ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
     }
@@ -1349,7 +1397,7 @@ final class JoobQClient
             }
         }
         if ($status >= 300) {
-            throw new GatewayException($status, $raw);
+            throw GatewayException::of($status, $raw);
         }
         return json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
     }
@@ -1544,7 +1592,10 @@ final class JoobQWorker
         return [['status' => 'completed', 'output' => $output], ['token' => $token, 'outcome' => 'complete', 'output' => $output]];
     }
 
-    /** Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. */
+    /**
+     * Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. Throws an
+     * SdkTooOldException (not retried).
+     */
     private function report(callable $call): void
     {
         $delay = 250;
@@ -1552,6 +1603,8 @@ final class JoobQWorker
             try {
                 $call();
                 return;
+            } catch (SdkTooOldException $e) {
+                throw $e; // every call is refused: never retried
             } catch (GatewayException $e) {
                 if ($e->status < 500) {
                     return;
@@ -1592,7 +1645,7 @@ final class JoobQWorker
             try {
                 $this->client->registerBlueprint($workflow, $this->workerId);
             } catch (GatewayException $e) {
-                if ($e->status >= 500) {
+                if ($e->status >= 500 || $e instanceof SdkTooOldException) {
                     throw $e;
                 }
                 error_log("joobq: blueprint of {$name} refused: {$e->getMessage()}");
@@ -1604,6 +1657,10 @@ final class JoobQWorker
     /**
      * Runs until SIGTERM/SIGINT or `stop()`, then deregisters. Throws a \RuntimeException (after deregistering) when
      * the pool cannot keep its processes up: 5 in a row ended before they could take a task (onProcessStart threw).
+     * Throws an SdkTooOldException at once when the gateway refuses this SDK's version (426 on any of its calls): it
+     * logs the server's message, stops polling and sending, and neither drains nor deregisters (the gateway would
+     * refuse those calls too; the leases expire and the tasks are queued again). A task a pool process is running
+     * is not killed: the process ends once it is done.
      */
     public function run(): void
     {
@@ -1617,6 +1674,9 @@ final class JoobQWorker
             try {
                 $this->register();
                 break;
+            } catch (SdkTooOldException $e) {
+                error_log("joobq: {$e->getMessage()}");
+                throw $e;
             } catch (\Throwable) {
                 usleep($backoff * 1000);
                 $backoff = min($backoff * 2, 5000);
@@ -1631,10 +1691,16 @@ final class JoobQWorker
                 }
                 $this->pollLoop();
             }
+        } catch (SdkTooOldException $e) {
+            $refused = true; // not deregistered: the gateway refuses that call too
+            error_log("joobq: {$e->getMessage()}");
+            throw $e;
         } finally {
-            try {
-                $this->client->deregisterWorker($this->workerId);
-            } catch (\Throwable) {
+            if (!isset($refused)) {
+                try {
+                    $this->client->deregisterWorker($this->workerId);
+                } catch (\Throwable) {
+                }
             }
         }
     }
@@ -1747,6 +1813,8 @@ final class JoobQWorker
         $spawnDelay = 0.25;
         $spawnAt = 0.0;
         $fatal = null;
+        // The gateway refused this SDK's version (426) on one of its calls: the loop ends at once, without a drain.
+        $refused = null;
 
         $release = function (string $token) use (&$leased): void {
             unset($leased[$token]);
@@ -1775,7 +1843,7 @@ final class JoobQWorker
             $spawnDelay = min($spawnDelay * 2, 5.0);
         };
 
-        while (true) {
+        while ($refused === null) {
             $now = microtime(true);
             if ($this->stopping && $deadline === null) {
                 $deadline = $now + $this->drainTimeoutMs / 1000;
@@ -1833,8 +1901,12 @@ final class JoobQWorker
                 $calls->start('/api/v1/sdk/tasks/poll', [
                     'worker_id' => $this->workerId, 'task_queues' => array_values($this->taskQueues),
                     'max_tasks' => min($capacity - $held, 100), 'timeout_ms' => $this->pollTimeoutMs, 'lease_ttl_ms' => $this->leaseTtlMs,
-                ], function (?array $answer, ?\Throwable $error) use (&$polling, &$ready, &$leased, &$pollRetryAt, &$pollDelay): void {
+                ], function (?array $answer, ?\Throwable $error) use (&$polling, &$ready, &$leased, &$pollRetryAt, &$pollDelay, &$refused): void {
                     $polling = false;
+                    if ($error instanceof SdkTooOldException) {
+                        $refused ??= $error;
+                        return;
+                    }
                     if ($error !== null) {
                         $pollRetryAt = microtime(true) + $pollDelay + random_int(0, 100) / 1000;
                         $pollDelay = min($pollDelay * 2, 5.0);
@@ -1855,8 +1927,12 @@ final class JoobQWorker
                 $ackSince = $acks === [] ? null : $now;
                 $acking = true;
                 $calls->start('/api/v1/sdk/tasks/ack', ['worker_id' => $this->workerId, 'items' => $batch],
-                    function (?array $answer, ?\Throwable $error) use (&$acking, &$acks, &$ackSince, &$ackRetryAt, &$ackDelay, &$ackMax, $batch, $release, &$deadline): void {
+                    function (?array $answer, ?\Throwable $error) use (&$acking, &$acks, &$ackSince, &$ackRetryAt, &$ackDelay, &$ackMax, $batch, $release, &$deadline, &$refused): void {
                         $acking = false;
+                        if ($error instanceof SdkTooOldException) {
+                            $refused ??= $error; // never retried: the outcomes are left to their leases
+                            return;
+                        }
                         if ($error instanceof GatewayException && $error->status === 413 && count($batch) > 1) {
                             array_unshift($acks, ...$batch); // too large for one call: smaller batches
                             $ackSince ??= microtime(true);
@@ -1890,8 +1966,12 @@ final class JoobQWorker
                 $leases = array_map(fn ($token) => ['token' => $token], array_slice(array_keys($leased), 0, 500));
                 $beating = true;
                 $calls->start('/api/v1/sdk/tasks/heartbeat', ['worker_id' => $this->workerId, 'lease_ttl_ms' => $this->leaseTtlMs, 'leases' => $leases],
-                    function (?array $answer, ?\Throwable $error) use (&$beating, &$leased): void {
+                    function (?array $answer, ?\Throwable $error) use (&$beating, &$leased, &$refused): void {
                         $beating = false;
+                        if ($error instanceof SdkTooOldException) {
+                            $refused ??= $error;
+                            return;
+                        }
                         if ($error !== null) {
                             return; // renewed with the next heartbeat
                         }
@@ -1909,7 +1989,10 @@ final class JoobQWorker
                     'service_name' => $this->serviceName, 'team' => getenv('JOOBQ_TEAM') ?: null, 'host' => gethostname() ?: 'php-worker',
                     'pid' => getmypid() ?: 1, 'task_queues' => array_values($this->taskQueues), 'concurrency' => $this->concurrency,
                     'delivery_mode' => 'poll',
-                ], function (): void {
+                ], function (?array $answer, ?\Throwable $error) use (&$refused): void {
+                    if ($error instanceof SdkTooOldException) {
+                        $refused ??= $error;
+                    }
                 });
             }
 
@@ -1976,8 +2059,16 @@ final class JoobQWorker
         }
         foreach ($children as $pid => $child) {
             fclose($child['pipe']); // it reads end of file and exits
+            if ($refused !== null) {
+                // Not killed: a process running a task ends once it is done (its outcome cannot be sent).
+                pcntl_waitpid($pid, $status, WNOHANG);
+                continue;
+            }
             posix_kill($pid, SIGKILL); // one still running a task gives it up: left to its lease
             pcntl_waitpid($pid, $status);
+        }
+        if ($refused !== null) {
+            throw $refused;
         }
         if ($fatal !== null) {
             throw new \RuntimeException("joobq: {$fatal}");
@@ -1997,6 +2088,8 @@ final class JoobQWorker
                 }
                 $tasks = $this->client->pollTasks($this->workerId, $this->taskQueues, 1, $this->pollTimeoutMs, $this->leaseTtlMs);
                 $backoff = 250;
+            } catch (SdkTooOldException $e) {
+                throw $e; // never retried: `run()` stops
             } catch (\Throwable) {
                 usleep(($backoff + random_int(0, 100)) * 1000);
                 $backoff = min($backoff * 2, 5000);
