@@ -189,8 +189,8 @@
   page: develop/index.md
   status: shipped
   languages: sdks
-  conformance: [poll_wakeup, worker_shutdown, ack_shutdown, slow_gateway, ack_backpressure]
-  source: 'templates/sdks/CONTRACT.md (Worker loop)'
+  conformance: [poll_wakeup, worker_shutdown, ack_shutdown, slow_gateway, sdk_header, ack_backpressure]
+  source: 'templates/sdks/CONTRACT.md (Worker loop, SDK version header)'
 
 - id: queue-controls
   name: 'Pause, resume, clear and concurrency of a queue'

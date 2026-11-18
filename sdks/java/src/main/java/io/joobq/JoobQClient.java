@@ -1625,10 +1625,16 @@ public final class JoobQClient {
         return enc(s).replace("+", "%20");
     }
 
-    private HttpRequest request(String path, Map<String, Object> body) {
+    /** Every gateway call starts here: its timeout, the bearer token and the SDK's name and version. */
+    private HttpRequest.Builder builder(String path) {
         return HttpRequest.newBuilder(URI.create(gatewayUrl + path))
             .timeout(Duration.ofMillis(requestTimeoutMs))
             .header("Authorization", "Bearer " + token)
+            .header("X-JoobQ-SDK", "java/" + SDK_VERSION);
+    }
+
+    private HttpRequest request(String path, Map<String, Object> body) {
+        return builder(path)
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(Json.write(body)))
             .build();
@@ -1639,11 +1645,7 @@ public final class JoobQClient {
     }
 
     private Map<String, Object> get(String path) throws IOException, InterruptedException {
-        return send(HttpRequest.newBuilder(URI.create(gatewayUrl + path))
-            .timeout(Duration.ofMillis(requestTimeoutMs))
-            .header("Authorization", "Bearer " + token)
-            .GET()
-            .build());
+        return send(builder(path).GET().build());
     }
 
     @SuppressWarnings("unchecked")

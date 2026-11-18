@@ -1406,7 +1406,10 @@ export class JoobQClient {
   }
 
   private async send<R>(method: 'GET' | 'POST', path: string, body: unknown): Promise<R> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${this.token}` }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.token}`,
+      'X-JoobQ-SDK': `typescript/${SDK_VERSION}`,
+    }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(`${this.gatewayUrl}${path}`, {
       method,

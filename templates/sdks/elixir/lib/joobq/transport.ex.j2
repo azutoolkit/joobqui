@@ -105,7 +105,8 @@
   defp headers(config, encoded) do
     base = [
       {"authorization", "Bearer " <> JoobQ.Config.token(config)},
-      {"user-agent", "joobq_ex/" <> JoobQ.sdk_version()}
+      {"user-agent", "joobq_ex/" <> JoobQ.sdk_version()},
+      {"x-joobq-sdk", "elixir/" <> JoobQ.sdk_version()}
     ]
 
     if encoded == nil, do: base, else: [{"content-type", "application/json"} | base]

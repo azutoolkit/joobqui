@@ -1115,6 +1115,7 @@ module JoobQ
 
     def send_request(req)
       req["Authorization"] = "Bearer #{@token}"
+      req["X-JoobQ-SDK"] = "ruby/#{SDK_VERSION}"
       attempts = 0
       begin
         reused = !Thread.current[@connection_key].nil?
