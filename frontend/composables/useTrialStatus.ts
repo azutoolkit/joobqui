@@ -18,7 +18,8 @@ export function useTrialStatus() {
   onMounted(async () => {
     if (useRuntimeConfig().public.mockMode === true) return
     try {
-      const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin' })
+      // The header every console call carries (the API's CSRF rule for state changes; reads send it too).
+      const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'joobqui' } })
       if (!response.ok) return
       const body = await response.json() as { trial?: TrialStatus | null }
       trial.value = body.trial ?? null

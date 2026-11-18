@@ -11,7 +11,7 @@ key comes from and how long it lasts; what Pro adds is in [Licensing: Core and P
 | | Paid key | Trial key |
 |---|---|---|
 | How you get it | Automatically, with each check-in of a licensed server | **Start 14-day trial** on **Deployments & licensing** |
-| Who can get it | A server whose licence includes Pro | An admin, once per organization. It needs no paid licence |
+| Who can get it | A server whose licence includes Pro | An admin, once per organization. It needs no paid licence, and a new server can run on it alone |
 | Where it works | The one server it was issued to | The servers of the organization it was issued to |
 | How long | 8 days, never past the paid period plus 7 days. Renewed at every check-in | 14 days |
 | After it expires | Honoured for 7 more days, then lapsed | Lapsed at once |
@@ -40,15 +40,53 @@ sequenceDiagram
 - **A key works only where it was issued**: a key from another organization, or another server's paid key, is ignored
   and the server logs a line saying why.
 
-## Use the trial key
+## Start the trial
 
-1. On **Deployments & licensing**, choose **Start 14-day trial**. The key is shown once, with its expiry: choose
-   **Copy Pro key**.
-2. On a connected server of the same organization, set it as `JOOBQ_PRO_LICENSE`, or put it in a file named by
-   `JOOBQ_PRO_LICENSE_FILE`.
-3. Restart the server: a key set by hand is read when the process starts.
+On **Deployments & licensing**, choose **Start 14-day trial**. The key is shown once, with its expiry: choose
+**Copy Pro key**. An organization gets one trial; a second is refused (`409 pro_trial_already_used`). The organization's
+admins get a mail when the trial starts, 3 days before it ends, and when it ends.
 
-A second trial for the same organization is refused (`409 pro_trial_already_used`).
+## Try a server on the trial key
+
+A server that was never connected to a licence can run on the trial key alone. No card, no licence, and the server
+does not contact the portal.
+
+1. Install the server as the [Quickstart](/quickstart) describes, skipping the purchase.
+2. On the setup page, after the setup code, choose **Trying JoobQ? Use your 14-day trial key instead** and paste the
+   key. Or set it before the first start as `JOOBQ_PRO_LICENSE`, or in a file named by `JOOBQ_PRO_LICENSE_FILE`.
+3. Finish the setup page as usual.
+
+What the trial server has, and what it does not:
+
+| | On the trial key |
+|---|---|
+| Console, SDK gateway, jobs, workers | Yes |
+| JoobQ Pro: workflows, batches, rate limits | Yes |
+| Accounts | Local accounts only: no **Sign in with JoobQ**, no single sign-on |
+| How long | Until the key expires, 14 days after the trial started. The console shows the days left |
+
+Only a genuine trial key starts a server this way: the setup page refuses a paid key or a key it cannot verify
+(`422 invalid_trial_key`) and a trial key that has already expired (`422 trial_key_expired`). A server that already has
+a licence keeps using it.
+
+**When the trial ends** nothing needs a restart, and nothing is deleted:
+
+- the console answers `402 paid_license_required`; its Settings page stays reachable;
+- workers keep running plain jobs through the SDK gateway;
+- JoobQ Pro follows [the lapsed-key rules](#when-a-key-expires): workflow runs in flight finish, rate limits and unique
+  jobs keep working, and starting a new workflow run answers `402 pro_required` with the date the key expired. A trial
+  key has no grace.
+
+**To continue,** buy a plan on the portal, then connect the server under **Settings → Licence**, the same way a server
+is [registered](/licensing/register). Your data, accounts and settings stay; the licence replaces the trial key when
+the server restarts.
+
+## Use the trial key on a licensed server
+
+A server that already has a licence without JoobQ Pro can use the trial key for Pro alone:
+
+1. Set the key as `JOOBQ_PRO_LICENSE`, or put it in a file named by `JOOBQ_PRO_LICENSE_FILE`.
+2. Restart the server: a key set by hand is read when the process starts.
 
 ## Check it worked
 

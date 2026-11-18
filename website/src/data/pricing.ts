@@ -129,7 +129,7 @@ export const licenceTerms = [
   'Seats, deployments, server instances (2 per deployment on Pro) and SSO are the licence’s limits, nothing hidden.',
   'Cancel any time: the licence runs to the end of the paid period.',
   'An unreachable portal does not end a paid period for up to 7 days after the last check-in.',
-  'A 14-day JoobQ Pro trial key, once per organization, from the portal.',
+  'A 14-day trial, once per organization: a new server runs on the trial key alone, with JoobQ Pro and no card.',
 ];
 
 /** The enterprise strip under the pricing cards. Every line is backed by docs/site (evaluate/architecture.md,

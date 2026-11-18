@@ -102,6 +102,6 @@ What a lapsed key still allows is listed in [When a key expires](/licensing/pro-
 <Card title="Access the portal" link="/licensing/access" icon="shield">Sign up, sign in, organizations, members and their roles, two-factor.</Card>
 <Card title="Register a server" link="/licensing/register" icon="key">Connect a server to your licence: setup page, terminal, or unattended.</Card>
 <Card title="Manage licences and servers" link="/licensing/manage" icon="building">Buy or change a plan, read the server list, replace or disable a server, enrollment tokens.</Card>
-<Card title="JoobQ Pro keys" link="/licensing/pro-keys" icon="layers">Where a Pro key comes from, the 14-day trial, how long a key lasts.</Card>
+<Card title="JoobQ Pro keys" link="/licensing/pro-keys" icon="layers">Where a Pro key comes from, trying a server on the 14-day trial key, how long a key lasts.</Card>
 <Card title="Troubleshoot" link="/troubleshooting/licence" icon="activity">A code that is denied or expired, a full licence, a lapsed licence, a flagged server.</Card>
 </CardGrid>

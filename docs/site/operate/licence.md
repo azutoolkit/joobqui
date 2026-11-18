@@ -109,13 +109,14 @@ read when a process starts, so restart the processes you set it on. `GET /api/v1
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
-| Paid | the licensed deployment it was issued to | 8 days by default (it was 30), never past the paid period plus 7 days; renewed with each check-in. A server that cannot reach the portal loses Pro after 8 days |
-| Trial | the deployments of the organization it was issued to | 14 days, once per organization |
+| Paid | the licensed deployment it was issued to | 8 days by default (it was 30), never past the paid period plus 7 days; renewed with each check-in. A key that is no longer renewed is honoured 7 more days after it expires, then refuses only new Pro work |
+| Trial | the deployments of the organization it was issued to; a server that was never connected can run on it alone | 14 days, once per organization, no grace |
 
 The trial key comes from **Start 14-day trial** on the portal's **Deployments & licensing** page. There are no free or
-developer Pro keys: the free offering is the open-source JoobQ Core library. When the deployment is unpaid or its
-Pro entitlement is revoked, the server drops its Pro key and the next start comes up without Pro. Core keeps working
-throughout.
+developer Pro keys: the free offering is the open-source JoobQ Core library. A new server can run on the trial key
+alone, without a licence: see [Try a server on the trial key](/licensing/pro-keys#try-a-server-on-the-trial-key). When
+the deployment is disabled or its Pro entitlement is withdrawn, the server drops its Pro key and the next start comes
+up without Pro; an unpaid licence keeps the key until it runs out, as described above. Core keeps working throughout.
 
 ## Several instances of one server
 

@@ -51,12 +51,13 @@ You need three things:
 - **An email address** for your account on the portal.
 
 ::: info The licence comes first
-A self-hosted server needs a paid licence: until it is connected to one, it serves only its setup page. That is why
-this guide buys the licence in step 2, before anything is installed.
+A self-hosted server needs a licence: until it has one, it serves only its setup page. That is why this guide buys the
+licence in step 2, before anything is installed.
 
-The **14-day trial** on the portal is a trial of **JoobQ Pro**, the key that turns on workflows, rate limiting and the
-other [Pro features](/evaluate/licensing). It does not license a server. You will rarely need it: a paid licence
-already includes Pro, and the Pro key reaches your server by itself.
+**Only trying JoobQ?** Skip step 2. Start the **14-day trial** on the portal's **Deployments & licensing** page, and
+in step 5 paste the trial key on the setup page instead of connecting. The server then runs for 14 days with JoobQ Pro,
+no card and no licence. See [Try a server on the trial key](/licensing/pro-keys#try-a-server-on-the-trial-key) for
+what the trial includes and how to continue afterwards.
 :::
 
 ## 1. Create your account
@@ -425,7 +426,7 @@ No domain to hand? The same nine steps work on your own machine, with three diff
 
 | What you see | Where to look |
 |---|---|
-| The portal will not approve the server: the organization needs a paid licence | [Step 2](#_2-buy-your-licence): the 14-day trial does not license a server |
+| The portal will not approve the server: the organization needs a paid licence | [Step 2](#_2-buy-your-licence). On a trial, do not connect: [paste the trial key on the setup page](/licensing/pro-keys#try-a-server-on-the-trial-key) |
 | `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
 | The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
 | The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |
