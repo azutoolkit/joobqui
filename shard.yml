@@ -35,6 +35,7 @@ dependencies:
     version: "= 0.7.2"
   joobq_pro:
     github: azutoolkit/joobq-pro
-    # 0.5.1 is the first release on joobq 0.7.2 (>= 0.7.2, < 0.8.0), which fixes crash recovery for queue names that extend
-    # one another (q and q:x); it still trusts joobq-pro-prod-1.
-    version: "~> 0.5.1"
+    # JoobQ Pro shares JoobQ's version number from 0.7.2 (the 0.6.0 library: a paid key is honoured for 7 days past
+    # its expiry and, after a lapse, only new Pro work is refused). It needs joobq >= 0.7.2, < 0.8.0 and still
+    # trusts joobq-pro-prod-1.
+    version: "~> 0.7.2"

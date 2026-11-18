@@ -58,7 +58,7 @@ is merged-ready and its tests pass. Last updated 2026-11-17.
 - [x] `/healthz` and `/readyz` on the engine's API server, answered without the management token (joobq)
 - [ ] Error codes `JQ-1xx` to `JQ-5xx` with resolution URLs for the engine's own errors (joobq); Pro and the console later
 - [ ] Audit: reservation/ack/nack on a crash, dead-letter isolation, uniqueness atomicity, encryption round trip, SIGTERM drain
-- [ ] Licence grace in joobq-pro (decided 2026-11-17, not built): a paid key is honoured for 14 days after its expiry,
+- [ ] Licence grace in joobq-pro (decided 2026-11-17, not built): a paid key is honoured for 7 days after its expiry,
       restarts included, with a warning at each start; trial keys get none. Once lapsed, only new Pro work is refused
       (starting workflows, creating batches, creating or firing schedules, the metrics endpoints). Runs already in flight
       finish even after a restart, children and continue-as-new included, and timeouts, uniqueness and rate limits keep

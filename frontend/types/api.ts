@@ -59,6 +59,10 @@ export interface Capabilities {
     /** Whether this deployment holds a valid JoobQ Pro licence. When false, every Pro feature below is also false and
      * the console hides or explains Pro pages rather than calling a route that answers 402 pro_required. */
     pro?: boolean
+    /** The Pro key is genuine but past its expiry and its 7-day grace. Runs in flight stay visible and can be signalled
+     * or cancelled, and the workflow flags stay on; starting a run, writing a workflow schedule and creating a batch
+     * answer 402 pro_required until the key is renewed. Absent on a server that predates it. */
+    pro_lapsed?: boolean
     workflows: boolean
     signals: boolean
     queries: boolean

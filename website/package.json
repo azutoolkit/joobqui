@@ -9,13 +9,14 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro check && astro build && node scripts/check-legal.mjs && node scripts/build-docs.mjs",
+    "build": "astro check && astro build && node scripts/check-legal.mjs && node scripts/check-banner.mjs && node scripts/build-docs.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "preview": "astro preview",
     "check": "astro check",
     "test": "node --test tests/*.test.mjs",
     "check:links": "node scripts/check-links.mjs",
     "check:legal": "node scripts/check-legal.mjs",
+    "check:banner": "node scripts/check-banner.mjs",
     "check:pricing": "node scripts/check-pricing-layout.mjs"
   },
   "dependencies": {

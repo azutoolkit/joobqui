@@ -65,11 +65,34 @@ module JoobQUI
       end
     end
 
-    # Raises `Api::ProRequired` (402) unless a valid Pro licence is present. Called at the Pro-backed gateway routes
-    # and blueprint kinds so a Pro call against an unlicensed deployment fails closed instead of 500ing.
+    # True when the Pro key is genuine but past its expiry and its grace (joobq-pro 0.6: work in flight still
+    # finishes and the protections keep working; only new Pro work is refused).
+    def self.lapsed? : Bool
+      JoobQPro::Licensing.standing.try(&.lapsed?) || false
+    end
+
+    # Raises `Api::ProRequired` (402) unless a valid Pro licence is present. Called where NEW Pro work begins
+    # (starting a run, writing a schedule, creating a batch), so a Pro call against an unlicensed deployment fails
+    # closed instead of 500ing. A lapsed key is refused with the library's own words (which dates, where to renew).
     def self.require! : Nil
       return if available?
-      raise Api::ProRequired.new
+      raise refusal
+    end
+
+    # As `require!`, but a genuine key that has lapsed passes: for work already in flight and for the protections
+    # (rate limits, uniqueness), which joobq-pro keeps running after a lapse.
+    def self.permit! : Nil
+      return if available? || lapsed?
+      raise refusal
+    end
+
+    # The 402 for a refused Pro call: the engine's reason when the key has lapsed, the generic one otherwise.
+    def self.refusal(error : JoobQPro::LicenseError? = JoobQPro::Licensing.error) : Api::ProRequired
+      if error.is_a?(JoobQPro::ExpiredLicenseError)
+        Api::ProRequired.new(Api.clean(error.message.to_s, 300))
+      else
+        Api::ProRequired.new
+      end
     end
   end
 end

@@ -23,10 +23,10 @@ The fields in [square brackets] are completed for each customer when the form is
 | **Plan** | Enterprise: unlimited console accounts, single sign-on and JoobQ Pro included | Enterprise |
 | **Deployments** | {{deploymentsEnterprise}} deployments (a deployment is one installation of JoobQUI with one public origin and instance credential; replicas that share them count as one) | [number; above {{deploymentsEnterprise}} by custom quote] |
 | **Instances of one deployment** | No soft limit | |
-| **Subscription term** | 12 months from the start date | [start date] to [end date] |
+| **Subscription term** | 12 months from the start date, or a longer term of whole years where one is agreed (a multi-year license) | [start date] to [end date; the number of years] |
 | **Fees** | {{priceEnterpriseYearly}} per year, billed annually in advance | [annual fee and any extra deployments, in U.S. dollars, excluding taxes] |
 | **Invoicing and payment** | Invoiced annually in advance | [invoice date; payment due within OWNER: number of days; payment method: card through Stripe, or bank transfer] |
-| **Support** | Priority live support [OWNER: channels, hours and response targets; the pricing page says "Priority live support" and no more] | [any agreed changes] |
+| **Support** | Priority live support. You first email [{{supportEmail}}](mailto:{{supportEmail}}) with the details of the issue; we then work on it with you by email or in a live session on Zoom or Google Meet. Support hours are 9:00 to 17:00 U.S. Eastern Time on working days. We do not promise a response time | [any agreed changes] |
 | **Service levels** | None: the Terms give no uptime guarantee for the Portal or license server and no service-level credits (Section 10 of the Terms) | [OWNER: whether any service level is offered to Enterprise] |
 | **Data Processing Addendum** | Available on request | [Yes: the [Data Processing Addendum](/dpa) is signed with this order / No] |
 | **Offline or restricted-network arrangement** | None: deployments check in with app.joobq.io, with the offline grace of Section 2.5 of the Terms | [OWNER: whether an arrangement is offered for networks that forbid outbound connections (Section 2.5 of the Terms)] |
@@ -35,7 +35,7 @@ The fields in [square brackets] are completed for each customer when the form is
 ## 3. Renewal and cancellation
 
 - **Renewal.** Unless either party gives notice of non-renewal at least [OWNER: notice period, for example 30 days] before the end of the term, this order renews for a further 12 months at [OWNER: the then-current Enterprise price, or a stated cap on increases]. [COUNSEL: check state auto-renewal laws for business customers.]
-- **Cancellation.** Cancellation, or notice of non-renewal, takes effect at the end of the current annual term. Fees for the current term are not refunded, except as the [Refund Policy](/refund) and the Terms provide.
+- **Cancellation.** Cancellation, or notice of non-renewal, takes effect at the end of the current subscription term. Fees for the current term are not refunded, except as the [Refund Policy](/refund) and the Terms provide.
 - **Late payment.** If an invoice is unpaid when due, [OWNER: what happens, for example reminders and then the license lapse of Section 4.6 of the Terms after a stated number of days; the self-serve seven-day failed-payment grace of Section 4.7 applies to Stripe subscriptions].
 
 ## 4. Special terms

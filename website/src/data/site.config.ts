@@ -123,6 +123,8 @@ export const site: SiteConfig = {
   navCta: { label: 'Get Started', href: '/docs/quickstart.html' },
   announcement: {
     enabled: true,
+    // Never type a version here: {sdk} is the `version:` of shard.yml (the server's and every SDK's number), filled when the
+    // site is built, so the banner follows a release with no edit (tests/versions.test.mjs, scripts/check-banner.mjs).
     // {sdk} is drawn as "v" and the version. The typed workflow DSL is still what joobq-pro's README calls "an additive authoring
     // preview" (available since v0.2.2).
     text: 'JoobQ SDKs updated to {sdk}. Typed workflow DSL: authoring preview.',

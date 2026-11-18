@@ -133,4 +133,70 @@ describe "Pro enforcement (workstream D2)" do
       token.split('.').size.should eq(3)
     end
   end
+
+  # joobq-pro 0.6: a genuine key past its expiry and grace refuses only new Pro work.
+  describe "on a lapsed Pro key" do
+    it "keeps a run in flight readable and signallable, and refuses to start another with the reason" do
+      licensed = AccessSpec.server
+      register_blueprint(licensed, "demo-lapse")
+      id = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-lapse", input: {} of String => String},
+        headers: ApiSpec::HEADER, on: licensed).json["id"].as_s
+
+      ProLicense.expired do
+        JoobQPro::Licensing.licensed?.should be_false
+        server = AccessSpec.server # a restart during the lapse still builds the engine client
+        ApiSpec.get("/api/v1/sdk/workflows/#{id}", headers: ApiSpec::HEADER, on: server).status.should eq(200)
+        ApiSpec.get("/api/v1/sdk/workflows/#{id}/history", headers: ApiSpec::HEADER, on: server).status.should eq(200)
+        ApiSpec.post("/api/v1/sdk/workflows/#{id}/signal", {name: "go", payload: nil}, headers: ApiSpec::HEADER, on: server).status.should eq(200)
+        ApiSpec.get("/api/v1/workflows/#{id}", headers: ApiSpec::HEADER, on: server).status.should eq(200)
+
+        [server, licensed].each do |target| # after a restart, and in a process that was running when the key lapsed
+          reply = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-lapse", input: {} of String => String},
+            headers: ApiSpec::HEADER, on: target)
+          reply.status.should eq(402)
+          reply.json["error"]["code"].as_s.should eq("pro_required")
+          reply.json["error"]["message"].as_s.should contain("expired")
+          console = ApiSpec.post("/api/v1/workflows", {name: "demo-lapse"}, headers: ApiSpec::HEADER, on: target)
+          console.status.should eq(402)
+          console.json["error"]["code"].as_s.should eq("pro_required")
+        end
+      end
+    end
+
+    it "refuses a new workflow schedule and a new batch, and keeps rate limits working" do
+      ProLicense.expired do
+        server = AccessSpec.server
+        schedule = ApiSpec.post("/api/v1/sdk/schedules",
+          {name: "nightly-lapse", kind: "workflow", workflow: "demo", cron: "0 0 * * *"}, headers: ApiSpec::HEADER, on: server)
+        schedule.status.should eq(402)
+        schedule.json["error"]["message"].as_s.should contain("expired")
+        batch = ApiSpec.post("/api/v1/sdk/batches", {jobs: [{queue: "q", job_type: "T", payload: {a: 1}}]},
+          headers: ApiSpec::HEADER, on: server)
+        batch.status.should eq(402)
+        limit = ApiSpec.post("/api/v1/sdk/rate-limit", {key: "lapse-key", limit: 5, period_ms: 60_000},
+          headers: ApiSpec::HEADER, on: server)
+        limit.status.should eq(200)
+        limit.json["allowed"].as_bool.should be_true
+      end
+    end
+
+    it "says so in /capabilities and keeps the workflow pages on" do
+      ProLicense.expired do
+        feats = ApiSpec.get("/api/v1/capabilities", on: AccessSpec.server).json["features"]
+        feats["pro"].as_bool.should be_false
+        feats["pro_lapsed"].as_bool.should be_true
+        feats["workflows"].as_bool.should be_true
+        feats["signals"].as_bool.should be_true
+        feats["latency_percentiles"].as_bool.should be_false
+      end
+    end
+
+    it "is still fully licensed inside the 7-day grace" do
+      ProLicense.expired(2.days) do
+        feats = ApiSpec.get("/api/v1/capabilities", on: AccessSpec.server).json["features"]
+        feats["pro"].as_bool.should be_true
+        feats["pro_lapsed"].as_bool.should be_false
+      end
+    end
+  end
 end
