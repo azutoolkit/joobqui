@@ -158,6 +158,8 @@ services:
     buildFilter:
       paths:
         - website/**
+        # The error-code pages (/errors/JQ-xxx) are built from the registry: a new code redeploys the site.
+        - errors/**
         # /docs is the VitePress site in docs/site, built by website/scripts/build-docs.mjs. Its generator
         # (docs/scripts/generate.mjs, sources.mjs) reads these files: a change to one redeploys the site.
         - docs/**

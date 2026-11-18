@@ -13,5 +13,8 @@ import { url } from '../lib/url';
       <a class="btn btn-primary" href={url('/')}>{site.notFound.home}</a>
       <a class="btn btn-secondary" href={url('/docs/')}>{site.notFound.docs}</a>
     </div>
+    <p class="mt-8 text-sm text-muted">
+      Looking for an error code? <a class="text-accent hover:underline" href={url('/errors')}>See every JQ code</a>.
+    </p>
   </section>
 </BaseLayout>
