@@ -1313,7 +1313,8 @@ impl JoobQClient {
             .agent
             .request(method, &self.endpoint(path))
             .timeout(Duration::from_millis(self.request_timeout_ms()))
-            .set("Authorization", &format!("Bearer {}", self.token));
+            .set("Authorization", &format!("Bearer {}", self.token))
+            .set("X-JoobQ-SDK", &format!("rust/{}", SDK_VERSION));
         let res = match body {
             Some(b) => req.send_json(b),
             None => req.call(),
