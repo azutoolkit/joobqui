@@ -49,6 +49,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 const SDKVersion = "0.1.1"
@@ -94,7 +95,9 @@ func (e *GatewayError) Error() string { return fmt.Sprintf("joobq gateway %d: %s
 
 // SdkTooOldError is the gateway's 426 sdk_too_old: this SDK is older than the oldest the server supports. Retrying
 // cannot help, so no call is retried on it and a worker that gets it stops. It unwraps to its *GatewayError, so
-// errors.As(err, &gw) still matches; Code is empty when the answer's body could not be read.
+// errors.As(err, &gw) still matches; Code is empty when the answer's body could not be read. Message and Details are
+// the server's text made safe for one log line (no control or format characters, one space for any whitespace, at
+// most 300 characters); Body is the answer as received.
 type SdkTooOldError struct {
 	GatewayError
 	Code    string
@@ -109,30 +112,84 @@ type SdkTooOldDetails struct {
 	SDK    string `json:"sdk"`
 }
 
+const sdkTooOldCode = "sdk_too_old"
+
 func (e *SdkTooOldError) Error() string {
-	if e.Message == "" {
-		return e.GatewayError.Error()
+	if e.Message != "" {
+		return "joobq gateway 426: " + e.Message
 	}
-	return "joobq gateway 426: " + e.Message
+	text := "joobq gateway 426: the gateway refuses this SDK's version (sdk_too_old): upgrade the SDK"
+	if body := cleanText(e.Body, 200); body != "" {
+		text += " (answer: " + body + ")"
+	}
+	return text
 }
 
 func (e *SdkTooOldError) Unwrap() error { return &e.GatewayError }
 
+// logLine is the one line a worker writes when it stops on e: the server's message, or, for a 426 without the
+// sdk_too_old code, what answered.
+func (e *SdkTooOldError) logLine() string {
+	if e.Code == sdkTooOldCode {
+		return "joobq: " + strings.TrimPrefix(e.Error(), "joobq gateway 426: ")
+	}
+	return "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " +
+		cleanText(e.Body, 200)
+}
+
 func sdkTooOld(raw []byte) *SdkTooOldError {
 	var body struct {
 		Error struct {
-			Code    string           `json:"code"`
-			Message string           `json:"message"`
-			Details SdkTooOldDetails `json:"details"`
+			Code    any `json:"code"`
+			Message any `json:"message"`
+			Details any `json:"details"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(raw, &body) // an unreadable body still means too old, with an empty code
+	_ = json.Unmarshal(raw, &body) // an unreadable body (or one nested too deep) still means too old, with an empty code
+	details, _ := body.Error.Details.(map[string]any)
 	return &SdkTooOldError{
 		GatewayError: GatewayError{Status: http.StatusUpgradeRequired, Body: string(raw)},
-		Code:         body.Error.Code,
-		Message:      body.Error.Message,
-		Details:      body.Error.Details,
+		Code:         stringField(body.Error.Code, 100),
+		Message:      stringField(body.Error.Message, 300),
+		Details: SdkTooOldDetails{
+			Min: stringField(details["min"], 300), Server: stringField(details["server"], 300), SDK: stringField(details["sdk"], 300),
+		},
 	}
+}
+
+func stringField(value any, max int) string {
+	text, _ := value.(string)
+	return cleanText(text, max)
+}
+
+// cleanText makes gateway text safe for one log line: control (C0, C1, DEL) and format characters (bidi controls,
+// zero-width ones) are dropped, every run of whitespace is one space, the ends are trimmed, and at most max
+// characters are kept.
+func cleanText(text string, max int) string {
+	var b strings.Builder
+	kept, space := 0, false
+	for _, r := range text {
+		switch {
+		case unicode.IsSpace(r):
+			space = kept > 0
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+		default:
+			if space {
+				if kept+1 >= max {
+					return b.String()
+				}
+				b.WriteByte(' ')
+				kept++
+				space = false
+			}
+			if kept >= max {
+				return b.String()
+			}
+			b.WriteRune(r)
+			kept++
+		}
+	}
+	return b.String()
 }
 
 func callers(skip int) []PolyglotFrame {
@@ -1865,6 +1922,7 @@ type Worker struct {
 	transport   atomic.Pointer[transport]
 	refused     atomic.Int64 // the status the gateway last refused this worker with (0: none), so it is said once
 	tooOld      atomic.Pointer[SdkTooOldError]
+	halted      chan struct{} // closed when tooOld is set
 }
 
 func NewWorker(client *Client, workerID string, queues []string) *Worker {
@@ -1882,6 +1940,7 @@ func NewWorker(client *Client, workerID string, queues []string) *Worker {
 		blueprints:   map[string]map[string]any{},
 		sent:         map[string]bool{},
 		stop:         make(chan struct{}),
+		halted:       make(chan struct{}),
 	}
 }
 
@@ -1913,6 +1972,7 @@ type transport struct {
 	beatStop   chan struct{}
 	changed    chan struct{}
 	halt       func(error) bool // stops the worker when err is a 426 sdk_too_old
+	refused    func() bool      // the worker stopped on a 426: nothing more is sent
 	held       atomic.Int64     // buffered + running
 	mu         sync.Mutex
 	leased     map[string]bool
@@ -1948,6 +2008,9 @@ func (t *transport) release(token string) {
 
 func (t *transport) ack() {
 	for {
+		if t.refused() {
+			return // the outcomes still queued would be refused too: left to their leases
+		}
 		var first map[string]any
 		select {
 		case first = <-t.acks:
@@ -1979,13 +2042,16 @@ func (t *transport) ack() {
 			}
 		}
 		timer.Stop()
+		if t.refused() {
+			return
+		}
 		t.sendAcks(batch)
 	}
 }
 
 func (t *transport) sendAcks(batch []map[string]any) {
 	delay := 250 * time.Millisecond
-	for {
+	for !t.refused() {
 		_, err := t.client.AckTasks(context.Background(), t.workerID, batch)
 		if err == nil {
 			break // a refused item (its lease is gone) is not sent again either
@@ -2124,6 +2190,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		ready: make(chan LeasedTask, capacity), acks: make(chan map[string]any, ackBuffer),
 		ackDone: make(chan struct{}), giveUp: make(chan struct{}), beatStop: make(chan struct{}),
 		changed: make(chan struct{}, 1), leased: map[string]bool{}, cancelled: map[string]bool{}, halt: w.halt,
+		refused: func() bool { return w.tooOld.Load() != nil },
 	}
 	w.transport.Store(t)
 	var handlers sync.WaitGroup
@@ -2186,42 +2253,64 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 	}
 
-	if tooOld := w.tooOld.Load(); tooOld != nil {
-		// No drain: running handlers finish and their outcomes are dropped (settle), the acker and the heartbeater end
-		// with their call in flight.
-		close(t.ready)
-		close(t.giveUp)
-		close(t.ackDone)
+	// A refusal (now, or a 426 on an ack or a heartbeat during the drain) ends Run at once: running handlers finish and
+	// their outcomes are dropped (settle), the acker and the heartbeater end with their call in flight, and the
+	// deregistration is not sent (it would be refused too).
+	readyOpen, ackDoneOpen, giveUpOpen := true, true, true
+	abandon := func() error {
+		if readyOpen {
+			close(t.ready)
+		}
+		if ackDoneOpen {
+			close(t.ackDone)
+		}
+		if giveUpOpen {
+			close(t.giveUp)
+		}
 		close(t.beatStop)
 		w.transport.Store(nil)
-		return tooOld
+		return w.tooOld.Load()
+	}
+	if w.tooOld.Load() != nil {
+		return abandon()
 	}
 	deadline := time.Now().Add(w.DrainTimeout)
 	for t.held.Load() > 0 && time.Now().Before(deadline) {
 		select {
 		case <-t.changed:
+		case <-w.halted:
+			return abandon()
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
 	close(t.ready)
+	readyOpen = false
 	close(t.ackDone)
+	ackDoneOpen = false
 	select {
 	case <-ackerDone:
+	case <-w.halted:
 	case <-time.After(time.Until(deadline)):
 		close(t.giveUp)
+		giveUpOpen = false
 		select {
 		case <-ackerDone:
+		case <-w.halted:
 		case <-time.After(5 * time.Second):
 		}
 	}
-	select {
-	case <-t.giveUp:
-	default:
+	if w.tooOld.Load() != nil {
+		return abandon()
+	}
+	if giveUpOpen {
 		close(t.giveUp)
 	}
 	close(t.beatStop)
 	<-beatDone
 	w.transport.Store(nil)
+	if tooOld := w.tooOld.Load(); tooOld != nil { // a heartbeat refused while it stopped
+		return tooOld
+	}
 	return w.Client.DeregisterWorker(context.Background(), w.WorkerID)
 }
 
@@ -2264,7 +2353,8 @@ func (w *Worker) halt(err error) bool {
 		return false
 	}
 	if w.tooOld.CompareAndSwap(nil, tooOld) {
-		fmt.Fprintf(os.Stderr, "joobq: worker stopped: %v\n", tooOld)
+		fmt.Fprintln(os.Stderr, tooOld.logLine())
+		close(w.halted)
 		w.Stop()
 	}
 	return true
