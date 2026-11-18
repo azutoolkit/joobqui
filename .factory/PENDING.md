@@ -1,7 +1,8 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-18 00:30 UTC.
+removed from Done once it is no longer useful to see. Last updated 2026-11-18 01:10 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
+Docs passed for `7a1169c`.
 
 ## The 0.7.0 version number (the Software Factory session's run)
 
@@ -23,8 +24,8 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **`sales@joobq.io`** is the Enterprise button's address; `site.config.ts` carries a TODO to confirm the mailbox exists
-- [ ] **Support per tier** is undecided (`TODO(#61)` in `pricing.ts`, pinned by a test)
+- [ ] **The support lines on the pricing cards (`4a43bf8`) are on the branch, not on master.** The push to master was not permitted from this session; it needs the owner's go-ahead
+- [ ] **Enterprise support details and term.** The pricing page says "Priority live support" and "Multi-year licences" (owner, 2026-11-18). The Enterprise order form (`website/src/legal/enterprise-order-form.md`) still needs the channels, hours and response targets (an OWNER marker), and its "Subscription term" row says 12 months: decide how a multi-year licence is written there
 
 ## Done (recent)
 
