@@ -78,7 +78,7 @@ defmodule JoobQ.Worker.Refusal do
 
     unless :persistent_term.get(key, false) do
       :persistent_term.put(key, true)
-      Logger.error("joobq: " <> Exception.message(error))
+      Logger.error(JoobQ.SdkTooOldError.log_line(error))
     end
   end
 

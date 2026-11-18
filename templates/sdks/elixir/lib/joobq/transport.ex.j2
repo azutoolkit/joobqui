@@ -95,7 +95,7 @@
     end
   end
 
-  def result(426, body), do: {:error, JoobQ.SdkTooOldError.from_response(decoded(body))}
+  def result(426, body), do: {:error, JoobQ.SdkTooOldError.from_response(decoded(body), body)}
   def result(status, body), do: {:error, Error.from_response(status, decoded(body))}
 
   defp decoded(body) do

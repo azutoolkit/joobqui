@@ -39,9 +39,41 @@
              Transport.result(426, "<html>upgrade</html>")
 
     assert Exception.message(error) =~ "426 sdk_too_old"
+    assert Exception.message(error) =~ "<html>upgrade</html>"
+
+    assert SdkTooOldError.log_line(error) ==
+             "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " <>
+               "<html>upgrade</html>"
 
     assert {:error, %SdkTooOldError{code: ""}} =
              Transport.result(426, ~s({"error":{"details":7}}))
+  end
+
+  test "the gateway's text is one clean line, cut to 300 characters" do
+    message = "  old\r\n\tsdk\u202Ehere\u0007  " <> String.duplicate("é", 400)
+
+    body =
+      Jason.encode!(%{
+        "error" => %{
+          "code" => "sdk_too_old",
+          "message" => message,
+          "details" => %{"min" => "0.7\n"}
+        }
+      })
+
+    assert {:error, %SdkTooOldError{} = error} = Transport.result(426, body)
+    assert String.starts_with?(error.message, "old sdkhere éé")
+    assert String.length(error.message) == 300
+    assert error.min == "0.7"
+    assert SdkTooOldError.log_line(error) == "joobq: " <> error.message
+
+    blank = Jason.encode!(%{"error" => %{"code" => "sdk_too_old", "message" => " \u2066\t "}})
+    assert {:error, %SdkTooOldError{message: ""} = error} = Transport.result(426, blank)
+    assert Exception.message(error) =~ "426 sdk_too_old"
+  end
+
+  test "the instance is a transient child: a refusal's stop is not restarted" do
+    assert %{restart: :transient} = JoobQ.child_spec(url: "http://localhost:1", token: "t0ken")
   end
 
   test "any other status keeps its error" do
