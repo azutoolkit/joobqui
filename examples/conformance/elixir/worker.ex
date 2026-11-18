@@ -720,6 +720,13 @@ defmodule Conformance.Application do
   def start(_type, _args) do
     Conformance.Traces.new()
 
+    with {:ok, _pid} = started <- tree() do
+      Conformance.RefusalWatch.start(JoobQ)
+      started
+    end
+  end
+
+  defp tree do
     # region worker
     worker = [
       url: System.fetch_env!("JOOBQ_GATEWAY_URL"),
@@ -738,5 +745,56 @@ defmodule Conformance.Application do
 
     Supervisor.start_link([{JoobQ, worker}], strategy: :one_for_one, name: Conformance.Supervisor)
     # endregion worker
+  end
+end
+
+# The instance is a transient child: a gateway that refuses this SDK (426) stops it for good, and the rest of the
+# application would idle. This ends the process non-zero instead (the sdk_too_old scenario).
+defmodule Conformance.RefusalWatch do
+  @moduledoc false
+
+  def start(name), do: spawn(fn -> watch(name) end)
+
+  defp watch(name) do
+    case Process.whereis(name) do
+      nil ->
+        gone_or_wait(name)
+
+      instance ->
+        ref = Process.monitor(instance)
+
+        receive do
+          {:DOWN, ^ref, :process, _pid, {:shutdown, %JoobQ.SdkTooOldError{} = error}} ->
+            halt("the gateway refused this SDK: " <> Exception.message(error))
+
+          # Stopped before the monitor was set: the reason is lost.
+          {:DOWN, ^ref, :process, _pid, :noproc} ->
+            gone_or_wait(name)
+
+          # A crash (the supervisor restarts it) or a normal stop.
+          {:DOWN, ^ref, :process, _pid, _reason} ->
+            watch(name)
+        end
+    end
+  end
+
+  # Not running: stopped for good when the supervisor no longer has it (it stopped before the monitor was set, which
+  # only a refusal does), else being restarted. The supervisor itself gone (the application stops): nothing to do.
+  defp gone_or_wait(name) do
+    case Supervisor.which_children(Conformance.Supervisor) |> List.keyfind(name, 0) do
+      {^name, :undefined, _type, _modules} ->
+        halt("the JoobQ instance stopped")
+
+      _running ->
+        Process.sleep(100)
+        watch(name)
+    end
+  catch
+    :exit, _gone -> :ok
+  end
+
+  defp halt(why) do
+    IO.puts(:stderr, "conformance: " <> why)
+    System.halt(1)
   end
 end

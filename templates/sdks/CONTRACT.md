@@ -381,8 +381,25 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   `GET /sdk/openapi.json`). The gateway logs once per language and version, per server process (up to 256 pairs), an SDK whose
   `MAJOR.MINOR` is older than its own; only when `JOOBQUI_SDK_MIN_VERSION` is set (it is not by default) does it refuse an SDK below it with
   426 `sdk_too_old`. A call without the header, or with a garbled one, is served as before.
-- Handling that 426 (a typed error that is not retried) is not yet part of this contract.
-- `script/sdk-conformance` (`sdk_header`) checks the header on every call a worker makes through a recording proxy.
+- **A 426 is final.** Every SDK has a typed error for it (`SdkTooOldError` / `SdkTooOldException`; in Python, TypeScript, Ruby,
+  Go, Java, PHP and .NET a subclass of the SDK's gateway error; in Rust an `Error` with class `SdkTooOldError`; in Elixir
+  `JoobQ.SdkTooOldError`). It carries the status (426), the code `sdk_too_old`, the server's message and the details
+  `min`, `server` and `sdk`. Any 426 is this error, also when its body cannot be read (empty code and details). The server's
+  text is untrusted: the SDK removes control and format characters, collapses whitespace and cuts it at 300 characters
+  before it goes into the error or a log line. A call that gets it is made once, never retried or backed off.
+- **The worker stops.** A 426 on any of its calls (registration, blueprints, poll, outcomes, heartbeat) makes it stop starting
+  work: it logs once (the server's message; a 426 without the `sdk_too_old` code says that a proxy may be answering), sends no
+  more outcomes, does not drain and does not deregister (the gateway refuses that too), and leaves every lease to expire; a
+  handler already running is not killed. A call in flight ends on its own: a long poll after its timeout (5 s), except where the
+  SDK can cancel it (Go, .NET, Elixir). A 426 that arrives while the worker drains for a normal stop ends the drain the same
+  way. The call that runs the worker raises or returns the error (the process exits non-zero), and a later `stop()` is safe.
+  A worker object is not started again after that; build a new one.
+- **API notes.** Java: `JoobQWorker.run()` also throws the checked `SdkTooOldException` (a callers' `throws InterruptedException`
+  alone no longer compiles). Rust: `Error` has a new public field, `sdk_too_old`. Elixir: a call can return
+  `{:error, %JoobQ.SdkTooOldError{}}`, which is not a `%JoobQ.Error{}` (it has the same fields and `reason: :sdk_too_old`), and
+  an instance exits with `{:shutdown, %JoobQ.SdkTooOldError{}}`, which its `restart: :transient` child spec does not restart.
+- `script/sdk-conformance` checks the header on every call a worker makes through a recording proxy (`sdk_header`) and the
+  worker's behaviour against a proxy that answers 426 to every call, to the poll, and to the outcome call (`sdk_too_old`).
 
 ## Batched calls
 

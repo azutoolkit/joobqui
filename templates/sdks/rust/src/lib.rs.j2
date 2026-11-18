@@ -36,7 +36,28 @@ pub struct Error {
     pub retryable: bool,
     /// The gateway's status when the gateway refused a call.
     pub status: Option<u16>,
+    /// Set when the gateway answered 426 `sdk_too_old` (class `SdkTooOldError`): this SDK is older than the oldest the
+    /// server supports. No call is retried on it and a worker that gets it stops. This field is new: code that builds an
+    /// `Error` with a struct literal (`Error { class, message, .. }` without `..Default`-style spreading) no longer
+    /// compiles until it sets it (`sdk_too_old: None`); the constructors (`Error::new`, `Error::fatal`, ...) are unaffected.
+    pub sdk_too_old: Option<SdkTooOld>,
     pub backtrace: String,
+}
+
+/// The 426 `sdk_too_old` answer: its code (empty when the body could not be read) and details (empty when absent).
+/// The texts are made safe for one log line: no control or format characters, one space for any whitespace, trimmed,
+/// at most 300 characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SdkTooOld {
+    pub code: String,
+    /// The first 200 characters of the answer's body, cleaned the same way (what answered when there is no code).
+    pub body: String,
+    /// The oldest SDK version the server supports.
+    pub min: String,
+    /// The server's version.
+    pub server: String,
+    /// This SDK's version, as the server read it.
+    pub sdk: String,
 }
 
 impl Error {
@@ -61,7 +82,52 @@ impl Error {
             message,
             retryable,
             status: None,
+            sdk_too_old: None,
             backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+        }
+    }
+
+    /// Whether the gateway answered 426 `sdk_too_old` (`sdk_too_old` holds the details).
+    pub fn is_sdk_too_old(&self) -> bool {
+        self.sdk_too_old.is_some()
+    }
+
+    /// The error of a 426 answer, from its body `{"error": {"code", "message", "details": {"min", "server", "sdk"}}}`.
+    /// Any body gives this error: one that is not JSON or is nested too deep (serde_json's recursion limit) has an
+    /// empty code.
+    fn too_old(body: &str) -> Self {
+        let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let error = &parsed["error"];
+        let text = |v: &Value, max: usize| clean_text(v.as_str().unwrap_or_default(), max);
+        let excerpt = clean_text(body, 200);
+        let mut message = text(&error["message"], 300);
+        if message.is_empty() {
+            message = "the gateway refuses this SDK's version (sdk_too_old): upgrade the SDK".to_string();
+            if !excerpt.is_empty() {
+                message = format!("{} (answer: {})", message, excerpt);
+            }
+        }
+        let mut e = Self::make("SdkTooOldError", message, false);
+        e.status = Some(426);
+        e.sdk_too_old = Some(SdkTooOld {
+            code: text(&error["code"], 100),
+            body: excerpt,
+            min: text(&error["details"]["min"], 300),
+            server: text(&error["details"]["server"], 300),
+            sdk: text(&error["details"]["sdk"], 300),
+        });
+        e
+    }
+
+    /// The one line a worker writes when it stops on this 426: the server's message, or, without the `sdk_too_old`
+    /// code, what answered.
+    fn too_old_line(&self) -> String {
+        match &self.sdk_too_old {
+            Some(t) if t.code != "sdk_too_old" => format!(
+                "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): {}",
+                t.body
+            ),
+            _ => format!("joobq: {}", self.message),
         }
     }
 
@@ -1328,6 +1394,8 @@ impl JoobQClient {
                     Ok(serde_json::from_str(&text)?)
                 }
             }
+            // Whatever the body (unreadable, too large for `into_string`), a 426 is the typed error.
+            Err(ureq::Error::Status(426, r)) => Err(Error::too_old(&r.into_string().unwrap_or_default())),
             Err(ureq::Error::Status(code, r)) => {
                 let body = r.into_string().unwrap_or_default();
                 let mut e = Error::new(format!("gateway answered {}: {}", code, &body[..body.len().min(300)])).with_class("GatewayError");
@@ -1588,6 +1656,74 @@ pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// Makes gateway text safe for one log line: control (C0, C1, DEL) and format characters (bidi controls, zero-width
+/// ones) are dropped, every run of whitespace is one space, the ends are trimmed, and at most `max` characters are kept.
+fn clean_text(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    let (mut kept, mut space) = (0, false);
+    for c in text.chars() {
+        if c.is_whitespace() {
+            space = kept > 0;
+            continue;
+        }
+        if c.is_control() || is_format_char(c) {
+            continue;
+        }
+        if space {
+            if kept + 1 >= max {
+                break;
+            }
+            out.push(' ');
+            kept += 1;
+            space = false;
+        }
+        if kept >= max {
+            break;
+        }
+        out.push(c);
+        kept += 1;
+    }
+    out
+}
+
+/// Unicode general category Cf (format), which the standard library has no test for.
+fn is_format_char(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x180E | 0x200B..=0x200F
+        | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD
+        | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+}
+
+/// Stops a worker the gateway answers 426 `sdk_too_old`, saying so once with the server's message.
+struct Halt {
+    stop: Arc<AtomicBool>,
+    error: Mutex<Option<Error>>,
+}
+
+impl Halt {
+    /// Whether `e` is a 426 `sdk_too_old`; the first one stops the worker.
+    fn on(&self, e: &Error) -> bool {
+        if !e.is_sdk_too_old() {
+            return false;
+        }
+        let mut slot = self.error.lock().unwrap();
+        if slot.is_none() {
+            eprintln!("{}", e.too_old_line());
+            *slot = Some(e.clone());
+            self.stop.store(true, Ordering::SeqCst);
+        }
+        true
+    }
+
+    fn error(&self) -> Option<Error> {
+        self.error.lock().unwrap().clone()
+    }
+
+    fn halted(&self) -> bool {
+        self.error.lock().unwrap().is_some()
+    }
+}
+
 /// Every lease a running worker holds (buffered, running, or waiting for its ack), shared by its threads.
 pub struct Transport {
     state: Mutex<TransportState>,
@@ -1596,6 +1732,7 @@ pub struct Transport {
     beat_wake: Condvar,
     give_up: AtomicBool,
     beat_stop: AtomicBool,
+    halt: Arc<Halt>,
 }
 
 #[derive(Default)]
@@ -1606,7 +1743,7 @@ struct TransportState {
 }
 
 impl Transport {
-    fn new() -> Self {
+    fn new(halt: Arc<Halt>) -> Self {
         Transport {
             state: Mutex::new(TransportState::default()),
             changed: Condvar::new(),
@@ -1614,6 +1751,7 @@ impl Transport {
             beat_wake: Condvar::new(),
             give_up: AtomicBool::new(false),
             beat_stop: AtomicBool::new(false),
+            halt,
         }
     }
 
@@ -1634,9 +1772,10 @@ impl Transport {
 
     fn send_acks(&self, client: &JoobQClient, worker_id: &str, batch: &[Value]) {
         let mut delay = 250u64;
-        loop {
+        while !self.halt.halted() {
             match client.ack_tasks(worker_id, batch) {
                 Ok(_) => break, // a refused item (its lease is gone) is not sent again either
+                Err(e) if self.halt.on(&e) => break,
                 Err(e) if e.status == Some(413) && batch.len() > 1 => {
                     // too large for one call: in halves
                     let (first, second) = batch.split_at(batch.len() / 2);
@@ -1661,7 +1800,7 @@ impl Transport {
         }
     }
 
-    fn heartbeat(&self, client: &JoobQClient, worker_id: &str, lease_ttl_ms: u64, register: impl Fn()) {
+    fn heartbeat(&self, client: &JoobQClient, worker_id: &str, lease_ttl_ms: u64, register: impl Fn() -> Result<()>) {
         let every = Duration::from_millis((lease_ttl_ms / 3).max(500));
         let mut next_all = Instant::now() + every;
         let mut last_register = Instant::now();
@@ -1682,7 +1821,11 @@ impl Transport {
             for chunk in tokens.chunks(500) {
                 let leases: Vec<Value> = chunk.iter().map(|t| json!({"token": t})).collect();
                 // A failed call is renewed with the next heartbeat.
-                if let Ok(renewed) = client.heartbeat_tasks(worker_id, &leases, lease_ttl_ms) {
+                let renewed = match client.heartbeat_tasks(worker_id, &leases, lease_ttl_ms) {
+                    Err(e) if self.halt.on(&e) => return,
+                    other => other,
+                };
+                if let Ok(renewed) = renewed {
                     let mut st = self.state.lock().unwrap();
                     for lease in renewed {
                         let token = lease["lease_token"].as_str().unwrap_or_default().to_string();
@@ -1696,7 +1839,11 @@ impl Transport {
             }
             next_all = Instant::now() + every;
             if last_register.elapsed() > Duration::from_secs(10) {
-                register();
+                if let Err(e) = register() {
+                    if self.halt.on(&e) {
+                        return;
+                    }
+                }
                 last_register = Instant::now();
             }
         }
@@ -1729,11 +1876,13 @@ pub struct Worker {
     /// How long the acker waits for more outcomes before it sends a batch (default 5 ms).
     pub ack_linger: Duration,
     stop: Arc<AtomicBool>,
+    halt: Arc<Halt>,
     transport: Mutex<Option<(Arc<Transport>, SyncSender<Value>)>>,
 }
 
 impl Worker {
     pub fn new(client: JoobQClient, worker_id: impl Into<String>, queues: Vec<String>) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
         Worker {
             client,
             worker_id: worker_id.into(),
@@ -1748,7 +1897,8 @@ impl Worker {
             prefetch: None,
             ack_buffer: None,
             ack_linger: Duration::from_millis(5),
-            stop: Arc::new(AtomicBool::new(false)),
+            halt: Arc::new(Halt { stop: stop.clone(), error: Mutex::new(None) }),
+            stop,
             transport: Mutex::new(None),
         }
     }
@@ -1817,6 +1967,9 @@ impl Worker {
 
     /// Hands the outcome to the acker (waiting while its queue is full); outside `run` it is sent here.
     fn settle(&self, token: &str, mut item: Value) {
+        if self.halt.error().is_some() {
+            return; // the gateway refuses this SDK: the outcome is left to the lease
+        }
         item["token"] = json!(token);
         let sender = self.transport.lock().unwrap().as_ref().map(|(_, tx)| tx.clone());
         match sender {
@@ -1835,7 +1988,7 @@ impl Worker {
                 continue;
             }
             if let Err(e) = self.client.register_blueprint(name, blueprint, &self.worker_id) {
-                if e.status.map(|s| s >= 500).unwrap_or(true) {
+                if e.status.map(|s| s >= 500).unwrap_or(true) || e.is_sdk_too_old() {
                     return Err(e);
                 }
                 eprintln!("joobq: blueprint of {} refused: {}", name, e);
@@ -1861,6 +2014,8 @@ impl Worker {
     }
 
     /// Runs until SIGTERM/SIGINT or the stop handle, then drains the running tasks, sends their outcomes and deregisters.
+    /// When the gateway answers 426 `sdk_too_old` it stops at once, without the drain (outcomes and the deregistration
+    /// would be refused too: the leases bring the tasks back), and returns that error (`Error::is_sdk_too_old`).
     pub fn run(self) -> Result<()> {
         for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
             let _ = signal_hook::flag::register(sig, self.stop.clone());
@@ -1877,14 +2032,16 @@ impl Worker {
         let sent = Arc::new(Mutex::new(HashSet::new()));
         let mut backoff = 250u64;
         while !me.stop.load(Ordering::SeqCst) {
-            if me.register(concurrency, &sent).is_ok() {
-                break;
+            match me.register(concurrency, &sent) {
+                Ok(()) => break,
+                Err(e) if me.halt.on(&e) => return Err(e),
+                Err(_) => {}
             }
             thread::sleep(Duration::from_millis(backoff));
             backoff = (backoff * 2).min(5000);
         }
 
-        let t = Arc::new(Transport::new());
+        let t = Arc::new(Transport::new(me.halt.clone()));
         let (ack_tx, ack_rx) = mpsc::sync_channel::<Value>(me.ack_buffer.unwrap_or(4 * concurrency).max(1));
         *me.transport.lock().unwrap() = Some((t.clone(), ack_tx));
         let (ready_tx, ready_rx) = mpsc::channel::<LeasedTask>();
@@ -1895,7 +2052,9 @@ impl Worker {
                 thread::spawn(move || loop {
                     let next = ready_rx.lock().unwrap().recv();
                     let Ok(task) = next else { return };
-                    me.process_task(task);
+                    if me.halt.error().is_none() {
+                        me.process_task(task); // refused: a buffered task is left to its lease
+                    }
                     t.state.lock().unwrap().held -= 1;
                     t.changed.notify_all();
                 })
@@ -1907,6 +2066,9 @@ impl Worker {
             let linger = me.ack_linger;
             thread::spawn(move || {
                 'outer: loop {
+                    if t.halt.halted() {
+                        break; // the outcomes still queued would be refused too: left to their leases
+                    }
                     let first = match ack_rx.recv_timeout(Duration::from_millis(100)) {
                         Ok(item) => item,
                         Err(RecvTimeoutError::Timeout) if t.give_up.load(Ordering::SeqCst) => break,
@@ -1934,9 +2096,10 @@ impl Worker {
             let (me, t, sent) = (me.clone(), t.clone(), sent.clone());
             thread::spawn(move || {
                 t.heartbeat(&me.client, &me.worker_id, me.lease_ttl_ms, || {
-                    if !me.stop.load(Ordering::SeqCst) {
-                        let _ = me.register(concurrency, &sent);
+                    if me.stop.load(Ordering::SeqCst) {
+                        return Ok(());
                     }
+                    me.register(concurrency, &sent)
                 })
             })
         };
@@ -1958,6 +2121,7 @@ impl Worker {
                     backoff = 250;
                     t
                 }
+                Err(e) if me.halt.on(&e) => break,
                 Err(_) => {
                     thread::sleep(Duration::from_millis(backoff));
                     backoff = (backoff * 2).min(5000);
@@ -1976,24 +2140,60 @@ impl Worker {
             }
         }
 
+        // A refusal (now, or a 426 on an ack or a heartbeat during the drain) ends `run` at once: running handlers
+        // finish and their outcomes are dropped (settle), the acker and the heartbeater end after their call in flight,
+        // and the deregistration is not sent (it would be refused too).
+        let mut ready_tx = Some(ready_tx);
+        let abandon = |ready_tx: &mut Option<mpsc::Sender<LeasedTask>>, e: Error| {
+            ready_tx.take();
+            *me.transport.lock().unwrap() = None;
+            t.give_up.store(true, Ordering::SeqCst);
+            t.beat_stop.store(true, Ordering::SeqCst);
+            t.wake_beat();
+            Err(e)
+        };
+        if let Some(e) = me.halt.error() {
+            return abandon(&mut ready_tx, e);
+        }
         let deadline = Instant::now() + me.drain_timeout;
         {
             let mut st = t.state.lock().unwrap();
-            while st.held > 0 && Instant::now() < deadline {
+            while st.held > 0 && Instant::now() < deadline && !me.halt.halted() {
                 st = t.changed.wait_timeout(st, Duration::from_millis(50)).unwrap().0;
             }
         }
-        drop(ready_tx); // the handlers end once the buffer is empty
+        if let Some(e) = me.halt.error() {
+            return abandon(&mut ready_tx, e);
+        }
+        ready_tx.take(); // the handlers end once the buffer is empty
         *me.transport.lock().unwrap() = None; // the acker ends once the outcomes are sent
-        if acked_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_err() {
+        // Waits for the acker until `until`, in short steps so a refusal stops the wait.
+        let acked = |until: Instant| loop {
+            if me.halt.halted() {
+                return false;
+            }
+            let step = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(50));
+            match acked_rx.recv_timeout(step) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => return true,
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= until => return false,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        };
+        if !acked(deadline) && !me.halt.halted() {
             t.give_up.store(true, Ordering::SeqCst);
-            let _ = acked_rx.recv_timeout(Duration::from_secs(5));
+            acked(Instant::now() + Duration::from_secs(5));
+        }
+        if let Some(e) = me.halt.error() {
+            return abandon(&mut ready_tx, e);
         }
         t.give_up.store(true, Ordering::SeqCst);
         t.beat_stop.store(true, Ordering::SeqCst);
         t.wake_beat();
         let _ = beat.join();
         drop(handlers);
+        if let Some(e) = me.halt.error() {
+            return Err(e); // a heartbeat refused while it stopped
+        }
         me.client.deregister_worker(&me.worker_id)
     }
 }

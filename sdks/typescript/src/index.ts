@@ -50,6 +50,64 @@ export class GatewayError extends Error {
   }
 }
 
+/**
+ * Gateway text made fit for one log line: control (C0, C1, DEL) and format/bidi characters removed, every run of
+ * whitespace one space, trimmed, at most `max` characters (whole code points). Reads at most `max * 64` characters.
+ */
+function cleanGatewayText(text: string, max: number): string {
+  const kept = text
+    .slice(0, max * 64)
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return Array.from(kept).slice(0, max).join('').trimEnd()
+}
+
+/**
+ * The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
+ * stops and `start()` rejects with it. `message` is the server's (cleaned for a log line), `details` its `min`,
+ * `server` and `sdk` versions (empty when the answer had none). A 426 whose body cannot be read is still this error,
+ * with an empty `code`.
+ */
+export class SdkTooOldError extends GatewayError {
+  readonly code: string
+  readonly details: { min?: string; server?: string; sdk?: string } & Record<string, string>
+  readonly body: string
+  constructor(status: number, body: string) {
+    super(status, body)
+    this.name = 'SdkTooOldError'
+    this.body = body
+    let error: Record<string, unknown> = {}
+    try {
+      const parsed = JSON.parse(body)
+      if (parsed && typeof parsed.error === 'object' && parsed.error !== null) error = parsed.error
+    } catch {
+      // an unreadable body (whatever JSON.parse throws, a RangeError for one nested too deep too) is still this error
+    }
+    this.code = typeof error.code === 'string' ? cleanGatewayText(error.code, 100) : ''
+    const details: Record<string, string> = {}
+    if (error.details && typeof error.details === 'object') {
+      for (const [k, v] of Object.entries(error.details as Record<string, unknown>)) {
+        if (typeof v === 'string') details[cleanGatewayText(k, 100)] = cleanGatewayText(v, 100)
+      }
+    }
+    this.details = details
+    const message = typeof error.message === 'string' ? cleanGatewayText(error.message, 300) : ''
+    const shown = cleanGatewayText(body, 200)
+    this.message = message || (shown ? `JoobQ Gateway ${status}: ${shown}` : `JoobQ Gateway ${status}`)
+  }
+
+  /** The one line a worker logs when it stops on this error. */
+  logLine(): string {
+    if (this.code === 'sdk_too_old') return `joobq: ${this.message}`
+    return (
+      'joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): ' +
+      cleanGatewayText(this.body, 200)
+    )
+  }
+}
+
 export class NonRetryableError extends Error {
   constructor(message: string) {
     super(message)
@@ -1440,6 +1498,7 @@ export class JoobQClient {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(Math.max(1, Math.floor(this.requestTimeoutMs))), // whole milliseconds only
     })
+    if (res.status === 426) throw new SdkTooOldError(res.status, await res.text().catch(() => '')) // unreadable: still this error
     if (!res.ok) {
       throw new GatewayError(res.status, await res.text())
     }
@@ -1558,6 +1617,21 @@ export class JoobQWorker {
   }
 
   private refused = 0
+  private fatal: SdkTooOldError | undefined // set: the gateway refuses this SDK's version, the worker stops
+
+  /** Stops the worker for good: the gateway refuses this SDK's version, so no call can succeed. Logs one line. */
+  private fatalStop(err: SdkTooOldError): void {
+    if (this.fatal) return
+    this.fatal = err
+    console.error(err.logLine())
+    this.giveUp = true
+    this.ackClosing = true
+    this.beatStop = true
+    this.stop()
+    this.ackSpace.wake()
+    this.ackArrived.wake()
+    this.beatWake.wake()
+  }
 
   /**
    * Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes on
@@ -1648,6 +1722,7 @@ export class JoobQWorker {
 
   /** Queues an outcome for the ack loop (waiting while the queue is full); outside a running worker it is sent here. */
   private async settle(item: AckItem): Promise<void> {
+    if (this.fatal) return // the gateway refuses this SDK: the outcome is left to its lease
     if (!this.transportOn) {
       await this.report(() => this.client.ackTasks(this.options.workerId, [item]))
       return
@@ -1691,7 +1766,7 @@ export class JoobQWorker {
       try {
         await this.client.registerBlueprint(wf, this.options.workerId)
       } catch (err) {
-        if (!(err instanceof GatewayError) || err.status >= 500) throw err
+        if (!(err instanceof GatewayError) || err.status >= 500 || err instanceof SdkTooOldError) throw err
         console.error(`joobq: blueprint of ${name} refused: ${err.message}`)
       }
       this.blueprintsSent.add(name)
@@ -1705,7 +1780,7 @@ export class JoobQWorker {
 
   /** Starts buffered tasks while slots are free. */
   private dispatch(): void {
-    while (this.active < this.concurrency && this.ready.length > 0) {
+    while (this.active < this.concurrency && this.ready.length > 0 && !this.fatal) {
       const task = this.ready.shift() as LeasedTask
       this.active++
       this.processTask(task)
@@ -1739,6 +1814,10 @@ export class JoobQWorker {
         backoff = pollIntervalMs
         this.refused = 0
       } catch (err) {
+        if (err instanceof SdkTooOldError) {
+          this.fatalStop(err)
+          return
+        }
         this.reportRefusal('poll for tasks', err)
         await this.changed.wait(backoff + Math.random() * 100)
         backoff = Math.min(backoff * 2, 5000)
@@ -1755,7 +1834,7 @@ export class JoobQWorker {
 
   private async ackLoop(): Promise<void> {
     const linger = this.options.ackLingerMs ?? 5
-    while (true) {
+    while (!this.fatal) {
       if (this.acks.length === 0) {
         if (this.ackClosing) return
         await this.ackArrived.wait(100)
@@ -1770,11 +1849,16 @@ export class JoobQWorker {
 
   private async sendAcks(batch: AckItem[]): Promise<void> {
     let delay = 250
-    while (true) {
+    while (!this.fatal) {
+      // refused meanwhile: nothing more is sent, the leases bring these back
       try {
         await this.client.ackTasks(this.options.workerId, batch)
         break // a refused item (its lease is gone) is not sent again either
       } catch (err) {
+        if (err instanceof SdkTooOldError) {
+          this.fatalStop(err)
+          break
+        }
         if (err instanceof GatewayError && err.status === 413 && batch.length > 1) {
           // too large for one call: in halves
           const half = Math.floor(batch.length / 2)
@@ -1811,21 +1895,26 @@ export class JoobQWorker {
             if (lease.error) this.leased.delete(lease.lease_token) // gone: its outcome will be refused
             else if (this.leased.has(lease.lease_token)) this.cancelled.set(lease.lease_token, lease.cancel_requested)
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof SdkTooOldError) return this.fatalStop(err)
           // renewed with the next heartbeat
         }
       }
       nextAll = Date.now() + every
       if (this.running && Date.now() - lastRegister > 10000) {
         lastRegister = Date.now()
-        await this.register().catch(() => {})
+        await this.register().catch((err) => {
+          if (err instanceof SdkTooOldError) this.fatalStop(err)
+        })
       }
     }
   }
 
   /** Runs until `stop()` or SIGTERM/SIGINT; resolves once the running tasks are done, their outcomes sent and the
-   * worker deregistered. */
+   * worker deregistered. Rejects with `SdkTooOldError` (without draining or deregistering) when the gateway refuses
+   * this SDK's version. */
   async start(pollIntervalMs = 250): Promise<void> {
+    this.fatal = undefined
     this.running = true
     const onSignal = () => {
       this.stop()
@@ -1841,37 +1930,53 @@ export class JoobQWorker {
         this.refused = 0
         break
       } catch (err) {
+        if (err instanceof SdkTooOldError) {
+          this.fatalStop(err)
+          break
+        }
         this.reportRefusal('register', err)
         await this.changed.wait(backoff)
         backoff = Math.min(backoff * 2, 5000)
       }
     }
+    if (this.fatal) return this.endFatal(onSignal)
     this.transportOn = true
     this.ackClosing = this.giveUp = this.beatStop = false
     const acker = this.ackLoop()
     const beat = this.heartbeatLoop()
     await this.pollLoop(pollIntervalMs)
-
+    // The drain. A refusal (426), before it or during it (on an outcome or a heartbeat), ends it at once: the gateway
+    // refuses every call of this SDK, so outcomes would be refused too; the leases bring the tasks back. A handler
+    // already running finishes on its own.
     const deadline = Date.now() + (this.options.drainTimeoutMs ?? 30000)
-    while (this.held > 0 && Date.now() < deadline) await this.changed.wait(Math.min(50, deadline - Date.now()))
+    while (this.held > 0 && Date.now() < deadline && !this.fatal) {
+      await this.changed.wait(Math.min(50, deadline - Date.now()))
+    }
     this.ackClosing = true
     this.ackArrived.wake()
-    if (!(await within(acker, deadline - Date.now()))) {
+    if (!this.fatal && !(await within(acker, deadline - Date.now()))) {
       this.giveUp = true
       this.ackSpace.wake()
       this.changed.wake()
-      await within(acker, 5000)
+      if (!this.fatal) await within(acker, 5000)
     }
     this.giveUp = true
     this.beatStop = true
     this.beatWake.wake()
-    await within(beat, 5000)
+    await within(this.fatal ? Promise.all([acker, beat]) : beat, this.fatal ? 1000 : 5000)
     this.transportOn = false
+    if (this.fatal) return this.endFatal(onSignal)
     process.removeListener('SIGTERM', onSignal)
     process.removeListener('SIGINT', onSignal)
     try {
       await this.client.deregisterWorker(this.options.workerId)
     } catch {}
+  }
+
+  private endFatal(onSignal: () => void): never {
+    process.removeListener('SIGTERM', onSignal)
+    process.removeListener('SIGINT', onSignal)
+    throw this.fatal as SdkTooOldError
   }
 
   /** Stops polling; `start()` resolves after the running tasks finish and their outcomes are acknowledged. */

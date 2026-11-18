@@ -14,6 +14,10 @@
   # A workflow task (`kind` activity, compensation or update) runs the handler `JoobQ.Workflow.Activities` has under
   # its activity name (`type`), with no `:timeout` of the worker's: the engine times the step out (`timeout_ms`,
   # `heartbeat_ms`). An activity no workflow in `:workflows` has, or another kind, fails without retries.
+  # A poll the gateway answers 426 (this SDK's version is refused, `JoobQ.Worker.Refusal`) is not made again: the
+  # worker stops. `refused/1` ends the poll under way, drops the buffer (left to its leases) and the outcomes not
+  # queued yet, and lets the handlers' supervisor outlive the poller, so a running handler is not killed: it is
+  # stopped once its last handler is done, and their outcomes are not sent.
   # The process is sensitive (`Process.flag(:sensitive, true)`): its mailbox stays out of crash reports, and it
   # cannot be traced with Erlang tracing (`:dbg`, `:erlang.trace/3`); `:sys.trace/2` still prints from inside it.
 
@@ -22,7 +26,7 @@
   require Logger
 
   alias JoobQ.Telemetry
-  alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome, Redact}
+  alias JoobQ.Worker.{Acker, Gateway, Leases, Outcome, Redact, Refusal}
   alias JoobQ.Workflow.Activities
 
   require Redact
@@ -52,9 +56,35 @@
     :exit, _reason -> :timeout
   end
 
+  @doc "Gives up what the poller holds, its running handlers aside, for a refusal (`JoobQ.Worker.Refusal`)."
+  @spec refused(atom()) :: :ok
+  def refused(name) do
+    GenServer.call(Module.concat(name, Poller), :refused)
+  catch
+    :exit, _reason -> :ok
+  end
+
   @impl true
   def handle_call(message, from, state),
     do: Redact.guard(state, fn -> call(message, from, state) end)
+
+  defp call(:refused, _from, state) do
+    if is_reference(state.retry), do: Process.cancel_timer(state.retry)
+    if state.poll, do: Process.demonitor(state.poll, [:flush])
+    if state.poll_pid, do: Task.Supervisor.terminate_child(state.handlers, state.poll_pid)
+
+    # An outcome being queued cannot be sent: the gateway refuses it too.
+    for {_ref, %{phase: :settle, pid: pid}} <- state.running,
+        do: Task.Supervisor.terminate_child(state.handlers, pid)
+
+    Leases.release(state.config.name, Enum.map(:queue.to_list(state.buffer), & &1.lease_token))
+    handlers = state.handlers
+    Process.unlink(handlers)
+    spawn(fn -> retire(handlers) end)
+
+    state = %{state | draining: :refused, poll: nil, poll_pid: nil, retry: nil}
+    {:reply, :ok, %{state | buffer: :queue.new()}}
+  end
 
   defp call(:drain, from, state) do
     if is_reference(state.retry), do: Process.cancel_timer(state.retry)
@@ -174,6 +204,11 @@
   end
 
   # A failed poll, or an answer without a list of tasks (a proxy's empty 200), waits before the next.
+  defp failed(state, %JoobQ.SdkTooOldError{} = error) do
+    Refusal.refuse(state.config, error)
+    %{state | draining: :refused}
+  end
+
   defp failed(state, reason) do
     if state.backoff == nil, do: report(reason)
     backoff = Gateway.backoff(state.backoff)
@@ -184,6 +219,8 @@
     do: Logger.warning("joobq: polling for tasks failed: #{Exception.message(error)}; retrying")
 
   defp report(_crash), do: Logger.warning("joobq: polling for tasks failed; retrying")
+
+  defp start(%{draining: :refused} = state), do: state
 
   defp start(state) do
     count = startable(:queue.len(state.buffer), map_size(state.running), state.config.concurrency)
@@ -290,12 +327,45 @@
     outcome
   end
 
+  # Refused: a handler that ended has nothing to send its outcome to.
+  defp settle(%{draining: :refused} = state, job, _outcome) do
+    Leases.release(state.config.name, [job.lease_token])
+    state
+  end
+
   defp settle(state, job, outcome) do
     name = state.config.name
     item = Map.put(outcome, "token", job.lease_token)
     task = Task.Supervisor.async_nolink(state.handlers, fn -> Acker.settle(name, item) end)
     run = %{pid: task.pid, job: job, phase: :settle, timer: nil, timed_out: false}
     %{state | running: Map.put(state.running, task.ref, run)}
+  end
+
+  # The handlers' supervisor of a refused poller: stopped once its last handler is done.
+  defp retire(handlers) do
+    case children(handlers) do
+      [] ->
+        stop_quietly(handlers)
+
+      :gone ->
+        :ok
+
+      _running ->
+        Process.sleep(100)
+        retire(handlers)
+    end
+  end
+
+  defp children(handlers) do
+    Task.Supervisor.children(handlers)
+  catch
+    :exit, _reason -> :gone
+  end
+
+  defp stop_quietly(handlers) do
+    Supervisor.stop(handlers)
+  catch
+    :exit, _reason -> :ok
   end
 end
 {% endraw %}

@@ -465,6 +465,7 @@ fn main() {
     worker = suite_settings(worker); // test suite only: lease TTL, middleware
     if let Err(e) = worker.run() {
         eprintln!("{}", e);
+        std::process::exit(1);
     }
     // #endregion worker
 }

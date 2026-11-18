@@ -49,6 +49,73 @@ module JoobQ
     end
   end
 
+  # Gateway text made fit for one log line: control (C0, C1, DEL) and format/bidi characters removed, every run of
+  # whitespace one space, trimmed, at most `max` characters. Reads at most `max * 64` characters; bytes that are not
+  # UTF-8 are replaced.
+  def self.clean_gateway_text(text, max)
+    text = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub("\uFFFD")[0, max * 64]
+    text.gsub(/[[:space:]]+/, " ").gsub(/[\p{Cc}\p{Cf}]/, "").gsub(/[[:space:]]+/, " ").strip[0, max].rstrip
+  end
+  private_class_method :clean_gateway_text
+
+  # The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
+  # stops and `start` raises it. `message` is the server's (cleaned for a log line), `details` its "min", "server" and
+  # "sdk" versions (empty when the answer had none). A 426 whose body cannot be read is still this error, with an empty
+  # `code`.
+  class SdkTooOldError < GatewayError
+    attr_reader :code, :details, :body
+
+    def initialize(status, body)
+      super
+      @body = body.to_s
+      error = begin
+        parsed = JSON.parse(@body)
+        parsed.is_a?(Hash) && parsed["error"].is_a?(Hash) ? parsed["error"] : {}
+      rescue StandardError, SystemStackError # whatever the parser throws (JSON::NestingError, bad bytes): still this error
+        {}
+      end
+      @code = error["code"].is_a?(String) ? clean(error["code"], 100) : ""
+      details = error["details"]
+      @details = {}
+      if details.is_a?(Hash)
+        details.each { |k, v| @details[clean(k, 100)] = clean(v, 100) if k.is_a?(String) && v.is_a?(String) }
+      end
+      message = error["message"].is_a?(String) ? clean(error["message"], 300) : ""
+      shown = clean(@body, 200)
+      @server_message = message.empty? ? "JoobQ Gateway error (#{status})#{": #{shown}" unless shown.empty?}" : message
+    end
+
+    def to_s
+      @server_message
+    end
+
+    # The one line a worker logs when it stops on this error.
+    def log_line
+      return "joobq: #{@server_message}" if @code == "sdk_too_old"
+
+      "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " \
+        "#{clean(@body, 200)}"
+    end
+
+    def min
+      @details["min"]
+    end
+
+    def server
+      @details["server"]
+    end
+
+    def sdk
+      @details["sdk"]
+    end
+
+    private
+
+    def clean(text, max)
+      JoobQ.send(:clean_gateway_text, text, max)
+    end
+  end
+
   # `non_retryable` lists error types (the exception's class name, as the worker reports it in `error_class`) that end
   # the step without another attempt.
   RetryPolicy = Struct.new(:attempts, :initial_ms, :backoff, :maximum_ms, :non_retryable, keyword_init: true)
@@ -1131,6 +1198,7 @@ module JoobQ
         raise
       end
       drop_connection if res["connection"].to_s.downcase == "close"
+      raise SdkTooOldError.new(426, res.body) if res.code.to_i == 426
       raise GatewayError.new(res.code.to_i, res.body) unless res.code.to_i.between?(200, 299)
 
       res.body.to_s.empty? ? {} : JSON.parse(res.body)
@@ -1146,7 +1214,8 @@ module JoobQ
     attr_reader :ready, :lock, :changed
     attr_accessor :held
 
-    def initialize(ack_buffer)
+    def initialize(ack_buffer, &on_fatal)
+      @on_fatal = on_fatal # called with an SdkTooOldError: the worker stops
       @ready = Queue.new
       @acks = SizedQueue.new(ack_buffer)
       @lock = Mutex.new
@@ -1158,9 +1227,26 @@ module JoobQ
       @ack_done = false
       @give_up = false
       @beat_stop = false
+      @fatal = false
     end
 
     attr_writer :ack_done, :give_up
+
+    def fatal?
+      @fatal
+    end
+
+    # The gateway refuses this SDK's version: every helper stops at once, nothing more is sent (the leases bring the
+    # tasks back).
+    def fatal!(error)
+      return if @fatal
+
+      @fatal = true
+      @give_up = true
+      @ack_done = true
+      stop_heartbeat
+      @on_fatal&.call(error)
+    end
 
     # Ends the heartbeater at once instead of at its next renewal.
     def stop_heartbeat
@@ -1199,7 +1285,7 @@ module JoobQ
     end
 
     def ack(client, worker_id, linger)
-      loop do
+      until @fatal
         first = @acks.pop(timeout: 0.1)
         if first.nil?
           return if @ack_done
@@ -1221,10 +1307,13 @@ module JoobQ
 
     def send_acks(client, worker_id, batch)
       delay = 0.25
-      loop do
+      until @fatal # refused meanwhile: nothing more is sent, the leases bring these back
         begin
           client.ack_tasks(worker_id: worker_id, items: batch)
           break # a refused item (its lease is gone) is not sent again either
+        rescue SdkTooOldError => e
+          fatal!(e)
+          break
         rescue GatewayError => e
           if e.status == 413 && batch.size > 1 # too large for one call: in halves
             half = batch.size / 2
@@ -1268,6 +1357,9 @@ module JoobQ
               end
             end
           end
+        rescue SdkTooOldError => e
+          fatal!(e)
+          return
         rescue StandardError
           nil # renewed with the next heartbeat
         end
@@ -1313,6 +1405,8 @@ module JoobQ
       @workflows = {}
       @blueprints_sent = {}
       @transport = nil
+      @fatal = nil # an SdkTooOldError: the gateway refuses this SDK's version, the worker stops
+      @fatal_lock = Mutex.new
     end
 
     def use(&block)
@@ -1388,7 +1482,8 @@ module JoobQ
       @stopping = true
     end
 
-    # Runs until SIGTERM/SIGINT or `stop`, then drains the running tasks, sends their outcomes and deregisters.
+    # Runs until SIGTERM/SIGINT or `stop`, then drains the running tasks, sends their outcomes and deregisters. Raises
+    # SdkTooOldError (without draining or deregistering) when the gateway refuses this SDK's version.
     def start(install_signal_handlers: true)
       if install_signal_handlers
         %w[TERM INT].each { |sig| Signal.trap(sig) { @stopping = true } }
@@ -1398,16 +1493,21 @@ module JoobQ
         begin
           register
           break
+        rescue SdkTooOldError => e
+          fatal_stop(e)
+          raise
         rescue StandardError
           sleep(backoff)
           backoff = [backoff * 2, 5.0].min
         end
       end
-      t = Transport.new(@ack_buffer)
+      t = Transport.new(@ack_buffer) { |e| fatal_stop(e) }
       @transport = t
       threads = Array.new(@concurrency) do
         Thread.new do
           while (task = t.ready.pop)
+            break if t.fatal? # a refused worker runs nothing more: the buffered tasks are left to their leases
+
             begin
               process_task(task)
             rescue StandardError => e
@@ -1425,6 +1525,8 @@ module JoobQ
       beat = Thread.new do
         t.heartbeat(@client, @worker_id, @lease_ttl_ms) do
           register unless @stopping
+        rescue SdkTooOldError => e
+          t.fatal!(e)
         rescue StandardError
           nil
         end
@@ -1444,6 +1546,9 @@ module JoobQ
                                      timeout_ms: @poll_timeout_ms, lease_ttl_ms: @lease_ttl_ms)
           backoff = 0.25
           @refused = nil
+        rescue SdkTooOldError => e
+          t.fatal!(e)
+          break
         rescue StandardError => e
           report_refusal("poll for tasks", e)
           sleep(backoff + rand * 0.1)
@@ -1453,19 +1558,27 @@ module JoobQ
         t.leased(tasks)
       end
 
+      # The drain. A refusal (426), before it or during it (on an outcome or a heartbeat), ends it at once: the gateway
+      # refuses every call of this SDK, so outcomes would be refused too; the leases bring the tasks back. A handler
+      # already running finishes on its own thread.
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @drain_timeout
       left = -> { deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-      t.lock.synchronize { t.changed.wait(t.lock, [left.call, 0.05].min) while t.held.positive? && left.call.positive? }
+      t.lock.synchronize do
+        t.changed.wait(t.lock, [left.call, 0.05].min) while t.held.positive? && left.call.positive? && !t.fatal?
+      end
       threads.size.times { t.ready << nil }
       t.ack_done = true
-      unless acker.join([left.call, 0.01].max)
+      acker.join(0.05) while acker.alive? && left.call.positive? && !t.fatal?
+      if acker.alive? && !t.fatal?
         t.give_up = true
         acker.join(5)
       end
       t.give_up = true
       t.stop_heartbeat
-      beat.join(5)
+      [acker, beat].each { |th| th.join(t.fatal? ? 1 : 5) }
       @transport = nil
+      raise @fatal if t.fatal?
+
       begin
         @client.deregister_worker(worker_id: @worker_id)
       rescue StandardError
@@ -1476,8 +1589,19 @@ module JoobQ
 
     private
 
+    # Stops the worker for good (once): the gateway refuses this SDK's version, so no call can succeed. Logs one line.
+    def fatal_stop(error)
+      first = @fatal_lock.synchronize { @fatal.nil? && (@fatal = error) }
+      return unless first
+
+      warn error.log_line
+      @stopping = true
+    end
+
     # Hands the outcome to the acker (waiting while its queue is full); outside `start` it is sent here.
     def settle(token, item)
+      return if @fatal # the gateway refuses this SDK: the outcome is left to its lease
+
       item = item.merge(token: token)
       if @transport
         @transport.settle(item)
@@ -1500,7 +1624,7 @@ module JoobQ
         begin
           @client.register_blueprint(wf, worker_id: @worker_id)
         rescue GatewayError => e
-          raise if e.status >= 500
+          raise if e.status >= 500 || e.is_a?(SdkTooOldError)
 
           warn "joobq: blueprint of #{name} refused: #{e.message}"
         end

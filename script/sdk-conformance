@@ -49,13 +49,13 @@ SCENARIOS = [
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "job_batch", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
     "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout",
-    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_scope", "wf_update", "wf_change_gate", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "sdk_header",
+    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_scope", "wf_update", "wf_change_gate", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "sdk_header", "sdk_too_old",
     "ack_backpressure",
 ]
-# The last five kill, stop or reconnect the worker. Before them, alone: wf_change_gate, wf_resume (it kills the worker
+# The last ten kill, stop or reconnect the worker. Before them, alone: wf_change_gate, wf_resume (it kills the worker
 # too, which would take the leases of every scenario running beside it), wf_parallel_overlap (each branch is a step task
 # of its own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
-CONCURRENT = SCENARIOS[:-9]
+CONCURRENT = SCENARIOS[:-10]
 # The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
 # queued before handlers wait, and the most outcomes one `POST /sdk/tasks/ack` carries.
 def PREFETCH(c: int) -> int: return max(1, c // 2)
@@ -66,6 +66,8 @@ ACK_BATCH = 100
 with open(os.path.join(ROOT, "examples", "conformance", "known-gaps.json")) as _f:
     KNOWN_GAPS: Dict[str, str] = json.load(_f)
 LEASE_TTL_MS = 4000
+# What a gateway with JOOBQUI_SDK_MIN_VERSION set answers an older SDK (426 `sdk_too_old`, sdk_too_old).
+SDK_TOO_OLD_MESSAGE = "joobq sdk 0.0.1 is older than the oldest this server supports (99.0.0); upgrade to the server's version or later"
 # Every SDK sends `X-JoobQ-SDK: <lang>/<version>`, the version being the repository's (sdk_header).
 with open(os.path.join(ROOT, "shard.yml")) as _f:
     VERSION = next(l.split(":", 1)[1].strip() for l in _f if l.startswith("version:"))
@@ -227,7 +229,8 @@ class SlowGateway:
     passes at once. It records each call's `X-JoobQ-SDK` values, those it forwarded, and the answer's `X-JoobQ-Server`."""
 
     def __init__(self, upstream: str, delay_ms: int = 0, hold: bool = False, hold_limit_s: float = 10.0,
-                 heartbeats: bool = False) -> None:
+                 heartbeats: bool = False, refuse_426: Any = False) -> None:
+        self.refuse_426 = refuse_426  # True: every call; a function of the path: those calls
         self.upstream = urllib.parse.urlsplit(upstream)
         self.delay = delay_ms / 1000.0
         self.gate = threading.Event()
@@ -248,6 +251,18 @@ class SlowGateway:
 
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if proxy.refuses(self.path):
+                    with proxy.lock:
+                        proxy.seen.append({"path": self.path, "sdk": self.headers.get_all(SDK_HEADER) or [], "sent": [],
+                                           "answered": True, "server": None})
+                    data = json.dumps({"error": {"code": "sdk_too_old", "message": SDK_TOO_OLD_MESSAGE,
+                                                 "details": {"min": "99.0.0", "server": VERSION, "sdk": "0.0.1"}}}).encode()
+                    self.send_response(426)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if proxy.slowed(self.path):
                     with proxy.lock:
                         proxy.held += 1
@@ -292,6 +307,10 @@ class SlowGateway:
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def refuses(self, path: str) -> bool:
+        rule = self.refuse_426
+        return bool(rule(path.split("?")[0])) if callable(rule) else bool(rule)
 
     def slowed(self, path: str) -> bool:
         if not path.startswith("/api/v1/sdk/tasks/") or path.endswith("/poll"):
@@ -1032,6 +1051,49 @@ class Suite:
         finally:
             self.restart()
             proxy.close()
+
+    def sdk_too_old(self) -> None:
+        # A gateway that refuses this SDK (426 `sdk_too_old`) is not retried: the worker stops, names the reason once and
+        # exits non-zero, instead of backing off for ever (CONTRACT.md, "SDK version header"). Refused at the first call,
+        # at the poll, and at the outcome call of a task it holds (each reaches a different part of the worker).
+        if self.native:
+            raise NotApplicable("the Crystal worker makes no gateway calls")
+        outcome = lambda p: p.endswith(("/tasks/ack", "/complete", "/fail"))
+        phases = [("every call", lambda p: True, False, 6),
+                  ("the poll", lambda p: p.endswith("/poll"), False, 3),
+                  ("the outcome call", outcome, True, 3)]
+        try:
+            for name, rule, with_job, most in phases:
+                proxy = SlowGateway(self.api.base, refuse_426=rule)
+                try:
+                    if self.worker.alive():
+                        self.worker.signal(signal.SIGTERM)
+                        try:
+                            self.worker.proc.wait(40)
+                        except subprocess.TimeoutExpired:
+                            self.worker.stop()
+                    if with_job:
+                        self.enqueue("conf.context", {"probe": self.probe("sdk_too_old"), "x": 21})
+                    self.worker.start(proxy.url)
+                    wait_for(f"the worker to stop on a 426 at {name}", lambda: not self.worker.alive(), 25)
+                    code = self.worker.proc.returncode
+                    check(code not in (0, None), f"refused at {name}: the worker exited {code}, it must exit non-zero")
+                    calls = proxy.calls()
+                    paths = [c["path"].split("?")[0] for c in calls]
+                    refused = [p for p in paths if rule(p)]
+                    check(refused, f"refused at {name}: the worker never made the call that is refused: {paths[:8]}")
+                    check(len(refused) <= most, f"refused at {name}: {len(refused)} refused calls (at most {most}): retried? {refused[:8]}")
+                    check(not any(p.endswith("/deregister") for p in paths), f"refused at {name}: the worker deregistered: {paths}")
+                    log = os.path.join(self.worker.log_dir, f"{self.lang}-worker-{self.worker.generation}.log")
+                    lines = open(log, errors="replace").read().splitlines()
+                    # the SDK's own line is `joobq: ...<message>`; an uncaught error the example lets through may print it again
+                    shown = [l for l in lines if "joobq: " in l and SDK_TOO_OLD_MESSAGE in l]
+                    check(len(shown) == 1, f"refused at {name}: the worker logged the server's message {len(shown)} times "
+                                           f"(once expected): {tail(log)}")
+                finally:
+                    proxy.close()
+        finally:
+            self.restart()
 
     def ack_backpressure(self) -> None:
         # With every outcome call held, the worker takes at most what its slots, buffer and outcome queue hold.

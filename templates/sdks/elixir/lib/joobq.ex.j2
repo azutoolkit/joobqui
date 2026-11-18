@@ -10,6 +10,9 @@ defmodule JoobQ do
       children = [{JoobQ, url: "https://joobqui.example.com", token: System.fetch_env!("JOOBQ_SDK_TOKEN")}]
 
   Calls answer `{:ok, answer}` or `{:error, %JoobQ.Error{}}`; their `!` variants answer the answer or raise the error.
+  A 426 (the gateway refuses this SDK's version) answers `{:error, %JoobQ.SdkTooOldError{}}` instead, and is never
+  sent again: an instance whose worker meets it logs the server's message and stops at once (no drain, no
+  deregistration) with the exit `{:shutdown, %JoobQ.SdkTooOldError{}}`, which its supervisor gets.
   """
 
   @sdk_version "{{ version }}"
@@ -33,7 +36,7 @@ defmodule JoobQ do
   `JoobQ.Error`): give it a `unique_key` before sending it again.
   """
   @spec enqueue(String.t(), String.t(), term(), keyword()) ::
-          {:ok, map()} | {:error, JoobQ.Error.t()}
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def enqueue(queue, job_type, payload \\ %{}, opts \\ []) do
     {name, opts} = JoobQ.Config.instance!(opts)
 
@@ -86,7 +89,8 @@ defmodule JoobQ do
   of the calls before it stay stored: they are the error's `details.stored` (the gateway's own details, if any, are
   then `details.gateway`).
   """
-  @spec enqueue_many([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  @spec enqueue_many([tuple()], keyword()) ::
+          {:ok, [map()]} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def enqueue_many(jobs, opts \\ []) do
     {name, opts} = JoobQ.Config.instance!(opts)
     opts = JoobQ.Config.check_keys!(opts, [:context])
@@ -98,8 +102,11 @@ defmodule JoobQ do
 
   @doc false
   # Posts the batches in order with `post`, stopping at the first error, which then carries the jobs already stored.
-  @spec post_batches([[map()]], ([map()] -> {:ok, map()} | {:error, JoobQ.Error.t()})) ::
-          {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  @spec post_batches(
+          [[map()]],
+          ([map()] -> {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()})
+        ) ::
+          {:ok, [map()]} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def post_batches(batches, post) do
     batches
     |> Enum.reduce_while({:ok, []}, fn batch, {:ok, stored} ->
@@ -124,7 +131,7 @@ defmodule JoobQ do
   `opts` are the schedule's (`JoobQ.Schedules`: `:cron` or `:every`, ...) and `:name`, the instance.
   """
   @spec register_schedule(String.t(), String.t(), String.t(), keyword()) ::
-          {:ok, map()} | {:error, JoobQ.Error.t()}
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def register_schedule(name, queue, job_type, opts \\ []) do
     {instance, opts} = JoobQ.Config.instance!(opts)
     metadata = %{instance: instance, schedule: text(name), queue: text(queue)}
@@ -142,7 +149,7 @@ defmodule JoobQ do
   `JoobQ.RateLimits`): `{:ok, %{"allowed" => boolean, "retry_after_ms" => ms}}`. `opts`: `:name`, the instance.
   """
   @spec rate_limit(String.t(), pos_integer(), pos_integer(), keyword()) ::
-          {:ok, map()} | {:error, JoobQ.Error.t()}
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def rate_limit(key, limit, period_ms, opts \\ []) do
     instance = only_instance!(opts)
     # The key is the caller's (a tenant, a user): the event names the limit only.
@@ -160,7 +167,8 @@ defmodule JoobQ do
   `{:ok, %{"batch_id", "total", "jobs"}}`. Sent once: a `:transport` error MAY mean the batch was created.
   `opts`: the batch's and `:name`, the instance.
   """
-  @spec create_batch([tuple()], keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  @spec create_batch([tuple()], keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def create_batch(jobs, opts \\ []) do
     {instance, opts} = JoobQ.Config.instance!(opts)
     size = if JoobQ.Config.proper_list?(jobs), do: length(jobs)
@@ -177,7 +185,8 @@ defmodule JoobQ do
   "succeeded", "failed", ...}}`. An id that is not a UUID raises `ArgumentError`; an unknown one answers 404.
   `opts`: `:name`, the instance.
   """
-  @spec get_batch(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  @spec get_batch(String.t(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def get_batch(id, opts \\ []) do
     instance = only_instance!(opts)
     JoobQ.Transport.request(instance, :get, JoobQ.Batches.path(id), nil, route: "/batches/:id")
@@ -193,47 +202,52 @@ defmodule JoobQ do
   defp answered({:error, error}), do: %{result: :error, reason: error.reason}
 
   @doc "Starts a workflow run (JoobQ Pro): `JoobQ.Workflows.start/3`."
-  @spec start_workflow(String.t(), term(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  @spec start_workflow(String.t(), term(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate start_workflow(name, input, opts \\ []), to: JoobQ.Workflows, as: :start
 
   @doc "Sends a signal to a workflow run (JoobQ Pro): `JoobQ.Workflows.signal/4`."
   @spec signal_workflow(String.t(), String.t(), term(), keyword()) ::
-          {:ok, map()} | {:error, JoobQ.Error.t()}
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate signal_workflow(id, signal, payload \\ nil, opts \\ []),
     to: JoobQ.Workflows,
     as: :signal
 
   @doc "Sends an update to a workflow run (JoobQ Pro): `JoobQ.Workflows.update/4`."
   @spec update_workflow(String.t(), String.t(), term(), keyword()) ::
-          {:ok, map()} | {:error, JoobQ.Error.t()}
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate update_workflow(id, update, input \\ nil, opts \\ []),
     to: JoobQ.Workflows,
     as: :update
 
   @doc "Answers a workflow run's query (JoobQ Pro): `JoobQ.Workflows.query/3`."
   @spec query_workflow(String.t(), String.t(), keyword()) ::
-          {:ok, term()} | {:error, JoobQ.Error.t()}
+          {:ok, term()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate query_workflow(id, query, opts \\ []), to: JoobQ.Workflows, as: :query
 
   @doc "Sets and removes a workflow run's search attributes (JoobQ Pro): `JoobQ.Workflows.upsert_attributes/2`."
   @spec upsert_workflow_attributes(String.t(), keyword()) ::
-          {:ok, map()} | {:error, JoobQ.Error.t()}
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate upsert_workflow_attributes(id, opts), to: JoobQ.Workflows, as: :upsert_attributes
 
   @doc "A workflow run (JoobQ Pro): `JoobQ.Workflows.describe/2`."
-  @spec describe_workflow(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  @spec describe_workflow(String.t(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate describe_workflow(id, opts \\ []), to: JoobQ.Workflows, as: :describe
 
   @doc "A workflow run once closed (JoobQ Pro): `JoobQ.Workflows.result/2`."
-  @spec workflow_result(String.t(), keyword()) :: {:ok, map()} | {:error, JoobQ.Error.t()}
+  @spec workflow_result(String.t(), keyword()) ::
+          {:ok, map()} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate workflow_result(id, opts \\ []), to: JoobQ.Workflows, as: :result
 
   @doc "A workflow run's events (JoobQ Pro): `JoobQ.Workflows.history/2`."
-  @spec workflow_history(String.t(), keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  @spec workflow_history(String.t(), keyword()) ::
+          {:ok, [map()]} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   defdelegate workflow_history(id, opts \\ []), to: JoobQ.Workflows, as: :history
 
   @doc "`enqueue_many/2` under the name Oban users know."
-  @spec enqueue_all([tuple()], keyword()) :: {:ok, [map()]} | {:error, JoobQ.Error.t()}
+  @spec enqueue_all([tuple()], keyword()) ::
+          {:ok, [map()]} | {:error, JoobQ.Error.t() | JoobQ.SdkTooOldError.t()}
   def enqueue_all(jobs, opts \\ []), do: enqueue_many(jobs, opts)
 
   @doc "`enqueue_many/2`, answering the stored jobs or raising `JoobQ.Error`."

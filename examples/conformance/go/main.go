@@ -566,6 +566,7 @@ func main() {
 	suiteSettings(worker) // test suite only: lease TTL, service name, middleware
 	if err := worker.Run(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	// #endregion worker
 }
