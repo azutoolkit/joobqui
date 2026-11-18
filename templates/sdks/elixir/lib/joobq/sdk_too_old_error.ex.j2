@@ -11,10 +11,12 @@
   the oldest the server supports, the server's and this SDK's as the server read it (nil when the answer had none).
   A 426 whose body cannot be read is still this error, with an empty `code` and `message`; its message then names
   what the body began with (`body`, its first 200 characters). The gateway's text is cleaned: one line, without
-  control or format characters, trimmed, at most 300 characters (100 for `code` and the versions).
+  control or format characters, trimmed, at most 300 characters (100 for `code` and the versions). `jq_code` and
+  `docs_url` are read as `JoobQ.Error` reads them; with a `jq_code`, the message (and so the worker's log line) ends
+  with ` [<jq_code>] <docs_url>`.
   """
 
-  alias JoobQ.Worker.Outcome
+  alias JoobQ.Error
 
   defexception reason: :sdk_too_old,
                status: 426,
@@ -25,7 +27,9 @@
                min: nil,
                server: nil,
                sdk: nil,
-               body: ""
+               body: "",
+               jq_code: nil,
+               docs_url: nil
 
   @max_message 300
   @max_body 200
@@ -41,7 +45,9 @@
           min: String.t() | nil,
           server: String.t() | nil,
           sdk: String.t() | nil,
-          body: String.t()
+          body: String.t(),
+          jq_code: String.t() | nil,
+          docs_url: String.t() | nil
         }
 
   @doc """
@@ -55,6 +61,7 @@
 
   defp parse(%{"error" => %{} = envelope}) do
     details = details(Map.get(envelope, "details"))
+    jq_code = Error.jq_code(Map.get(envelope, "jq_code"))
 
     %__MODULE__{
       code: text(Map.get(envelope, "code"), 100),
@@ -63,16 +70,20 @@
       request_id: text(Map.get(envelope, "request_id"), 100, nil),
       min: details["min"],
       server: details["server"],
-      sdk: details["sdk"]
+      sdk: details["sdk"],
+      jq_code: jq_code,
+      docs_url: Error.docs_url(jq_code)
     }
   end
 
   defp parse(_body), do: %__MODULE__{}
 
   @impl true
-  def message(%__MODULE__{message: message}) when message != "", do: message
-  def message(%__MODULE__{body: ""}), do: @refused
-  def message(%__MODULE__{body: body}), do: @refused <> " (the answer began: " <> body <> ")"
+  def message(%__MODULE__{jq_code: jq_code} = error), do: wording(error) <> Error.suffix(jq_code)
+
+  defp wording(%__MODULE__{message: message}) when message != "", do: message
+  defp wording(%__MODULE__{body: ""}), do: @refused
+  defp wording(%__MODULE__{body: body}), do: @refused <> " (the answer began: " <> body <> ")"
 
   @doc false
   # The one line a worker logs: the server's message, or, for a 426 without the `sdk_too_old` code (a proxy may have
@@ -100,19 +111,6 @@
 
   defp details(_details), do: %{}
 
-  # Gateway text goes into log lines: one line (every run of whitespace one space), without control or format
-  # characters, trimmed, cut to `max` characters.
-  defp text(value, max, default \\ "")
-
-  defp text(value, max, _default) when is_binary(value) do
-    value
-    |> String.replace(~r/\s+/, " ")
-    |> String.replace_prefix(" ", "")
-    |> Outcome.clean(max)
-    |> String.replace(~r/ {2,}/, " ")
-    |> String.trim()
-  end
-
-  defp text(_value, _max, default), do: default
+  defp text(value, max, default \\ ""), do: Error.clean(value, max, default)
 end
 {% endraw %}

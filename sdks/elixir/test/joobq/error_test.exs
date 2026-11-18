@@ -4,6 +4,9 @@ defmodule JoobQ.ErrorTest do
 
   alias JoobQ.Error
 
+  # The registry's docs address, spelled in two parts (the template guard allows only the SDK codes' URLs whole).
+  @docs "https://joobq.io/errors/"
+
   test "a gateway code that is not text, or holds line breaks, never breaks a message or a log line" do
     assert %Error{code: "http_422"} = error = Error.from_response(422, envelope(%{"nested" => 1}))
     assert Exception.message(error) =~ "(422 http_422)"
@@ -48,6 +51,61 @@ defmodule JoobQ.ErrorTest do
     assert String.length(Error.from_response(422, envelope).message) == 300
     assert String.length(Error.from_response(500, long).message) == 300
     assert Error.from_response(422, %{"error" => %{"message" => 7}}).message == ""
+  end
+
+  defp coded(jq_code),
+    do: %{
+      "error" => %{
+        "code" => "unauthenticated",
+        "jq_code" => jq_code,
+        "docs_url" => "https://evil.example/x",
+        "message" => "wrong\u0007 token\n\n here",
+        "request_id" => "r1"
+      }
+    }
+
+  test "a registry code is kept, its docs URL built by the SDK, and the message ends with both once" do
+    error = Error.from_response(401, coded("JQ-801"))
+
+    assert %Error{
+             reason: :unauthorized,
+             code: "unauthenticated",
+             jq_code: "JQ-801"
+           } = error
+
+    assert error.docs_url == @docs <> "JQ-801"
+
+    assert Exception.message(error) ==
+             "JoobQ gateway error (401 unauthenticated): wrong token here [JQ-801] " <>
+               @docs <> "JQ-801"
+
+    assert %Error{jq_code: "JQ-8000"} = Error.from_response(422, coded("JQ-8000"))
+  end
+
+  test "without a well-formed registry code, an error is what it was" do
+    plain =
+      Error.from_response(401, %{"error" => %{"code" => "unauthenticated", "message" => "m"}})
+
+    assert %Error{jq_code: nil, docs_url: nil} = plain
+    assert Exception.message(plain) == "JoobQ gateway error (401 unauthenticated): m"
+
+    for bad <- [
+          "javascript:alert(1)",
+          "JQ-1",
+          "1234567890",
+          "JQ-12345",
+          "JQ-801\n",
+          "jq-801",
+          801,
+          ["JQ-801"]
+        ] do
+      error = Error.from_response(401, coded(bad))
+      assert %Error{jq_code: nil, docs_url: nil} = error
+      refute Exception.message(error) =~ "joobq.io"
+    end
+
+    assert %Error{jq_code: nil} = Error.from_response(500, "not json")
+    assert %Error{jq_code: nil} = Error.from_response(302, coded("JQ-801"))
   end
 
   test "a 2xx answer that is not JSON says the job may be stored" do

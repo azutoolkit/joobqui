@@ -9,6 +9,11 @@ defmodule JoobQ.Error do
   `:bad_response` (a 2xx answer that is not JSON) or `:gateway` (any other status). `code`, `message`, `details` and
   `request_id` are the gateway's error envelope; `message` is cut to 300 characters.
 
+  `jq_code` is the error's registry code (`"JQ-801"`) when an answer of 400 or more carries one (`JQ-` and 3 or 4
+  digits; anything else is ignored), nil otherwise, and `docs_url` where it is documented, built by the SDK
+  (`https://joobq.io/errors/<jq_code>`), never taken from the answer. With a `jq_code`, `Exception.message/1` gives the
+  gateway's message cleaned to one line and ends with ` [<jq_code>] <docs_url>`.
+
   A 426 (the gateway refuses this SDK's version) is a `JoobQ.SdkTooOldError` instead, with the same fields and the
   reason `:sdk_too_old`: match on `{:error, %{reason: reason}}` to handle both.
 
@@ -18,9 +23,10 @@ defmodule JoobQ.Error do
 
   alias JoobQ.Worker.Outcome
 
-  defexception [:reason, :status, :code, :message, :details, :request_id]
+  defexception [:reason, :status, :code, :message, :details, :request_id, :jq_code, :docs_url]
 
   @max_message 300
+  @docs "https://joobq.io/errors/"
 
   @type reason ::
           :pro_required
@@ -36,13 +42,16 @@ defmodule JoobQ.Error do
           code: String.t(),
           message: String.t(),
           details: term(),
-          request_id: String.t() | nil
+          request_id: String.t() | nil,
+          jq_code: String.t() | nil,
+          docs_url: String.t() | nil
         }
 
   @doc "The error for an answer with status `status` and its body (decoded JSON, or the raw text)."
   @spec from_response(pos_integer(), term()) :: t()
   def from_response(status, %{"error" => %{} = envelope}) do
     code = code(Map.get(envelope, "code"), status)
+    jq_code = if status >= 400, do: jq_code(Map.get(envelope, "jq_code"))
 
     %__MODULE__{
       reason: reason(status, code),
@@ -50,7 +59,9 @@ defmodule JoobQ.Error do
       code: code,
       message: cut(Map.get(envelope, "message")),
       details: Map.get(envelope, "details"),
-      request_id: Map.get(envelope, "request_id")
+      request_id: Map.get(envelope, "request_id"),
+      jq_code: jq_code,
+      docs_url: docs_url(jq_code)
     }
   end
 
@@ -104,8 +115,51 @@ defmodule JoobQ.Error do
   def message(%__MODULE__{status: nil, code: code, message: message}),
     do: "JoobQ request refused (#{code(code, nil)}): #{message}"
 
+  def message(%__MODULE__{status: status, code: code, message: message, jq_code: jq_code})
+      when is_binary(jq_code),
+      do:
+        "JoobQ gateway error (#{status} #{code(code, status)}): #{clean(message, @max_message)}" <>
+          suffix(jq_code)
+
   def message(%__MODULE__{status: status, code: code, message: message}),
     do: "JoobQ gateway error (#{status} #{code(code, status)}): #{message}"
+
+  @doc false
+  # A registry code as the gateway may send it: `JQ-` and 3 or 4 digits, else nil.
+  @spec jq_code(term()) :: String.t() | nil
+  def jq_code(value) when is_binary(value),
+    do: if(Regex.match?(~r/\AJQ-[0-9]{3,4}\z/, value), do: value)
+
+  def jq_code(_value), do: nil
+
+  @doc false
+  # Where a registry code is documented (nil without one).
+  @spec docs_url(String.t() | nil) :: String.t() | nil
+  def docs_url(nil), do: nil
+  def docs_url(jq_code), do: @docs <> jq_code
+
+  @doc false
+  # What a message with a registry code ends with: ` [<jq_code>] <docs_url>` ("" without one).
+  @spec suffix(String.t() | nil) :: String.t()
+  def suffix(nil), do: ""
+  def suffix(jq_code), do: " [#{jq_code}] #{docs_url(jq_code)}"
+
+  @doc false
+  # Gateway text goes into messages and log lines: one line (every run of whitespace one space), without control or
+  # format characters, trimmed, cut to `max` characters; `default` for a value that is not text.
+  @spec clean(term(), pos_integer(), term()) :: term()
+  def clean(value, max, default \\ "")
+
+  def clean(value, max, _default) when is_binary(value) do
+    value
+    |> String.replace(~r/\s+/, " ")
+    |> String.replace_prefix(" ", "")
+    |> Outcome.clean(max)
+    |> String.replace(~r/ {2,}/, " ")
+    |> String.trim()
+  end
+
+  def clean(_value, _max, default), do: default
 
   # The gateway's code goes into log lines: one line of at most 100 characters, the status's code when it is not text.
   defp code(code, _status) when is_binary(code) and code != "",

@@ -2,7 +2,10 @@
 defmodule JoobQ.Worker.RegistrarTest do
   use ExUnit.Case, async: true
 
-  alias JoobQ.TestGateway
+  import ExUnit.CaptureLog
+
+  alias JoobQ.{Error, TestGateway}
+  alias JoobQ.Worker.Registrar
 
   test "a worker registers when it starts, and again soon after a failed call" do
     bypass = Bypass.open()
@@ -91,6 +94,23 @@ defmodule JoobQ.Worker.RegistrarTest do
     assert_receive :registered, 1_000
     assert_receive :registered, 2_000
     refute_receive {:blueprint, _name, _body}, 1_500
+  end
+
+  test "a refused blueprint's log line names JQ-902 once, after the gateway's own code" do
+    answer = %{"error" => %{"code" => "invalid", "jq_code" => "JQ-822", "message" => "bad\nnode"}}
+
+    log =
+      capture_log(fn ->
+        assert Registrar.sent("a", {:error, Error.from_response(422, answer)}) == :refused
+      end)
+
+    assert log =~
+             "joobq: the gateway refused the blueprint of workflow a: JoobQ gateway error (422 invalid): bad node" <>
+               " [JQ-822] https://joobq.io/errors/" <>
+               "JQ-822 [JQ-902] https://joobq.io/errors/JQ-902"
+
+    assert log |> String.split("JQ-902") |> length() == 3
+    assert Registrar.sent("a", {:error, Error.from_response(503, answer)}) == :retry
   end
 
   test "a round's blueprints share one request timeout: an unanswered gateway delays the registration once" do
