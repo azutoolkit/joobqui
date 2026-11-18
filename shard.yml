@@ -37,5 +37,6 @@ dependencies:
     github: azutoolkit/joobq-pro
     # JoobQ Pro shares JoobQ's version number from 0.7.2 (the 0.6.0 library: a paid key is honoured for 7 days past
     # its expiry and, after a lapse, only new Pro work is refused). It needs joobq >= 0.7.2, < 0.8.0 and still
-    # trusts joobq-pro-prod-1.
-    version: "~> 0.7.2"
+    # trusts joobq-pro-prod-1. 0.7.4 gives its exceptions JQ-6xx/7xx codes (JoobQPro::ErrorCodes) and ends their
+    # messages with the code and its address.
+    version: "~> 0.7.4"

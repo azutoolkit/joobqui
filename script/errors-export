@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The error-code registry errors/codes.json: JoobQ's codes are imported from the pinned JoobQ (see errors_export.cr).
+# The error-code registry errors/codes.json: the codes of JoobQ and JoobQ Pro are imported from the pinned shards (see errors_export.cr).
 # Usage: script/errors-export [--write]. Exit 0: current, 1: out of date, 2: usage.
 set -euo pipefail
 cd "$(dirname "$0")/.."

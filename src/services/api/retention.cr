@@ -172,7 +172,9 @@ module JoobQUI::Api
         @redis.hincrby(WORKFLOW_KEY, "archived", removed)
         left = unarchived
         shown = left.map do |failure|
-          text = @archive_dir ? failure.message.gsub(@archive_dir.not_nil!, "<archive>") : failure.message
+          # The failure's text is the exception's message; its Pro code suffix is not for the console.
+          text = Api.without_pro_code(failure.message)
+          text = text.gsub(@archive_dir.not_nil!, "<archive>") if @archive_dir
           Views::ArchiveFailure.new(Api.clean(failure.run_id, 512), Api.clean(JobPayload.redact_text(text), 300), failure.at)
         end
         @redis.hset(WORKFLOW_KEY, {"archive_failures" => left.size.to_s, "archive_failure_list" => shown.to_json})

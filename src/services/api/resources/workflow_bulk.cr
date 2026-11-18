@@ -139,7 +139,7 @@ module JoobQUI::Api::Resources
       Attempt.new(Verdict::Failed, "The data store did not answer")
     rescue ex
       Handler::Log.warn(exception: ex) { "Bulk workflow action failed for #{Api.clean(id, 100)}" }
-      Attempt.new(Verdict::Failed, JobPayload.redact_text(Api.clean(ex.message || ex.class.name, 200)) || "Failed")
+      Attempt.new(Verdict::Failed, JobPayload.redact_text(Api.clean(Api.engine_message(ex).presence || ex.class.name, 200)) || "Failed")
     end
 
     # Runs `act` over the ids with `@concurrency` fibers. A fiber takes the next id only while the budget lasts, so a

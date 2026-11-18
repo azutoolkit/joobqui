@@ -8,6 +8,21 @@ module JoobQUI::Api
     text.scrub.gsub(INVISIBLE, "")[0, max]
   end
 
+  # The ` [JQ-720] https://joobq.io/errors/JQ-720` joobq-pro 0.7.4 ends its exceptions' messages with.
+  PRO_CODE_SUFFIX = / \[JQ-\d+\] https:\/\/joobq\.io\/errors\/JQ-\d+/
+
+  # The message of an engine or Pro exception as the API has always worded it: without the Pro code and address, which
+  # name Pro's codes, not the API's (its answers carry their own `jq_code`). Use it wherever such a message reaches a
+  # body, an audit row, a stored value or a line shown to users, and before anything compares the end of the text or cuts it.
+  def self.engine_message(ex : Exception) : String
+    without_pro_code(ex.message.to_s)
+  end
+
+  # The same for text that was an exception's message and is kept as a string (`ArchiveFailure#message`).
+  def self.without_pro_code(text : String) : String
+    text.gsub(PRO_CODE_SUFFIX, "")
+  end
+
   # What identifies a client for counting: an IPv4 address as it is, an IPv6 address as its /64 (a customer is handed a
   # whole /64, so counting single addresses would let one machine use as many as it likes).
   def self.client_network(client : String) : String

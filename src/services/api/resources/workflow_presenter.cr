@@ -139,7 +139,7 @@ module JoobQUI::Api::Resources
 
     def error(raw : JSON::Any) : Views::StepError
       hash = raw.as_h?
-      return Views::StepError.new("error", JobPayload.redact_text(raw.to_s), false) unless hash
+      return Views::StepError.new("error", JobPayload.redact_text(Api.without_pro_code(raw.to_s)), false) unless hash
 
       frames = hash["stack_frames"]?.try(&.as_a?).try do |arr|
         arr.compact_map do |item|
@@ -154,7 +154,7 @@ module JoobQUI::Api::Resources
       raw_trace = hash["raw_stacktrace"]?.try(&.as_s?).try { |t| JobPayload.redact_text(Api.clean(t, 4_000)) }
       Views::StepError.new(
         hash["type"]?.try(&.as_s?) || "error",
-        JobPayload.redact_text(hash["message"]?.try(&.as_s?) || raw.to_s),
+        JobPayload.redact_text(Api.without_pro_code(hash["message"]?.try(&.as_s?) || raw.to_s)),
         hash["retryable"]?.try(&.as_bool?) || false,
         sdk_lang,
         frames,

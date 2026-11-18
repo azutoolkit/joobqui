@@ -8,9 +8,9 @@ module JoobQUI::Api::Resources
     def self.translate(& : -> T) : T forall T
       yield
     rescue ex : JoobQPro::Workflows::WorkflowNotFound
-      raise NotFound.new("Workflow #{Api.clean(ex.message.to_s, 200).inspect} does not exist")
+      raise NotFound.new("Workflow #{Api.clean(ex.id, 200).inspect} does not exist")
     rescue ex : JoobQPro::Workflows::ScheduleNotFound
-      raise NotFound.new("Workflow schedule #{Api.clean(ex.message.to_s, 100).inspect} does not exist")
+      raise NotFound.new("Workflow schedule #{Api.clean(ex.id, 100).inspect} does not exist")
     rescue ex : JoobQPro::Workflows::AttributeError
       text = text_of(ex)
       raise Conflict.new(text) if text.includes?("is already registered as")
@@ -44,8 +44,9 @@ module JoobQUI::Api::Resources
       raise Invalid.new(text_of(ex))
     end
 
+    # The exception's text without joobq-pro's code suffix (`Api.engine_message`), masked, cleaned and cut.
     def self.text_of(ex : Exception) : String
-      Api.clean(JobPayload.redact_text(ex.message.to_s), 300)
+      Api.clean(JobPayload.redact_text(Api.engine_message(ex)), 300)
     end
   end
 end

@@ -7,6 +7,31 @@ private def register_blueprint(server : JoobQUI::Api::Server, name : String) : N
     headers: ApiSpec::HEADER, on: server).status.should eq(200)
 end
 
+# A handler that fails with what it was given, to put an exception through the API's rescuer.
+private class RaisingHandler
+  include HTTP::Handler
+
+  def initialize(@error : Exception)
+  end
+
+  def call(context : HTTP::Server::Context)
+    raise @error
+  end
+end
+
+# What the API's rescuer writes for an exception raised under it: {status, error object}.
+private def rescued(error : Exception) : {Int32, JSON::Any}
+  io = IO::Memory.new
+  context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/api/v1/workflows"), HTTP::Server::Response.new(io))
+  rescuer = JoobQUI::Api::Rescuer.new
+  rescuer.next = RaisingHandler.new(error)
+  rescuer.call(context)
+  context.response.close
+  io.rewind
+  response = HTTP::Client::Response.from_io(io)
+  {response.status_code, JSON.parse(response.body)["error"]}
+end
+
 describe "Pro enforcement (workstream D2)" do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
@@ -134,6 +159,24 @@ describe "Pro enforcement (workstream D2)" do
     end
   end
 
+  # joobq-pro 0.7.4 ends its exceptions' messages with its own code: the API's 402 keeps its wording and its own jq_code.
+  describe "the rescuer's 402 for a LicenseError" do
+    it "keeps a lapsed key's reason without the Pro suffix" do
+      status, error = rescued(JoobQPro::ExpiredLicenseError.new("JoobQ Pro license expired 9 days ago"))
+      status.should eq(402)
+      error["code"].as_s.should eq("pro_required")
+      error["message"].as_s.should eq("JoobQ Pro license expired 9 days ago")
+    end
+
+    it "answers a feature outside the licence as the same pro_required, with the API's own text" do
+      status, error = rescued(JoobQPro::FeatureNotLicensedError.new("JoobQ Pro feature metrics is not in this license"))
+      status.should eq(402)
+      error["code"].as_s.should eq("pro_required")
+      error["message"].as_s.should eq(JoobQUI::Api::ProRequired::DEFAULT)
+      error["message"].as_s.should_not contain("[JQ-")
+    end
+  end
+
   # joobq-pro 0.6: a genuine key past its expiry and grace refuses only new Pro work.
   describe "on a lapsed Pro key" do
     it "keeps a run in flight readable and signallable, and refuses to start another with the reason" do
@@ -156,6 +199,8 @@ describe "Pro enforcement (workstream D2)" do
           reply.status.should eq(402)
           reply.json["error"]["code"].as_s.should eq("pro_required")
           reply.json["error"]["message"].as_s.should contain("expired")
+          reply.json["error"]["message"].as_s.should_not contain("[JQ-")
+          reply.json["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("pro_required"))
           console = ApiSpec.post("/api/v1/workflows", {name: "demo-lapse"}, headers: ApiSpec::HEADER, on: target)
           console.status.should eq(402)
           console.json["error"]["code"].as_s.should eq("pro_required")

@@ -113,7 +113,7 @@ module JoobQUI::Api
         timeout_ms: blueprint["timeout_ms"]?.try(&.as_i64?), task_queue: blueprint["task_queue"]?.try(&.as_s?) || "workflows",
         continue_as_new: continuation, scopes: scopes(blueprint["nodes"].as_a), updates: updates(blueprint, name)).validate!
     rescue ex : JoobQPro::Workflows::DefinitionError
-      raise Invalid.new("blueprint cannot run on the workflow engine: #{ex.message}")
+      raise Invalid.new("blueprint cannot run on the workflow engine: #{Api.engine_message(ex)}")
     end
 
     # The activity the engine sends for a step (and its compensation) of an SDK workflow.
