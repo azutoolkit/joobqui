@@ -151,7 +151,12 @@
   @doc "The outcome of a job no worker of this instance handles."
   @spec unknown(term()) :: map()
   def unknown(job_type),
-    do: fail("JoobQ.UnknownJob", "no worker in :workers handles #{describe(job_type)}", false)
+    do:
+      fail(
+        "JoobQ.UnknownJob",
+        "no worker in :workers handles #{describe(job_type)} [JQ-901] https://joobq.io/errors/JQ-901",
+        false
+      )
 
   @doc """
   The outcome of a workflow task (`kind` activity, compensation or update) no workflow in `:workflows` has: not
@@ -162,7 +167,8 @@
     do:
       fail(
         "JoobQ.UnknownActivity",
-        "no workflow in :workflows has the #{describe(kind)} task #{describe(name)}",
+        "no workflow in :workflows has the #{describe(kind)} task #{describe(name)}" <>
+          " [JQ-901] https://joobq.io/errors/JQ-901",
         false
       )
 

@@ -45,17 +45,72 @@ public final class JoobQClient {
         }
     }
 
-    /** The gateway answered with an error status. */
+    /**
+     * The gateway answered with an error status. For a status of 400 or above the answer's error envelope is read
+     * (tolerantly: a body that is not that shape leaves the fields empty): {@code code} is its string code (empty
+     * without one), {@code jqCode} its JoobQ registry code when it has a valid one (JQ- and 3 or 4 digits; anything
+     * else is ignored, null) and {@code docsUrl} that code's page, built by the SDK (never taken from the answer).
+     * With a registry code the message is the server's, cleaned like {@link SdkTooOldException}'s texts, and ends with
+     * {@code  [JQ-801] https://joobq.io/errors/<jq_code>}.
+     */
     public static class GatewayException extends IOException {
+        private static final java.util.regex.Pattern JQ_CODE = java.util.regex.Pattern.compile("JQ-[0-9]{3,4}");
+
         public final int status;
+        public final String code;
+        public final String jqCode;
+        public final String docsUrl;
 
         public GatewayException(int status, String body) {
-            this("JoobQ Gateway " + status + ": " + (body.length() > 300 ? body.substring(0, 300) : body), status);
+            this(status, body, Envelope.read(status, body));
+        }
+
+        private GatewayException(int status, String body, Envelope envelope) {
+            this(envelope.jqCode() == null
+                ? "JoobQ Gateway " + status + ": " + (body.length() > 300 ? body.substring(0, 300) : body)
+                : "JoobQ Gateway " + status + text(envelope.message().isEmpty() ? envelope.code() : envelope.message()),
+                status, envelope.code(), envelope.jqCode());
         }
 
         protected GatewayException(String message, int status) {
-            super(message);
+            this(message, status, "", null);
+        }
+
+        /** {@code message} ends with {@code  [jqCode] docsUrl} (once) when {@code jqCode} is a registry code. */
+        protected GatewayException(String message, int status, String code, String jqCode) {
+            super(withCode(message, jqCode != null && JQ_CODE.matcher(jqCode).matches() ? jqCode : null));
             this.status = status;
+            this.code = code == null ? "" : code;
+            this.jqCode = jqCode != null && JQ_CODE.matcher(jqCode).matches() ? jqCode : null;
+            this.docsUrl = this.jqCode == null ? null : "https://joobq.io/errors/" + this.jqCode;
+        }
+
+        // ": text", or nothing for an empty text (no dangling colon and space before the suffix).
+        private static String text(String text) {
+            return text.isEmpty() ? "" : ": " + text;
+        }
+
+        private static String withCode(String message, String jqCode) {
+            if (jqCode == null) return message;
+            String suffix = " [" + jqCode + "] https://joobq.io/errors/" + jqCode;
+            return message.endsWith(suffix) ? message : (message + suffix).strip();
+        }
+
+        /** An error answer's envelope {@code {"error": {"code", "jq_code", "message", "details"}}}, its texts cleaned. */
+        record Envelope(String code, String message, String jqCode, Map<?, ?> details) {
+            static Envelope read(int status, String body) {
+                Map<?, ?> error = Map.of();
+                if (status >= 400) {
+                    try {
+                        if (Json.parse(body) instanceof Map<?, ?> m && m.get("error") instanceof Map<?, ?> e) error = e;
+                    } catch (Exception | StackOverflowError unreadable) {
+                        // no envelope (a body nested too deep overflows the parser's stack)
+                    }
+                }
+                Map<?, ?> details = error.get("details") instanceof Map<?, ?> d ? d : Map.of();
+                String jq = error.get("jq_code") instanceof String j && JQ_CODE.matcher(j).matches() ? j : null;
+                return new Envelope(SdkTooOldException.text(error.get("code"), 100), SdkTooOldException.text(error.get("message"), 300), jq, details);
+            }
         }
 
         /** The exception for an error answer: a 426 is a {@link SdkTooOldException}. */
@@ -74,7 +129,6 @@ public final class JoobQClient {
     public static final class SdkTooOldException extends GatewayException {
         private static final String REFUSED = "the gateway refuses this SDK's version (sdk_too_old): upgrade the SDK";
 
-        public final String code;
         /** The oldest SDK version the server supports. */
         public final String min;
         /** The server's version. */
@@ -85,12 +139,11 @@ public final class JoobQClient {
         final String answer;
 
         public SdkTooOldException(String code, String message, String min, String server, String sdk) {
-            this(code, message, min, server, sdk, "");
+            this(code, message, min, server, sdk, "", null);
         }
 
-        private SdkTooOldException(String code, String message, String min, String server, String sdk, String answer) {
-            super(message, 426);
-            this.code = code;
+        private SdkTooOldException(String code, String message, String min, String server, String sdk, String answer, String jqCode) {
+            super(message, 426, code, jqCode);
             this.min = min;
             this.server = server;
             this.sdk = sdk;
@@ -98,18 +151,13 @@ public final class JoobQClient {
         }
 
         static SdkTooOldException from(String body) {
-            Map<?, ?> error = Map.of();
-            try {
-                if (Json.parse(body) instanceof Map<?, ?> m && m.get("error") instanceof Map<?, ?> e) error = e;
-            } catch (Exception | StackOverflowError unreadable) {
-                // still too old, with an empty code (a body nested too deep overflows the parser's stack)
-            }
-            Map<?, ?> details = error.get("details") instanceof Map<?, ?> d ? d : Map.of();
+            Envelope envelope = Envelope.read(426, body); // an unreadable body is still too old, with an empty code
+            Map<?, ?> details = envelope.details();
             String answer = clean(body, 200);
-            String message = text(error.get("message"), 300);
+            String message = envelope.message();
             if (message.isEmpty()) message = answer.isEmpty() ? REFUSED : REFUSED + " (answer: " + answer + ")";
-            return new SdkTooOldException(text(error.get("code"), 100), message, text(details.get("min"), 300),
-                text(details.get("server"), 300), text(details.get("sdk"), 300), answer);
+            return new SdkTooOldException(envelope.code(), message, text(details.get("min"), 300),
+                text(details.get("server"), 300), text(details.get("sdk"), 300), answer, envelope.jqCode());
         }
 
         /** The one line a worker writes when it stops on this: the server's message, or, without the code, what answered. */
@@ -118,7 +166,7 @@ public final class JoobQClient {
             return "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " + answer;
         }
 
-        private static String text(Object v, int max) {
+        static String text(Object v, int max) {
             return v instanceof String s ? clean(s, max) : "";
         }
 
@@ -1806,7 +1854,7 @@ public final class JoobQClient {
                     client.registerBlueprint(e.getValue(), workerId);
                 } catch (GatewayException g) {
                     if (g.status >= 500 || g instanceof SdkTooOldException) throw g;
-                    System.err.println("joobq: blueprint of " + e.getKey() + " refused: " + g.getMessage());
+                    System.err.println("joobq: blueprint of " + e.getKey() + " refused: " + g.getMessage() + " [JQ-902] https://joobq.io/errors/JQ-902");
                 }
                 blueprintsSent.add(e.getKey());
             }
@@ -1857,7 +1905,7 @@ public final class JoobQClient {
             Handler handler = handlers.get(task.name());
             String token = task.leaseToken();
             if (handler == null) {
-                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name()), false));
+                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name() + " [JQ-901] https://joobq.io/errors/JQ-901"), false));
                 return;
             }
             ExecutionContext ctx = new ExecutionContext(task, workerId, client, leaseTtlMs, transport);

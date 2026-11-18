@@ -185,7 +185,15 @@ defmodule JoobQ.Worker.OutcomeTest do
 
   test "timeouts, unknown job types and long or empty messages" do
     assert %{"error_class" => "JoobQ.Timeout", "retryable" => true} = Outcome.timed_out(100)
-    assert %{"error_class" => "JoobQ.UnknownJob", "retryable" => false} = Outcome.unknown("nope")
+
+    assert %{
+             "error_class" => "JoobQ.UnknownJob",
+             "retryable" => false,
+             "error_message" => unknown
+           } = Outcome.unknown("nope")
+
+    assert unknown ==
+             ~s(no worker in :workers handles "nope" [JQ-901] https://joobq.io/errors/JQ-901)
 
     assert %{
              "error_class" => "JoobQ.UnknownActivity",
@@ -194,6 +202,7 @@ defmodule JoobQ.Worker.OutcomeTest do
            } = Outcome.unknown_activity("activity", "checkout/charge")
 
     assert message =~ "activity" and message =~ "checkout/charge"
+    assert String.ends_with?(message, " [JQ-901] https://joobq.io/errors/JQ-901")
 
     long = Outcome.returned({:error, RuntimeError.exception(String.duplicate("x", 5_000))})
     assert String.length(long["error_message"]) == 4_000
