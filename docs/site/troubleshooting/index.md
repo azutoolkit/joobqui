@@ -2,6 +2,9 @@
 
 Find what you see in the left column. Every entry on the pages behind it says what you see, why, and what to do.
 
+An error that carries a code such as `JQ-101` has a page of its own: follow the address printed with it, or look the
+code up in the [list of error codes](https://www.joobq.io/errors).
+
 ## The server
 
 | You see | Go to |

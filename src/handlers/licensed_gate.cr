@@ -53,7 +53,8 @@ module JoobQUI::Licensing
     end
 
     def self.joobq_identity(settings : Settings) : RemoteIdentity?
-      settings.verified? ? SaaSIdentity.new(settings, SaaSHTTP.new(settings)) : nil
+      # Trial mode has no deployment at the portal to sign in through: local accounts only.
+      settings.verified? && !settings.trial? ? SaaSIdentity.new(settings, SaaSHTTP.new(settings)) : nil
     end
 
     def initialize(@settings : Settings, @identity : RemoteIdentity, @authenticator : LicensedAuthenticator)

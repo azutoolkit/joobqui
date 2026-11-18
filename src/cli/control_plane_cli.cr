@@ -83,6 +83,8 @@ require "../services/licensing/ledger"
 require "../services/licensing/stripe"
 require "../services/licensing/billing"
 require "../services/licensing/billing_configuration"
+require "../services/licensing/checkout_mode"
+require "../services/licensing/trial_notices"
 
 # 8. Control Plane Domain Services
 require "../services/control_plane/postgres"
@@ -488,6 +490,10 @@ module JoobQUI::ControlPlane
         endpoint PasswordLoginMfaEndpoint.new(login, mfa) if mfa
       end
       billing = ControlPlane.register_licensing(app, db, limits, identity)
+      # The trial mails that are due by date (three days before the end, and at the end): looked for every hour.
+      if identity
+        JoobQUI::Licensing::TrialNotices.new(db, JoobQUI::Licensing::LicenceNotices.from_env(db, identity.settings.issuer, ENV)).start
+      end
       # Every minute: re-read the subscriptions whose Stripe evidence is older than 6 hours (a missed webhook).
       maintenance = Maintenance.new(db, -> { billing.try(&.reconcile_stale); nil })
       maintenance.start

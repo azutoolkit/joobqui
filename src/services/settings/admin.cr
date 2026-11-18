@@ -15,7 +15,8 @@ require "../email_service"
 
 module JoobQUI::Settings
   # What the licence check-ins of this process say, for the Licence card.
-  record Runtime, status : String, eligible : Bool, tier : String, last_check_in : Time?
+  # `trial_until`: trial mode (no licence; the trial Pro key runs the server), when that key ends.
+  record Runtime, status : String, eligible : Bool, tier : String, last_check_in : Time?, trial_until : Time? = nil
 
   # How a reconnect started from the console is going, readable by every instance (never the device code).
   abstract class ReconnectBoard
@@ -494,11 +495,14 @@ module JoobQUI::Settings
       connector = @connector
       described = connector && key ? connector.describe(key) : nil
       deployment = key.try { |license| Licensing::SmartToken.parse?(license.strip, nil, verify: false).try(&.claims.deployment_id.to_s) }
-      runtime = key ? @runtime.call : nil
+      current = @runtime.call
+      # Trial mode shows through the same card: not connected, with the trial's status and end.
+      trial = key.nil? ? current.try(&.trial_until).try { |ends| Api::Views::LicenceTrial.new(ends.to_unix_ms, ends <= Time.utc) } : nil
+      runtime = key || trial ? current : nil
       Api::Views::Licence.new(!key.nil?, described.try(&.organization_id), key ? @lock.synchronize { @organization_name } : nil,
         deployment, described.try(&.tier) || runtime.try(&.tier), runtime.try(&.status), runtime.try(&.eligible),
         described.try(&.origin), runtime.try(&.last_check_in.try(&.to_unix_ms)), !key.nil? && !document.try(&.installation_seed).nil?,
-        licence_pending?(document), reconnect_state)
+        licence_pending?(document), reconnect_state, trial)
     end
 
     private def licence_pending?(document : Bootstrap::Document?) : Bool

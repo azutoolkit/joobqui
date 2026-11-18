@@ -1,0 +1,54 @@
+---
+// One page per error code of errors/codes.json, at the address JoobQ prints with the error (/errors/JQ-101).
+import { ArrowLeft } from '@lucide/astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { errorCodes, LAYERS } from '../../lib/errors.mjs';
+import { url } from '../../lib/url';
+
+export function getStaticPaths() {
+  return errorCodes.map((error) => ({ params: { code: error.code }, props: { error } }));
+}
+const { error } = Astro.props;
+const layer = LAYERS.find((l) => l.id === error.layer)!;
+---
+
+<BaseLayout title={`${error.code}: ${error.title}`} description={error.summary}>
+  <section class="container-x max-w-3xl py-16 sm:py-24">
+    <a href={url('/errors')} class="flex w-fit items-center gap-1.5 text-sm text-muted hover:text-ink">
+      <ArrowLeft size={14} aria-hidden="true" />
+      All error codes
+    </a>
+    <p class="eyebrow mt-8 flex">{layer.name}</p>
+    <h1 class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+      <span class="font-mono text-accent">{error.code}</span>
+      <span class="block sm:mt-1">{error.title}</span>
+    </h1>
+    {error.retired && <p class="mt-4 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-muted">This code is retired: current versions no longer raise it.</p>}
+
+    <h2 class="label mt-10">What it means</h2>
+    <p class="mt-2 text-lg leading-relaxed text-ink">{error.summary}</p>
+
+    <h2 class="label mt-8">How to fix it</h2>
+    <p class="mt-2 text-lg leading-relaxed text-ink">{error.fix}</p>
+
+    <dl class="mt-10 grid gap-px overflow-hidden rounded-[0.875rem] border border-line bg-line text-sm sm:grid-cols-3">
+      <div class="bg-surface p-4">
+        <dt class="label">Raised by</dt>
+        <dd class="mt-1.5 text-ink">{layer.name}</dd>
+      </div>
+      <div class="bg-surface p-4">
+        <dt class="label">Since</dt>
+        <dd class="mt-1.5 font-mono text-ink">{error.since}</dd>
+      </div>
+      <div class="bg-surface p-4">
+        <dt class="label">{error.apiCode ? 'Was' : 'Code'}</dt>
+        <dd class="mt-1.5 break-all font-mono text-ink">{error.apiCode ?? error.code}</dd>
+      </div>
+    </dl>
+
+    <p class="mt-10 text-sm text-muted">
+      Still stuck? The <a class="text-accent hover:underline" href={url('/docs/troubleshooting/')}>troubleshooting guide</a> maps symptoms to
+      causes.
+    </p>
+  </section>
+</BaseLayout>

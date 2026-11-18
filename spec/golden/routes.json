@@ -1756,6 +1756,22 @@
               },
               "tier": {
                 "type": "string"
+              },
+              "trial": {
+                "$ref": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.LicenceTrial": {
+            "properties": {
+              "ended": {
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "string",
+                "type": "string"
               }
             },
             "required": "array",
@@ -15587,6 +15603,22 @@
               },
               "tier": {
                 "type": "string"
+              },
+              "trial": {
+                "$ref": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.LicenceTrial": {
+            "properties": {
+              "ended": {
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "string",
+                "type": "string"
               }
             },
             "required": "array",
@@ -29409,6 +29441,22 @@
                 "type": "string"
               },
               "tier": {
+                "type": "string"
+              },
+              "trial": {
+                "$ref": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.LicenceTrial": {
+            "properties": {
+              "ended": {
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "string",
                 "type": "string"
               }
             },

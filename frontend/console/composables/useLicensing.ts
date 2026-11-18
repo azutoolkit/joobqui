@@ -45,6 +45,8 @@ export interface LicenseStatus {
   self_serve_plans?: string[]
   /** A Stripe customer exists, so the billing portal can open. */
   billing_portal?: boolean
+  /** False before launch (JOOBQUI_CHECKOUT_MODE=closed): no plan can be bought yet; the trial can be started. Absent on an older portal: open. */
+  checkout_open?: boolean
   /** Per-customer Pro key lifetime in days (null ⇒ platform default). Set by the platform team only. */
   pro_key_ttl_days?: number | null
   /** The Pro entitlement the next renewal would issue: "paid", "trial" or "none". */
