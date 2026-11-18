@@ -1,7 +1,7 @@
 # Pending items
 
 Kept current as work proceeds: an item is added when it is found, moved to Done (with the commit) when it lands, and
-removed from Done once it is no longer useful to see. Last updated 2026-11-18 13:20 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
+removed from Done once it is no longer useful to see. Last updated 2026-11-18 14:30 UTC. `sales@joobq.io` is confirmed as an alias of `support@joobq.io`; CI, Website and
 Docs passed for `7a1169c`.
 
 ## The 0.7.0 version number (the Software Factory session's run)
@@ -24,7 +24,7 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** "7 days after the last check-in" (`pricing.ts`, `faq.ts`, `comparison.ts`) describes released behaviour; the pre-launch session is redesigning what happens after grace. Update when that ships
-- [ ] **Enterprise support details and term.** The pricing page says "Priority live support" and "Multi-year licences" (owner, 2026-11-18). The Enterprise order form (`website/src/legal/enterprise-order-form.md`) still needs the channels, hours and response targets (an OWNER marker), and its "Subscription term" row says 12 months: decide how a multi-year licence is written there
+- [ ] **Enterprise support: response target.** The order form (`website/src/legal/enterprise-order-form.md`) gives hours (9:00 to 17:00 U.S. Eastern Time, working days) and no response target (an OWNER marker); "working days" assumes Monday to Friday
 
 ## Done (recent)
 
@@ -50,3 +50,5 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - Docs for the move to JoobQ 0.7.1: the upgrade order and what changes (`docs/site/operate/upgrading.md`), whose retry delay is whose (`docs/site/develop/jobs.md`, the Features row) (`b44704b`). The site shows 0.7.1 / 0.5.0 and the randomized retry wording by itself. CI on master: runs 306 to 308 passed, including the version-check spec changes
 - The support lines on the pricing cards and the sales-address note are on master (`4a43bf8`, pushed as `ddeea5c` with the owner's approval, 12:51 UTC); CI run 310 queued, Website run to confirm
 - The announcement banner cannot drift from the running version: its number is `shard.yml`'s (already so), and now a test refuses a typed number and `pnpm build` checks the built page (`scripts/check-banner.mjs`). It reads v0.1.1 until `script/bump` sets 0.7.0
+- CI passed for `ddeea5c` (run 310) and `a08cbbf` (run 312), Website for both (runs 124, 126); the owner confirmed the live pricing page and the wording "We work through your procurement process"
+- Enterprise order form (owner, 2026-11-18): support is by email first with the details, then email or a live session on Zoom or Google Meet, 9:00 to 17:00 on working days; the term is 12 months or an agreed number of whole years
