@@ -124,7 +124,7 @@ describe "errors/codes.json" do
   end
 
   describe "errors/issued.txt" do
-    it "starts with the append-only rule and lists codes once, sorted by number" do
+    it "starts with the append-only rule and lists codes once, in numeric order" do
       File.read_lines(ErrorsRegistrySpec::ISSUED).first.should eq "# append-only: a code once listed is never removed, renumbered or reused"
       issued = ErrorsRegistrySpec.issued
       issued.should_not be_empty
@@ -133,9 +133,9 @@ describe "errors/codes.json" do
       issued.should eq issued.sort_by { |code| ErrorsRegistrySpec.number(code) }
     end
 
-    it "lists every code of the registry (a new code is appended to it)" do
+    it "lists every code of the registry (a new code is added to it in numeric order)" do
       missing = ErrorsRegistrySpec.codes.map(&.["code"].as_s) - ErrorsRegistrySpec.issued
-      missing.should be_empty, "codes missing from errors/issued.txt: #{missing.join(", ")}. Append each new code to it; " \
+      missing.should be_empty, "codes missing from errors/issued.txt: #{missing.join(", ")}. Add each new code to it, in numeric order (never remove one); " \
                                "a new API or console code takes the next number from JQ-8000 (JQ-800..899 is closed)."
     end
 
