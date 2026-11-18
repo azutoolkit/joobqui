@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "ranges": {
+    "joobq": [
+      "JQ-100",
+      "JQ-599"
+    ],
+    "pro": [
+      "JQ-600",
+      "JQ-799"
+    ],
+    "api": [
+      "JQ-800",
+      "JQ-899"
+    ],
+    "sdk": [
+      "JQ-900",
+      "JQ-999"
+    ]
+  },
+  "codes": [
+    {
+      "code": "JQ-101",
+      "title": "Configuration not initialized",
+      "summary": "JoobQ.config was read while no configuration was set, for example right after JoobQ.reset_config.",
+      "fix": "Set the configuration before using JoobQ: JoobQ.configure, JoobQ.set_config or one of the JoobQ.initialize_config loaders.",
+      "url": "https://joobq.io/errors/JQ-101",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-102",
+      "title": "Configuration file not found",
+      "summary": "The YAML configuration file given to the loader does not exist or could not be read.",
+      "fix": "Check the path (a relative one is expanded from the working directory); load_from_file reports a missing file as JQ-105 with this code inside its message.",
+      "url": "https://joobq.io/errors/JQ-102",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-103",
+      "title": "Invalid YAML syntax",
+      "summary": "The configuration text is not valid YAML, so nothing in it was applied.",
+      "fix": "Fix the YAML at the line and column the message gives (indentation, quotes, a missing colon).",
+      "url": "https://joobq.io/errors/JQ-103",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-104",
+      "title": "Invalid configuration value",
+      "summary": "A setting is missing or out of range: a YAML key the schema requires, a value of the wrong type, or a Configure setting (retries, timeouts, batch sizes, TTLs) outside its allowed range.",
+      "fix": "Correct the setting the message names to the range it states; a job class must also be registered with QueueFactory.register_job_type before a queue names it.",
+      "url": "https://joobq.io/errors/JQ-104",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-105",
+      "title": "Configuration could not be loaded",
+      "summary": "Loading or mapping a configuration file or text failed; the message carries the underlying error.",
+      "fix": "Read the cause in the message (it may carry its own JQ code) and fix the file, the path or the Redis settings it names.",
+      "url": "https://joobq.io/errors/JQ-105",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-201",
+      "title": "Redis is not durable enough for the durable runtime",
+      "summary": "The durable delivery runtime refuses a Redis that could lose acknowledged writes or evict keys.",
+      "fix": "Configure Redis with appendonly yes, appendfsync always and maxmemory-policy noeviction, or build the runtime with production: false outside production.",
+      "url": "https://joobq.io/errors/JQ-201",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-301",
+      "title": "Job class not registered",
+      "summary": "A queue was requested for a job class that QueueFactory does not know, so the queue cannot be created.",
+      "fix": "Call QueueFactory.register_job_type(YourJob) before the queue is created, and use the exact class name in the YAML job_class.",
+      "url": "https://joobq.io/errors/JQ-301",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-302",
+      "title": "Job failed and must not be retried",
+      "summary": "The job raised NonRetryableError (or a subclass): running it again cannot succeed, so it goes to the dead letter queue whatever retries it has left.",
+      "fix": "Fix the cause the message names (bad input, a missing record), then enqueue a new job or retry it from the dead letter queue.",
+      "url": "https://joobq.io/errors/JQ-302",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-401",
+      "title": "Sealed payload value cannot be opened",
+      "summary": "A value of an encrypted job property is not sealed, was sealed with a key that is not configured, is damaged, or fails authentication.",
+      "fix": "Configure every key the stored jobs were sealed with (old keys open, the first one seals); a job that still cannot be opened was altered or belongs to another class or property.",
+      "url": "https://joobq.io/errors/JQ-401",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-402",
+      "title": "Payload encryption keys missing or malformed",
+      "summary": "No payload key is configured, or a key is not 32 bytes in 64 hex digits or base64, a key id is not 1 to 16 of a-z 0-9 _ -, or an id appears twice.",
+      "fix": "Set payload_encryption in JoobQ.configure, or JOOBQ_PAYLOAD_KEYS / JOOBQ_PAYLOAD_KEY, to valid id:key entries; workers keep such jobs queued until the keys are fixed.",
+      "url": "https://joobq.io/errors/JQ-402",
+      "layer": "joobq",
+      "since": "0.7.0"
+    }
+  ]
+}

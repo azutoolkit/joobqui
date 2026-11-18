@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The error-code registry errors/codes.json: JoobQ's codes are imported from the pinned JoobQ (see errors_export.cr).
+# Usage: script/errors-export [--write]. Exit 0: current, 1: out of date, 2: usage.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec crystal run --no-debug script/errors_export.cr -- "$@"
