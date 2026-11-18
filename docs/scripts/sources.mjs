@@ -134,12 +134,13 @@ function calls(name) {
 
 /**
  * The SDK gateway routes that answer 402 pro_required: a method of SdkGateway that raises ProRequired itself
- * (`client!`, `Pro.require!`, `workflow_reads!`, `raise ProRequired`) or calls one that does.
+ * (`client!`, `Pro.require!`, `Pro.permit!`, `workflow_reads!`, `raise ProRequired`) or calls one that does.
+ * `Pro.permit!` is a gate too: it refuses when the server has no Pro key and lets a key that has lapsed through.
  */
 export function gatedGatewayRoutes() {
   const gateway = read('src/services/api/resources/sdk_gateway.cr');
   const bodies = methods(gateway);
-  const direct = /client!|Pro\.require!|workflow_reads!|raise ProRequired/;
+  const direct = /client!|Pro\.require!|Pro\.permit!|workflow_reads!|raise ProRequired/;
   const gated = new Set(Object.keys(bodies).filter((n) => direct.test(bodies[n]) && !['client', 'workflow_reads'].includes(n.replace(/!$/, ''))));
   for (let grew = true; grew; ) {
     grew = false;
