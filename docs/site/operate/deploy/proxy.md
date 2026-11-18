@@ -26,6 +26,9 @@ flowchart LR
 | Overwrite one header with the caller's address | See below. |
 | No sticky sessions | Sessions are signed cookies; everything shared is in Redis and PostgreSQL. |
 
+The probes need no public exposure: the proxy may restrict `/healthz` and `/readyz` (and `/metrics`) to the internal
+network or the load balancer's own checks.
+
 The bundled `Caddyfile.selfhosted` does all of it in ten lines and is a good model for another proxy.
 
 ## The client address

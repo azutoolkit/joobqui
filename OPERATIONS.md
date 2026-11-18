@@ -392,7 +392,7 @@ Mail (password reset, email confirmation, email channels) is sent only when `Ema
 | `GET`/`HEAD /healthz` | `200 {"status":"ok"}` | The process answers; touches no dependency |
 | `GET`/`HEAD /readyz` | `200 {"status":"ok"}`, or `503 {"status":"unavailable","checks":{"redis":"ok","database":"fail"}}` | Redis `PING`, PostgreSQL `SELECT 1` and the migrations applied |
 
-Both are public and answered before the licence gate, so a lapsed licence still reports health. They return no error text, host or version. `/readyz` runs the checks at most once a second (the verdict is cached 1 s) and bounds each to 500 ms. While the setup wizard runs, `/healthz` is `200` and `/readyz` is `503 {"status":"setup_required"}`. A `--worker` process has no HTTP listener. `/joobq/health/check` keeps working.
+Both are public and answered before the licence gate, so a lapsed licence still reports health. They return no error text, host or version. `/readyz` runs the checks at most once a second (the verdict is cached 1 s) and bounds each to 500 ms. While the setup wizard runs, `/healthz` is `200` and `/readyz` is `503 {"status":"setup_required"}`. A `--worker` process has no HTTP listener. `/joobq/health/check` keeps working. The probes need no public exposure: a proxy may restrict `/healthz` and `/readyz` (and `/metrics`) to the internal network or the load balancer's own checks.
 
 Decision: the image `HEALTHCHECK`, the Compose health check and Fly's check use `/healthz`. Liveness must pass during the setup wizard and must not mark the app unhealthy when a store is down, or Compose dependents and Fly would never route to a first-run server. Use `/readyz` for load balancers and Kubernetes readiness probes.
 

@@ -48,7 +48,7 @@ describe JoobQUI::Handlers::Probes do
       result = probe(ProbeChecks.new, "/healthz", "HEAD")
       result.response.status_code.should eq 200
       result.response.headers["Content-Type"].should contain "application/json"
-      ["", "0\r\n\r\n"].should contain result.tail
+      result.tail.should eq ""
     end
   end
 
@@ -61,7 +61,7 @@ describe JoobQUI::Handlers::Probes do
       get.response.body.should eq %({"status":"ok"})
       head = probe(checks, "/readyz", "HEAD", ttl: 0.seconds)
       head.response.status_code.should eq 200
-      ["", "0\r\n\r\n"].should contain head.tail
+      head.tail.should eq ""
     end
 
     it "answers 503 naming each check in order when one fails" do
@@ -100,6 +100,46 @@ describe JoobQUI::Handlers::Probes do
       calls.should eq({"redis" => 1, "database" => 1})
     end
 
+    it "runs each check once for concurrent requests" do
+      calls = {} of String => Int32
+      slow = ->(name : String) do
+        calls[name] = 0
+        -> : Bool do
+          calls[name] += 1
+          sleep 20.milliseconds
+          true
+        end
+      end
+      checks = ProbeChecks{"redis" => slow.call("redis"), "database" => slow.call("database")}
+      handler = JoobQUI::Handlers::Probes.new(checks, ttl: 1.minute)
+      statuses = ::Channel(Int32).new(8)
+      8.times { spawn { statuses.send(probe(checks, "/readyz", handler: handler).response.status_code) } }
+      8.times { statuses.receive.should eq 200 }
+      calls.should eq({"redis" => 1, "database" => 1})
+    end
+
+    it "starts no second fiber for a check still running past the deadline" do
+      calls = 0
+      checks = ProbeChecks{"database" => -> : Bool do
+        calls += 1
+        sleep 600.milliseconds
+        true
+      end}
+      handler = JoobQUI::Handlers::Probes.new(checks, ttl: 0.seconds, timeout: 50.milliseconds)
+      started = Time.instant
+      4.times do
+        result = probe(checks, "/readyz", handler: handler)
+        result.response.status_code.should eq 503
+        result.response.body.should eq %({"status":"unavailable","checks":{"database":"fail"}})
+        calls.should eq 1
+        sleep 100.milliseconds
+      end
+      (Time.instant - started).should be > 300.milliseconds
+      sleep 700.milliseconds - (Time.instant - started)
+      probe(checks, "/readyz", handler: handler)
+      calls.should eq 2
+    end
+
     it "checks again on every request when the ttl is zero" do
       calls = {} of String => Int32
       checks = ProbeChecks{"redis" => counting(calls, "redis")}
@@ -117,6 +157,8 @@ describe JoobQUI::Handlers::Probes do
           result.response.status_code.should eq 405
           result.response.headers["Allow"].should eq "GET, HEAD"
           result.response.headers["Cache-Control"].should eq "no-store"
+          result.response.headers["Content-Type"].should contain "application/json"
+          result.response.body.should eq %({"error":{"code":"method_not_allowed","message":"Use GET or HEAD."}})
           result.reached.should be_false
         end
       end
