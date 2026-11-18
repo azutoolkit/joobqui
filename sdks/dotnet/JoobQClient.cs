@@ -31,6 +31,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -72,10 +73,16 @@ namespace JoobQ
     /// <summary>
     /// The gateway refuses this SDK's version (426 <c>sdk_too_old</c>, the server's JOOBQUI_SDK_MIN_VERSION): every call
     /// is refused until the SDK is upgraded, so it is never retried, and a worker that gets it stops and
-    /// <c>RunAsync</c> throws it.
+    /// <c>RunAsync</c> throws it. Any 426 is this exception, also one whose body cannot be read (then <c>Code</c> is
+    /// empty). The server's text is cleaned (one line, no control or format characters, at most 300 characters).
     /// </summary>
     public sealed class SdkTooOldException : GatewayException
     {
+        private const int MaxText = 300;
+        private const int MaxExcerpt = 200;
+        // The first 200 characters of the body, cleaned.
+        private readonly string _excerpt;
+
         /// <summary>The gateway's error code, <c>sdk_too_old</c> (empty when the answer could not be read).</summary>
         public string Code { get; }
         /// <summary>The server's message (the exception's message, when the answer had one).</summary>
@@ -90,11 +97,58 @@ namespace JoobQ
         public string? Sdk => Details.TryGetValue("sdk", out var v) ? v : null;
 
         public SdkTooOldException(string code, string serverMessage, IReadOnlyDictionary<string, string> details, string body)
-            : base(serverMessage != "" ? serverMessage : $"JoobQ Gateway 426: {(body.Length > 300 ? body[..300] : body)}", 426)
+            : base(Fallback(Clean(serverMessage, MaxText), Clean(body, MaxExcerpt)), 426)
         {
-            Code = code;
-            ServerMessage = serverMessage;
-            Details = details;
+            Code = Clean(code, 100);
+            ServerMessage = Clean(serverMessage, MaxText);
+            var cleaned = new Dictionary<string, string>();
+            foreach (var (key, value) in details) cleaned[Clean(key, 100)] = Clean(value, MaxText); // a later duplicate wins
+            Details = cleaned;
+            _excerpt = Clean(body, MaxExcerpt);
+        }
+
+        // The exception's message: the server's, else what an unreadable answer began with.
+        private static string Fallback(string message, string excerpt) =>
+            message != "" ? message : excerpt == "" ? "JoobQ Gateway 426" : $"JoobQ Gateway 426: {excerpt}";
+
+        /// <summary>
+        /// The one line a worker logs: the server's message, or, for a 426 without the <c>sdk_too_old</c> code, what
+        /// the body began with.
+        /// </summary>
+        internal string LogLine() => Code == "sdk_too_old"
+            ? $"joobq: {Message}"
+            : $"joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): {_excerpt}";
+
+        /// <summary>
+        /// Gateway text goes into log lines: control (C0, C1, DEL) and format/bidi (Cf) characters removed, every run of
+        /// whitespace one space, trimmed, cut to <paramref name="max"/> characters (code points; a lone surrogate
+        /// becomes U+FFFD).
+        /// </summary>
+        internal static string Clean(string? text, int max)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            var kept = new StringBuilder();
+            var count = 0;
+            var space = false;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                if (Rune.IsWhiteSpace(rune))
+                {
+                    space = count > 0;
+                    continue;
+                }
+                if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format) continue;
+                if (count + (space ? 2 : 1) > max) break;
+                if (space)
+                {
+                    kept.Append(' ');
+                    count++;
+                    space = false;
+                }
+                kept.Append(rune.ToString());
+                count++;
+            }
+            return kept.ToString();
         }
 
         /// <summary>Reads a 426 answer's error envelope; an unreadable one gives an empty code, message and details.</summary>
@@ -113,9 +167,9 @@ namespace JoobQ
                             if (v is JsonValue jv && jv.TryGetValue<string>(out var dv)) details[k] = dv;
                 }
             }
-            catch (JsonException)
+            catch (Exception)
             {
-                // not JSON: still the typed error
+                // not JSON (or too deep, or anything else the parser throws): still the typed error
             }
             return new SdkTooOldException(code, message, details, body);
         }
@@ -1598,7 +1652,7 @@ namespace JoobQ
                 }
                 catch (SdkTooOldException e)
                 {
-                    Console.Error.WriteLine($"joobq: {e.Message}");
+                    Console.Error.WriteLine(e.LogLine());
                     throw;
                 }
                 catch (Exception)
@@ -1690,7 +1744,7 @@ namespace JoobQ
             t.Acks.Writer.TryComplete();
             t.BeatStop = true;
             t.BeatWake.Set();
-            Console.Error.WriteLine($"joobq: {refused.Message}");
+            Console.Error.WriteLine(refused.LogLine());
             ExceptionDispatchInfo.Capture(refused).Throw();
         }
 
