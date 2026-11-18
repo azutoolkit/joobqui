@@ -1027,8 +1027,8 @@ class Suite:
             check(not wrong, f"{len(wrong)} of {len(calls)} calls did not carry exactly one {SDK_HEADER}: {expected}: "
                              f"{wrong[:5]}")
             check(all(c["sent"] == c["sdk"] for c in calls), f"the proxy did not forward {SDK_HEADER} unchanged")
-            bare = [c["path"] for c in calls if c["answered"] and not c["server"]]  # a long poll may still be open
-            check(not bare, f"{len(bare)} answers carried no X-JoobQ-Server: {bare[:5]}")
+            bare = [c["path"] for c in calls if c["answered"] and c["server"] != VERSION]  # a long poll may still be open
+            check(not bare, f"{len(bare)} answers carried no X-JoobQ-Server: {VERSION}: {bare[:5]}")
         finally:
             self.restart()
             proxy.close()
