@@ -43,6 +43,14 @@
              Transport.result(426, String.replace(@coded, "JQ-802", "JQ-1"))
   end
 
+  test "a 426 whose message already ends with the registry suffix gets it once" do
+    coded = String.replace(@coded, Jason.encode!(@message), Jason.encode!(@message <> @suffix))
+    assert {:error, %SdkTooOldError{} = error} = Transport.result(426, coded)
+
+    assert Exception.message(error) == @message <> @suffix
+    assert SdkTooOldError.log_line(error) == "joobq: " <> @message <> @suffix
+  end
+
   test "a 426 is the typed error with the gateway's code, message and versions" do
     assert {:error, %SdkTooOldError{} = error} = Transport.result(426, @answer)
 

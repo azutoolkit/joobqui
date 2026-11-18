@@ -79,7 +79,8 @@
   defp parse(_body), do: %__MODULE__{}
 
   @impl true
-  def message(%__MODULE__{jq_code: jq_code} = error), do: wording(error) <> Error.suffix(jq_code)
+  def message(%__MODULE__{jq_code: jq_code} = error),
+    do: Error.with_suffix(wording(error), jq_code)
 
   defp wording(%__MODULE__{message: message}) when message != "", do: message
   defp wording(%__MODULE__{body: ""}), do: @refused

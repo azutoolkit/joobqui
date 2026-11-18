@@ -82,6 +82,30 @@
     assert %Error{jq_code: "JQ-8000"} = Error.from_response(422, coded("JQ-8000"))
   end
 
+  test "a server message that already ends with the registry suffix gets it once" do
+    suffix = " [JQ-801] " <> @docs <> "JQ-801"
+
+    error =
+      Error.from_response(401, %{
+        "error" => %{
+          "code" => "unauthenticated",
+          "jq_code" => "JQ-801",
+          "message" => "no" <> suffix
+        }
+      })
+
+    assert Exception.message(error) == "JoobQ gateway error (401 unauthenticated): no" <> suffix
+  end
+
+  test "a registry code with no message and no code leaves no double space" do
+    error = Error.from_response(401, %{"error" => %{"jq_code" => "JQ-801"}})
+
+    assert Exception.message(error) ==
+             "JoobQ gateway error (401 http_401): [JQ-801] " <> @docs <> "JQ-801"
+
+    refute Exception.message(error) =~ "  "
+  end
+
   test "without a well-formed registry code, an error is what it was" do
     plain =
       Error.from_response(401, %{"error" => %{"code" => "unauthenticated", "message" => "m"}})
