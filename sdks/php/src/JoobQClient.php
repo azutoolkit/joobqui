@@ -57,12 +57,16 @@ class GatewayException extends \RuntimeException
 /**
  * The gateway refuses this SDK's version (426 `sdk_too_old`, the server's JOOBQUI_SDK_MIN_VERSION): every call will be
  * refused until the SDK is upgraded, so it is never retried, and a worker that gets it stops and `run()` throws it.
+ * Any 426 is this exception, also one whose body cannot be read (then `errorCode` is '').
  */
 final class SdkTooOldException extends GatewayException
 {
+    private const MAX_TEXT = 300;
+    private const MAX_EXCERPT = 200;
+
     /** The gateway's error code, `sdk_too_old` ('' when the answer could not be read). */
     public readonly string $errorCode;
-    /** The server's message (what the exception's message is, when the answer had one). */
+    /** The server's message, cleaned to one line of at most 300 characters ('' when the answer had none). */
     public readonly string $serverMessage;
     /** @var array<string, string> the answer's details: `min`, `server`, `sdk` (empty when the answer had none) */
     public readonly array $details;
@@ -72,27 +76,59 @@ final class SdkTooOldException extends GatewayException
     public readonly ?string $serverVersion;
     /** This SDK's version, as the server read it. */
     public readonly ?string $sdkVersion;
+    /** The first 200 characters of the body, cleaned. */
+    private readonly string $excerpt;
 
     public function __construct(string $body)
     {
         parent::__construct(426, $body);
-        $decoded = json_decode($body, true);
+        $decoded = json_decode($body, true); // null, never an exception, for any body (depth included)
         $error = is_array($decoded) && is_array($decoded['error'] ?? null) ? $decoded['error'] : [];
-        $this->errorCode = is_string($error['code'] ?? null) ? $error['code'] : '';
-        $this->serverMessage = is_string($error['message'] ?? null) ? $error['message'] : '';
+        $this->errorCode = is_string($error['code'] ?? null) ? self::clean($error['code'], 100) : '';
+        $this->serverMessage = is_string($error['message'] ?? null) ? self::clean($error['message'], self::MAX_TEXT) : '';
         $details = [];
         foreach (is_array($error['details'] ?? null) ? $error['details'] : [] as $key => $value) {
             if (is_string($key) && is_scalar($value)) {
-                $details[$key] = (string)$value;
+                $details[self::clean($key, 100)] = self::clean((string)$value, self::MAX_TEXT);
             }
         }
         $this->details = $details;
         $this->minVersion = $details['min'] ?? null;
         $this->serverVersion = $details['server'] ?? null;
         $this->sdkVersion = $details['sdk'] ?? null;
-        if ($this->serverMessage !== '') {
-            $this->message = $this->serverMessage;
+        $this->excerpt = self::clean(substr($body, 0, 16 * self::MAX_EXCERPT), self::MAX_EXCERPT); // room for what is stripped
+        $this->message = $this->serverMessage !== ''
+            ? $this->serverMessage
+            : 'JoobQ Gateway 426' . ($this->excerpt === '' ? '' : ": {$this->excerpt}");
+    }
+
+    /**
+     * @internal The one line a worker logs: the server's message, or, for a 426 without the `sdk_too_old` code, what
+     * the body began with.
+     */
+    public function logLine(): string
+    {
+        if ($this->errorCode === 'sdk_too_old') {
+            return "joobq: {$this->message}";
         }
+        return 'joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): '
+            . $this->excerpt;
+    }
+
+    /**
+     * Gateway text goes into log lines: invalid UTF-8, control (C0, C1, DEL) and format/bidi (Cf) characters removed,
+     * every run of whitespace one space, trimmed, cut to `max` characters.
+     */
+    private static function clean(string $text, int $max): string
+    {
+        if (preg_match('//u', $text) !== 1) {
+            $text = function_exists('mb_scrub') ? mb_scrub($text, 'UTF-8') : (string)preg_replace('/[\x80-\xFF]/', '', $text);
+        }
+        $text = (string)preg_replace('/[\s\p{Z}]+/u', ' ', $text);
+        $text = (string)preg_replace('/[\x{0}-\x{1F}\x{7F}-\x{9F}\p{Cf}]/u', '', $text);
+        $text = trim((string)preg_replace('/ {2,}/', ' ', $text));
+        preg_match('/^.{0,' . $max . '}/us', $text, $cut);
+        return $cut[0] ?? '';
     }
 }
 
@@ -1497,6 +1533,8 @@ final class JoobQWorker
     private array $blueprintsSent = [];
     /** Pool processes in a row that may end before they are ready (see `runPool`) before the worker stops. */
     private const MAX_FAILED_STARTS = 5;
+    /** Seconds the pool processes get to end after a refusal before they are killed. */
+    private const REAP_TIMEOUT = 5.0;
     private bool $stopping = false;
     private readonly int $prefetch;
     private readonly int $ackBuffer;
@@ -1660,7 +1698,7 @@ final class JoobQWorker
      * Throws an SdkTooOldException at once when the gateway refuses this SDK's version (426 on any of its calls): it
      * logs the server's message, stops polling and sending, and neither drains nor deregisters (the gateway would
      * refuse those calls too; the leases expire and the tasks are queued again). A task a pool process is running
-     * is not killed: the process ends once it is done.
+     * gets up to 5 s to end (its outcome cannot be sent), then the process is killed; every process is reaped.
      */
     public function run(): void
     {
@@ -1675,7 +1713,7 @@ final class JoobQWorker
                 $this->register();
                 break;
             } catch (SdkTooOldException $e) {
-                error_log("joobq: {$e->getMessage()}");
+                error_log($e->logLine());
                 throw $e;
             } catch (\Throwable) {
                 usleep($backoff * 1000);
@@ -1693,7 +1731,7 @@ final class JoobQWorker
             }
         } catch (SdkTooOldException $e) {
             $refused = true; // not deregistered: the gateway refuses that call too
-            error_log("joobq: {$e->getMessage()}");
+            error_log($e->logLine());
             throw $e;
         } finally {
             if (!isset($refused)) {
@@ -2059,19 +2097,44 @@ final class JoobQWorker
         }
         foreach ($children as $pid => $child) {
             fclose($child['pipe']); // it reads end of file and exits
-            if ($refused !== null) {
-                // Not killed: a process running a task ends once it is done (its outcome cannot be sent).
-                pcntl_waitpid($pid, $status, WNOHANG);
-                continue;
+            if ($refused === null) {
+                posix_kill($pid, SIGKILL); // one still running a task gives it up: left to its lease
+                pcntl_waitpid($pid, $status);
             }
-            posix_kill($pid, SIGKILL); // one still running a task gives it up: left to its lease
-            pcntl_waitpid($pid, $status);
         }
         if ($refused !== null) {
+            $this->reapRefused(array_keys($children));
             throw $refused;
         }
         if ($fatal !== null) {
             throw new \RuntimeException("joobq: {$fatal}");
+        }
+    }
+
+    /**
+     * After a refusal: waits up to REAP_TIMEOUT seconds for the pool processes (their pipes are closed, so an idle one
+     * ends at once and a busy one when its task is done), then kills and reaps the rest, so none is left a zombie or
+     * an orphan. A handler still running at that deadline is cut short (its outcome could not be sent anyway: the
+     * task is left to its lease).
+     *
+     * @param list<int> $pids
+     */
+    private function reapRefused(array $pids): void
+    {
+        $deadline = microtime(true) + self::REAP_TIMEOUT;
+        while ($pids !== [] && microtime(true) < $deadline) {
+            foreach ($pids as $i => $pid) {
+                if (pcntl_waitpid($pid, $status, WNOHANG) !== 0) { // ended (or not ours any more)
+                    unset($pids[$i]);
+                }
+            }
+            if ($pids !== []) {
+                usleep(20_000);
+            }
+        }
+        foreach ($pids as $pid) {
+            posix_kill($pid, SIGKILL);
+            pcntl_waitpid($pid, $status);
         }
     }
 
