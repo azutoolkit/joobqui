@@ -169,6 +169,8 @@ module JoobQUI::ControlPlane
       getter pro_key_expires_at : Time?
       # The soft limit of instances per licence (0 = unlimited): above it the server is flagged, not refused.
       getter max_instances : Int32
+      # False before launch (`JOOBQUI_CHECKOUT_MODE=closed`): no plan can be bought yet; the trial can be started.
+      getter checkout_open : Bool
 
       def initialize(
         @eligible : Bool,
@@ -187,6 +189,7 @@ module JoobQUI::ControlPlane
         @pro_key_type : String = "none",
         @pro_key_expires_at : Time? = nil,
         @max_instances : Int32 = 0,
+        @checkout_open : Bool = true,
       )
       end
     end

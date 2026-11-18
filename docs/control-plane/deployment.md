@@ -81,6 +81,7 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | `JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS` | `1` | Default fallback deployment limit |
 | `JOOBQUI_MFA_REQUIRED_ROLES` | *(empty)* | Comma-separated roles requiring TOTP 2FA (e.g. `admin`) |
 | `JOOBQUI_SIGNUP_POLICY` | `closed` | `open` lets customers sign up at `POST /auth/signup` (needs Authly and SMTP): the account stays unverified, with no licence, until the mailed link is followed; the answer is `202 {"verification":"sent"}` and no session |
+| `JOOBQUI_CHECKOUT_MODE` | `open` | `closed` sells nothing yet: `POST /v1/licensing/checkout` answers `409 checkout_not_open` and `GET /v1/licensing` lists no plan (`checkout_open: false`), whether or not Stripe is configured. Sign-up, the 14-day trial, existing subscriptions, webhooks and the billing portal are unaffected. Use it before launch with `JOOBQUI_SIGNUP_POLICY=open` |
 | `JOOBQUI_CLIENT_IP_HEADER` | *(unset)* | Header the reverse proxy sets to the caller's address; sign-up, login and recovery rate limits key on it. Unset: the socket peer |
 
 ---

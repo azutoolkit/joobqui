@@ -937,6 +937,7 @@ module JoobQUI::Licensing
           token = issuer.mint_trial(org_id.to_s, now: now)
           c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'pro.key.trial', 'success')", org_id, actor)
         end
+        notices.try &.notify(LicenceNotices::Notice.new("trial_started", org_id, [{"Trial ends", (now + ProToken::TRIAL_LIFETIME).to_utc.to_s("%Y-%m-%d (UTC)")}]))
         {token: token.not_nil!, type: "trial", tier: "trial", expires_at: now + ProToken::TRIAL_LIFETIME}
       else
         raise Failure.new(422, "invalid_pro_key_type")

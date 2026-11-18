@@ -801,6 +801,9 @@
           "billing_portal": {
             "type": "boolean"
           },
+          "checkout_open": {
+            "type": "boolean"
+          },
           "deployments": {
             "items": {
               "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeploymentSummary"
@@ -875,7 +878,8 @@
           "self_serve_plans",
           "billing_portal",
           "pro_key_type",
-          "max_instances"
+          "max_instances",
+          "checkout_open"
         ],
         "type": "object"
       },

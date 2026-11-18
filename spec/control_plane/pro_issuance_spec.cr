@@ -27,7 +27,36 @@ module ProIssuanceSpec
   end
 end
 
+module ProIssuanceSpec
+  class Mailer < JoobQUI::SmtpClient
+    getter sent = [] of {String, String, String}
+
+    def initialize
+      super("localhost", 25, "", "", "noreply@example.test", "Test")
+    end
+
+    def deliver(to : String, subject : String, html_body : String, text_body : String? = nil) : Nil
+      sent << {to, subject, text_body.to_s}
+    end
+  end
+
+  class AllowAll < CP::RateLimiter
+    def allow?(bucket : String, limit : Int32, seconds : Int32 = 60) : Bool
+      true
+    end
+  end
+end
+
 alias PI = ProIssuanceSpec
+
+describe JoobQUI::Licensing::CheckoutMode do
+  it "is open unless JOOBQUI_CHECKOUT_MODE says closed, and refuses anything else" do
+    PI::L::CheckoutMode.open?({} of String => String).should be_true
+    PI::L::CheckoutMode.open?({"JOOBQUI_CHECKOUT_MODE" => " Open "}).should be_true
+    PI::L::CheckoutMode.open?({"JOOBQUI_CHECKOUT_MODE" => "closed"}).should be_false
+    expect_raises(ArgumentError, "must be open or closed") { PI::L::CheckoutMode.open?({"JOOBQUI_CHECKOUT_MODE" => "waitlist"}) }
+  end
+end
 
 if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   ENV["DATABASE_URL"] = url
@@ -206,6 +235,92 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       machine = PI::CP::Principal.new(org.id, platform, PI::T::Role::Admin, kind: "machine", credential_id: UUID.random.to_s, scopes: %w[console:read console:write])
       PI::CP.platform_admin?(ledger, machine).should be_false
       PI::CP.platform_admin?(ledger, PI::CP::Principal.new(org.id, normal_admin, PI::T::Role::Admin)).should be_false
+    end
+  end
+  describe "Trial mails and the checkout switch (PostgreSQL)" do
+    db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
+    PI::CP::Migrations.run(db)
+    state = PI::CP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    Spec.after_suite { db.close }
+
+    trial_org = ->(name : String) do
+      org = state.organizations.create("#{name}-#{UUID.random}", "Trial #{name}")
+      email = "#{UUID.random}@example.test"
+      state.organizations.grant(org.id, ControlPlaneSpec.account(db, "#{name}-admin", email), PI::T::Role::Admin)
+      state.organizations.grant(org.id, ControlPlaneSpec.account(db, "#{name}-viewer"), PI::T::Role::Viewer)
+      {org.id, email}
+    end
+
+    it "mails the admins when the trial starts, three days before it ends and when it ends, each once" do
+      org, email = trial_org.call("mails")
+      mailer = PI::Mailer.new
+      notices = PI::L::LicenceNotices.new(db, mailer, "https://portal.example", async: false)
+      ledger, _ring = PI.issuing_ledger(db)
+      ledger.notices = notices
+      started = Time.utc(2027, 3, 1, 9, 0, 0)
+      key = ledger.issue_account_pro_token(org, "trial", "account:1", started)[:token]
+      mailer.sent.map(&.[0]).should eq([email]) # admins only
+      mailer.sent.first[1].should eq("Your 14-day JoobQ Pro trial has started")
+      mailer.sent.first[2].should contain("2027-03-15")
+      mailer.sent.first[2].should contain("https://portal.example/ui/licensing")
+      mailer.sent.none? { |sent| sent[2].includes?(key) }.should be_true
+      mailer.sent.clear
+
+      sweeper = PI::L::TrialNotices.new(db, notices)
+      mine = -> { mailer.sent.select { |sent| sent[0] == email }.map(&.[1]) }
+      sweeper.sweep(started + 10.days)
+      mine.call.should be_empty
+      sweeper.sweep(started + 11.days + 1.minute)
+      mine.call.should eq(["Your JoobQ Pro trial ends in 3 days"])
+      sweeper.sweep(started + 12.days)
+      mine.call.size.should eq(1) # not again
+      sweeper.sweep(started + 14.days + 1.minute)
+      mine.call.should eq(["Your JoobQ Pro trial ends in 3 days", "Your JoobQ Pro trial has ended"])
+      sweeper.sweep(started + 15.days)
+      mine.call.size.should eq(2)
+    end
+
+    it "mails nothing by date to an organization that paid, or about a trial that ended long ago" do
+      mailer = PI::Mailer.new
+      notices = PI::L::LicenceNotices.new(db, mailer, "https://portal.example", async: false)
+      ledger, _ring = PI.issuing_ledger(db)
+      started = Time.utc(2028, 5, 1, 9, 0, 0)
+      paid, paid_email = trial_org.call("paid")
+      ledger.issue_account_pro_token(paid, "trial", "account:1", started)
+      PI.activate(db, paid, started + 400.days)
+      old, old_email = trial_org.call("old")
+      ledger.issue_account_pro_token(old, "trial", "account:1", started - 60.days)
+      sweeper = PI::L::TrialNotices.new(db, notices)
+      sweeper.sweep(started + 12.days)
+      sweeper.sweep(started + 15.days)
+      mailer.sent.count { |sent| sent[0].in?(paid_email, old_email) }.should eq(0)
+      # Without SMTP nothing is claimed, so a later configuration still sends what is due.
+      PI::L::TrialNotices.new(db, nil).sweep(started + 12.days).should eq(0)
+    end
+
+    it "sells nothing while checkout is closed: 409 from checkout, and the status lists no plan" do
+      org, _email = trial_org.call("closed")
+      account = db.query_one("SELECT account_id FROM organization_memberships WHERE organization_id=$1 AND role='admin'", org, as: Int64)
+      ledger = PI::L::Ledger.new(db)
+      limiter = PI::AllowAll.new
+      auth = PI::CP::PostgresAuthenticator.new(db)
+      app = Azu::App.new
+      app.routes do
+        endpoint PI::CP::LicensingSubscriptionEndpoint.new(ledger, nil, limiter, false)
+        endpoint PI::CP::LicensingCheckoutEndpoint.new(ledger, nil, limiter, false)
+      end
+      client = Azu::Testing::Client.new(app, PI::CP.api_handlers(PI::CP::PostgresReadiness.new(db), "m" * 32, auth))
+      begin
+        headers = ControlPlaneSpec.headers(auth.issue(org, account))
+        refused = client.post("/v1/licensing/checkout", headers: headers, body: {tier: "pro", billing: "yearly"}.to_json)
+        refused.status_code.should eq(409)
+        JSON.parse(refused.body)["error"]["code"].should eq("checkout_not_open")
+        status = JSON.parse(client.get("/v1/licensing", headers: headers).body)
+        status["checkout_open"].as_bool.should be_false
+        status["self_serve_tiers"].as_a.should be_empty
+      ensure
+        client.close
+      end
     end
   end
 else

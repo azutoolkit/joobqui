@@ -1,5 +1,10 @@
 module JoobQUI::ControlPlane
   module LicensingEndpointAction
+    # Whether plans can be bought now (`Licensing::CheckoutMode`); the checkout and status endpoints override it.
+    private def checkout_open? : Bool
+      true
+    end
+
     private def execute_licensing(
       ledger : JoobQUI::Licensing::LicenseStore?,
       billing : JoobQUI::Licensing::Billing?,
@@ -79,8 +84,9 @@ module JoobQUI::ControlPlane
             sso_allowed: sso_allowed,
             manual_override: manual_override,
             paid_until: paid_until,
-            self_serve_tiers: billing ? billing.tiers : [] of String,
-            self_serve_plans: billing ? billing.plans : [] of String,
+            self_serve_tiers: billing && checkout_open? ? billing.tiers : [] of String,
+            self_serve_plans: billing && checkout_open? ? billing.plans : [] of String,
+            checkout_open: checkout_open?,
             billing_portal: !billing.nil? && !ledger.customer(actor.organization_id).nil?,
             pro_key_ttl_days: pro_key_ttl_days,
             pro_key_type: pro_key_type,
@@ -275,7 +281,12 @@ module JoobQUI::ControlPlane
     require_scopes "console:read"
     summary "Read licensing subscription status and registered self-hosted deployments"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?,
+                   @checkout_open : Bool = true)
+    end
+
+    private def checkout_open? : Bool
+      @checkout_open
     end
 
     def call : Json(Views::LicensingStatus)
@@ -293,10 +304,17 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Create a Stripe checkout session for self-hosted licensing"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?,
+                   @checkout_open : Bool = true)
+    end
+
+    private def checkout_open? : Bool
+      @checkout_open
     end
 
     def call : Json(Views::LicensingUrl)
+      # Before launch (JOOBQUI_CHECKOUT_MODE=closed) nothing is sold: answered before Stripe is asked anything.
+      raise ApiFailure.new(409, "checkout_not_open") unless checkout_open?
       Json(Views::LicensingUrl).new(execute_licensing(@ledger, @billing, @limiter, "checkout"))
     end
   end
@@ -1086,6 +1104,7 @@ module JoobQUI::ControlPlane
     configure_auth!(app)
     Identity::OAuthLimits.check = ->(context : HTTP::Server::Context, flow : String, client : String?) { ControlPlane.oauth_allowed?(limiter, context, flow, client) }
     billing = nil.as(JoobQUI::Licensing::Billing?)
+    checkout_open = JoobQUI::Licensing::CheckoutMode.open?(env)
     if JoobQUI::Licensing::BillingConfiguration.configured?(env)
       settings = JoobQUI::Licensing::BillingConfiguration.from_env(env, identity.try(&.settings.issuer))
       ledger = JoobQUI::Licensing::Ledger.new(db, (env["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity, grace_days: settings.grace_days)
@@ -1095,8 +1114,8 @@ module JoobQUI::ControlPlane
       signature = JoobQUI::Licensing::StripeSignature.new(settings.webhook_secret)
       mount_oauth_endpoints(app)
       app.routes do
-        endpoint LicensingSubscriptionEndpoint.new(ledger, billing, limiter)
-        endpoint LicensingCheckoutEndpoint.new(ledger, billing, limiter)
+        endpoint LicensingSubscriptionEndpoint.new(ledger, billing, limiter, checkout_open)
+        endpoint LicensingCheckoutEndpoint.new(ledger, billing, limiter, checkout_open)
         endpoint LicensingPortalEndpoint.new(ledger, billing, limiter)
         endpoint LicensingRegisterDeploymentEndpoint.new(ledger, billing, limiter)
         endpoint LicensingHeartbeatEndpoint.new(ledger, billing, limiter)
@@ -1132,8 +1151,8 @@ module JoobQUI::ControlPlane
       ledger.notices = JoobQUI::Licensing::LicenceNotices.from_env(db, ledger.identity_runtime.settings.issuer, env)
       mount_oauth_endpoints(app)
       app.routes do
-        endpoint LicensingSubscriptionEndpoint.new(ledger, nil, limiter)
-        endpoint LicensingCheckoutEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingSubscriptionEndpoint.new(ledger, nil, limiter, checkout_open)
+        endpoint LicensingCheckoutEndpoint.new(ledger, nil, limiter, checkout_open)
         endpoint LicensingPortalEndpoint.new(ledger, nil, limiter)
         endpoint LicensingRegisterDeploymentEndpoint.new(ledger, nil, limiter)
         endpoint LicensingHeartbeatEndpoint.new(ledger, nil, limiter)
