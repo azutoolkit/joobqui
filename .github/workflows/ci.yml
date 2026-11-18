@@ -160,15 +160,17 @@ jobs:
           CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
           # One program per group: a group cut into several programs compiles the application several times.
           CI_SPECS_MAX_FILES: "40"
+          # spec/redis_tls_spec.cr is in the rest group: the CI image has openssl and a TLS redis-server, so a missing
+          # one fails the TLS examples there instead of leaving them pending.
+          JOOBQUI_REQUIRE_TLS_REDIS: ${{ matrix.group == 'rest' && '1' || '' }}
         # script/ci-specs: the group compiled without debug info and run once with one worker. boot-smoke is the
         # settings start-order smoke (Settings::Boot before the app is loaded), a program of its own.
         run: script/ci-specs ${{ matrix.group }}
 
-  # The control plane: migrations, OpenAPI, TLS Redis, identity and its own binary (was control-plane.yml).
-  # spec/control_plane is compiled here too (the TLS step), and that program was killed for memory on the standard
-  # runner (7.7 GiB): it runs on the larger runner, ubuntu-latest-m, like the specs job above.
+  # The control plane: migrations, OpenAPI, identity and its own binary (was control-plane.yml). It runs on the larger
+  # runner, ubuntu-latest-m, like the specs job above: spec/db and the binary load the whole control plane.
   foundation:
-    name: control plane (migrations, OpenAPI, TLS, identity, binary)
+    name: control plane (migrations, OpenAPI, identity, binary)
     needs: plan
     if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest-m
@@ -212,8 +214,6 @@ jobs:
           python3 -m venv /tmp/openapi
           /tmp/openapi/bin/pip install -r tools/openapi-requirements.txt
           /tmp/openapi/bin/python scripts/validate-openapi.py
-      - run: python3 scripts/test-control-plane-tls.py
-      - run: CRYSTAL_WORKERS=4 python3 scripts/test-control-plane-tls.py
       - name: Verify Authly identity against PostgreSQL
         run: crystal spec --no-debug --threads 2 spec/identity
       - run: crystal build --no-debug --threads 2 src/control.cr -o /tmp/joobqui
