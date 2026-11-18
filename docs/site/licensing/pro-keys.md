@@ -60,8 +60,9 @@ answers `"pro": true` under `features`, with no sign-in. The console's workflow 
 
 ## When a key expires
 
-A key that is not renewed runs out by itself. That happens to a server that cannot reach the portal for longer than
-its key lasts, and to a trial key at the end of its 14 days.
+A key that is not renewed runs out by itself. That happens to a server whose licence is unpaid, to a server that
+cannot reach the portal for longer than its key lasts, and to a trial key at the end of its 14 days. The server keeps
+the last key it has, for itself and its workers.
 
 | The key | When | What works |
 |---|---|---|
@@ -83,15 +84,20 @@ On a lapsed key no job fails because of the licence:
   what the lapse skipped.
 
 The console keeps its workflow pages and shows a banner, and `GET /api/v1/capabilities` reports
-`features.pro_lapsed: true` with `pro: false`.
+`features.pro_lapsed: true` with `pro: false`. The server works these out when it starts: one that was running when
+its key lapsed keeps reporting `pro: true` (its calls are refused correctly all the same), and after a renewal the
+banner stays until the web process is restarted.
 
 ## When Pro turns off
 
 Pro is off when the server has no key at all:
 
-- **The licence is unpaid, expired or the server is disabled.** The portal stops delivering a key, and the server drops
-  the one it has at its next check-in, for itself and its workers.
+- **The server is disabled in the portal, or the portal refuses its credentials.** The server drops its key at once, for
+  itself and its workers.
+- **The portal withdrew the key**: a successful check-in brought none.
 - **No key was ever given**, or the key was issued to another organization or server.
+
+An unpaid licence is not on this list: the server keeps its key, which then expires as described above.
 
 Then:
 

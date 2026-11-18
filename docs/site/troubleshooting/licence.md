@@ -110,14 +110,16 @@ See [Licensing: Core and Pro](/evaluate/licensing).
 the message says when the key expired. The console shows a banner and still has its workflow pages. Workflow schedules
 did not fire. At each start the log warned that the key was in its grace, with the date the grace ends.
 
-**Why.** The server's Pro key ran out and was not renewed, usually because the server could not reach the portal for
-longer than the key lasts. A paid key is honoured for 7 days after its expiry; after that it has lapsed. Runs in
+**Why.** The server's Pro key ran out and was not renewed: the licence is unpaid, or the server could not reach the
+portal for longer than the key lasts. A paid key is honoured for 7 days after its expiry; after that it has lapsed. Runs in
 flight, signals, reads, rate limits, unique jobs and timeouts keep working; only new Pro work is refused.
 
 **What to do.**
-1. `GET /api/v1/capabilities`: `features.pro_lapsed: true` confirms it.
-2. Let the server reach the portal again, then `./joobqui license:refresh` (or wait up to 15 minutes): a new key arrives
-   with the check-in and is picked up without a restart.
+1. `GET /api/v1/capabilities`: `features.pro_lapsed: true` confirms it, on a server that started during the lapse. One
+   that was running when the key lapsed still reports `pro: true`; the message of the `402` is the proof there.
+2. Pay the licence, or let the server reach the portal again, then `./joobqui license:refresh` (or wait up to 15
+   minutes): a new key arrives with the check-in and calls work again without a restart. Workers pick it up at their
+   next refresh. Restart the web process to clear the banner.
 3. Schedules: fire times inside each schedule's catch-up window (60 seconds by default) run by themselves; backfill the
    schedule over the lapse to run the older ones.
 See [When a key expires](/licensing/pro-keys#when-a-key-expires).

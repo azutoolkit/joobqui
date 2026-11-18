@@ -739,9 +739,10 @@ is about telling them, then restoring before a restarted server or the 7 days bi
   `JOOBQUI_PRO_KEY_TTL_DAYS` (8 by default) from its last renewal, capped at the paid period plus grace.
   After its expiry a paid key is honoured 7 more days (joobq-pro's `Grace` standing, restarts included, a warning at
   each start); then it has lapsed: runs in flight, signals, reads, rate limits, unique jobs and timeouts keep working,
-  new Pro work answers `402 pro_required` and workflow schedules do not fire (`spec/api/pro_enforcement_spec.cr`). A
-  server that still reaches the portal never gets there: on a lapsed licence it drops its key at the next check-in
-  (`clear_pro_token!` in `src/services/licensing/client.cr`), and Pro is off.
+  new Pro work answers `402 pro_required` and workflow schedules do not fire (`spec/api/pro_enforcement_spec.cr`). An
+  unpaid licence (a `402` at check-in) keeps the key, so it runs out the same way; a disabled deployment or refused
+  credentials (`403`, `401`) and a check-in that brings no key drop it at once (`clear_pro_token!` in
+  `src/services/licensing/client.cr`). Capabilities (`pro`, `pro_lapsed`) are computed when the web process starts.
 - **A server restarted during the outage has no grace.** The time of the last successful check-in is kept in the
   process's memory only, so a fresh process whose first check-in fails locks its console at once (its workers still
   run). Tell customers not to restart their console servers during a portal outage.
