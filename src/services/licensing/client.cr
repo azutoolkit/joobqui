@@ -17,6 +17,13 @@ module JoobQUI::Licensing
     # The installation key's private seed from the bootstrap file: check-ins are signed with it (the portal requires it
     # once the server registered the public key at connect). Nil for a server connected by an older version.
     property installation_seed : Bytes? = nil
+    # Trial mode: this server has no licence and runs on its organization's 14-day trial key alone (`Settings.trial`).
+    # The verified claims of that key; nil for a connected server.
+    property trial : ProToken::Claims? = nil
+
+    def trial? : Bool
+      !@trial.nil?
+    end
 
     def initialize(
       issuer : String,
@@ -101,7 +108,41 @@ module JoobQUI::Licensing
         )
       end
 
+      if settings = trial(env)
+        return settings
+      end
+
       raise Failure.new(503, "license_not_connected")
+    end
+
+    TRIAL_KEY_ENV  = "JOOBQ_PRO_LICENSE"
+    TRIAL_FILE_ENV = "JOOBQ_PRO_LICENSE_FILE"
+    # Who signs trial keys. Trial mode never calls it.
+    TRIAL_ISSUER = "https://app.joobq.io"
+
+    # Trial mode: the settings of a server that never connected to the portal and holds its organization's trial Pro
+    # key (in `JOOBQ_PRO_LICENSE` or the file `JOOBQ_PRO_LICENSE_FILE` names; the setup page saves it under the same
+    # name). The key must verify against the trusted Pro keys and be of type trial; a paid key never starts a server,
+    # it belongs to a connected deployment. An EXPIRED trial key still gives settings: the server then starts with its
+    # console locked (`DeploymentVerifier#eligible?` is false) while the SDK gateway keeps serving plain jobs, as on a
+    # server whose paid licence lapsed. Nil when there is no such key.
+    #
+    # The organization is the key's signed subject, so `ProKeyBinding` accepts the key for this process; there is no
+    # deployment at the portal, no check-in and no secret (the placeholder is never sent anywhere).
+    def self.trial(env = ENV, keys : Hash(String, Bytes)? = nil) : Settings?
+      raw = env[TRIAL_KEY_ENV]?.try(&.strip.presence)
+      raw ||= env[TRIAL_FILE_ENV]?.try(&.strip.presence).try { |path| (File.read(path).strip.presence rescue nil) }
+      return nil unless raw
+      # Resolved here, inside the rescue: a key override that cannot be read means no trial mode, not a crash at start.
+      claims = ProToken.verify?(raw, keys || ProTrustedKeys.resolve) || return nil
+      return nil unless claims.type.trial?
+      organization = UUID.parse?(claims.subject) || return nil
+      origin = env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence).try { |url| (Licensing.origin(url) rescue nil) } || "https://localhost"
+      settings = new(TRIAL_ISSUER, origin, organization, organization, "0" * 64, source: "trial", verified: true)
+      settings.trial = claims
+      settings
+    rescue
+      nil
     end
 
     def inspect(io : IO) : Nil
@@ -577,6 +618,10 @@ module JoobQUI::Licensing
         )
       end
 
+      if trial = @settings.trial
+        return trial_entitlement(trial)
+      end
+
       if token = @active_token
         expired = token.expired?(Time.utc)
         Entitlement.from_claims(
@@ -626,11 +671,33 @@ module JoobQUI::Licensing
     end
 
     def entitlement : Entitlement
+      if trial = @settings.trial
+        return trial_entitlement(trial) # read from the key each time: it ends without a restart
+      end
       @lock.synchronize { @entitlement }
+    end
+
+    # Trial mode: Pro's limits for one server, until the trial key expires. No single sign-on (Enterprise).
+    private def trial_entitlement(trial : ProToken::Claims, now : Time = Time.utc) : Entitlement
+      ended = trial.expired?(now)
+      Entitlement.new(
+        eligible: !ended,
+        status: ended ? "expired" : "trial",
+        tier: "pro",
+        max_users: 0,
+        max_deployments: 1,
+        sso_allowed: false,
+        paid_until: trial.expires_at,
+        organization_id: @settings.organization_id,
+        deployment_id: nil
+      )
     end
 
     def eligible?(now : Time = Time.utc) : Bool
       return true if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      if trial = @settings.trial
+        return !trial.expired?(now)
+      end
       ent = entitlement
       return false unless ent.eligible
       return false if ent.status.in?("disabled", "unpaid", "expired", "unlicensed")
@@ -685,6 +752,7 @@ module JoobQUI::Licensing
     # Performs an immediate heartbeat to the Control Plane (`/v1/licensing/heartbeat`),
     # updates in-memory entitlements, and persists any renewed smart token into Redis.
     def heartbeat!(active_users : Int32 = active_users_count, version : String = JoobQUI::VERSION) : Entitlement
+      return entitlement if @settings.trial? # trial mode never calls the portal
       payload = {
         origin:       @settings.origin,
         active_users: active_users,
@@ -790,6 +858,7 @@ module JoobQUI::Licensing
     # then waits a full interval before its own. Errors are left to the background loop, as there.
     def first_check_in!(wait : Time::Span = 10.seconds) : Bool
       return false if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      return false if @settings.trial? # no deployment at the portal: nothing to check in
       return false unless active_pro_token.nil?
       return false if JoobQPro::Licensing.licensed? # already has Pro (a hand-set trial key of this licence)
       done = ::Channel(Nil).new(1)
@@ -813,6 +882,7 @@ module JoobQUI::Licensing
 
     def start_background_heartbeat!(interval : Time::Span = 15.minutes, first_after : Time::Span = Time::Span.zero) : Nil
       return if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      return if @settings.trial?
       return unless @running.compare_and_set(false, true)
       spawn do
         sleep first_after if first_after > Time::Span.zero

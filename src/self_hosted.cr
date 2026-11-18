@@ -145,7 +145,11 @@ if enrollment_token && license_required && ARGV.empty? && wizard_document.try(&.
     STDERR.puts "WARNING: #{problem} Opening the setup page instead."
   end
 end
-if JoobQUI::Bootstrap.setup_required?(wizard_document, ARGV, license_required: license_required)
+# Trial mode: no licence, but the organization's 14-day trial key is set (JOOBQ_PRO_LICENSE or its _FILE). The server
+# then runs on that key alone, with no connection to the portal; the setup page opens only for missing connections.
+trial_mode = license_required && wizard_document.try(&.license).nil? && !JoobQUI::Licensing::Settings.trial.nil?
+STDOUT.puts "Starting in trial mode on the JoobQ Pro trial key (no licence connected)." if trial_mode && ARGV.empty?
+if JoobQUI::Bootstrap.setup_required?(wizard_document, ARGV, license_required: license_required, trial: trial_mode)
   JoobQUI::Bootstrap::SetupServer.new(bootstrap_store, connector: JoobQUI::Bootstrap::JoobQConnect.new,
     license_required: license_required, enrollment_problem: enrollment_problem).run
   exit 0

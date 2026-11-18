@@ -114,6 +114,7 @@ const proKeyTtl = computed(() => {
         </fieldset>
         <div class="flex flex-wrap gap-3 pt-1">
           <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
+          <p v-else-if="data?.checkout_open === false" class="console-muted text-xs" data-testid="checkout-closed">Plans are not on sale yet. Start the 14-day trial below to run a server now; we will mail you when plans open.</p>
           <p v-else class="console-muted text-xs">Online purchase is not available here. <a class="link" :href="salesUrl">Contact sales</a>.</p>
           <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
         </div>

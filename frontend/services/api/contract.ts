@@ -285,6 +285,8 @@ export interface JoobqApi {
     complete(input: SetupInput): Promise<void>
     /** "Sign in with JoobQ": asks the portal for a device code for `public_url` (a new one replaces a pending one) and answers the status with `connect` (the user code to approve on the portal). The server polls the portal itself; read `status()` until `connect.status` is no longer `pending`. 422 `invalid_public_url`; 502 with the portal's code when it refused. */
     connect(publicUrl: string): Promise<SetupStatus>
+    /** Trial mode: takes the organization's 14-day trial Pro key in place of a licence. 422 `invalid_trial_key` (not a trial key of app.joobq.io) or `trial_key_expired`. */
+    trial(key: string): Promise<SetupStatus>
   }
   workflows: WorkflowsApi
   workflowAttributes: WorkflowAttributesApi

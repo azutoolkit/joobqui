@@ -47,7 +47,23 @@ module JoobQUI::Api::Endpoints::SaasAuth
     # "Sign in with JoobQ" is offered: the server is connected with a verified licence.
     getter joobq_sign_in : Bool
 
-    def initialize(@shared_login : Bool, @issuer : String, @configured : Bool, @joobq_sign_in : Bool = false)
+    # Trial mode: the server runs on its organization's 14-day trial key. Public so the sign-in page and the console
+    # can say how long the trial lasts, or that it ended and the console is locked. A trial has no entitlements to hide.
+    @[JSON::Field(emit_null: true)]
+    getter trial : TrialView?
+
+    def initialize(@shared_login : Bool, @issuer : String, @configured : Bool, @joobq_sign_in : Bool = false, @trial : TrialView? = nil)
+    end
+  end
+
+  # When the trial key ends (Unix ms) and whether it has.
+  struct TrialView
+    include JSON::Serializable
+
+    getter expires_at : Int64
+    getter ended : Bool
+
+    def initialize(@expires_at : Int64, @ended : Bool)
     end
   end
 
@@ -60,7 +76,9 @@ module JoobQUI::Api::Endpoints::SaasAuth
     def call : Json(LicenseStatusView)
       header "Cache-Control", "no-store"
       if @verifier
-        Json.new(LicenseStatusView.new(shared_login: false, issuer: @settings.issuer, configured: true, joobq_sign_in: @settings.verified?))
+        trial = @settings.trial.try { |claims| TrialView.new(claims.expires_at.to_unix_ms, claims.expired?) }
+        Json.new(LicenseStatusView.new(shared_login: false, issuer: @settings.issuer, configured: true,
+          joobq_sign_in: @settings.verified? && !@settings.trial?, trial: trial))
       else
         Json.new(LicenseStatusView.new(shared_login: true, issuer: @settings.issuer, configured: true))
       end

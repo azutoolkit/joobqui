@@ -43,7 +43,7 @@ module JoobQUI::Settings
                        redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Admin
     admin = Admin.new(Boot.bootstrap_store || Bootstrap::Store.default, PgStore.new, BoxSealer.new,
       connector: connector,
-      runtime: -> { Runtime.new(verifier.status, verifier.eligible?, verifier.tier, verifier.last_successful_heartbeat).as(Runtime?) },
+      runtime: -> { Runtime.new(verifier.status, verifier.eligible?, verifier.tier, verifier.last_successful_heartbeat, verifier.settings.trial.try(&.expires_at)).as(Runtime?) },
       notify: -> { redis.incr(Live::VERSION_KEY); nil },
       restart: -> { Restart.request },
       board: RedisBoard.new(redis))

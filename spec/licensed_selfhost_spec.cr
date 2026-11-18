@@ -585,7 +585,7 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       lic_resp.status_code.should eq(200)
       lic_body = JSON.parse(lic_resp.body)
       lic_body["shared_login"].as_bool.should be_false
-      lic_body.as_h.keys.sort.should eq(%w[configured issuer joobq_sign_in shared_login])
+      lic_body.as_h.keys.sort.should eq(%w[configured issuer joobq_sign_in shared_login trial])
 
       # Starter tier blocks OIDC SSO with 402 sso_upgrade_required
       sso_resp = client.get("/api/v1/auth/oidc/start")

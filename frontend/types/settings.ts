@@ -94,4 +94,6 @@ export interface Licence {
   /** The saved licence differs from the one this instance runs under: restart to use it. */
   restart_pending: boolean
   reconnect: Reconnect | null
+  /** Trial mode: not connected, running on the organization's 14-day trial key until `expires_at` (Unix ms). `status` is then `trial` or `expired`. */
+  trial?: { expires_at: number; ended: boolean } | null
 }

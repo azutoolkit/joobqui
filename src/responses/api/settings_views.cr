@@ -55,10 +55,18 @@ module JoobQUI::Api::Views
   # The licence this server is connected with (never the key). `last_check_in` is this process's last successful
   # check-in; `signed_check_ins` whether it signs them with its installation key; `restart_pending` that the saved
   # licence differs from the one this process runs under.
+  #
+  # `trial`: the server is not connected and runs on its organization's 14-day trial Pro key (trial mode); `status`
+  # is then `trial` or `expired`, and connecting a paid licence replaces it.
   @[JSON::Serializable::Options(emit_nulls: true)]
   record Licence, connected : Bool, organization_id : String?, organization_name : String?, deployment_id : String?,
     tier : String?, status : String?, eligible : Bool?, origin : String?, last_check_in : Int64?,
-    signed_check_ins : Bool, restart_pending : Bool, reconnect : Reconnect? do
+    signed_check_ins : Bool, restart_pending : Bool, reconnect : Reconnect?, trial : LicenceTrial? = nil do
+    include JSON::Serializable
+  end
+
+  # When the trial key ends (Unix ms) and whether it has.
+  record LicenceTrial, expires_at : Int64, ended : Bool do
     include JSON::Serializable
   end
 end
