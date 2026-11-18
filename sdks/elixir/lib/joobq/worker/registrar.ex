@@ -22,8 +22,8 @@ defmodule JoobQ.Worker.Registrar do
 
   require Logger
 
-  alias JoobQ.Telemetry
   alias JoobQ.SdkTooOldError
+  alias JoobQ.Telemetry
   alias JoobQ.Worker.{Gateway, Redact, Refusal}
 
   require Redact
