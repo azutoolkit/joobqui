@@ -35,71 +35,70 @@ namespace JoobQ
         public NonRetryableException(string message) : base(message) { }
     }
 
-    /// <summary>The gateway answered with an error status.</summary>
+    /// <summary>
+    /// The gateway answered with an error status. For a status of 400 or more the answer's error envelope is read (never
+    /// throwing: a body that is not that JSON leaves the fields empty); when it carries a registry code (<c>jq_code</c>,
+    /// JQ-nnn) the message ends with <c> [JqCode] DocsUrl</c>.
+    /// </summary>
     public class GatewayException : Exception
     {
+        private protected const int MaxText = 300;
+        private const string Docs = "https://joobq.io/errors/";
+
         public int Status { get; }
-        public GatewayException(int status, string body) : base($"JoobQ Gateway {status}: {(body.Length > 300 ? body[..300] : body)}") => Status = status;
+        /// <summary>The gateway's error code, e.g. <c>unauthenticated</c> (empty when the answer had none or could not be read).</summary>
+        public string Code { get; } = "";
+        /// <summary>The server's message, cleaned to one line of at most 300 characters (empty when the answer had none).</summary>
+        public string ServerMessage { get; } = "";
+        /// <summary>The error's registry code, e.g. <c>JQ-801</c> (null when the answer had none or a malformed one).</summary>
+        public string? JqCode { get; }
+        /// <summary>Where <see cref="JqCode"/> is documented, built by the SDK, never taken from the answer (null without one).</summary>
+        public string? DocsUrl => JqCode == null ? null : Docs + JqCode;
+
+        public GatewayException(int status, string body) : this(status, body, status >= 400 ? GatewayError.Read(body) : GatewayError.None) { }
+
+        private GatewayException(int status, string body, GatewayError error)
+            : this(Wording(status, body, error), status, error.Code, error.Message, error.JqCode) { }
+
         /// <summary>For a subclass that words its own message.</summary>
         protected GatewayException(string message, int status) : base(message) => Status = status;
 
-        /// <summary>The exception for an error answer: a 426 is an <see cref="SdkTooOldException"/>, any other status a GatewayException.</summary>
-        public static GatewayException Of(int status, string body) => status == 426 ? SdkTooOldException.Parse(body) : new GatewayException(status, body);
-    }
-
-    /// <summary>
-    /// The gateway refuses this SDK's version (426 <c>sdk_too_old</c>, the server's JOOBQUI_SDK_MIN_VERSION): every call
-    /// is refused until the SDK is upgraded, so it is never retried, and a worker that gets it stops and
-    /// <c>RunAsync</c> throws it. Any 426 is this exception, also one whose body cannot be read (then <c>Code</c> is
-    /// empty). The server's text is cleaned (one line, no control or format characters, at most 300 characters).
-    /// </summary>
-    public sealed class SdkTooOldException : GatewayException
-    {
-        private const int MaxText = 300;
-        private const int MaxExcerpt = 200;
-        // The first 200 characters of the body, cleaned.
-        private readonly string _excerpt;
-
-        /// <summary>The gateway's error code, <c>sdk_too_old</c> (empty when the answer could not be read).</summary>
-        public string Code { get; }
-        /// <summary>The server's message (the exception's message, when the answer had one).</summary>
-        public string ServerMessage { get; }
-        /// <summary>The answer's details: <c>min</c>, <c>server</c>, <c>sdk</c> (empty when the answer had none).</summary>
-        public IReadOnlyDictionary<string, string> Details { get; }
-        /// <summary>The oldest SDK version the server supports.</summary>
-        public string? Min => Details.TryGetValue("min", out var v) ? v : null;
-        /// <summary>The server's version.</summary>
-        public string? Server => Details.TryGetValue("server", out var v) ? v : null;
-        /// <summary>This SDK's version, as the server read it.</summary>
-        public string? Sdk => Details.TryGetValue("sdk", out var v) ? v : null;
-
-        public SdkTooOldException(string code, string serverMessage, IReadOnlyDictionary<string, string> details, string body)
-            : base(Fallback(Clean(serverMessage, MaxText), Clean(body, MaxExcerpt)), 426)
+        /// <summary>
+        /// For a subclass that words its own message from a read envelope: the code and message are cleaned, a malformed
+        /// <paramref name="jqCode"/> is dropped, and a kept one is appended to <paramref name="message"/>.
+        /// </summary>
+        protected GatewayException(string message, int status, string code, string serverMessage, string? jqCode)
+            : base(message + Suffix(JqCodeOf(jqCode)))
         {
+            Status = status;
             Code = Clean(code, 100);
             ServerMessage = Clean(serverMessage, MaxText);
-            var cleaned = new Dictionary<string, string>();
-            foreach (var (key, value) in details) cleaned[Clean(key, 100)] = Clean(value, MaxText); // a later duplicate wins
-            Details = cleaned;
-            _excerpt = Clean(body, MaxExcerpt);
+            JqCode = JqCodeOf(jqCode);
         }
 
-        // The exception's message: the server's, else what an unreadable answer began with.
-        private static string Fallback(string message, string excerpt) =>
-            message != "" ? message : excerpt == "" ? "JoobQ Gateway 426" : $"JoobQ Gateway 426: {excerpt}";
+        /// <summary>The exception for an error answer: a 426 is an <see cref="SdkTooOldException"/>, any other status a GatewayException.</summary>
+        public static GatewayException Of(int status, string body) => status == 426 ? SdkTooOldException.Parse(body) : new GatewayException(status, body);
+
+        // Without a registry code, the message is today's: the status and the body's first 300 characters.
+        private static string Wording(int status, string body, GatewayError error)
+        {
+            if (JqCodeOf(error.JqCode) == null) return $"JoobQ Gateway {status}: {(body.Length > 300 ? body[..300] : body)}";
+            var text = Clean(error.Message, MaxText);
+            return text == "" ? $"JoobQ Gateway {status}" : $"JoobQ Gateway {status}: {text}";
+        }
+
+        private static string Suffix(string? jqCode) => jqCode == null ? "" : $" [{jqCode}] {Docs}{jqCode}";
+
+        // JQ- and 3 or 4 ASCII digits, else null.
+        private static string? JqCodeOf(string? value) =>
+            value is { Length: 6 or 7 } && value.StartsWith("JQ-", StringComparison.Ordinal) && value[3..].All(c => c is >= '0' and <= '9')
+                ? value
+                : null;
 
         /// <summary>
-        /// The one line a worker logs: the server's message, or, for a 426 without the <c>sdk_too_old</c> code, what
-        /// the body began with.
-        /// </summary>
-        internal string LogLine() => Code == "sdk_too_old"
-            ? $"joobq: {Message}"
-            : $"joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): {_excerpt}";
-
-        /// <summary>
-        /// Gateway text goes into log lines: control (C0, C1, DEL) and format/bidi (Cf) characters removed, every run of
-        /// whitespace one space, trimmed, cut to <paramref name="max"/> characters (code points; a lone surrogate
-        /// becomes U+FFFD).
+        /// Gateway text goes into messages and log lines: control (C0, C1, DEL) and format/bidi (Cf) characters removed,
+        /// every run of whitespace one space, trimmed, cut to <paramref name="max"/> characters (code points; a lone
+        /// surrogate becomes U+FFFD).
         /// </summary>
         internal static string Clean(string? text, int max)
         {
@@ -127,11 +126,17 @@ namespace JoobQ
             }
             return kept.ToString();
         }
+    }
 
-        /// <summary>Reads a 426 answer's error envelope; an unreadable one gives an empty code, message and details.</summary>
-        public static SdkTooOldException Parse(string body)
+    /// <summary>The fields of an answer's error envelope, as sent (uncleaned); empty for a body that is not one.</summary>
+    internal readonly record struct GatewayError(string Code, string Message, string? JqCode, IReadOnlyDictionary<string, string> Details)
+    {
+        internal static readonly GatewayError None = new("", "", null, new Dictionary<string, string>());
+
+        internal static GatewayError Read(string body)
         {
             string code = "", message = "";
+            string? jqCode = null;
             var details = new Dictionary<string, string>();
             try
             {
@@ -139,6 +144,7 @@ namespace JoobQ
                 {
                     if (error["code"] is JsonValue c && c.TryGetValue<string>(out var cs)) code = cs;
                     if (error["message"] is JsonValue m && m.TryGetValue<string>(out var ms)) message = ms;
+                    if (error["jq_code"] is JsonValue j && j.TryGetValue<string>(out var js)) jqCode = js;
                     if (error["details"] is JsonObject d)
                         foreach (var (k, v) in d)
                             if (v is JsonValue jv && jv.TryGetValue<string>(out var dv)) details[k] = dv;
@@ -146,9 +152,60 @@ namespace JoobQ
             }
             catch (Exception)
             {
-                // not JSON (or too deep, or anything else the parser throws): still the typed error
+                // not JSON (or too deep, duplicate keys, or anything else the parser throws): no fields
+                return None;
             }
-            return new SdkTooOldException(code, message, details, body);
+            return new GatewayError(code, message, jqCode, details);
+        }
+    }
+
+    /// <summary>
+    /// The gateway refuses this SDK's version (426 <c>sdk_too_old</c>, the server's JOOBQUI_SDK_MIN_VERSION): every call
+    /// is refused until the SDK is upgraded, so it is never retried, and a worker that gets it stops and
+    /// <c>RunAsync</c> throws it. Any 426 is this exception, also one whose body cannot be read (then <c>Code</c> is
+    /// empty). The server's text is cleaned (one line, no control or format characters, at most 300 characters).
+    /// </summary>
+    public sealed class SdkTooOldException : GatewayException
+    {
+        private const int MaxExcerpt = 200;
+        // The first 200 characters of the body, cleaned.
+        private readonly string _excerpt;
+
+        /// <summary>The answer's details: <c>min</c>, <c>server</c>, <c>sdk</c> (empty when the answer had none).</summary>
+        public IReadOnlyDictionary<string, string> Details { get; }
+        /// <summary>The oldest SDK version the server supports.</summary>
+        public string? Min => Details.TryGetValue("min", out var v) ? v : null;
+        /// <summary>The server's version.</summary>
+        public string? Server => Details.TryGetValue("server", out var v) ? v : null;
+        /// <summary>This SDK's version, as the server read it.</summary>
+        public string? Sdk => Details.TryGetValue("sdk", out var v) ? v : null;
+
+        public SdkTooOldException(string code, string serverMessage, IReadOnlyDictionary<string, string> details, string body, string? jqCode = null)
+            : base(Fallback(Clean(serverMessage, MaxText), Clean(body, MaxExcerpt)), 426, code, serverMessage, jqCode)
+        {
+            var cleaned = new Dictionary<string, string>();
+            foreach (var (key, value) in details) cleaned[Clean(key, 100)] = Clean(value, MaxText); // a later duplicate wins
+            Details = cleaned;
+            _excerpt = Clean(body, MaxExcerpt);
+        }
+
+        // The exception's message: the server's, else what an unreadable answer began with.
+        private static string Fallback(string message, string excerpt) =>
+            message != "" ? message : excerpt == "" ? "JoobQ Gateway 426" : $"JoobQ Gateway 426: {excerpt}";
+
+        /// <summary>
+        /// The one line a worker logs: the server's message, or, for a 426 without the <c>sdk_too_old</c> code, what
+        /// the body began with.
+        /// </summary>
+        internal string LogLine() => Code == "sdk_too_old"
+            ? $"joobq: {Message}"
+            : $"joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): {_excerpt}";
+
+        /// <summary>Reads a 426 answer's error envelope; an unreadable one gives an empty code, message and details.</summary>
+        public static SdkTooOldException Parse(string body)
+        {
+            var error = GatewayError.Read(body);
+            return new SdkTooOldException(error.Code, error.Message, error.Details, body, error.JqCode);
         }
     }
 
@@ -1319,7 +1376,7 @@ namespace JoobQ
                 }
                 catch (GatewayException e) when (e.Status < 500 && e is not SdkTooOldException)
                 {
-                    Console.Error.WriteLine($"joobq: blueprint of {name} refused: {e.Message}");
+                    Console.Error.WriteLine($"joobq: blueprint of {name} refused: {e.Message} [JQ-902] https://joobq.io/errors/JQ-902");
                 }
                 lock (_blueprintsSent) { _blueprintsSent.Add(name); }
             }
@@ -1376,7 +1433,7 @@ namespace JoobQ
         {
             if (!_handlers.TryGetValue(task.Name, out var handler))
             {
-                await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name}"), false));
+                await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name} [JQ-901] https://joobq.io/errors/JQ-901"), false));
                 return;
             }
             var ctx = new ExecutionContext(task, _workerId, _client, LeaseTtlMs, _transport);
