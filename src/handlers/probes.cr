@@ -96,7 +96,11 @@ module JoobQUI::Handlers
       return unless @in_flight.synchronize { @running.add?(name) }
       ::Channel(Bool).new(1).tap do |done|
         spawn do
-          done.send(passes?(check))
+          up = passes?(check)
+          # Cleared before the verdict is sent: a pass that gets the answer may start the next one at once, and it must
+          # not find this check still marked as running.
+          @in_flight.synchronize { @running.delete(name) }
+          done.send(up)
         ensure
           @in_flight.synchronize { @running.delete(name) }
         end

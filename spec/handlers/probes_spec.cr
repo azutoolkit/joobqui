@@ -120,24 +120,28 @@ describe JoobQUI::Handlers::Probes do
 
     it "starts no second fiber for a check still running past the deadline" do
       calls = 0
+      release = ::Channel(Nil).new(2)
       checks = ProbeChecks{"database" => -> : Bool do
         calls += 1
-        sleep 600.milliseconds
+        release.receive
         true
       end}
       handler = JoobQUI::Handlers::Probes.new(checks, ttl: 0.seconds, timeout: 50.milliseconds)
-      started = Time.instant
       4.times do
         result = probe(checks, "/readyz", handler: handler)
         result.response.status_code.should eq 503
         result.response.body.should eq %({"status":"unavailable","checks":{"database":"fail"}})
         calls.should eq 1
-        sleep 100.milliseconds
+        sleep 20.milliseconds
       end
-      (Time.instant - started).should be > 300.milliseconds
-      sleep 700.milliseconds - (Time.instant - started)
-      probe(checks, "/readyz", handler: handler)
+      release.send(nil) # the hung check returns: the next pass may run it again
+      40.times do
+        break if calls == 2
+        probe(checks, "/readyz", handler: handler)
+        sleep 25.milliseconds
+      end
       calls.should eq 2
+      release.send(nil) # let the second run end too
     end
 
     it "checks again on every request when the ttl is zero" do
