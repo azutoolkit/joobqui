@@ -24,7 +24,6 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - [ ] **Elixir cannot be installed as documented yet.** `joobq_ex` is not on Hex, and the repository has no `v0.1.1` tag (no tags at all), so the git line in `docs/site/develop/elixir.md`, the Quickstart worker and the site resolves only after a release. The site says so. The Elixir README now shows the git line (on master, `8334b47`). The SDK session says the release will create one tag `vX.Y.Z` for the server and all nine SDKs, at 0.7.0: when it reports the tag, change the site's install line (`website/src/data/sdks.ts`) and SDK version (`site.config.ts`) to match
 - [ ] **Elixir caption after the first tag.** "Until the repository has the tag ..., use a path dependency" (`website/src/data/sdks.ts`) should go once the tag exists
 - [ ] **Licence grace copy.** The pre-launch session shipped part of it (`f5ba529`, joobq_pro now 0.7.2): a Pro key past its expiry and 7-day grace refuses only new Pro work (starting a run, a workflow schedule, a batch); runs in flight, rate limits and uniqueness keep working. The portal licence gate is unchanged, so "7 days after the last check-in" (`pricing.ts`, `faq.ts`) is still true. Open: whether the FAQ should say what a lapsed Pro key still allows (owner asked 2026-11-18)
-- [ ] **Enterprise support: the 24-hour reply (on the branch, not master).** The order form says "We reply to your email within 24 hours" (owner, 2026-11-18, written "24s": read as hours, to confirm). Open: whether the 24 hours run over weekends, since support hours are working days only ("working days" assumes Monday to Friday)
 
 ## Done (recent)
 
@@ -53,3 +52,4 @@ from the Elixir install caption, and look at the live site (the banner and the E
 - CI passed for `ddeea5c` (run 310) and `a08cbbf` (run 312), Website for both (runs 124, 126); the owner confirmed the live pricing page and the wording "We work through your procurement process"
 - Enterprise order form (owner, 2026-11-18): support is by email first with the details, then email or a live session on Zoom or Google Meet, 9:00 to 17:00 on working days; the term is 12 months or an agreed number of whole years
 - Enterprise order form: hours are U.S. Eastern Time and no response time is promised (owner, 2026-11-18); all of it is on master (`7c33b2d`). "Working days" assumes Monday to Friday
+- Enterprise order form: "We reply to your email within 24 hours" (`582306b`); the owner confirmed 24 hours as written (2026-11-18), pushed to master
