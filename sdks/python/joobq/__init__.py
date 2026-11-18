@@ -837,6 +837,41 @@ class GatewayError(Exception):
         self.body = body
 
 
+class SdkTooOldError(GatewayError):
+    """The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
+    stops. `message` is the server's, `details` its `min`, `server` and `sdk` versions (empty when the answer had none)."""
+
+    def __init__(self, status: int, body: str) -> None:
+        super().__init__(status, body)
+        error: Dict[str, Any] = {}
+        try:
+            parsed = json.loads(body)
+            if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+                error = parsed["error"]
+        except ValueError:
+            pass
+        self.code: str = error.get("code") if isinstance(error.get("code"), str) else ""
+        details = error.get("details")
+        self.details: Dict[str, str] = (
+            {k: v for k, v in details.items() if isinstance(v, str)} if isinstance(details, dict) else {}
+        )
+        server_message = error.get("message")
+        self.message: str = server_message if isinstance(server_message, str) and server_message else str(self)
+        self.args = (self.message,)
+
+    @property
+    def min(self) -> Optional[str]:
+        return self.details.get("min")
+
+    @property
+    def server(self) -> Optional[str]:
+        return self.details.get("server")
+
+    @property
+    def sdk(self) -> Optional[str]:
+        return self.details.get("sdk")
+
+
 class JoobQClient:
     def __init__(
         self,
@@ -1276,6 +1311,8 @@ class JoobQClient:
             self._local.used = True
             if resp.will_close:
                 self._drop_connection()
+            if resp.status == 426:
+                raise SdkTooOldError(resp.status, raw.decode("utf-8", "replace"))
             if resp.status >= 400:
                 raise GatewayError(resp.status, raw.decode("utf-8", "replace"))
             return json.loads(raw.decode("utf-8")) if raw else {}
@@ -1329,8 +1366,8 @@ class _Transport:
     def handle(self) -> None:
         while True:
             task = self.ready.get()
-            if task is None:
-                return
+            if task is None or self.worker._fatal is not None:
+                return  # a refused worker runs nothing more: the buffered tasks are left to their leases
             try:
                 self.worker.process_task(task)
             except Exception as exc:  # process_task reports handler errors itself: this is a bug in the worker
@@ -1356,6 +1393,9 @@ class _Transport:
                                                timeout_ms=w.poll_timeout_ms, lease_ttl_ms=w.lease_ttl_ms)
                 backoff = poll_interval_sec
                 w._refused = None
+            except SdkTooOldError as exc:
+                w._fatal_stop(exc)
+                return
             except Exception as exc:
                 w._report_refusal("poll for tasks", exc)
                 w._stopping.wait(backoff + random.random() * 0.1)
@@ -1370,7 +1410,7 @@ class _Transport:
 
     def ack(self) -> None:
         linger = self.worker.ack_linger_ms / 1000.0
-        while True:
+        while self.worker._fatal is None:
             try:
                 first = self.acks.get(timeout=0.1)
             except _queue.Empty:
@@ -1393,6 +1433,9 @@ class _Transport:
             try:
                 self.client.ack_tasks(self.worker.worker_id, batch)
                 break  # a refused item (its lease is gone) is not sent again either
+            except SdkTooOldError as err:
+                self.worker._fatal_stop(err)
+                break
             except GatewayError as err:
                 if err.status == 413 and len(batch) > 1:  # too large for one call: in halves
                     half = len(batch) // 2
@@ -1421,6 +1464,9 @@ class _Transport:
                 chunk = tokens[start:start + 500]
                 try:
                     res = self.client.heartbeat_tasks(w.worker_id, [{"token": t} for t in chunk], w.lease_ttl_ms)
+                except SdkTooOldError as err:
+                    w._fatal_stop(err)
+                    return
                 except Exception:
                     continue  # renewed with the next heartbeat
                 with self.lock:
@@ -1434,6 +1480,9 @@ class _Transport:
                 try:
                     w._register_blueprints()
                     w._register()
+                except SdkTooOldError as err:
+                    w._fatal_stop(err)
+                    return
                 except Exception:
                     pass
                 last_reg = time.monotonic()
@@ -1447,6 +1496,16 @@ class _Transport:
         for t in threads + [acker, beat]:
             t.start()
         self.poll(poll_interval_sec)  # until stop()
+        if w._fatal is not None:
+            # The gateway refuses every call of this SDK: no drain (outcomes would be refused too); the leases bring the
+            # tasks back. A handler already running finishes on its own thread.
+            self.give_up.set()
+            self.acker_done.set()
+            self.stopped.set()
+            for _ in threads:
+                self.ready.put(None)
+            self.running = False
+            return
         deadline = time.monotonic() + w.drain_timeout_sec
         with self.lock:
             while self.held > 0 and time.monotonic() < deadline:
@@ -1508,6 +1567,8 @@ class JoobQWorker:
         self._workflows: Dict[str, WorkflowBlueprint] = {}
         self._middlewares: List[Callable[[ExecutionContext, Callable[[], Any]], Any]] = []
         self._stopping = threading.Event()
+        self._fatal: Optional[SdkTooOldError] = None  # set: the gateway refuses this SDK's version, the worker stops
+        self._fatal_lock = threading.Lock()
         self._blueprints_sent: set = set()
         self._transport = _Transport(self)
 
@@ -1570,8 +1631,19 @@ class JoobQWorker:
             self._refused = status
             print(f"joobq: the gateway refuses this worker ({what}): {exc}. Retrying; check the SDK token and the server's licence.", file=sys.stderr)
 
+    def _fatal_stop(self, exc: SdkTooOldError) -> None:
+        """Stops the worker for good: the gateway refuses this SDK's version, so no call can succeed. Logs one line."""
+        with self._fatal_lock:
+            if self._fatal is not None:
+                return
+            self._fatal = exc
+        print(f"joobq: {exc.message}", file=sys.stderr)
+        self.stop()
+
     def _settle(self, task: LeasedTask, item: Dict[str, Any]) -> None:
         """Hands the outcome to the acker; outside a running worker (`process_task` called directly) it is sent here."""
+        if self._fatal is not None:
+            return  # the gateway refuses this SDK: the outcome is left to its lease
         item = {"token": task.lease_token, **item}
         if self._transport.running:
             self._transport.settle(item)
@@ -1613,14 +1685,15 @@ class JoobQWorker:
                 self.client.register_blueprint(wf, self.worker_id)
                 self._blueprints_sent.add(name)
             except GatewayError as err:
-                if err.status >= 500:
+                if err.status >= 500 or isinstance(err, SdkTooOldError):
                     raise
                 self._blueprints_sent.add(name)
                 print(f"joobq: blueprint of {name!r} refused: {err}", file=sys.stderr)
 
     def start(self, poll_interval_sec: float = 0.25, install_signal_handlers: bool = True) -> None:
         """Runs the worker until SIGTERM/SIGINT or `stop()`, then drains the running tasks, sends their outcomes and
-        deregisters."""
+        deregisters. Raises `SdkTooOldError` (without draining or deregistering) when the gateway refuses this SDK's
+        version."""
         if install_signal_handlers and threading.current_thread() is threading.main_thread():
             for sig in (_signal.SIGTERM, _signal.SIGINT):
                 _signal.signal(sig, lambda *_: self.stop())
@@ -1631,11 +1704,16 @@ class JoobQWorker:
                 self._register()
                 self._refused = None
                 break
+            except SdkTooOldError as exc:
+                self._fatal_stop(exc)
             except Exception as exc:
                 self._report_refusal("register", exc)
                 self._stopping.wait(backoff + random.random() * 0.1)
                 backoff = min(backoff * 2, 5.0)
-        self._transport.run(poll_interval_sec)
+        if self._fatal is None:
+            self._transport.run(poll_interval_sec)
+        if self._fatal is not None:
+            raise self._fatal
         try:
             self.client.deregister_worker(self.worker_id)
         except Exception:
