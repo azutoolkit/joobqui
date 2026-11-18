@@ -9988,6 +9988,43 @@
             },
             "description": "string"
           },
+          "SdkTooOld": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "properties": {
+                            "min": {
+                              "type": "string"
+                            },
+                            "sdk": {
+                              "type": "string"
+                            },
+                            "server": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "type": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
           "Unauthorized": {
             "content": {
               "application/json": {
@@ -10701,6 +10738,7 @@
         "/api/v1/sdk/batches": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -10759,6 +10797,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -10799,6 +10840,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -10810,6 +10854,7 @@
         "/api/v1/sdk/blueprints": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -10865,6 +10910,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -10876,6 +10924,7 @@
         "/api/v1/sdk/jobs": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -10975,6 +11024,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -10986,6 +11038,7 @@
         "/api/v1/sdk/jobs/batch": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11032,6 +11085,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11065,6 +11121,7 @@
         "/api/v1/sdk/rate-limit": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11123,6 +11180,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11134,6 +11194,7 @@
         "/api/v1/sdk/schedules": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11220,6 +11281,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11231,6 +11295,7 @@
         "/api/v1/sdk/tasks/ack": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11283,6 +11348,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11294,6 +11362,7 @@
         "/api/v1/sdk/tasks/heartbeat": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11352,6 +11421,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11363,6 +11435,7 @@
         "/api/v1/sdk/tasks/poll": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11433,6 +11506,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11494,6 +11570,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -11581,6 +11660,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11648,6 +11730,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11659,6 +11744,7 @@
         "/api/v1/sdk/workers/register": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11760,6 +11846,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11803,6 +11892,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11814,6 +11906,7 @@
         "/api/v1/sdk/workflows": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -11875,6 +11968,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11915,6 +12011,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -11954,6 +12053,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -12016,6 +12118,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -12055,6 +12160,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -12112,6 +12220,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -12174,6 +12285,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -12244,6 +12358,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -23685,6 +23802,43 @@
             },
             "description": "string"
           },
+          "SdkTooOld": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "properties": {
+                            "min": {
+                              "type": "string"
+                            },
+                            "sdk": {
+                              "type": "string"
+                            },
+                            "server": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "type": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
           "Unauthorized": {
             "content": {
               "application/json": {
@@ -24398,6 +24552,7 @@
         "/api/v1/sdk/batches": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24456,6 +24611,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24496,6 +24654,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24507,6 +24668,7 @@
         "/api/v1/sdk/blueprints": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24562,6 +24724,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24573,6 +24738,7 @@
         "/api/v1/sdk/jobs": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24672,6 +24838,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24683,6 +24852,7 @@
         "/api/v1/sdk/jobs/batch": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24729,6 +24899,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24762,6 +24935,7 @@
         "/api/v1/sdk/rate-limit": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24820,6 +24994,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24831,6 +25008,7 @@
         "/api/v1/sdk/schedules": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24917,6 +25095,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24928,6 +25109,7 @@
         "/api/v1/sdk/tasks/ack": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -24980,6 +25162,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -24991,6 +25176,7 @@
         "/api/v1/sdk/tasks/heartbeat": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -25049,6 +25235,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25060,6 +25249,7 @@
         "/api/v1/sdk/tasks/poll": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -25130,6 +25320,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25191,6 +25384,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -25278,6 +25474,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25345,6 +25544,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25356,6 +25558,7 @@
         "/api/v1/sdk/workers/register": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -25457,6 +25660,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25500,6 +25706,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25511,6 +25720,7 @@
         "/api/v1/sdk/workflows": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -25572,6 +25782,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25612,6 +25825,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25651,6 +25867,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -25713,6 +25932,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -25752,6 +25974,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -25809,6 +26034,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -25871,6 +26099,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -25941,6 +26172,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -37358,6 +37592,43 @@
             },
             "description": "string"
           },
+          "SdkTooOld": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "properties": {
+                            "min": {
+                              "type": "string"
+                            },
+                            "sdk": {
+                              "type": "string"
+                            },
+                            "server": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "type": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
           "Unauthorized": {
             "content": {
               "application/json": {
@@ -38071,6 +38342,7 @@
         "/api/v1/sdk/batches": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38129,6 +38401,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38169,6 +38444,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38180,6 +38458,7 @@
         "/api/v1/sdk/blueprints": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38235,6 +38514,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38246,6 +38528,7 @@
         "/api/v1/sdk/jobs": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38345,6 +38628,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38356,6 +38642,7 @@
         "/api/v1/sdk/jobs/batch": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38402,6 +38689,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38435,6 +38725,7 @@
         "/api/v1/sdk/rate-limit": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38493,6 +38784,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38504,6 +38798,7 @@
         "/api/v1/sdk/schedules": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38590,6 +38885,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38601,6 +38899,7 @@
         "/api/v1/sdk/tasks/ack": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38653,6 +38952,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38664,6 +38966,7 @@
         "/api/v1/sdk/tasks/heartbeat": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38722,6 +39025,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38733,6 +39039,7 @@
         "/api/v1/sdk/tasks/poll": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -38803,6 +39110,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -38864,6 +39174,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -38951,6 +39264,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39018,6 +39334,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39029,6 +39348,7 @@
         "/api/v1/sdk/workers/register": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -39130,6 +39450,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39173,6 +39496,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39184,6 +39510,7 @@
         "/api/v1/sdk/workflows": {
           "post": {
             "operationId": "string",
+            "parameters": "array",
             "requestBody": {
               "content": {
                 "application/json": {
@@ -39245,6 +39572,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39285,6 +39615,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39324,6 +39657,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -39386,6 +39722,9 @@
               },
               "422": {
                 "$ref": "string"
+              },
+              "426": {
+                "$ref": "string"
               }
             },
             "security": "array",
@@ -39425,6 +39764,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -39482,6 +39824,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -39544,6 +39889,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },
@@ -39614,6 +39962,9 @@
                 "$ref": "string"
               },
               "422": {
+                "$ref": "string"
+              },
+              "426": {
                 "$ref": "string"
               }
             },

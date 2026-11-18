@@ -55,7 +55,7 @@ describe "SDK job deadlines" do
     again = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w2", task_queues: ["deadline-q"], max_tasks: 1},
       headers: headers, on: server).json["tasks"].as_a.first
     {again["id"].as_s, again["attempt"].as_i}.should eq({jid, 2})
-    raw = ApiSpec.store.redis.lrange("joobq:processing:deadline-q", 0, -1).join
+    raw = ApiSpec.store.redis.lrange("joobqui:sdk:processing:deadline-q", 0, -1).join
     raw.should contain("JobTimeout")
   end
 

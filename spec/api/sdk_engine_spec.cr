@@ -214,7 +214,7 @@ describe "SDK workflows conducted by the engine" do
       headers: EngineSpec::HEADERS, on: server)
     reply.status.should eq(200)
     reply.json["tasks"].as_a.should be_empty
-    redis.llen("joobq:processing:wf_activities:eng-q").should eq(0)
+    redis.llen("joobqui:sdk:processing:wf_activities:eng-q").should eq(0)
     redis.zcard("joobqui:sdk:leases").should eq(0)
   end
 end

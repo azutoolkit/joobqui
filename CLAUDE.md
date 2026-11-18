@@ -31,7 +31,7 @@ bench/allocations.cr` measures bytes and microseconds per request.
 | Framework | Azu (NOT Kemal or Lucky) |
 | ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `db/migrations/` (repository root) |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |
-| Cache/Queue | Redis (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
+| Cache/Queue | Redis 6.2+ (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
 | Console | Nuxt 4 / Vue 3 / Pinia / Tailwind in `frontend/`, built with `nuxt generate` |
 | Session | azutoolkit/session library (cookie store: encrypted and signed) |
 
@@ -276,7 +276,9 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 writes SDK jobs onto their queues or the delayed set, with sealed fields, uniqueness, lifetimes and timeouts; the schedule runner writes through it too), schedules, Pro rate limits, Pro batches
 (`SdkBatches`, `src/services/api/sdk_batches.cr`), workflow starts, signals, updates and client reads (Pro), blueprints
 (`SdkBlueprints`, compiled into engine definitions), and leased tasks (poll, heartbeat, complete, fail, ack) with a
-sweeper that takes back expired leases and promotes delayed jobs. `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
+sweeper that takes back expired leases and promotes delayed jobs. A leased task's in-flight copy is in
+`joobqui:sdk:processing:<queue>` (`SdkGateway::PROCESSING_PREFIX`), never in `joobq:processing:`, so JoobQ 0.7's recovery of
+dead owners' lists never sees it (`spec/api/sdk_gateway_leases_spec.cr`). `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
 describes only these routes.
 
 The SDKs in `sdks/` are rendered from `templates/sdks/<lang>/` by `SdkGenerator` (`src/services/sdk_generator.cr`,
@@ -379,6 +381,7 @@ None for the self-hosted server: the setup page saves `DATABASE_URL` and the Red
 | `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | What the setup page prefills (`SetupServer#suggested`, `suggested` in `GET /api/v1/setup` after the code; `frontend/utils/setupPrefill.ts`): the URL without password, query or fragment, nil when the environment sets that connection. The Compose file sets `redis://redis:6379` and `postgres://joobqui@postgres:5432/joobqui` |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes, each optionally `:viewer`, `:operator` (default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`, `src/handlers/licensed_gate.cr`) for every SDK worker and producer; unset, it answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE` |
+| `JOOBQUI_SDK_MIN_VERSION` | none | Oldest SDK the gateway serves (`X.Y.Z`, live, Settings → Security): an `X-JoobQ-SDK: <lang>/<version>` below it gets `426 sdk_too_old` (`SdkVersion.below?`); unset, invalid or no header: served |
 | `JOOBQUI_LICENSE_DEV_BYPASS` | false | Self-hosted: skip licensing, only in a binary built with `-Ddev_bypass` (production refuses it). There is no licence key variable: the server connects by device code (`Bootstrap::JoobQConnect`/`DeviceSession`, `src/services/bootstrap/`: `POST /v1/licensing/device/authorize`, the admin approves the user code on the portal's `/ui/connect`, the server polls `POST /v1/licensing/device/token`; from the setup page or `joobqui-selfhosted connect`) or by enrollment token (`POST /v1/licensing/enroll`), and keeps the licence and its Ed25519 installation key (`Document#installation_key`; it signs check-ins, `Licensing::InstallationKey`) in the bootstrap store. The portal registers or reconnects the deployment only when the server collects its licence (`Ledger#connect_deployment`, `src/services/licensing/ledger_connect.cr`). Guide: `docs/how-to/get-a-licence-and-connect.md` |
 | `JOOBQUI_DEPLOYMENT_NAME` | none | Self-hosted: the name the server proposes to the portal when it connects |
 | `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`) | none | Self-hosted unattended installs: a portal enrollment token (`jq_enroll_…`, a secret, single use and 24 h by default, at most 10 uses / 7 days). A web process with no usable licence connects with it before anything else (`Bootstrap::Enrollment.enroll`, under a lock file in the data dir), saves licence + installation key + generated secrets, and deletes the variable from its environment. Needs `JOOBQUI_PUBLIC_URL`. Failure: exit 1 with `JOOBQUI_SETUP=off`, else the wizard shows why |

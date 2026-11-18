@@ -1,5 +1,6 @@
 require "json"
 require "uri"
+require "../api/sdk_version"
 
 module JoobQUI::Settings
   # A value the console sent that the setting does not take. The message names the setting's rule, never the value.
@@ -181,6 +182,8 @@ module JoobQUI::Settings
       # --- Security -----------------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_SDK_TOKEN", Group::Security, "SDK gateway token", Kind::Secret, Storage::Database, Apply::Live,
         "The bearer token every SDK worker and producer sends to /api/v1/sdk/*. Unset, the gateway answers 503. Changing it stops the workers that still send the old one." + LIVE_WEB),
+      Entry.new("JOOBQUI_SDK_MIN_VERSION", Group::Security, "Oldest SDK served", Kind::String, Storage::Database, Apply::Live,
+        "X.Y.Z: an SDK that names an older version in X-JoobQ-SDK is refused with 426 sdk_too_old. Empty: every SDK is served (older ones are only logged). SDKs that send no version are always served. Upgrade or drain the workers first: a refused worker cannot complete, fail or heartbeat its tasks, so they expire and run again. Raise it only on a minor release." + LIVE_WEB),
       Entry.new("JOOBQUI_ALLOW_ENV_TOKEN_ADMIN", Group::Security, "Environment admin tokens manage access", Kind::Bool, Storage::Database, Apply::Live,
         "Lets an admin token from the environment create tokens and change or erase users. A risk: leave it off unless you need it." + LIVE_WEB, default: "false"),
       Entry.new("JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS", Group::Security, "Run unsealed encrypted-class jobs", Kind::Bool, Storage::Database, Apply::Restart,
@@ -340,9 +343,10 @@ module JoobQUI::Settings
       ENTRIES.select { |entry| entry.live? && entry.editable? }.map(&.name)
     end
 
-    HOSTS   = %w[REDIS_HOST SMTP_HOST]
-    HOST    = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[?[0-9A-Fa-f:.]+\]?)\z/
-    HEADERS = %w[JOOBQUI_CLIENT_IP_HEADER]
+    HOSTS    = %w[REDIS_HOST SMTP_HOST]
+    HOST     = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[?[0-9A-Fa-f:.]+\]?)\z/
+    HEADERS  = %w[JOOBQUI_CLIENT_IP_HEADER]
+    VERSIONS = %w[JOOBQUI_SDK_MIN_VERSION]
     # One entry of JOOBQUI_API_TOKENS: the token's SHA-256, never the token.
     TOKEN_HASH = /\A[0-9a-fA-F]{64}(?::(?:viewer|operator|admin))?\z/
     # An HTTP field name (RFC 9110 token), narrowed to what proxies use.
@@ -396,6 +400,7 @@ module JoobQUI::Settings
         raise Invalid.new("must be at most #{MAX_TEXT} characters") if text.size > MAX_TEXT
         raise Invalid.new("must be a host name or an IP address") if HOSTS.includes?(entry.name) && !HOST.matches?(text)
         raise Invalid.new("must be an HTTP header name (letters, digits and - only)") if HEADERS.includes?(entry.name) && !HEADER.matches?(text)
+        raise Invalid.new("must be a version X.Y.Z (numbers only)") if VERSIONS.includes?(entry.name) && !Api::SdkVersion.version?(text)
         text
       end
     end

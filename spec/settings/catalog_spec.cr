@@ -107,9 +107,16 @@ describe JoobQUI::Settings::Catalog do
     # The sender defaults to this server's own address, never the vendor's.
     entry("SMTP_FROM").default.should be_nil
     # The settings read for every request or message are the only live ones.
-    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL JOOBQUI_TRUSTED_PROXIES SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
+    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_MIN_VERSION JOOBQUI_SDK_TOKEN JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL JOOBQUI_TRUSTED_PROXIES SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
     %w[JOOBQUI_SECRETS_KEY SESSION_SECRET JOOBQUI_PAYLOAD_KEYS JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS].each { |name| Catalog[name]?.should be_nil }
     %w[DATABASE_URL REDIS_URL REDIS_PASS SMTP_PASSWORD JOOBQUI_OIDC_CLIENT_SECRET JOOBQUI_SDK_TOKEN].each { |name| entry(name).secret?.should be_true }
+  end
+
+  it "catalogues the oldest SDK the gateway serves: off by default, live, not secret, beside the SDK token" do
+    min = entry("JOOBQUI_SDK_MIN_VERSION")
+    {min.group, min.kind, min.store, min.apply, min.default, min.secret?}.should eq({JoobQUI::Settings::Group::Security,
+                                                                                     JoobQUI::Settings::Kind::String, JoobQUI::Settings::Storage::Database, JoobQUI::Settings::Apply::Live, nil, false})
+    min.help.should contain("426")
   end
 
   it "normalizes values to one canonical form and names the rule a bad value breaks" do
@@ -118,6 +125,7 @@ describe JoobQUI::Settings::Catalog do
     Catalog.normalize(entry("REDIS_HOST"), "10.0.0.7").should eq("10.0.0.7")
     Catalog.normalize(entry("SMTP_HOST"), "smtp.example.com").should eq("smtp.example.com")
     Catalog.normalize(entry("JOOBQUI_CLIENT_IP_HEADER"), "Fly-Client-IP").should eq("Fly-Client-IP")
+    Catalog.normalize(entry("JOOBQUI_SDK_MIN_VERSION"), " 0.7.0 ").should eq("0.7.0")
     # Only the workflow and runtime groups are not critical.
     JoobQUI::Settings::Group.values.reject(&.critical?).should eq([JoobQUI::Settings::Group::Workflows, JoobQUI::Settings::Group::Runtime])
     Catalog.normalize(entry("JOOBQUI_SIGNUP"), "OPEN").should eq("open")
@@ -134,6 +142,7 @@ describe JoobQUI::Settings::Catalog do
       {"SMTP_HOST", "a\nb", "must be one line, without control characters"},
       {"SMTP_HOST", "mail.example.com/x", "must be a host name or an IP address"}, {"REDIS_HOST", "-bad", "must be a host name or an IP address"},
       {"JOOBQUI_CLIENT_IP_HEADER", "X Real IP", "must be an HTTP header name (letters, digits and - only)"},
+      {"JOOBQUI_SDK_MIN_VERSION", "0.7", "must be a version X.Y.Z (numbers only)"}, {"JOOBQUI_SDK_MIN_VERSION", "v0.7.0", "must be a version X.Y.Z (numbers only)"},
       {"JOOBQUI_AUDIT_RETENTION_DAYS", "29", "must be from 30 to 36500"}, {"SMTP_HOST", "  ", "must not be empty (clear it to use the default)"},
     }.each do |name, value, message|
       error = expect_raises(JoobQUI::Settings::Invalid) { Catalog.normalize(entry(name), value) }

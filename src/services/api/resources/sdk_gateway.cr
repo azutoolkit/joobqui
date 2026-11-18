@@ -3,8 +3,12 @@ module JoobQUI::Api::Resources
   # Exposes ONLY Producer + Worker Execution operations (zero management routes: pause, resume, redrive,
   # cancel, terminate, and concurrency resizing happen exclusively in `/ui/` and are enforced here).
   class SdkGateway
-    LEASE_PREFIX  = "joobqui:sdk:lease:"
-    ACTIVE_PREFIX = "joobqui:sdk:active:"
+    LEASE_PREFIX = "joobqui:sdk:lease:"
+    # A leased task's in-flight copy (`<prefix><queue>`). Outside JoobQ's `joobq:processing:` lists on purpose: JoobQ
+    # 0.6+ returns those to their queue when no live JoobQ owner holds them, which would run a leased task twice. An
+    # expired lease is queued again by the gateway's sweeper alone, from the lease record.
+    PROCESSING_PREFIX = "joobqui:sdk:processing:"
+    ACTIVE_PREFIX     = "joobqui:sdk:active:"
     # Open leases by deadline (token => lease_until_ms): the sweeper queues a task again once its lease has passed.
     LEASES = "joobqui:sdk:leases"
     # How long a lease's record outlives its deadline, so the sweeper can still read it.
@@ -142,7 +146,42 @@ module JoobQUI::Api::Resources
       cfg.router.head_wrapping = false
       sdk_app = Azu::App.new(cfg)
       routes(cfg.router)
-      Azu::OpenAPI.document(sdk_app, Azu::OpenAPI::Info.new("JoobQ Polyglot SDK Gateway API", @version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+      document = Azu::OpenAPI.document(sdk_app, Azu::OpenAPI::Info.new("JoobQ Polyglot SDK Gateway API", @version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+      describe_sdk_version!(document.root)
+      document
+    end
+
+    alias Doc = Azu::OpenAPI
+
+    SDK_HEADER_PARAMETER = Doc::Map{"name" => SdkVersion::HEADER, "in" => "header", "required" => false, "schema" => Doc::Map{"type" => "string"},
+                                    "description" => "The calling SDK, <lang>/<X.Y.Z> (e.g. python/0.7.0). Optional: a call without it is served."}
+
+    # The licence gate's 426 body: `{error: {code, message, details: {min, server, sdk}}}`.
+    def self.sdk_too_old_response : Doc::Map
+      text = Doc::Map{"type" => "string"}
+      object = ->(properties : Doc::Map) { Doc::Map{"type" => "object", "properties" => properties}.as(Doc::Value) }
+      details = object.call(Doc::Map{"min" => text, "server" => text, "sdk" => text})
+      body = object.call(Doc::Map{"error" => object.call(Doc::Map{"code" => text, "message" => text, "details" => details})})
+      Doc::Map{"description" => "sdk_too_old: the SDK is older than JOOBQUI_SDK_MIN_VERSION",
+               "content"     => Doc::Map{"application/json" => Doc::Map{"schema" => body}}}
+    end
+
+    # The licence gate reads `X-JoobQ-SDK` on every SDK call (not this document) and, with `JOOBQUI_SDK_MIN_VERSION`
+    # set, refuses an older SDK with 426: neither is an endpoint's contract, so both are added here.
+    private def describe_sdk_version!(root : Doc::Map) : Nil
+      components = root["components"].as(Doc::Map)
+      responses = (components["responses"]? || Doc::Map.new).as(Doc::Map)
+      responses["SdkTooOld"] = SdkGateway.sdk_too_old_response
+      components["responses"] = responses
+      too_old = Doc::Map{"$ref" => "#/components/responses/SdkTooOld"}
+      root["paths"].as(Doc::Map).each do |path, item|
+        next if path.ends_with?("/sdk/openapi.json")
+        item.as(Doc::Map).each_value do |value|
+          operation = value.as(Doc::Map)
+          operation["parameters"] = (operation["parameters"]?.as?(Array(Doc::Value)) || [] of Doc::Value) + [SDK_HEADER_PARAMETER.as(Doc::Value)]
+          operation["responses"].as(Doc::Map)["426"] = too_old
+        end
+      end
     end
 
     def routes(router : Azu::Router) : Nil
@@ -1023,7 +1062,7 @@ module JoobQUI::Api::Resources
       # The script always returns an array (never a Redis nil reply, which JoobQ::RedisPool#eval cannot cast): `[]`
       # for an empty queue, `[raw]` for a malformed task (left in processing), `[raw, lease_json]` for a claim.
       result = @redis.eval(CLAIM,
-        [queue, "joobq:processing:#{queue}", LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
+        [queue, PROCESSING_PREFIX + queue, LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
         [token, worker_id, now.to_s, until_ms.to_s, (lease_ttl_ms + LEASE_GRACE_MS).to_s])
       return nil unless result.is_a?(Array)
       return nil if result.empty? # empty queue
@@ -1166,6 +1205,9 @@ module JoobQUI::Api::Resources
       @redis.pipelined do |pipe|
         pipe.del(LEASE_PREFIX + lease.lease_token)
         pipe.zrem(LEASES, lease.lease_token)
+        pipe.lrem(PROCESSING_PREFIX + lease.queue, 1, lease.raw_job)
+        # TEMPORARY: settles leases that a gateway before 0.7.0 (joobqui 0.1.x on joobq 0.5) claimed into JoobQ's shared
+        # joobq:processing:<queue>. Remove in the first release after 0.7.0.
         pipe.lrem("joobq:processing:#{lease.queue}", 1, lease.raw_job)
       end
       remaining = @redis.decr(ACTIVE_PREFIX + lease.queue)
