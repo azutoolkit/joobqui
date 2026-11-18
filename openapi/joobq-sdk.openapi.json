@@ -72,6 +72,14 @@
                       },
                       "type": "object"
                     },
+                    "docs_url": {
+                      "description": "Where the JQ code is documented: https://joobq.io/errors/<jq_code>",
+                      "type": "string"
+                    },
+                    "jq_code": {
+                      "description": "The code's JQ-8xx entry in the error registry, when it has one",
+                      "type": "string"
+                    },
                     "message": {
                       "type": "string"
                     }
@@ -150,6 +158,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "docs_url": {
+                "description": "Where the JQ code is documented: https://joobq.io/errors/<jq_code>",
+                "type": "string"
+              },
+              "jq_code": {
+                "description": "The code's JQ-8xx entry in the error registry, when it has one",
+                "type": "string"
               },
               "message": {
                 "type": "string"

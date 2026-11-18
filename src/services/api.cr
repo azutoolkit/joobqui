@@ -49,6 +49,7 @@ require "./control_plane/secret_box"
 
 # 4. API Core & Response Views
 require "./api/errors"
+require "./api/error_codes"
 require "./api/pro"
 require "./api/declared_attributes"
 require "./api/pagination"

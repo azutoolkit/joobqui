@@ -18,7 +18,7 @@ Then finish [the setup page](./index.md#the-setup-page): it asks for the public 
 and PostgreSQL. Put [a TLS proxy](./proxy.md) in front of port 4000 first.
 
 The image runs as UID 10001, listens on port 4000 (`PORT`), sets `CRYSTAL_ENV=production` and checks its own health
-with `GET /joobq/health/check`.
+with `GET /healthz`.
 
 ## Give it the connections yourself
 
@@ -57,5 +57,33 @@ that user can read. Stop it with SIGTERM and give it 25 seconds or more before a
 
 ```sh
 docker exec joobqui ./joobqui doctor
-curl -fsS https://jobs.example.com/joobq/health/check
+curl -fsS https://jobs.example.com/healthz
+```
+
+## Health checks
+
+| Probe | Answers | Checks |
+|---|---|---|
+| `GET /healthz` | `200 {"status":"ok"}` | The process answers; nothing else |
+| `GET /readyz` | `200 {"status":"ok"}`, or `503 {"status":"unavailable","checks":{"redis":"ok","database":"fail"}}` | Redis, PostgreSQL and that the migrations are applied |
+
+Both are public, work with a lapsed licence, and show no error text, host or version. `/readyz` caches its answer for a
+second and gives each check 500 ms. While the setup page is showing, `/healthz` is `200` and `/readyz` is
+`503 {"status":"setup_required"}`. A `--worker` process listens on no port, so it has no probe.
+
+The image's `HEALTHCHECK`, the Compose file and Fly use `/healthz`: it must pass during setup and must not mark the
+container unhealthy when Redis or PostgreSQL is down, or a first-run server would never be routed to. Point a load
+balancer or a Kubernetes readiness probe at `/readyz`:
+
+```yaml
+livenessProbe:
+  httpGet: {path: /healthz, port: 4000}
+  periodSeconds: 15
+readinessProbe:
+  httpGet: {path: /readyz, port: 4000}
+  periodSeconds: 5
+startupProbe:            # the migrations run before the server listens: allow up to 5 minutes
+  httpGet: {path: /healthz, port: 4000}
+  periodSeconds: 5
+  failureThreshold: 60
 ```

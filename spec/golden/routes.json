@@ -389,6 +389,14 @@
                   "details": {
                     "type": "array"
                   },
+                  "docs_url": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "jq_code": {
+                    "description": "string",
+                    "type": "string"
+                  },
                   "message": {
                     "type": "string"
                   },
@@ -10029,6 +10037,14 @@
                           },
                           "type": "string"
                         },
+                        "docs_url": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "jq_code": {
+                          "description": "string",
+                          "type": "string"
+                        },
                         "message": {
                           "type": "string"
                         }
@@ -10102,6 +10118,14 @@
                   },
                   "details": {
                     "type": "array"
+                  },
+                  "docs_url": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "jq_code": {
+                    "description": "string",
+                    "type": "string"
                   },
                   "message": {
                     "type": "string"
@@ -14211,6 +14235,14 @@
                   },
                   "details": {
                     "type": "array"
+                  },
+                  "docs_url": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "jq_code": {
+                    "description": "string",
+                    "type": "string"
                   },
                   "message": {
                     "type": "string"
@@ -23860,6 +23892,14 @@
                           },
                           "type": "string"
                         },
+                        "docs_url": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "jq_code": {
+                          "description": "string",
+                          "type": "string"
+                        },
                         "message": {
                           "type": "string"
                         }
@@ -23933,6 +23973,14 @@
                   },
                   "details": {
                     "type": "array"
+                  },
+                  "docs_url": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "jq_code": {
+                    "description": "string",
+                    "type": "string"
                   },
                   "message": {
                     "type": "string"
@@ -28026,6 +28074,14 @@
                   },
                   "details": {
                     "type": "array"
+                  },
+                  "docs_url": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "jq_code": {
+                    "description": "string",
+                    "type": "string"
                   },
                   "message": {
                     "type": "string"
@@ -37667,6 +37723,14 @@
                           },
                           "type": "string"
                         },
+                        "docs_url": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "jq_code": {
+                          "description": "string",
+                          "type": "string"
+                        },
                         "message": {
                           "type": "string"
                         }
@@ -37740,6 +37804,14 @@
                   },
                   "details": {
                     "type": "array"
+                  },
+                  "docs_url": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "jq_code": {
+                    "description": "string",
+                    "type": "string"
                   },
                   "message": {
                     "type": "string"

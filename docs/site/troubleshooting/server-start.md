@@ -77,7 +77,8 @@ The server starts, but something is missing:
 
 - **Restarting**: it exits at start. The reason is the last `ERROR:` line of the previous run
   (`docker logs --tail 20 <container>`).
-- **Unhealthy but running**: the image checks `GET /joobq/health/check` on port 4000 (`PORT`). A server still waiting
-  for its databases is unhealthy until they answer.
+- **Unhealthy but running**: the image checks `GET /healthz` on port 4000 (`PORT`), which only says the process answers. It stays
+  healthy during the setup wizard. `GET /readyz` is the one that waits for Redis, PostgreSQL and the migrations: it answers
+  `503` with an `ok`/`fail` per dependency until they do.
 - **Exit status 3 on stop**: a shutdown step failed or ran out of time. The log names the step. Give the platform a
   stop timeout above 20 seconds.

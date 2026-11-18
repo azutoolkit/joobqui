@@ -144,6 +144,9 @@ module JoobQUI::Bootstrap
       if path == "/joobq/health/check" && {"GET", "HEAD"}.includes?(request.method)
         return json(response, 200, {status: "setup_required"})
       end
+      if status = PROBES[path]?
+        return probe(request, response, *status)
+      end
       if path == PREFIX || path.starts_with?("#{PREFIX}/")
         return api(context, path[PREFIX.size..])
       end
@@ -156,6 +159,22 @@ module JoobQUI::Bootstrap
       end
       response.status_code = 302
       response.headers["Location"] = "/ui/setup"
+    end
+
+    # Liveness and readiness: the process is up, but nothing is ready until setup is done.
+    PROBES = {"/healthz" => {200, "ok"}, "/readyz" => {503, "setup_required"}}
+
+    private def probe(request : HTTP::Request, response : HTTP::Server::Response, status : Int32, state : String) : Nil
+      case request.method
+      when "GET"
+        json(response, status, {status: state})
+      when "HEAD"
+        response.status_code = status
+        response.content_type = "application/json"
+      else
+        response.headers["Allow"] = "GET, HEAD"
+        error(response, 405, "method_not_allowed", "Use GET or HEAD.")
+      end
     end
 
     private def api(context : HTTP::Server::Context, rest : String) : Nil

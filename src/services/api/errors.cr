@@ -59,7 +59,7 @@ module JoobQUI::Api
     getter pattern : String?
 
     def initialize(allowed : Array(String), @pattern : String? = nil)
-      super(allowed, "Allowed: #{allowed.join(", ")}")
+      super(allowed, "Allowed: #{allowed.join(", ")}", code: "method_not_allowed")
     end
   end
 

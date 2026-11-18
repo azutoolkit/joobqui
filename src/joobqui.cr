@@ -53,7 +53,7 @@ module JoobQUI
 
   # What anyone may reach without signing in: the console, its API and `/metrics` (which authenticate themselves), the
   # redirects into the console, and the health check JoobQ serves for Fly. Everything else needs a session.
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/documentation|\/accounts\/new|\/joobq\/health\/check.*|\/metrics|\/api\/v1(\/.*)?|\/ui(\/.*)?)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/documentation|\/accounts\/new|\/joobq\/health\/check.*|\/healthz|\/readyz|\/metrics|\/api\/v1(\/.*)?|\/ui(\/.*)?)$}
 
   def self.session
     ::Session.session

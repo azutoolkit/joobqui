@@ -8,6 +8,8 @@ module JoobQUI::Api
       # (JSON content type, a JSON object). Errors are written by the configuration in force while the call runs, which is
       # this one.
       config.api_defaults!
+      # Each error names its JQ code and documentation address beside `code` (`ErrorCodes`, errors/codes.json).
+      config.error_envelope.jq_codes = true
       # Never the development error page: an unexpected error answers with a generic message, whatever the process runs as.
       config.env = Azu::Environment::Production
       auth = config.auth

@@ -97,6 +97,7 @@ script/polyglot-demo
 # Regenerate the 9 SDKs in sdks/ from templates/sdks/ (CI fails when the result differs from what is committed)
 ./bin/joobqui-selfhosted sdk:generate [--lang LANG]
 script/bump X.Y.Z   # the only way to change the version (--generate rebuilds, then regenerates sdks/ and openapi/; it stops when shards or the binary is missing); script/version-check verifies it
+script/errors-export [--write]   # the error-code registry errors/codes.json: JoobQ's codes are imported from the pinned JoobQ; spec/errors_registry_spec.cr checks it
 # The SDK conformance suite (templates/sdks/CONTRACT.md) in every language against a real server (needs DATABASE_URL, Redis)
 script/sdk-conformance [--languages python,go,...]   # --first-worker: only the Quickstart's first worker (examples/quickstart), no Pro key needed
 # Every SDK built as its registry receives it, installed into an empty directory and loaded (CI: --require-all)
@@ -135,7 +136,7 @@ src/
 ├── responses/          # Api::Json(T) (json.cr), Api::Request & Api::Redirect (http_response.cr), api/ (views.cr, job_views.cr, workflow_views.cr, workflow_build_views.cr, notification_views.cr), control_plane/ (json_response.cr)
 ├── endpoints/          # web/ (main.cr, account.cr), api/ (/api/v1 Azu::Endpoint structs, saas_auth_endpoints.cr, operations_endpoints.cr), control_plane/ (health, openapi, identity, onboarding, console, management, operations, jobs, licensing endpoints)
 ├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel for the live feed)
-├── handlers/           # stack.cr, session_handlers.cr, joobq_guard.cr, static_ui_handler.cr, licensed_gate.cr, api/ (handler.cr, rescuer.cr, audit_recorder.cr, metrics_handler.cr), control_plane/ (http.cr, auth_handler.cr, operations_gateway.cr)
+├── handlers/           # stack.cr, session_handlers.cr, probes.cr, joobq_guard.cr, static_ui_handler.cr, licensed_gate.cr, api/ (handler.cr, rescuer.cr, audit_recorder.cr, metrics_handler.cr), control_plane/ (http.cr, auth_handler.cr, operations_gateway.cr)
 ├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, MfaStore, SecurityReset, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService, api.cr & api/ (server, errors, role, auth, access, audit, mfa/, notifications/, sso/, resources/, ...), control_plane/, identity/, licensing/, operations/, schedules.cr & schedules/, joobqui/
 ├── jobs/               # Job definitions (JoobQ::Job): email_job.cr, fail_job.cr, sealed_email_job.cr, test_job.cr
 ├── workflows/          # smoke_test.cr and demo/ (ledger_close.cr, order_fulfilment.cr)
@@ -324,6 +325,7 @@ Code that must run on one instance of the web process asks `Leaders.start(role, 
 ### Error Handling
 
 - API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_server_error` with Azu's generic message (logged with the request id; the API's config is never in the development environment, so the message is never an exception's)
+- API errors carry `jq_code`/`docs_url` after `code` from `errors/codes.json` (`Api::ErrorCodes`, read at compile time): the registry is the single source, and a new API code needs an entry there (`spec/api/error_codes_spec.cr` fails otherwise; it scans the API, the licence gate, the licence client, the connector and the settings for literal codes). Code format: `JQ-\d{3}`, and `JQ-\d{3,4}` for the api/console layers: JQ-800..899 is closed (its unused numbers stay unassigned for good), so a new API or console code takes the next number from JQ-8000 (joobq 100..599, pro 600..799, sdk 900..999, later JQ-9000+). `errors/issued.txt` is append-only: append every new code; a code no longer raised stays in the registry with `"retired": "<version>"`, never removed, renumbered or reused (`spec/errors_registry_spec.cr`). `since` is the family release a code first ships in; the family version is 0.7.2 (JoobQ and Pro are tagged 0.7.2; `script/bump 0.7.2` puts the server and the SDKs there before the first release). Tagging covers the API stack and the licence gate only: the setup page (writes its own JSON), the probes, the static console, `JoobQGuard`'s 404 and answers of the outermost Rescuer carry no `jq_code`. A portal refusal on the Settings licence card is answered with the API code `ServerSettings::PORTAL_CODES` maps its code to (credential and signature refusals: `invalid_license_credentials`), else `license_service_unavailable`; the portal's message and `force_available` are kept
 - Services raise their own error class (`AccountService::Error`, `Directory::LastAdmin`, ...) for refusals; the resource turns it into an `Api::Error`
 - Log errors with `Log.error { }`, `JoobQUI.log.error { }` or, inside the API, `Api::Handler::Log`. Anything that comes from a caller and goes into a log line or an audit row goes through `Api.clean(text, max)` first (it strips control and invisible characters and cuts the length)
 - A secret (password, token, code, webhook URL, key) never appears in a log, an audit row, an error message or a response, except the one answer that hands it out once
@@ -440,7 +442,7 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 9. **Do not name an exception property `status`**: Azu's error logger treats it as an HTTP error (`Api::Error` uses `http_status`)
 10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database, one run per Redis: `ApiSpec.reset` holds the key `joobqui:spec:run` for its run, and a second run on the same Redis stops (exit 2) instead of flushing under the first
 11. **Sign-up is closed by default**: a new deployment has no way in until an account is made with `bin/joobqui-selfhosted accounts:create` or `JOOBQUI_SIGNUP` is opened
-12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*` (the only `/joobq` path served; `JoobQGuard` answers 404 to the rest), `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
+12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*` (the only `/joobq` path served; `JoobQGuard` answers 404 to the rest), `/healthz` and `/readyz` (`Handlers::Probes`, answered after the security headers and before the licence gate), `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
 13. **A new route's role is operator unless it is a `get`**: say `require_role` when that is not what you mean, and give it a `summary`, or the OpenAPI spec fails
 14. **A state change that is not audited is a bug**: use `req.audit`, and `critical: true` for access-changing actions; never log a secret
 15. **A change to an existing table needs a CQL migration** in `db/migrations/`, plus the corresponding schema and model updates
@@ -473,6 +475,7 @@ The application uses this middleware order (defined in `src/handlers/stack.cr`, 
 1. `Handler::Rescuer` - Exception handling (first to catch all errors)
 2. `Handler::Logger` - Request logging
 3. `Handlers::SecurityHeaders` - Security headers (CSP, HSTS in production, ...)
+3a. `Handlers::Probes` - `/healthz` (liveness) and `/readyz` (Redis, PostgreSQL, migrations), before the licence gate
 4. `Api::StaticUi` - The built console under `/ui/`
 5. `Handlers::SessionManager` - Loads the session and writes its cookies only when they change
 6. `Handlers::Authentication` - Sends signed-out visitors of non-whitelisted paths to `/ui/login`

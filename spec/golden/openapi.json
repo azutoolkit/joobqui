@@ -114,6 +114,14 @@
                   "null"
                 ]
               },
+              "docs_url": {
+                "description": "Where the JQ code is documented: https://joobq.io/errors/<jq_code>",
+                "type": "string"
+              },
+              "jq_code": {
+                "description": "The code's JQ-8xx or JQ-8xxx entry in the error registry, when it has one",
+                "type": "string"
+              },
               "message": {
                 "type": "string"
               },
@@ -4052,7 +4060,7 @@
     }
   },
   "info": {
-    "description": "The API behind the JoobQUI console. Authenticate with a bearer token, or with the session cookie plus the X-Requested-With header. Errors are always {\"error\": {code, message, details, request_id}}.",
+    "description": "The API behind the JoobQUI console. Authenticate with a bearer token, or with the session cookie plus the X-Requested-With header. Errors are always {\"error\": {code, message, details, request_id}}, with jq_code and docs_url after code when the code has a JQ-8xx entry.",
     "title": "JoobQUI API",
     "version": "spec"
   },

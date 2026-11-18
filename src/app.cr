@@ -56,7 +56,8 @@ settings_watch = JoobQUI::Settings.watch_live(settings_admin)
 schedule_runner = JoobQUI::Schedules::Runner.default.start
 licensed_stack = JoobQUI.handler_stack(api,
   request_log: JoobQUI::Licensing::SafeRequestLog.new,
-  before_console: JoobQUI::Licensing::LicensedGate.new(license_settings, license_verifier))
+  before_console: JoobQUI::Licensing::LicensedGate.new(license_settings, license_verifier),
+  probes: JoobQUI::Handlers::Probes.default)
 
 JoobQUI.start licensed_stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and

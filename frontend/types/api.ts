@@ -1,5 +1,6 @@
 export interface ApiErrorBody {
-  error: { code: string; message: string; details?: unknown; request_id?: string }
+  /** `jq_code`/`docs_url`: the code's JQ-8xx or JQ-8xxx entry in errors/codes.json and its page, when it has one. */
+  error: { code: string; jq_code?: string; docs_url?: string; message: string; details?: unknown; request_id?: string }
 }
 
 /** Raised by every driver; `code` is stable, `message` is for people. */

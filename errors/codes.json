@@ -1,0 +1,915 @@
+{
+  "format": 1,
+  "ranges": {
+    "joobq": [
+      [
+        "JQ-100",
+        "JQ-599"
+      ]
+    ],
+    "pro": [
+      [
+        "JQ-600",
+        "JQ-799"
+      ]
+    ],
+    "api": [
+      [
+        "JQ-800",
+        "JQ-899"
+      ],
+      [
+        "JQ-8000",
+        "JQ-8999"
+      ]
+    ],
+    "sdk": [
+      [
+        "JQ-900",
+        "JQ-999"
+      ]
+    ]
+  },
+  "codes": [
+    {
+      "code": "JQ-101",
+      "title": "Configuration not initialized",
+      "summary": "JoobQ.config was read while no configuration was set, for example right after JoobQ.reset_config.",
+      "fix": "Set the configuration before using JoobQ: JoobQ.configure, JoobQ.set_config or one of the JoobQ.initialize_config loaders.",
+      "url": "https://joobq.io/errors/JQ-101",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-102",
+      "title": "Configuration file not found",
+      "summary": "The YAML configuration file given to the loader does not exist or could not be read.",
+      "fix": "Check the path (a relative one is expanded from the working directory); load_from_file reports a missing file as JQ-105 with this code inside its message.",
+      "url": "https://joobq.io/errors/JQ-102",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-103",
+      "title": "Invalid YAML syntax",
+      "summary": "The configuration text is not valid YAML, so nothing in it was applied.",
+      "fix": "Fix the YAML at the line and column the message gives (indentation, quotes, a missing colon).",
+      "url": "https://joobq.io/errors/JQ-103",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-104",
+      "title": "Invalid configuration value",
+      "summary": "A setting is missing or out of range: a YAML key the schema requires, a value of the wrong type, or a Configure setting (retries, timeouts, batch sizes, TTLs) outside its allowed range.",
+      "fix": "Correct the setting the message names to the range it states; a job class must also be registered with QueueFactory.register_job_type before a queue names it.",
+      "url": "https://joobq.io/errors/JQ-104",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-105",
+      "title": "Configuration could not be loaded",
+      "summary": "Loading or mapping a configuration file or text failed; the message carries the underlying error.",
+      "fix": "Read the cause in the message (it may carry its own JQ code) and fix the file, the path or the Redis settings it names.",
+      "url": "https://joobq.io/errors/JQ-105",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-201",
+      "title": "Redis is not durable enough for the durable runtime",
+      "summary": "The durable delivery runtime refuses a Redis that could lose acknowledged writes or evict keys.",
+      "fix": "Configure Redis with appendonly yes, appendfsync always and maxmemory-policy noeviction, or build the runtime with production: false outside production.",
+      "url": "https://joobq.io/errors/JQ-201",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-301",
+      "title": "Job class not registered",
+      "summary": "A queue was requested for a job class that QueueFactory does not know, so the queue cannot be created.",
+      "fix": "Call QueueFactory.register_job_type(YourJob) before the queue is created, and use the exact class name in the YAML job_class.",
+      "url": "https://joobq.io/errors/JQ-301",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-302",
+      "title": "Job failed and must not be retried",
+      "summary": "The job raised NonRetryableError (or a subclass): running it again cannot succeed, so it goes to the dead letter queue whatever retries it has left.",
+      "fix": "Fix the cause the message names (bad input, a missing record), then enqueue a new job or retry it from the dead letter queue.",
+      "url": "https://joobq.io/errors/JQ-302",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-401",
+      "title": "Sealed payload value cannot be opened",
+      "summary": "A value of an encrypted job property is not sealed, was sealed with a key that is not configured, is damaged, or fails authentication.",
+      "fix": "Configure every key the stored jobs were sealed with (old keys open, the first one seals); a job that still cannot be opened was altered or belongs to another class or property.",
+      "url": "https://joobq.io/errors/JQ-401",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-402",
+      "title": "Payload encryption keys missing or malformed",
+      "summary": "No payload key is configured, or a key is not 32 bytes in 64 hex digits or base64, a key id is not 1 to 16 of a-z 0-9 _ -, or an id appears twice.",
+      "fix": "Set payload_encryption in JoobQ.configure, or JOOBQ_PAYLOAD_KEYS / JOOBQ_PAYLOAD_KEY, to valid id:key entries; workers keep such jobs queued until the keys are fixed.",
+      "url": "https://joobq.io/errors/JQ-402",
+      "layer": "joobq",
+      "since": "0.7.0"
+    },
+    {
+      "code": "JQ-801",
+      "title": "Sign-in required",
+      "summary": "The call has no valid session cookie or bearer token, or the session has ended.",
+      "fix": "Sign in again in the console, or send a valid API token as Authorization: Bearer <token>.",
+      "url": "https://joobq.io/errors/JQ-801",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "unauthenticated"
+    },
+    {
+      "code": "JQ-802",
+      "title": "Second factor required",
+      "summary": "The password was right, but the account has two-factor authentication, so no session was opened yet; details carry the challenge and its lifetime.",
+      "fix": "Send the challenge with a code from the authenticator app, or a recovery code, to POST /api/v1/session/mfa.",
+      "url": "https://joobq.io/errors/JQ-802",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_required"
+    },
+    {
+      "code": "JQ-803",
+      "title": "Sign-in challenge expired",
+      "summary": "The two-factor challenge sent with the code is unknown or has expired.",
+      "fix": "Sign in with the password again to get a new challenge, then enter the code.",
+      "url": "https://joobq.io/errors/JQ-803",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_challenge_invalid"
+    },
+    {
+      "code": "JQ-804",
+      "title": "Wrong two-factor code",
+      "summary": "The authenticator or recovery code does not match the account.",
+      "fix": "Enter the current code from the authenticator app (check the device clock), or an unused recovery code.",
+      "url": "https://joobq.io/errors/JQ-804",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_code_invalid"
+    },
+    {
+      "code": "JQ-805",
+      "title": "Two-factor enrolment required",
+      "summary": "The account's role must have two-factor authentication, and it has none yet, so only the enrolment calls are allowed.",
+      "fix": "Set up two-factor authentication on the console's Security page, then retry the call.",
+      "url": "https://joobq.io/errors/JQ-805",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_enrolment_required"
+    },
+    {
+      "code": "JQ-806",
+      "title": "JoobQ sign-in refused",
+      "summary": "The JoobQ portal answered the sign-in with JoobQ with an error (declined or refused), so no session was opened. It never comes as an error envelope: the console's login page shows it, as saas_error=login_denied in its address.",
+      "fix": "Sign in with JoobQ again; if it keeps failing, check the account's access on the portal.",
+      "url": "https://joobq.io/errors/JQ-806",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "login_denied"
+    },
+    {
+      "code": "JQ-807",
+      "title": "JoobQ sign-in required",
+      "summary": "This deployment's accounts are managed by the JoobQ portal, and the call has no portal session.",
+      "fix": "Sign in through the JoobQ portal from the console's login page.",
+      "url": "https://joobq.io/errors/JQ-807",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "saas_login_required"
+    },
+    {
+      "code": "JQ-808",
+      "title": "Request header missing on sign-out",
+      "summary": "The sign-out of a JoobQ portal session came without the X-Requested-With: joobqui header, so it was refused. Other state-changing calls made with a session cookie answer csrf (JQ-886) for the same missing header.",
+      "fix": "Send X-Requested-With: joobqui with the call, as the console does.",
+      "url": "https://joobq.io/errors/JQ-808",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "csrf_required"
+    },
+    {
+      "code": "JQ-809",
+      "title": "Other sessions still open",
+      "summary": "The password was changed, but the account's other sessions could not be ended.",
+      "fix": "Request another password reset so that every other session is ended.",
+      "url": "https://joobq.io/errors/JQ-809",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sessions_not_ended"
+    },
+    {
+      "code": "JQ-810",
+      "title": "Access refused",
+      "summary": "The caller is signed in but may not make this call.",
+      "fix": "Ask an administrator for the access the call needs.",
+      "url": "https://joobq.io/errors/JQ-810",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "forbidden"
+    },
+    {
+      "code": "JQ-811",
+      "title": "Role too low",
+      "summary": "The caller's role is below the role the route requires (viewer, operator, admin).",
+      "fix": "Use an account or token with the required role, or ask an administrator to change the role.",
+      "url": "https://joobq.io/errors/JQ-811",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "forbidden_role"
+    },
+    {
+      "code": "JQ-812",
+      "title": "Console session required",
+      "summary": "Managing tokens, users, notification channels or settings needs a signed-in console session; an API token, even an admin's, is refused.",
+      "fix": "Make the call from the console, signed in as an administrator.",
+      "url": "https://joobq.io/errors/JQ-812",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "session_required"
+    },
+    {
+      "code": "JQ-813",
+      "title": "Environment token may not manage access",
+      "summary": "A token from JOOBQUI_API_TOKENS tried to create tokens or change users.",
+      "fix": "Sign in as an administrator, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token.",
+      "url": "https://joobq.io/errors/JQ-813",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "env_token_admin"
+    },
+    {
+      "code": "JQ-814",
+      "title": "Token needs an owning account",
+      "summary": "A token made without an account cannot have a role that requires two-factor authentication (JOOBQUI_MFA_REQUIRED_ROLES).",
+      "fix": "Create the token from a signed-in account, or give it a role that does not require a second factor.",
+      "url": "https://joobq.io/errors/JQ-814",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_owner_required"
+    },
+    {
+      "code": "JQ-815",
+      "title": "Two-factor calls need a session",
+      "summary": "Two-factor authentication belongs to a signed-in account, and the call came with a token.",
+      "fix": "Manage two-factor authentication from the console, signed in to the account.",
+      "url": "https://joobq.io/errors/JQ-815",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_needs_session"
+    },
+    {
+      "code": "JQ-816",
+      "title": "Two-factor cannot be turned off",
+      "summary": "The account's role must keep two-factor authentication, so it cannot be disabled.",
+      "fix": "Keep it on; an administrator can reset it, after which the account enrols again.",
+      "url": "https://joobq.io/errors/JQ-816",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "mfa_required_for_role"
+    },
+    {
+      "code": "JQ-817",
+      "title": "Accounts managed by the JoobQ portal",
+      "summary": "This deployment signs in through the JoobQ portal, so local sign-in and account calls are refused.",
+      "fix": "Manage accounts and sign in through the JoobQ portal.",
+      "url": "https://joobq.io/errors/JQ-817",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "saas_managed_identity"
+    },
+    {
+      "code": "JQ-818",
+      "title": "Sign-up closed",
+      "summary": "JOOBQUI_SIGNUP is closed, so POST /api/v1/accounts creates no account.",
+      "fix": "Ask an administrator for an account or an invite, or set JOOBQUI_SIGNUP to invite or open.",
+      "url": "https://joobq.io/errors/JQ-818",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sign_up_closed"
+    },
+    {
+      "code": "JQ-819",
+      "title": "Invite code required",
+      "summary": "Sign-up needs a one-use invite code, and none was sent or the one sent is not valid or already used.",
+      "fix": "Ask an administrator for a new invite code and send it as invite in the sign-up body.",
+      "url": "https://joobq.io/errors/JQ-819",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invite_required"
+    },
+    {
+      "code": "JQ-820",
+      "title": "Invalid request",
+      "summary": "The request was understood but its content is not acceptable; message and details name what is wrong.",
+      "fix": "Correct the fields named in the message and details, then send the request again.",
+      "url": "https://joobq.io/errors/JQ-820",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_request"
+    },
+    {
+      "code": "JQ-821",
+      "title": "Bad request",
+      "summary": "The request could not be read or combines options that do not go together: a query or body parameter that cannot be decoded, a body that cannot be read as its Content-Type says, or a query option that does not apply (such as a queue filter on scheduled jobs).",
+      "fix": "Correct the parameter, body or option the message names, then send the request again.",
+      "url": "https://joobq.io/errors/JQ-821",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "bad_request"
+    },
+    {
+      "code": "JQ-822",
+      "title": "Request body too large",
+      "summary": "The request body is larger than the server accepts.",
+      "fix": "Send a smaller body, or split the request into several calls.",
+      "url": "https://joobq.io/errors/JQ-822",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "payload_too_large"
+    },
+    {
+      "code": "JQ-823",
+      "title": "WebSocket required",
+      "summary": "The route is a WebSocket and was called as a plain HTTP request.",
+      "fix": "Connect to it with a WebSocket client.",
+      "url": "https://joobq.io/errors/JQ-823",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "upgrade_required"
+    },
+    {
+      "code": "JQ-824",
+      "title": "Method not allowed",
+      "summary": "The path exists but does not answer this HTTP method; the Allow header lists the methods it does.",
+      "fix": "Use one of the methods in the Allow header.",
+      "url": "https://joobq.io/errors/JQ-824",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "method_not_allowed"
+    },
+    {
+      "code": "JQ-825",
+      "title": "Not found",
+      "summary": "The route, or the record it names (queue, job, rule, workflow, token, ...), does not exist.",
+      "fix": "Check the path and the id in it; the record may have been deleted.",
+      "url": "https://joobq.io/errors/JQ-825",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "not_found"
+    },
+    {
+      "code": "JQ-826",
+      "title": "Licence for another address",
+      "summary": "The JoobQ portal issued the licence for another address than this server's public address (JOOBQUI_PUBLIC_URL). Nothing was saved. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
+      "fix": "Set JOOBQUI_PUBLIC_URL to the https address the server is reached at, then connect again.",
+      "url": "https://joobq.io/errors/JQ-826",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_origin_mismatch"
+    },
+    {
+      "code": "JQ-827",
+      "title": "Server clock off",
+      "summary": "The JoobQ portal refused a call this server signed, because the server's clock is too far from the portal's; the message says by how much when the portal sent its time.",
+      "fix": "Fix the server's time (NTP), then try again.",
+      "url": "https://joobq.io/errors/JQ-827",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "signature_clock_skew"
+    },
+    {
+      "code": "JQ-828",
+      "title": "Address already connected",
+      "summary": "Another server is already connected to the JoobQ portal at this address. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
+      "fix": "To replace it with this one, create an enrollment token for this exact address on the portal's licensing page, or connect with a code from the setup page.",
+      "url": "https://joobq.io/errors/JQ-828",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "deployment_already_connected"
+    },
+    {
+      "code": "JQ-829",
+      "title": "Installation key missing",
+      "summary": "The server connected at this address signs its check-ins with an installation key this server does not have. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
+      "fix": "Reconnect from the server that keeps the original data volume, or disable the old server on the portal's licensing page first.",
+      "url": "https://joobq.io/errors/JQ-829",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "installation_key_required"
+    },
+    {
+      "code": "JQ-830",
+      "title": "Conflict",
+      "summary": "The call conflicts with the current state of the record, for example a name already taken or a run in the wrong state.",
+      "fix": "Read the record again, then retry with a change that fits its current state.",
+      "url": "https://joobq.io/errors/JQ-830",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "conflict"
+    },
+    {
+      "code": "JQ-831",
+      "title": "Workflow changed during the call",
+      "summary": "The workflow kept changing while the call was applied, so nothing was written.",
+      "fix": "Retry the call.",
+      "url": "https://joobq.io/errors/JQ-831",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "conflict_retry"
+    },
+    {
+      "code": "JQ-832",
+      "title": "Too many requests",
+      "summary": "Too many requests or a busy limit: the caller made too many attempts in a short time, a limit on calls running at once (such as archive reads) is full, or another settings change is being saved. The Retry-After header gives the wait in seconds.",
+      "fix": "Wait the number of seconds in Retry-After, then try again.",
+      "url": "https://joobq.io/errors/JQ-832",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "rate_limited"
+    },
+    {
+      "code": "JQ-833",
+      "title": "Different installation key",
+      "summary": "A server with a different installation key is connected at this address. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
+      "fix": "Reconnect from the server that keeps the original data volume, or disable the old server on the portal's licensing page first.",
+      "url": "https://joobq.io/errors/JQ-833",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "installation_key_mismatch"
+    },
+    {
+      "code": "JQ-840",
+      "title": "JoobQ Pro licence required",
+      "summary": "The call uses a JoobQ Pro feature, and the deployment has no valid Pro key or its key has lapsed.",
+      "fix": "Renew or connect the deployment's licence on the JoobQ portal so it receives a Pro key.",
+      "url": "https://joobq.io/errors/JQ-840",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "pro_required"
+    },
+    {
+      "code": "JQ-841",
+      "title": "Paid licence required",
+      "summary": "The deployment's licence is not an active paid self-hosted licence, so the console's API calls are refused (402). The SDK gateway (/api/v1/sdk/*, authenticated by its token) stays served, so workers keep running, and so do sign-in, accounts, the licence and the settings routes, so an admin can fix it.",
+      "fix": "Check the licence on the JoobQ portal and renew or upgrade it; reconnect the server from Settings, Licence if it was disconnected.",
+      "url": "https://joobq.io/errors/JQ-841",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "paid_license_required"
+    },
+    {
+      "code": "JQ-842",
+      "title": "Licence tier has no single sign-on",
+      "summary": "Single sign-on is not included in the deployment's licence tier.",
+      "fix": "Upgrade the licence on the JoobQ portal, or sign in with a password.",
+      "url": "https://joobq.io/errors/JQ-842",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sso_upgrade_required"
+    },
+    {
+      "code": "JQ-843",
+      "title": "Enterprise licence required",
+      "summary": "Audit streaming settings need an Enterprise licence.",
+      "fix": "Upgrade the licence to Enterprise, or leave the audit streaming settings unset.",
+      "url": "https://joobq.io/errors/JQ-843",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "enterprise_required"
+    },
+    {
+      "code": "JQ-850",
+      "title": "Settings unavailable",
+      "summary": "The settings could not be read or saved because PostgreSQL, Redis or the disk did not answer; nothing was changed.",
+      "fix": "Check the database and Redis connections, then try again.",
+      "url": "https://joobq.io/errors/JQ-850",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "settings_unavailable"
+    },
+    {
+      "code": "JQ-851",
+      "title": "Invalid settings",
+      "summary": "One or more settings values were refused; details.fields names each one with the reason.",
+      "fix": "Correct the values named in details.fields and save again.",
+      "url": "https://joobq.io/errors/JQ-851",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_settings"
+    },
+    {
+      "code": "JQ-852",
+      "title": "Data directory not writable",
+      "summary": "The settings file in JOOBQUI_DATA_DIR could not be written.",
+      "fix": "Make JOOBQUI_DATA_DIR writable by the server's user, or point it at a writable volume.",
+      "url": "https://joobq.io/errors/JQ-852",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "data_dir_not_writable"
+    },
+    {
+      "code": "JQ-853",
+      "title": "Secrets key required",
+      "summary": "The server has no key to seal a secret with. Turning on two-factor authentication in production needs JOOBQUI_SECRETS_KEY itself (SESSION_SECRET does not count for it); saving a secret setting needs JOOBQUI_SECRETS_KEY, or else SESSION_SECRET.",
+      "fix": "Set JOOBQUI_SECRETS_KEY on the server and restart it. Keep the value: changing it makes the secrets sealed with it unreadable.",
+      "url": "https://joobq.io/errors/JQ-853",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "secrets_key_required"
+    },
+    {
+      "code": "JQ-854",
+      "title": "Join token not valid",
+      "summary": "A worker sent a join token that is unknown, revoked or expired.",
+      "fix": "Create a new join token in Settings, Workers, and give it to the worker in JOOBQUI_JOIN_TOKEN.",
+      "url": "https://joobq.io/errors/JQ-854",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_join_token"
+    },
+    {
+      "code": "JQ-855",
+      "title": "HTTPS required for join tokens",
+      "summary": "A worker sent its join token over plain HTTP from another host.",
+      "fix": "Point JOOBQUI_URL at the server's HTTPS address.",
+      "url": "https://joobq.io/errors/JQ-855",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "https_required"
+    },
+    {
+      "code": "JQ-856",
+      "title": "Sign-up not available",
+      "summary": "This server runs without an account store (only API tokens sign in), so the API creates no accounts. It is not a sign-up policy: see sign_up_closed (JQ-818) for that.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL); then create accounts with joobqui-selfhosted accounts:create, an invite, or open sign-up.",
+      "url": "https://joobq.io/errors/JQ-856",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sign_up_disabled"
+    },
+    {
+      "code": "JQ-857",
+      "title": "Single sign-on not configured",
+      "summary": "This server runs without an account store, so it cannot sign anyone in through single sign-on, whatever the single sign-on settings say.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL); meanwhile, use an API token.",
+      "url": "https://joobq.io/errors/JQ-857",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sso_disabled"
+    },
+    {
+      "code": "JQ-858",
+      "title": "Password reset not available",
+      "summary": "This server runs without an account store, so there are no passwords to reset through the API.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL); a password is then reset from the console's Forgot password page. Meanwhile, use an API token.",
+      "url": "https://joobq.io/errors/JQ-858",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "reset_disabled"
+    },
+    {
+      "code": "JQ-859",
+      "title": "Email confirmation not available",
+      "summary": "This server runs without an account store, so there are no email addresses to confirm through the API.",
+      "fix": "Run the server with its accounts in PostgreSQL (DATABASE_URL). An account made with joobqui-selfhosted accounts:create needs no confirmation.",
+      "url": "https://joobq.io/errors/JQ-859",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "verify_disabled"
+    },
+    {
+      "code": "JQ-860",
+      "title": "SDK token not configured",
+      "summary": "The server has no JOOBQUI_SDK_TOKEN, so the SDK gateway serves no calls.",
+      "fix": "Set JOOBQUI_SDK_TOKEN (or JOOBQUI_SDK_TOKEN_FILE) on the server and give the same value to the SDK workers.",
+      "url": "https://joobq.io/errors/JQ-860",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sdk_token_not_configured"
+    },
+    {
+      "code": "JQ-861",
+      "title": "SDK token required",
+      "summary": "The SDK call has no bearer token, or a token that is not the server's JOOBQUI_SDK_TOKEN.",
+      "fix": "Send Authorization: Bearer with the server's JOOBQUI_SDK_TOKEN.",
+      "url": "https://joobq.io/errors/JQ-861",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sdk_token_required"
+    },
+    {
+      "code": "JQ-862",
+      "title": "SDK too old",
+      "summary": "The SDK named in X-JoobQ-SDK is older than the oldest version the server serves (JOOBQUI_SDK_MIN_VERSION); details give both versions.",
+      "fix": "Upgrade the SDK to at least the version in details.",
+      "url": "https://joobq.io/errors/JQ-862",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sdk_too_old"
+    },
+    {
+      "code": "JQ-863",
+      "title": "Task lease held by another worker",
+      "summary": "The task's lease belongs to another worker, so this worker may not heartbeat, complete or fail it.",
+      "fix": "Act only on tasks this worker polled; a lease that expired may have passed to another worker.",
+      "url": "https://joobq.io/errors/JQ-863",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "lease_owner_mismatch"
+    },
+    {
+      "code": "JQ-864",
+      "title": "Batch member has a unique key",
+      "summary": "A Pro batch member was given a unique_key; a deduplicated member would never finish, so its batch never would.",
+      "fix": "Remove unique_key from the batch's members.",
+      "url": "https://joobq.io/errors/JQ-864",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "batch_member_unique"
+    },
+    {
+      "code": "JQ-870",
+      "title": "Scope cannot be cancelled",
+      "summary": "The workflow scope is declared non-cancellable: it is cleanup that must run.",
+      "fix": "Let the scope finish, or cancel the whole workflow instead.",
+      "url": "https://joobq.io/errors/JQ-870",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "scope_not_cancellable"
+    },
+    {
+      "code": "JQ-871",
+      "title": "Archived history redacted",
+      "summary": "The archived run was stored redacted, without payloads, so it cannot be replayed.",
+      "fix": "Replay only runs archived with JOOBQUI_WORKFLOW_ARCHIVE_REDACT=false; a redacted run can still be read.",
+      "url": "https://joobq.io/errors/JQ-871",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "archive_redacted"
+    },
+    {
+      "code": "JQ-872",
+      "title": "Workflow history too large",
+      "summary": "The run's history has more events or bytes than the server loads at once, and a replay or a version migration needs the whole history, so it is refused (422); the replay of an archived run is held to the same limits. Reading a history is not refused: it comes in pages.",
+      "fix": "A replay or a migration cannot be split: use continue-as-new so runs keep shorter histories. The run itself can still be read, cancelled or terminated.",
+      "url": "https://joobq.io/errors/JQ-872",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "history_too_large"
+    },
+    {
+      "code": "JQ-873",
+      "title": "Worker build in use",
+      "summary": "The worker build cannot be retired because runs are still pinned to it; details name them.",
+      "fix": "Let the pinned runs finish, or re-pin them to another build, then retire it.",
+      "url": "https://joobq.io/errors/JQ-873",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "build_in_use"
+    },
+    {
+      "code": "JQ-880",
+      "title": "Service unavailable",
+      "summary": "A store the call needs (Redis, PostgreSQL, the audit log) did not answer, or a limit such as live connections is full.",
+      "fix": "Try again shortly; if it persists, check that Redis and PostgreSQL are reachable.",
+      "url": "https://joobq.io/errors/JQ-880",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "unavailable"
+    },
+    {
+      "code": "JQ-881",
+      "title": "Unsupported media type",
+      "summary": "The request has a body but its Content-Type is not application/json (415), so it is refused before the call runs.",
+      "fix": "Send the body as JSON with the header Content-Type: application/json. A call without a body needs no Content-Type.",
+      "url": "https://joobq.io/errors/JQ-881",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "unsupported_media_type"
+    },
+    {
+      "code": "JQ-882",
+      "title": "Internal server error",
+      "summary": "The server hit an unexpected error while answering (500). The message is generic on purpose: nothing about the cause is sent to the caller.",
+      "fix": "Retry once; if it repeats, report the request_id from the error to the operator, who finds the cause in the server log.",
+      "url": "https://joobq.io/errors/JQ-882",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "internal_server_error"
+    },
+    {
+      "code": "JQ-883",
+      "title": "Request body is not valid JSON",
+      "summary": "The body could not be parsed as JSON (400; the setup page answers 422 with this code). The API's own request checks usually answer invalid_request (JQ-820) first. Nothing was read from the body and nothing changed.",
+      "fix": "Send a syntactically valid JSON object body with Content-Type: application/json.",
+      "url": "https://joobq.io/errors/JQ-883",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_json"
+    },
+    {
+      "code": "JQ-884",
+      "title": "Request body is not a JSON object",
+      "summary": "The body is valid JSON but not a JSON object, or a field has a type the call cannot read (422, from the general body check, reached when a call leaves the body to it). The API's request checks and rule failures answer invalid_request (JQ-820) instead.",
+      "fix": "Send a JSON object ({...}) whose fields have the types the API contract gives.",
+      "url": "https://joobq.io/errors/JQ-884",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "validation_failed"
+    },
+    {
+      "code": "JQ-885",
+      "title": "Authentication temporarily unavailable",
+      "summary": "The server could not verify the caller's credentials just now because a store behind authentication did not answer (503 with Retry-After: 1). The credentials were not judged.",
+      "fix": "Retry after the Retry-After delay; if it persists, check that Redis and PostgreSQL are reachable.",
+      "url": "https://joobq.io/errors/JQ-885",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "temporarily_unavailable"
+    },
+    {
+      "code": "JQ-886",
+      "title": "Missing CSRF header",
+      "summary": "A state-changing call made with a session cookie did not send the X-Requested-With: joobqui header (403). Bearer-token calls are exempt. The sign-out of a JoobQ portal session answers csrf_required (JQ-808) for the same missing header.",
+      "fix": "Send X-Requested-With: joobqui on every POST, PUT, PATCH and DELETE made with a session cookie, or authenticate with a bearer token.",
+      "url": "https://joobq.io/errors/JQ-886",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "csrf"
+    },
+    {
+      "code": "JQ-887",
+      "title": "Single sign-on refused",
+      "summary": "The identity provider confirmed the person, but the account they map to is missing or deactivated, so no session is made (403).",
+      "fix": "Ask an admin to activate the account, or to create it, then sign in again.",
+      "url": "https://joobq.io/errors/JQ-887",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "sso_refused"
+    },
+    {
+      "code": "JQ-888",
+      "title": "Setup settings need attention",
+      "summary": "The setup page's Save and start was refused (422): the Redis connection or the database URL did not check out. details names each setting and the problem.",
+      "fix": "Correct the settings named in details (host, port, password, database URL) and submit again.",
+      "url": "https://joobq.io/errors/JQ-888",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "setup_invalid"
+    },
+    {
+      "code": "JQ-889",
+      "title": "JoobQ portal unreachable",
+      "summary": "The server could not reach the JoobQ portal, or the portal's answer could not be used: 503 from the licence check, and during the sign-in with JoobQ (/api/v1/saas/callback) no error envelope: the console's login page shows it, as saas_error=license_service_unavailable in its address. On the Settings licence card it also stands for a portal refusal the API has no code of its own for (rate limited, licensing unavailable, anything unknown; the message says what the portal answered): 409 with force_available when the portal no longer accepts or knows the deployment (401 or 404), else 502.",
+      "fix": "Check that the server reaches the JoobQ portal over HTTPS (DNS, firewall, outbound proxy), then try again.",
+      "url": "https://joobq.io/errors/JQ-889",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_service_unavailable"
+    },
+    {
+      "code": "JQ-890",
+      "title": "Licence check timed out",
+      "summary": "A call to the JoobQ portal to check the licence or a sign-in with JoobQ did not finish within 8 seconds (503 from the licence check). During the sign-in with JoobQ (/api/v1/saas/callback) it never comes as an error envelope: the console's login page shows it, as saas_error=remote_deadline_exceeded in its address.",
+      "fix": "Try again; if it repeats, check the network path from the server to the portal.",
+      "url": "https://joobq.io/errors/JQ-890",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "remote_deadline_exceeded"
+    },
+    {
+      "code": "JQ-891",
+      "title": "Licence checks busy",
+      "summary": "Too many calls to the JoobQ portal were already running, and none finished within a second (503).",
+      "fix": "Try again shortly.",
+      "url": "https://joobq.io/errors/JQ-891",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_verification_busy"
+    },
+    {
+      "code": "JQ-892",
+      "title": "Portal answer not trusted",
+      "summary": "An answer from the JoobQ portal that a request was waiting on could not be used: a sign-in token or the token check failed verification (signature, issuer, audience, deployment or subject did not match, or it had expired), or the answer could not be read. Nothing from it was used (503 from the licence check). During the sign-in with JoobQ (/api/v1/saas/callback) it never comes as an error envelope: the console's login page shows it, as saas_error=invalid_license_response in its address. A renewed licence that fails verification in the background check-in is logged, never answered.",
+      "fix": "Check that the server talks to the JoobQ portal directly (no proxy rewriting its answers) and that its clock is right; if it persists, contact JoobQ support with the request time.",
+      "url": "https://joobq.io/errors/JQ-892",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_response"
+    },
+    {
+      "code": "JQ-893",
+      "title": "Deployment credentials refused",
+      "summary": "The JoobQ portal did not accept this server's deployment credentials or its installation key's signature (401 from the licence check): the deployment may have been disconnected, or its licence replaced by another server's. On the Settings licence card a disconnect the portal refused this way answers 409 with force_available: Disconnect with force removes the licence here anyway.",
+      "fix": "Reconnect the server from Settings, Licence, or from the setup page.",
+      "url": "https://joobq.io/errors/JQ-893",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_credentials"
+    },
+    {
+      "code": "JQ-894",
+      "title": "Deployment disabled",
+      "summary": "This server's deployment has been disabled on the JoobQ portal (403), so its licence is not served.",
+      "fix": "Contact JoobQ support, or have an organization admin enable or replace the deployment on the portal's licensing page.",
+      "url": "https://joobq.io/errors/JQ-894",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "deployment_disabled"
+    },
+    {
+      "code": "JQ-895",
+      "title": "Sign-in with JoobQ expired",
+      "summary": "The sign-in with JoobQ came back without this browser's sign-in state, or more than five minutes after it started, so it was refused. It never comes as an error envelope: the console's login page shows it, as saas_error=invalid_login_state in its address.",
+      "fix": "Start the sign-in with JoobQ again from the console's login page, in the same browser.",
+      "url": "https://joobq.io/errors/JQ-895",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_login_state"
+    },
+    {
+      "code": "JQ-896",
+      "title": "Licence unreadable",
+      "summary": "The licence saved on this server, or sent to a worker that joined by token, cannot be read or verified against the keys built into the binary.",
+      "fix": "Reconnect the server from Settings, Licence, or from the setup page, to get a new licence.",
+      "url": "https://joobq.io/errors/JQ-896",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_configuration"
+    },
+    {
+      "code": "JQ-897",
+      "title": "No licence connected",
+      "summary": "The server has no licence saved. It is seen at start-up: the server then serves the setup page, or refuses to start with JOOBQUI_SETUP=off.",
+      "fix": "Connect the server to the JoobQ portal from the setup page, with joobqui-selfhosted connect, or with JOOBQUI_ENROLLMENT_TOKEN.",
+      "url": "https://joobq.io/errors/JQ-897",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "license_not_connected"
+    },
+    {
+      "code": "JQ-898",
+      "title": "Licence secret malformed",
+      "summary": "The deployment secret in the saved licence is not 64 hexadecimal characters, so the licence cannot be used. It is seen at start-up.",
+      "fix": "Reconnect the server to the JoobQ portal to get a new licence.",
+      "url": "https://joobq.io/errors/JQ-898",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_license_client_secret"
+    },
+    {
+      "code": "JQ-899",
+      "title": "Licence signer not trusted",
+      "summary": "The licence the JoobQ portal sent could not be verified against the keys built into this binary, or the binary has none. Nothing was saved. It never comes as an error envelope: it ends a connect, and the Settings licence card shows it as the reconnect's error (the setup page and the start-up enrollment show it as theirs).",
+      "fix": "Run an official release build, and check that the server talks to the JoobQ portal directly.",
+      "url": "https://joobq.io/errors/JQ-899",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "untrusted_license_signer"
+    },
+    {
+      "code": "JQ-8000",
+      "title": "Public address refused by the portal",
+      "summary": "The JoobQ portal refused the address this server asked to be connected for, when a reconnect started (502 on the Settings licence card): it must be an https address without a path, query or credentials.",
+      "fix": "Set JOOBQUI_PUBLIC_URL to the server's https address (scheme, host and optionally a port), then reconnect.",
+      "url": "https://joobq.io/errors/JQ-8000",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "https_origin_required"
+    },
+    {
+      "code": "JQ-8001",
+      "title": "Installation key refused by the portal",
+      "summary": "The JoobQ portal refused the public half of this server's installation key when a reconnect started (502 on the Settings licence card). The server generates the key and keeps it in its data directory.",
+      "fix": "Try again; if it repeats, contact JoobQ support with the time of the attempt.",
+      "url": "https://joobq.io/errors/JQ-8001",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "invalid_installation_key"
+    },
+    {
+      "code": "JQ-8002",
+      "title": "Too many connect requests",
+      "summary": "The JoobQ portal holds too many connect requests nobody approved yet, from this network or for this address, so it refused a new one when a reconnect started (502 on the Settings licence card).",
+      "fix": "Wait ten minutes (an unapproved request expires), then reconnect.",
+      "url": "https://joobq.io/errors/JQ-8002",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "too_many_pending_requests"
+    }
+  ]
+}

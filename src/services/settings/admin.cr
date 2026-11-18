@@ -509,8 +509,14 @@ module JoobQUI::Settings
       document.try(&.license) != @started_license
     end
 
+    # The portal connector. Every Settings page the server serves has one: only the one the OpenAPI document is built
+    # from has none, and nothing behind it is ever called.
+    private def connector! : Bootstrap::Connector
+      @connector || raise ArgumentError.new("This Settings::Admin has no portal connector.")
+    end
+
     def disconnect(force : Bool) : Bootstrap::Enrollment::Disconnected
-      connector = @connector || raise Unavailable.new("connect_unavailable", "This build does not connect to JoobQ.", 404)
+      connector = connector!
       Bootstrap::Enrollment.disconnect(@bootstrap, connector, force: force)
     rescue ex : Bootstrap::Invalid
       raise Unavailable.new("data_dir_not_writable", ex.message.to_s)
@@ -521,7 +527,7 @@ module JoobQUI::Settings
     # instance polls the portal; how it goes is also kept in `ReconnectBoard` (Redis), so any instance can show it.
     # *finished* is called once with the final status and error (the audit row of how it ended).
     def reconnect(finished : Proc(String, String?, Nil) = ->(_status : String, _error : String?) { }) : Api::Views::Reconnect
-      connector = @connector || raise Unavailable.new("connect_unavailable", "This build does not connect to JoobQ.", 404)
+      connector = connector!
       origin = public_url || raise Rejected.new({"JOOBQUI_PUBLIC_URL" => "must be set before the server can connect: it is the address the licence is issued for"})
       seed = load_document.try(&.installation_seed) || Random::Secure.random_bytes(32)
       authorization = connector.authorize(origin, @env["JOOBQUI_DEPLOYMENT_NAME"]? || "", connector.public_key(seed))

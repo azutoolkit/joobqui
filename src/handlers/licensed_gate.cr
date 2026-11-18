@@ -190,8 +190,7 @@ module JoobQUI::Licensing
         return redirect(context, "/ui/login?#{URI::Params{"saas_error" => ex.code}}")
       end
       # Never log provider errors, query strings, authorization codes or tokens.
-      body = ex.is_a?(SdkTooOld) ? {error: {code: ex.code, message: ex.text, details: ex.details}} : {error: {code: ex.code, message: message(ex.code)}}
-      json(context, body.to_json, ex.http_status)
+      json(context, envelope(ex), ex.http_status)
     end
 
     # Whether a JoobQ sign-in is still current (asked again by long-lived calls such as the live stream).
@@ -236,6 +235,26 @@ module JoobQUI::Licensing
       return unless Api::SdkVersion.below?(version, minimum)
       raise SdkTooOld.new("joobq #{language} #{version} is older than the oldest this server supports (#{minimum}); upgrade to #{::JoobQUI::VERSION} or later",
         {"min" => minimum, "server" => ::JoobQUI::VERSION, "sdk" => version})
+    end
+
+    # The API's error envelope, with the code's JQ code and documentation address after it (`Api::ErrorCodes`).
+    private def envelope(ex : Failure) : String
+      JSON.build do |json|
+        json.object do
+          json.field "error" do
+            json.object do
+              json.field "code", ex.code
+              Api::ErrorCodes.write(json, ex.code)
+              if ex.is_a?(SdkTooOld)
+                json.field "message", ex.text
+                json.field "details", ex.details
+              else
+                json.field "message", message(ex.code)
+              end
+            end
+          end
+        end
+      end
     end
 
     private def message(code)

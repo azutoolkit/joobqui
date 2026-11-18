@@ -8,7 +8,7 @@ flowchart LR
   browser["Browsers<br/>console, live feed"] -- "HTTPS + WebSocket" --> proxy
   workers["Workers and producers"] -- "HTTPS long poll" --> proxy
   prom["Prometheus"] -- "HTTPS /metrics" --> proxy
-  proxy["Your TLS proxy<br/>terminates TLS<br/>sets the client address header<br/>checks /joobq/health/check"] -- "HTTP :4000" --> s1["Server instance"]
+  proxy["Your TLS proxy<br/>terminates TLS<br/>sets the client address header<br/>checks /readyz"] -- "HTTP :4000" --> s1["Server instance"]
   proxy -- "HTTP :4000" --> s2["Server instance"]
 ```
 
@@ -20,11 +20,14 @@ flowchart LR
 | On the proxy | Why |
 |---|---|
 | Forward every path to port 4000 | The console (`/ui/`), the API and SDK gateway (`/api/v1`), `/metrics` and the health check share one listener. |
-| Check `GET /joobq/health/check` | It is public and answers without touching a session. |
+| Check `GET /readyz` | It is public, answers without a session or token, and is `503` until Redis, PostgreSQL and the migrations are ready. |
 | Allow WebSocket upgrades | The console's live feed is a WebSocket at `/api/v1/stream`. |
 | Allow requests of 10 seconds or longer | SDK workers long-poll for up to 5 seconds. |
 | Overwrite one header with the caller's address | See below. |
 | No sticky sessions | Sessions are signed cookies; everything shared is in Redis and PostgreSQL. |
+
+The probes need no public exposure: the proxy may restrict `/healthz` and `/readyz` (and `/metrics`) to the internal
+network or the load balancer's own checks.
 
 The bundled `Caddyfile.selfhosted` does all of it in ten lines and is a good model for another proxy.
 
@@ -68,7 +71,7 @@ check on state-changing requests made with a session cookie. The proxy needs to 
 ## Check it worked
 
 ```sh
-curl -fsS -o /dev/null -w '%{http_code}\n' https://jobs.example.com/joobq/health/check   # 200
+curl -fsS -o /dev/null -w '%{http_code}\n' https://jobs.example.com/readyz   # 200
 curl -fsS https://jobs.example.com/api/v1/capabilities                                     # JSON, no sign-in
 ```
 

@@ -323,6 +323,74 @@ describe JoobQUI::Bootstrap::SetupServer do
     end
   end
 
+  describe "liveness and readiness probes" do
+    # The raw bytes written for a request, to see exactly what HEAD sends (no body).
+    probe_raw = ->(server : B::SetupServer, method : String, path : String) do
+      io = IO::Memory.new
+      response = HTTP::Server::Response.new(io)
+      server.call(HTTP::Server::Context.new(HTTP::Request.new(method, path), response))
+      response.close
+      io.to_s
+    end
+
+    it "answers GET /healthz with 200 ok, without redirecting, a cookie or the setup code" do
+      with_dir do |dir|
+        server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, restart: -> { })
+        response = call(server, "GET", "/healthz", csrf: false)
+        response.status_code.should eq(200)
+        response.headers["Location"]?.should be_nil
+        response.headers["Content-Type"].should start_with("application/json")
+        JSON.parse(response.body)["status"].should eq("ok")
+      end
+    end
+
+    it "answers GET /readyz with 503 setup_required, without redirecting, a cookie or the setup code" do
+      with_dir do |dir|
+        server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, restart: -> { })
+        response = call(server, "GET", "/readyz", csrf: false)
+        response.status_code.should eq(503)
+        response.headers["Location"]?.should be_nil
+        response.headers["Content-Type"].should start_with("application/json")
+        JSON.parse(response.body)["status"].should eq("setup_required")
+      end
+    end
+
+    it "answers HEAD with the same statuses and an empty body" do
+      with_dir do |dir|
+        server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, restart: -> { })
+        {"/healthz" => 200, "/readyz" => 503}.each do |path, status|
+          raw = probe_raw.call(server, "HEAD", path)
+          raw.should start_with("HTTP/1.1 #{status} ")
+          raw.should_not contain("Location:")
+          raw.split("\r\n\r\n", 2).last.should eq("")
+        end
+      end
+    end
+
+    it "refuses other methods on both paths with 405 and Allow: GET, HEAD" do
+      with_dir do |dir|
+        server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, restart: -> { })
+        {"/healthz", "/readyz"}.each do |path|
+          {"POST", "PUT", "DELETE"}.each do |method|
+            response = call(server, method, path)
+            response.status_code.should eq(405)
+            response.headers["Allow"].should eq("GET, HEAD")
+            response.headers["Location"]?.should be_nil
+          end
+        end
+      end
+    end
+
+    it "leaves /joobq/health/check unchanged" do
+      with_dir do |dir|
+        server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, restart: -> { })
+        health = call(server, "GET", "/joobq/health/check", csrf: false)
+        health.status_code.should eq(200)
+        JSON.parse(health.body)["status"].should eq("setup_required")
+      end
+    end
+  end
+
   it "needs the code (and the CSRF header) before it tests or saves anything" do
     with_dir do |dir|
       code = B::SetupCode.new("ABCD-EFGH-JKLM")

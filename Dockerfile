@@ -32,6 +32,7 @@ RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
 COPY src/ ./src/
 COPY config/ ./config/
 COPY db/ ./db/
+COPY errors/ ./errors/
 RUN crystal build src/control.cr --release --static -o /app/joobqui-control-plane && rm -rf /root/.cache/crystal
 
 # Separate test artifact: private fixture routing lives in specs, not production.

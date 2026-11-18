@@ -9,7 +9,9 @@ module JoobQUI::Api::Resources
     end
 
     def self.document(app : Azu::App, version : String) : Azu::OpenAPI::Document
-      Azu::OpenAPI.document(app, Azu::OpenAPI::Info.new("JoobQUI API", version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+      document = Azu::OpenAPI.document(app, Azu::OpenAPI::Info.new("JoobQUI API", version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+      ErrorCodes.describe!(document.root)
+      document
     end
 
     def routes(router : Azu::Router) : Nil
@@ -22,6 +24,6 @@ module JoobQUI::Api::Resources
       end
     end
 
-    DESCRIPTION = "The API behind the JoobQUI console. Authenticate with a bearer token, or with the session cookie plus the X-Requested-With header. Errors are always {\"error\": {code, message, details, request_id}}."
+    DESCRIPTION = "The API behind the JoobQUI console. Authenticate with a bearer token, or with the session cookie plus the X-Requested-With header. Errors are always {\"error\": {code, message, details, request_id}}, with jq_code and docs_url after code when the code has a JQ-8xx entry."
   end
 end
