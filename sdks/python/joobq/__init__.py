@@ -1254,7 +1254,7 @@ class JoobQClient:
 
     def _send(self, method: str, path: str, body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         data = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Authorization": f"Bearer {self.token}"}
+        headers = {"Authorization": f"Bearer {self.token}", "X-JoobQ-SDK": f"python/{SDK_VERSION}"}
         if data is not None:
             headers["Content-Type"] = "application/json"
         target = (self._url.path or "") + path
