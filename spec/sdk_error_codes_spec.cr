@@ -64,7 +64,8 @@ describe "SDK templates and the registry" do
       codes.should_not be_empty, "the registry has no sdk codes for the #{language} SDK to refer to"
       dir = File.join(SdkErrorCodesSpec::TEMPLATES, language)
       Dir.exists?(dir).should be_true, "templates/sdks/#{language} does not exist"
-      text = SdkErrorCodesSpec.sources(dir).map(&.[1]).join('\n')
+      # Test files do not count: a code spelled only in a test must not satisfy the guard.
+      text = SdkErrorCodesSpec.sources(dir).reject { |path, _| path.includes?("/test/") || path.includes?("_test.") }.map(&.[1]).join('\n')
       codes.each do |code|
         text.includes?(code).should be_true, "the #{language} SDK (templates/sdks/#{language}) does not mention #{code}"
       end

@@ -255,6 +255,7 @@ class SlowGateway:
         self.heartbeats = heartbeats
         self.held = 0
         self.seen: List[dict] = []
+        self.upstreams: List[Any] = []  # every connection to the gateway: closed with the proxy, so a long poll of a dead worker ends
         self.lock = threading.Lock()
         proxy = self
 
@@ -291,6 +292,8 @@ class SlowGateway:
                         proxy.held -= 1
                 conn = getattr(proxy.local, "conn", None) or http.client.HTTPConnection(proxy.upstream.hostname, proxy.upstream.port, timeout=60)
                 proxy.local.conn = conn
+                with proxy.lock:
+                    proxy.upstreams.append(conn)
                 headers = [(k, v) for k, v in self.headers.items()
                            if k.lower() in ("authorization", "content-type", SDK_HEADER.lower())]
                 call = {"path": self.path, "sdk": self.headers.get_all(SDK_HEADER) or [],
@@ -346,6 +349,17 @@ class SlowGateway:
         self.gate.set()
         self.server.shutdown()
         self.server.server_close()
+        # A worker that died behind this proxy leaves its long poll open at the gateway through the proxy's own connection,
+        # and the gateway would hand the next job to that poll (lease lost): closing the connections ends it.
+        with self.lock:
+            conns, self.upstreams = self.upstreams, []
+        for conn in conns:
+            try:
+                if conn.sock is not None:
+                    conn.sock.shutdown(socket.SHUT_RDWR)  # close() alone does not wake a thread blocked in recv
+                conn.close()
+            except OSError:
+                pass
 
 
 def tail(path: str, lines: int = 6) -> str:
@@ -1109,7 +1123,8 @@ class Suite:
                     check(len(shown) == 1, f"refused at {name}: the worker logged the server's message {len(shown)} times "
                                            f"(once expected): {tail(log)}")
                     suffix = f" [{SDK_TOO_OLD_JQ}] {DOCS}{SDK_TOO_OLD_JQ}"
-                    check(suffix in shown[0], f"refused at {name}: the log line does not end with the registry code {suffix!r}: {shown[0][:300]}")
+                    check(shown[0].rstrip().endswith(suffix) and shown[0].count(suffix) == 1,
+                          f"refused at {name}: the log line does not end with the registry code {suffix!r} exactly once: {shown[0][:300]}")
                 finally:
                     proxy.close()
         finally:
@@ -1121,7 +1136,7 @@ class Suite:
         if self.native:
             raise NotApplicable("the Crystal worker has no SDK errors")
         handler_jq, blueprint_jq = JQ_OF_SDK["handler_not_registered"], JQ_OF_SDK["blueprint_refused"]
-        wait_registered(self.api, self.worker)  # the lease TTL is short: the worker must be polling before the job exists
+        wait_registered(self.api, self.worker)  # a restarted worker may still be starting: the job must meet a registered worker
         probe = self.probe("error_codes")
         self.api.call("POST", "/api/v1/sdk/jobs", {"queue": self.queue, "job_type": "conf.unhandled", "payload": {"probe": probe},
                                                     "max_retries": 0}, sdk=True)
@@ -1148,6 +1163,11 @@ class Suite:
             log = os.path.join(self.worker.log_dir, f"{self.lang}-worker-{self.worker.generation}.log")
             suffix = f" [{blueprint_jq}] {DOCS}{blueprint_jq}"
             wait_for("the refused blueprint to be logged", lambda: suffix in open(log, errors="replace").read(), 30)
+            line = next(l for l in open(log, errors="replace").read().splitlines() if suffix in l)
+            gateway_jq = JQ_OF_API["invalid_request"]
+            gateway_suffix = f" [{gateway_jq}] {DOCS}{gateway_jq}"
+            check(gateway_suffix in line, f"the blueprint refusal line does not carry the gateway's own code {gateway_suffix!r}: {line[:300]}")
+            time.sleep(3.0)  # a worker that wrongly exits on a 4xx does so soon after it logged
             check(self.worker.alive(), "the worker stopped on a refused blueprint: only a 426 stops it, a 4xx is logged and not sent again")
         finally:
             proxy.close()

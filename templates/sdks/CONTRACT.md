@@ -415,6 +415,11 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   it reports ends with ` [JQ-901] https://joobq.io/errors/JQ-901`) and `JQ-902` (the gateway refused a workflow blueprint with a 4xx:
   the line the worker logs ends with ` [JQ-902] https://joobq.io/errors/JQ-902`; the worker goes on, only a 426 stops it). A new
   SDK code is added to the registry first, then to every SDK (`spec/sdk_error_codes_spec.cr` fails until all nine name it).
+- Names per language: Python and Ruby (`jq_code`, `docs_url`), Go (`JqCode`, `DocsURL`), Java (`jqCode`, `docsUrl`), PHP (`jqCode`, `docsUrl`), .NET
+  (`JqCode`, `DocsUrl`), TypeScript (`jqCode`, `docsUrl`), Rust (`jq_code`, `docs_url()`), Elixir (`jq_code`, `docs_url` on
+  `JoobQ.Error` and `JoobQ.SdkTooOldError`). API notes: Rust's `Error` has two new public fields (`code`, `jq_code`), so a struct
+  literal of it no longer compiles; in Go `SdkTooOldError` takes `Code` and `Message` from the embedded `GatewayError`; in Java the
+  `code` field moved up to `GatewayException`; in .NET `SdkTooOldException`'s constructor gained a trailing optional `jqCode`.
 - `script/sdk-conformance` (`error_codes`, and the log line of `sdk_too_old`) checks them in every language.
 
 ## Batched calls

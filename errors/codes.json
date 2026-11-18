@@ -884,7 +884,7 @@
     {
       "code": "JQ-901",
       "title": "No handler is registered for a job type",
-      "summary": "A worker leased a task whose job type has no handler in that worker, so it reported the task as a failure that is not retried.",
+      "summary": "A worker leased a task whose job type, or whose workflow activity, compensation or update, has no handler in that worker, so it reported the task as a failure that is not retried.",
       "fix": "Register a handler for that job type in the worker, or remove the queue from the worker so it only leases job types it handles.",
       "url": "https://joobq.io/errors/JQ-901",
       "layer": "sdk",
