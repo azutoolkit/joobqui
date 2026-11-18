@@ -18,6 +18,11 @@ export interface SetupStatus {
   connected: { organization_id: string; organization_name?: string; tier: string; origin: string } | null
   /** The device-code connect in progress (after the setup code was entered), or null. */
   connect?: SetupConnect | null
+  /**
+   * Trial mode: the organization's 14-day trial Pro key stands in for the licence (set in the server's environment, or
+   * pasted with POST /api/v1/setup/trial). `expires_at` is Unix ms. Null without one, and before the setup code.
+   */
+  trial?: { organization_id: string; expires_at: number; ended: boolean } | null
   /** Why connecting with JOOBQUI_ENROLLMENT_TOKEN failed at start-up, or null. */
   enrollment_error?: string | null
   /**

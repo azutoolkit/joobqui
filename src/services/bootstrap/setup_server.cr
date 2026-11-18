@@ -36,13 +36,18 @@ module JoobQUI::Bootstrap
                    @restart : Proc(Nil) = -> { SetupServer.restart }, ui_dir : String = SetupServer.ui_dir,
                    @dev_origins : Bool = {{ flag?(:dev_bypass) }}, @connector : Connector? = nil,
                    @license_required : Bool = false, @enrollment_problem : String? = nil,
-                   @pause : Proc(Time::Span, Nil)? = nil)
+                   @pause : Proc(Time::Span, Nil)? = nil, @trial_keys : Hash(String, Bytes)? = nil)
       @ui_dir = ui_dir
       @ui = Api::StaticUi.new(ui_dir)
       @lock = Sync::Mutex.new
       @completed = false
       @session = nil.as(DeviceSession?)
       @connected = nil.as(Connector::Connected?)
+      # Trial mode: the organization's trial Pro key stands in for the licence (`Licensing::Settings.trial`). Set in
+      # the environment already, or pasted in the wizard (`/trial`), which saves it with the connections.
+      @trial = nil.as(Licensing::Settings?)
+      @trial_key = nil.as(String?)
+      @trial = Licensing::Settings.trial(@env, @trial_keys) if @license_required
       @tls = false
       # A licence saved by an earlier run of the wizard (the browser came back, then the wizard was left or the server
       # restarted) counts: the admin does not have to sign in again.
@@ -188,9 +193,40 @@ module JoobQUI::Bootstrap
       when "/connect"
         return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
         connect_start(response, body)
+      when "/trial"
+        return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
+        trial_start(response, body)
       else
         error(response, 404, "not_found", "No such setup step.")
       end
+    end
+
+    # Trial mode: takes the organization's 14-day trial Pro key in place of a licence. Only a genuine trial key is
+    # accepted (a paid key belongs to a connected deployment); an expired one is refused here, since a new server has
+    # nothing to gain from it. Never logged, never echoed back.
+    private def trial_start(response : HTTP::Server::Response, body : JSON::Any) : Nil
+      key = text(body["key"]?) || return error(response, 422, "invalid_trial_key", "Paste the trial key.")
+      return error(response, 422, "invalid_trial_key", "That is too long to be a trial key.") if key.bytesize > 4096
+      settings = Licensing::Settings.trial({Licensing::Settings::TRIAL_KEY_ENV => key}, @trial_keys)
+      claims = settings.try(&.trial)
+      unless settings && claims
+        return error(response, 422, "invalid_trial_key", "That is not a JoobQ Pro trial key. Copy it again from Deployments & licensing on app.joobq.io; a paid key cannot be used here.")
+      end
+      if claims.expired?
+        return error(response, 422, "trial_key_expired", "This trial key expired on #{claims.expires_at.to_s("%Y-%m-%d")}. Sign in with JoobQ to connect a paid licence.")
+      end
+      @lock.synchronize do
+        @trial = settings
+        @trial_key = key
+      end
+      Log.info { "Trial key accepted (organization #{settings.organization_id}, until #{claims.expires_at.to_s("%Y-%m-%d")})." }
+      json(response, 200, status(true))
+    end
+
+    private def trial_state : NamedTuple(organization_id: String, expires_at: Int64, ended: Bool)?
+      settings = @lock.synchronize { @trial } || return nil
+      claims = settings.trial || return nil
+      {organization_id: settings.organization_id.to_s, expires_at: claims.expires_at.to_unix_ms, ended: claims.expired?}
     end
 
     # One save at a time: two browsers (or a double click) must not each write a file and a key.
@@ -204,7 +240,9 @@ module JoobQUI::Bootstrap
       rescue Invalid
         nil
       end
-      if @completed || (existing && !Bootstrap.setup_required?(existing, [] of String, @env, @license_required))
+      # What an earlier save holds counts too (another replica on the volume saved a trial key).
+      saved_trial = existing.try(&.values[Licensing::Settings::TRIAL_KEY_ENV]?).try { |key| Licensing::Settings.trial({Licensing::Settings::TRIAL_KEY_ENV => key}, @trial_keys) }
+      if @completed || (existing && !Bootstrap.setup_required?(existing, [] of String, @env, @license_required, trial: !(@trial || saved_trial).nil?))
         # Already saved (a repeated call, or another replica on the same volume): restart into it.
         json(response, 202, {restarting: true})
         schedule_restart(response) unless @completed
@@ -212,8 +250,8 @@ module JoobQUI::Bootstrap
         return
       end
       connected = @connected # under @lock (complete holds it)
-      if @license_required && connected.nil?
-        return error(response, 422, "connect_required", "Sign in with JoobQ first: the server needs your organization's licence.")
+      if @license_required && connected.nil? && @trial.nil?
+        return error(response, 422, "connect_required", "Sign in with JoobQ first: the server needs your organization's licence, or its trial key.")
       end
       problems = {} of String => String
       public_url = connected ? connected.origin : public_url(body["public_url"]?.try(&.as_s?), problems)
@@ -237,6 +275,11 @@ module JoobQUI::Bootstrap
       end
       values.each { |name, value| saved[name] = value unless Bootstrap.set?(@env, name) && !saved.has_key?(name) }
       Bootstrap.secrets_to_generate(@env).each { |name, value| saved[name] ||= value }
+      # A pasted trial key is saved with the connections and reaches the next start's environment like them. A
+      # connected licence makes it moot: it is not saved then.
+      if connected.nil? && (key = @trial_key)
+        saved[Licensing::Settings::TRIAL_KEY_ENV] = key
+      end
       begin
         @store.save(saved, connected.try(&.license_key) || existing.try(&.license))
       rescue ex : Invalid
@@ -396,6 +439,7 @@ module JoobQUI::Bootstrap
         connect_available:   !@connector.nil?,
         connected:           verified ? connected.try { |c| {organization_id: c.organization_id, organization_name: c.organization_name, tier: c.tier, origin: c.origin} } : nil,
         connect:             verified ? connect_state : nil,
+        trial:               verified ? trial_state : nil,
         enrollment_error:    verified ? @enrollment_problem : nil,
         suggested:           verified ? suggested : nil,
       }

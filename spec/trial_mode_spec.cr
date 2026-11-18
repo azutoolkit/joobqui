@@ -2,6 +2,8 @@ require "spec"
 require "./api/route_support"
 require "../src/services/api"
 require "azu/testing"
+require "file_utils"
+require "../src/services/bootstrap/setup_server"
 
 # Trial mode (#111): a self-hosted server that never connected to the portal runs on its organization's 14-day trial
 # Pro key alone. While the key is valid the console is open; once it expires the console locks and the SDK gateway
@@ -158,5 +160,92 @@ describe "Trial mode: a server on its trial key alone" do
     end
   ensure
     JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => saved} of String => String?)
+  end
+end
+
+private def setup_call(server : JoobQUI::Bootstrap::SetupServer, method : String, path : String, body : String? = nil, cookie : String? = nil) : HTTP::Client::Response
+  headers = HTTP::Headers{"X-Requested-With" => "joobqui"}
+  headers["Content-Type"] = "application/json" if body
+  headers["Cookie"] = "#{JoobQUI::Bootstrap::SetupCode::COOKIE}=#{cookie}" if cookie
+  io = IO::Memory.new
+  response = HTTP::Server::Response.new(io)
+  server.call(HTTP::Server::Context.new(HTTP::Request.new(method, path, headers, body), response))
+  response.close
+  io.rewind
+  HTTP::Client::Response.from_io(io)
+end
+
+private def with_setup(env = TM::NO_ENV, &)
+  dir = File.join(Dir.tempdir, "joobqui-trial-#{Random::Secure.hex(6)}")
+  restarted = ::Channel(Nil).new(1)
+  store = JoobQUI::Bootstrap::Store.new(dir, {} of String => String)
+  server = JoobQUI::Bootstrap::SetupServer.new(store, env, code: JoobQUI::Bootstrap::SetupCode.new("ABCD-EFGH-JKLM"),
+    restart: -> { restarted.send(nil) }, license_required: true, trial_keys: TM::RING)
+  cookie = setup_call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json).cookies[JoobQUI::Bootstrap::SetupCode::COOKIE].value
+  yield server, store, cookie, restarted
+ensure
+  FileUtils.rm_rf(dir) if dir
+end
+
+private def connections
+  {redis: {"host" => ENV["REDIS_HOST"]? || "localhost", "port" => (ENV["REDIS_PORT"]? || "6379").to_i},
+   database_url: ENV["DATABASE_URL"]? || "postgres://localhost/joobqui_spec", public_url: "https://q.example"}
+end
+
+describe "Trial mode in the setup page" do
+  it "needs the setup code, and refuses what is not a current trial key without echoing it" do
+    with_setup do |server, _store, cookie, _restarted|
+      setup_call(server, "POST", "/api/v1/setup/trial", {key: TM.key}.to_json).status_code.should eq(401)
+      {TM.key(TM::L::ProToken::Type::Paid), TM.key(seed: Random::Secure.random_bytes(32)), "nonsense", ""}.each do |bad|
+        refused = setup_call(server, "POST", "/api/v1/setup/trial", {key: bad}.to_json, cookie: cookie)
+        refused.status_code.should eq(422)
+        JSON.parse(refused.body)["error"]["code"].as_s.should eq("invalid_trial_key")
+        refused.body.should_not contain(bad) unless bad.empty?
+      end
+      ended = setup_call(server, "POST", "/api/v1/setup/trial", {key: TM.key(expires_at: Time.utc - 1.day)}.to_json, cookie: cookie)
+      JSON.parse(ended.body)["error"]["code"].as_s.should eq("trial_key_expired")
+      JSON.parse(setup_call(server, "GET", "/api/v1/setup", cookie: cookie).body)["trial"].raw.should be_nil
+      # Without a licence or a trial key nothing is saved.
+      setup_call(server, "POST", "/api/v1/setup/complete", connections.to_json, cookie: cookie).status_code.should eq(422)
+    end
+  end
+
+  it "takes a trial key in place of the licence, saves it with the connections and restarts" do
+    with_setup do |server, store, cookie, restarted|
+      org = UUID.random.to_s
+      key = TM.key(org: org)
+      accepted = setup_call(server, "POST", "/api/v1/setup/trial", {key: " #{key}\n"}.to_json, cookie: cookie)
+      accepted.status_code.should eq(200)
+      accepted.body.should_not contain(key)
+      trial = JSON.parse(accepted.body)["trial"]
+      trial["organization_id"].as_s.should eq(org)
+      trial["ended"].as_bool.should be_false
+
+      setup_call(server, "POST", "/api/v1/setup/complete", connections.to_json, cookie: cookie).status_code.should eq(202)
+      select
+      when restarted.receive
+      when timeout(5.seconds) then fail "the server did not restart"
+      end
+      document = store.load.not_nil!
+      document.license.should be_nil
+      document.values["JOOBQ_PRO_LICENSE"].should eq(key)
+      document.values["SESSION_SECRET"].size.should eq(64)
+      # The next start finds the key in its environment: no licence is asked for again.
+      env = document.values.dup
+      TM::L::Settings.trial(env, TM::RING).not_nil!.organization_id.to_s.should eq(org)
+      JoobQUI::Bootstrap.setup_required?(document, [] of String, env, license_required: true, trial: true).should be_false
+    end
+  end
+
+  it "asks only for the connections when the environment already holds the trial key" do
+    with_setup({"JOOBQ_PRO_LICENSE" => TM.key}) do |server, store, cookie, restarted|
+      JSON.parse(setup_call(server, "GET", "/api/v1/setup", cookie: cookie).body)["trial"]["ended"].as_bool.should be_false
+      setup_call(server, "POST", "/api/v1/setup/complete", connections.to_json, cookie: cookie).status_code.should eq(202)
+      select
+      when restarted.receive
+      when timeout(5.seconds) then fail "the server did not restart"
+      end
+      store.load.not_nil!.values.has_key?("JOOBQ_PRO_LICENSE").should be_false # the environment keeps it
+    end
   end
 end

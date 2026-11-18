@@ -125,6 +125,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       complete: () => read(() => undefined),
       // The mock has no portal to connect to (`connect_available` is false).
       connect: () => read(() => { throw new ApiError('connect_unavailable', 'This build does not connect to JoobQ.', 404) }),
+      // Nor a key to verify: the mock needs no licence.
+      trial: () => read(() => { throw new ApiError('invalid_trial_key', 'That is not a JoobQ Pro trial key.', 422) }),
     },
     workflows: {
       list: (query) => read(() => features.list(query)),
