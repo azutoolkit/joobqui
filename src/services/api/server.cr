@@ -119,7 +119,10 @@ module JoobQUI::Api
       # Whether this deployment has a valid JoobQ Pro licence. The console reads `pro` and the Pro-family feature flags
       # to hide (or explain) Pro features instead of calling a route that answers 402.
       pro = Pro.available?
-      features = Server.features(pro, archive, retention_settings, settings: !settings.nil?, worker_join: !worker_join.nil?)
+      # A key that lapsed still built the engine client above (joobq-pro 0.6): runs in flight stay visible and can be
+      # signalled or cancelled, while starting one answers 402.
+      lapsed = !pro && Pro.lapsed? && !pro_client.nil?
+      features = Server.features(pro, archive, retention_settings, settings: !settings.nil?, worker_join: !worker_join.nil?, lapsed: lapsed)
       Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off, enterprise).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
@@ -217,18 +220,27 @@ module JoobQUI::Api
     # `workflow_retention`/`workflow_archive` also depend on their settings being on; `server_settings` on the server
     # being the self-hosted one.
     def self.features(pro : Bool, archive : WorkflowArchive?, retention_settings : Retention::Settings, settings : Bool = false,
-                      worker_join : Bool = false) : Hash(String, Bool)
+                      worker_join : Bool = false, lapsed : Bool = false) : Hash(String, Bool)
+      engine = pro || lapsed # the workflow engine answers: fully, or (lapsed) for what is already in flight
       FEATURES.dup.tap do |map|
         # The Settings page and the Licence card (`/settings`): the self-hosted server only.
         map["server_settings"] = settings
         # Settings → Workers (join tokens, `/worker-join-tokens`): the self-hosted server only.
         map["worker_join"] = worker_join
-        map["workflow_retention"] = pro && !retention_settings.workflows_after.nil?
-        map["workflow_archive"] = pro && !archive.nil?
+        map["workflow_retention"] = engine && !retention_settings.workflows_after.nil?
+        map["workflow_archive"] = engine && !archive.nil?
         map["pro"] = pro
-        PRO_FEATURES.each { |feature| map[feature] = pro && (map[feature]? != false) }
+        # The Pro key is genuine but past its expiry and grace: new Pro work is refused until it is renewed.
+        map["pro_lapsed"] = lapsed
+        PRO_FEATURES.each do |feature|
+          on = VALID_KEY_FEATURES.includes?(feature) ? pro : engine
+          map[feature] = on && (map[feature]? != false)
+        end
       end
     end
+
+    # The Pro features joobq-pro refuses outright on a lapsed key; the rest keep serving what is in flight.
+    VALID_KEY_FEATURES = %w[latency_percentiles latency_by_queue]
 
     # The capability flags that require a Pro licence; reported off when there is none (the others are Core).
     PRO_FEATURES = %w[workflows signals queries time_travel latency_percentiles latency_by_queue search_attributes

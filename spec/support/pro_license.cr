@@ -34,6 +34,18 @@ module ProLicense
     JoobQPro::Licensing.validate_license!
   end
 
+  # Runs the block on a genuine paid key that expired `ago` (default: past the 7-day grace, so it has lapsed), then
+  # restores the spec licence.
+  def self.expired(ago : Time::Span = 8.days, & : -> _)
+    JoobQPro::Licensing.key = JoobQUI::Licensing::ProToken.mint(subject: "org_spec",
+      type: JoobQUI::Licensing::ProToken::Type::Paid, tier: "team", servers: 3, issued_at: Time.utc - ago - 30.days,
+      expires_at: Time.utc - ago, signing_key: SEED, kid: KID, deployment: "spec-deployment")
+    JoobQPro::Licensing.validate_license!
+    yield
+  ensure
+    install
+  end
+
   # Runs the block with NO valid Pro licence, then restores the spec licence. The trusted keys stay in place, so a
   # token signed by the spec key is still verifiable; only the process key is cleared, which is the state of a real
   # deployment that has not been given a Pro key.

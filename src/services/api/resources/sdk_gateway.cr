@@ -214,11 +214,11 @@ module JoobQUI::Api::Resources
     # Reserves one slot of a sliding-window rate limit (Pro). Answers whether the slot was granted and, if not, how
     # long until one frees up, so the caller can pace its own enqueues. 402 pro_required without a valid licence.
     def rate_limit(req : Endpoints::Sdk::RateLimitRequest, api_req : Request) : Views::SdkRateLimit
-      Pro.require!
+      Pro.permit! # a protection: it keeps working on a lapsed key
       permit = begin
         JoobQPro::RateLimiter.reserve(req.key, JoobQPro::RateLimit.new(req.limit, req.period_ms.milliseconds), @redis)
       rescue ex : JoobQPro::LicenseError
-        raise ProRequired.new
+        raise Pro.refusal(ex)
       rescue ex : ArgumentError
         raise Invalid.new(ex.message.to_s)
       end
@@ -306,7 +306,7 @@ module JoobQUI::Api::Resources
       unless Endpoints::Sdk::EnqueueJobRequest::UNIQUE_MODES.includes?(req.unique_mode)
         raise Invalid.new("unique_mode must be one of: #{Endpoints::Sdk::EnqueueJobRequest::UNIQUE_MODES.join(", ")}")
       end
-      Pro.require! if req.unique_key.try(&.strip.presence) && req.unique_mode != "while_locked"
+      Pro.permit! if req.unique_key.try(&.strip.presence) && req.unique_mode != "while_locked"
     end
 
     def enqueue_job(req : Endpoints::Sdk::EnqueueJobRequest, api_req : Request) : Views::SdkJobEnqueued

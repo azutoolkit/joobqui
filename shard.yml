@@ -32,8 +32,9 @@ dependencies:
     version: "= 1.1.0"
   joobq:
     github: azutoolkit/joobq
-    version: "= 0.7.1"
+    version: "= 0.7.2"
   joobq_pro:
     github: azutoolkit/joobq-pro
-    # 0.5.0 is the first release on joobq 0.7.1 (>= 0.7.1, < 0.8.0); it still trusts joobq-pro-prod-1.
-    version: "~> 0.5.0"
+    # 0.6.0 honours a paid key for 7 days past its expiry and, after a lapse, refuses only new Pro work.
+    # It needs joobq >= 0.7.2, < 0.8.0 and still trusts joobq-pro-prod-1.
+    version: "~> 0.6.0"
