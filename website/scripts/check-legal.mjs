@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
 const REQUIRED = ['privacy', 'terms', 'refund', 'license', 'cookies', 'acceptable-use', 'dmca', 'dpa', 'subprocessors', 'order-form'];
-const FOOTER_LINKS = ['privacy', 'terms', 'refund', 'license', 'cookies', 'acceptable-use'];
+// The footer links every policy that docs.json marks `footer: true`: all of them but the Enterprise order form, a template.
+const FOOTER_LINKS = JSON.parse(readFileSync(join(root, 'src', 'legal', 'docs.json'), 'utf8')).filter((doc) => doc.footer).map((doc) => doc.slug);
 const partial = process.env.LEGAL_ALLOW_PARTIAL === '1';
 
 const failures = [];

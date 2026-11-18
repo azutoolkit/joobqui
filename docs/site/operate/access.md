@@ -50,6 +50,8 @@ second factor needs `JOOBQUI_SECRETS_KEY`, which the setup page generates (`503 
 
 ## Single sign-on (OpenID Connect)
 
+Single sign-on is part of the Enterprise plan. Two-factor authentication, roles and local accounts are in every plan.
+
 Configure it on the console's **Settings → Sign-in & SSO** page: the issuer, the client id and secret the provider gave
 you, and the options below. Each field is also an environment variable (`JOOBQUI_OIDC_*`); one set in the environment
 wins and shows there as set by the environment. The issuer, the client id, the client secret and the public address
@@ -66,5 +68,5 @@ token must be signed RS256 or ES256 and carry a true `email_verified`.
   tokens and sessions.
 - `JOOBQUI_OIDC_ONLY=true` keeps passwords for admins only. A role in `JOOBQUI_MFA_REQUIRED_ROLES` still enrols a local
   factor unless `JOOBQUI_MFA_SSO_EXEMPT=true`.
-- On a self-hosted server, single sign-on answers `402 sso_upgrade_required` when the licence tier does not include it
+- Single sign-on needs the **Enterprise plan**. On any other licence it answers `402 sso_upgrade_required`
   (`license:status` shows `sso_allowed`).

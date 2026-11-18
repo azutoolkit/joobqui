@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitepress'
+import { readFileSync } from 'node:fs'
 
 // The JoobQ documentation site. Pages are Markdown under docs/site/; the reference pages and the code-sample partials are
 // generated (docs/scripts/generate.mjs) before every build. Every code sample is a region of a worker the docs gates run.
@@ -33,6 +34,12 @@ const workflows = [
 // The website (website/) serves this site at /docs (website/scripts/build-docs.mjs sets DOCS_BASE=/docs/). The
 // "joobq.io" nav link goes back to the website's root, outside this site's base.
 const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://www.joobq.io').replace(/\/?$/, '/')
+// The footer links every legal page of the website, from the website's own list (website/src/legal/docs.json), so a
+// new policy appears in both footers. The pages live on the website, outside this site's base.
+const legalLinks = (JSON.parse(readFileSync(new URL('../../../website/src/legal/docs.json', import.meta.url), 'utf8')) as { slug: string; short: string; footer: boolean }[])
+  .filter((doc) => doc.footer)
+  .map((doc) => `<a href="${home}${doc.slug}" target="_self">${doc.short}</a>`)
+  .join(' · ')
 
 export default defineConfig({
   title: 'JoobQ',
@@ -91,6 +98,7 @@ export default defineConfig({
           { text: 'Understanding JoobQ', link: '/evaluate/' },
           { text: 'Architecture and deployment', link: '/evaluate/architecture' },
           { text: 'Security model', link: '/evaluate/security' },
+          { text: 'Security and reliability brief', link: '/evaluate/security-and-reliability' },
           { text: 'Licensing: Core and Pro', link: '/evaluate/licensing' },
           { text: 'Feature matrix', link: '/reference/feature-matrix' },
         ],
@@ -196,6 +204,6 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     socialLinks: [{ icon: 'github', link: 'https://github.com/azutoolkit/joobqui' }],
-    footer: { message: 'JoobQ Core is MIT licensed. JoobQ Pro needs a licence key.' },
+    footer: { message: 'JoobQ Core is MIT licensed. JoobQ Pro needs a licence key.', copyright: legalLinks },
   },
 })

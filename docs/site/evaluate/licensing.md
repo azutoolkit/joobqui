@@ -41,7 +41,7 @@ gateway never need the deployment licence.</p>
 | [Queue throttling](/develop/throttling), pause, resume, concurrency | [Rate limiting](/develop/rate-limiting) (`rate_limit(key, limit, period_ms)`) |
 | [Dead letters](/develop/dead-letters), [payload encryption](/develop/encryption), [worker middleware](/develop/middleware) | [Batches with completion callbacks](/develop/batches) (`create_batch`, and `JoobQPro::Batch` in Crystal) |
 | [Job schedules](/develop/schedules) (cron or every, from code or YAML) | [Workflow schedules](/develop/schedules#workflow-schedules) |
-| Accounts, roles, tokens, two-factor authentication, single sign-on, audit log, retention, `/metrics` | [Alert rules](/develop/alerts) and their notifications |
+| Accounts, roles, tokens, two-factor authentication, single sign-on (Enterprise plan), audit log, retention, `/metrics` | [Alert rules](/develop/alerts) and their notifications |
 | | Search attributes, run history and archive, worker build ids, bulk workflow actions |
 
 The full list, with the exact routes and fields, is the [Pro features index](/reference/pro-index), built from the code.

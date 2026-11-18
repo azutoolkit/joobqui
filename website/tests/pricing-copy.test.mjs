@@ -38,3 +38,9 @@ test('each paid card says what support it includes', () => {
     assert.ok(enterprise.includes(line), line);
   }
 });
+
+test('the pricing page links the security and reliability brief, and the page exists', () => {
+  const data = readFileSync(new URL('../src/data/pricing.ts', import.meta.url), 'utf8');
+  assert.match(data, /href: '\/docs\/evaluate\/security-and-reliability\.html'/);
+  readFileSync(new URL('../../docs/site/evaluate/security-and-reliability.md', import.meta.url), 'utf8');
+});
