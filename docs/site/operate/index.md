@@ -42,5 +42,5 @@ environment variables, which always win: see [Settings in the console](./configu
 
 ## Health
 
-`GET /joobq/health/check` (and `HEAD`) is public and is what a load balancer should check; every other path under
-`/joobq` answers `404`. `GET /api/v1/capabilities` (public) says what this server can do, including `features.pro`.
+`GET /readyz` (and `HEAD`) is public and is what a load balancer should check (`/healthz` says only that the process
+answers); `GET /joobq/health/check` still works, and every other path under `/joobq` answers `404`. `GET /api/v1/capabilities` (public) says what this server can do, including `features.pro`.

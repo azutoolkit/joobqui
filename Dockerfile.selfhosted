@@ -51,8 +51,9 @@ COPY --from=builder --chown=joobqui:joobqui /app/config ./config
 COPY --from=console --chown=joobqui:joobqui /frontend/.output/public ./public/ui
 USER 10001
 EXPOSE 4000
-# The web process answers GET /joobq/health/check without credentials (JoobQGuard lets only it through to JoobQ's API).
+# The web process answers GET /healthz without credentials, also during the setup wizard and with a lapsed licence: it is
+# liveness and touches no dependency (/readyz, for load balancers, also checks Redis and PostgreSQL).
 # A `--worker` process has no HTTP listener: run it with `healthcheck: disable: true` (compose) or --no-healthcheck.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
-  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-4000}/joobq/health/check" || exit 1
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-4000}/healthz" || exit 1
 CMD ["./joobqui-selfhosted"]

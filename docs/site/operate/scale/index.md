@@ -32,7 +32,7 @@ Every instance needs the same three things:
 1. **The same `/data` volume.** It holds the licence, the connections and the
    generated secrets; instances with different session secrets would sign each other's users out.
 2. **The same PostgreSQL and Redis.**
-3. **A load balancer in front** that checks `GET /joobq/health/check` and overwrites the client address header: see
+3. **A load balancer in front** that checks `GET /readyz` and overwrites the client address header: see
    [TLS and proxies](../deploy/proxy.md).
 
 In the Compose file that is one line in `deploy/.env`, once setup is finished:
