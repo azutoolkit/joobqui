@@ -137,6 +137,8 @@ export const licenceTerms = [
 export const sovereignty = {
   eyebrow: 'Enterprise security & sovereignty',
   title: 'Runs in your network, answers to your auditors',
+  // The buyer's brief in the docs (docs/site/evaluate/security-and-reliability.md); the owner approved the link (2026-11-18, #119).
+  brief: { label: 'Read the security and reliability brief', href: '/docs/evaluate/security-and-reliability.html' },
   items: [
     { title: 'Your network, your data', body: 'Jobs, workflow histories and payloads stay in your Redis; accounts and the audit trail in your PostgreSQL. Only the licence check-in leaves.' },
     { title: 'Workers keep running', body: 'If a licence lapses, the console’s operations stop until you renew, but the SDK gateway keeps serving: workers go on running jobs and workflows.' },

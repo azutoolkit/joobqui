@@ -53,7 +53,7 @@
     "title": "DMCA Policy",
     "short": "DMCA",
     "description": "How to report claimed copyright infringement to JoobQ under 17 U.S.C. 512: our designated agent, what a notice and a counter-notice must contain, and our repeat-infringer policy.",
-    "footer": false
+    "footer": true
   },
   {
     "slug": "dpa",
@@ -61,7 +61,7 @@
     "title": "Data Processing Addendum",
     "short": "DPA",
     "description": "A summary of the data-processing terms for GDPR, UK GDPR and CCPA: roles, what JoobQ processes on your behalf, subprocessors, security, transfers and how to get a signed copy.",
-    "footer": false
+    "footer": true
   },
   {
     "slug": "subprocessors",
@@ -69,7 +69,7 @@
     "title": "Subprocessor List",
     "short": "Subprocessors",
     "description": "The providers JoobQ uses to run its websites, the licence portal and the license server, what personal data each processes, where, and whether it is a subprocessor under the DPA.",
-    "footer": false
+    "footer": true
   },
   {
     "slug": "order-form",

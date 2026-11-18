@@ -16,7 +16,7 @@
   gets `401 sdk_token_required`. The gateway exposes no management operation (pause, resume, re-drive, cancel,
   terminate, concurrency): those are console operations.
 - **Two-factor authentication** (TOTP with recovery codes) can be required per role (`JOOBQUI_MFA_REQUIRED_ROLES`), and
-  **OpenID Connect single sign-on** maps the provider's groups to roles (`JOOBQUI_OIDC_ROLE_MAP`). See
+  **OpenID Connect single sign-on** (Enterprise plan) maps the provider's groups to roles (`JOOBQUI_OIDC_ROLE_MAP`). See
   [Accounts, SSO, 2FA, roles](/operate/access).
 
 ## What is recorded
