@@ -3,6 +3,8 @@ export interface SelfHostedLicenseInfo {
   issuer: string
   configured: boolean
   joobq_sign_in?: boolean
+  /** Trial mode: see `useTrialStatus`. */
+  trial?: { expires_at: number; ended: boolean } | null
 }
 
 export function useSharedIdentity() {

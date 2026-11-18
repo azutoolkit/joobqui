@@ -1763,12 +1763,31 @@
           },
           "tier": {
             "type": "string"
+          },
+          "trial": {
+            "$ref": "#/components/schemas/JoobQUI.Api.Views.LicenceTrial"
           }
         },
         "required": [
           "connected",
           "signed_check_ins",
           "restart_pending"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.LicenceTrial": {
+        "properties": {
+          "ended": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expires_at",
+          "ended"
         ],
         "type": "object"
       },

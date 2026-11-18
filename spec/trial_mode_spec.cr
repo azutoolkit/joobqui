@@ -153,7 +153,10 @@ describe "Trial mode: a server on its trial key alone" do
         client.get("/api/v1/sdk/probe", headers: sdk).status_code.should eq(200)
         client.get("/api/v1/settings").status_code.should eq(200)       # stays reachable, to connect a paid licence
         client.get("/api/v1/saas/start").status_code.should_not eq(302) # no "Sign in with JoobQ" in trial mode
-        JSON.parse(client.get("/api/v1/license").body)["joobq_sign_in"].as_bool.should be_false
+        licence = JSON.parse(client.get("/api/v1/license").body)
+        licence["joobq_sign_in"].as_bool.should be_false
+        licence["trial"]["ended"].as_bool.should eq(console_status == 402)
+        licence["trial"]["expires_at"].as_i64.should eq(Time.unix(expires.to_unix).to_unix_ms)
       ensure
         client.close
       end
