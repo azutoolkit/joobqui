@@ -77,7 +77,7 @@
                       "type": "string"
                     },
                     "jq_code": {
-                      "description": "The code's JQ-8xx entry in the error registry, when it has one",
+                      "description": "The code's JQ-8xx or JQ-8xxx entry in the error registry, when it has one",
                       "type": "string"
                     },
                     "message": {
@@ -164,7 +164,7 @@
                 "type": "string"
               },
               "jq_code": {
-                "description": "The code's JQ-8xx entry in the error registry, when it has one",
+                "description": "The code's JQ-8xx or JQ-8xxx entry in the error registry, when it has one",
                 "type": "string"
               },
               "message": {
@@ -970,7 +970,7 @@
   "info": {
     "description": "Producer and Worker Execution API for polyglot JoobQ & JoobQ Pro SDKs. Management operations (pause, resume, redrive, cancel, terminate) are intentionally excluded and performed exclusively in the JoobQUI operator console.",
     "title": "JoobQ Polyglot SDK Gateway API",
-    "version": "0.1.1"
+    "version": "0.7.2"
   },
   "openapi": "3.1.0",
   "paths": {

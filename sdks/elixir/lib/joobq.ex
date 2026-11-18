@@ -3,7 +3,7 @@ defmodule JoobQ do
   @moduledoc """
   A producer client for the JoobQ SDK gateway (`/api/v1/sdk`) of a self-hosted JoobQUI server.
 
-  JoobQUI version 0.1.1; an SDK talks to a server of its own version or later.
+  JoobQUI version 0.7.2; an SDK talks to a server of its own version or later.
 
   Start an instance in the application's supervision tree (options: `JoobQ.Config`):
 
@@ -15,7 +15,7 @@ defmodule JoobQ do
   deregistration) with the exit `{:shutdown, %JoobQ.SdkTooOldError{}}`, which its supervisor gets.
   """
 
-  @sdk_version "0.1.1"
+  @sdk_version "0.7.2"
 
   @doc "The SDK's version, the JoobQUI release it was generated from."
   @spec sdk_version() :: String.t()

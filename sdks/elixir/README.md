@@ -6,10 +6,10 @@ to 500 in one call (`enqueue_many/2`), and run them in the application with `use
 `:queues` and `:workers` options (`JoobQ.Config`); register job schedules, use JoobQ Pro batches and rate limits, and
 start and talk to workflow runs, and build workflows whose steps the worker runs (`JoobQ.Workflow`, the
 instance's `:workflows` option).
-JoobQUI version 0.1.1; an SDK talks to a server of its own version or later.
+JoobQUI version 0.7.2; an SDK talks to a server of its own version or later.
 
 - Requirements: Elixir 1.16 or newer; depends on `finch`, `jason` and `telemetry`.
-- Install: from the repository until the first Hex release, `{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.1.1"}` in `mix.exs`; the Hex package `{:joobq_ex, "~> 0.1.1"}` follows the first release (the name is not published yet).
+- Install: from the repository until the first Hex release, `{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.7.2"}` in `mix.exs`; the Hex package `{:joobq_ex, "~> 0.7.2"}` follows the first release (the name is not published yet).
 - Use: the module `JoobQ`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).

@@ -1,6 +1,6 @@
 {
   "name": "joobq",
-  "version": "0.1.1",
+  "version": "0.7.2",
   "description": "JoobQ worker and producer SDK for the JoobQUI SDK gateway",
   "license": "MIT",
   "author": "azutoolkit",
