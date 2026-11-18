@@ -78,10 +78,20 @@ stateDiagram-v2
 | State | The console and its API | Workers and the SDK gateway | Pro features |
 |---|---|---|---|
 | Connected | Work | Work | On, with a Pro key |
-| Offline (the portal cannot be reached) | Work for up to 7 days after the last check-in | Work | On until the Pro key expires, 8 days after it was issued |
-| Lapsed, or disabled | Answer `402 paid_license_required` | **Keep working** | Off |
+| Offline (the portal cannot be reached) | Work for up to 7 days after the last check-in | Work | On while the last Pro key lasts, then as the next table says |
+| Lapsed, or disabled | Answer `402 paid_license_required` | **Keep working** | Off: the server drops its Pro key at its next check-in |
 
 So a lapsed licence never stops your jobs: it locks the console until the licence is renewed.
+
+A server that stays offline keeps the last Pro key it received, and that key runs out by itself:
+
+| The Pro key of an offline server | When | Pro features |
+|---|---|---|
+| Valid | Up to 8 days after it was issued | On |
+| In its grace | A paid key, for 7 days after it expires. A trial key has no grace | On. Each start logs a warning with the date the grace ends |
+| Lapsed | After the grace | Work already accepted finishes; new Pro work answers `402 pro_required` |
+
+What a lapsed key still allows is listed in [When a key expires](/licensing/pro-keys#when-a-key-expires).
 
 ## Find your page
 

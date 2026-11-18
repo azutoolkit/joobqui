@@ -14,6 +14,7 @@ key comes from and how long it lasts; what Pro adds is in [Licensing: Core and P
 | Who can get it | A server whose licence includes Pro | An admin, once per organization. It needs no paid licence |
 | Where it works | The one server it was issued to | The servers of the organization it was issued to |
 | How long | 8 days, never past the paid period plus 7 days. Renewed at every check-in | 14 days |
+| After it expires | Honoured for 7 more days, then lapsed | Lapsed at once |
 | You handle it | Never | Once: you copy it to the server |
 
 There are no free or developer Pro keys. The free offering is the open-source JoobQ Core library.
@@ -30,7 +31,8 @@ sequenceDiagram
   end
   Note over S: the portal becomes unreachable
   Note over S: Pro stays on while the last key lasts: up to 8 days
-  Note over S: then Pro turns off. Core keeps working
+  Note over S: then 7 more days of grace
+  Note over S: then only new Pro work is refused. Core keeps working
 ```
 
 - **A new server has Pro from its first start**: it checks in before it starts its Pro features.
@@ -56,13 +58,45 @@ curl -sS https://jobs.example.com/api/v1/capabilities
 
 answers `"pro": true` under `features`, with no sign-in. The console's workflow and alert pages appear.
 
+## When a key expires
+
+A key that is not renewed runs out by itself. That happens to a server that cannot reach the portal for longer than
+its key lasts, and to a trial key at the end of its 14 days.
+
+| The key | When | What works |
+|---|---|---|
+| Valid | Before its expiry | Everything |
+| In its grace | A paid key, for 7 days after its expiry | Everything. Each start logs a warning with the date the grace ends |
+| Lapsed | A paid key after the grace; a trial key from its expiry | Work already accepted finishes; new Pro work is refused |
+
+The grace survives restarts: it is counted from the key's expiry, not from when the process started.
+
+On a lapsed key no job fails because of the licence:
+
+- **Keeps working:** workflow runs already in flight finish, after a restart too, with their child runs and
+  continue-as-new successors; signals, cancels and reads; rate limits, unique jobs and timeouts.
+- **Refused with `402 pro_required`** (the message says when the key expired): starting a workflow run; creating,
+  changing, resuming, triggering or backfilling a workflow schedule (pausing and deleting one are allowed); creating a
+  batch or adding a member to one; Pro metrics and alerting.
+- **Workflow schedules do not fire.** They are kept. Once a valid key is back, fire times still inside the schedule's
+  catch-up window (60 seconds by default) run, older ones are counted as missed, and a backfill over that range runs
+  what the lapse skipped.
+
+The console keeps its workflow pages and shows a banner, and `GET /api/v1/capabilities` reports
+`features.pro_lapsed: true` with `pro: false`.
+
 ## When Pro turns off
 
-When the licence is unpaid, the server is disabled, or the key runs out, the server drops its Pro key and its next
-start comes up without Pro. Until then:
+Pro is off when the server has no key at all:
 
-- SDK calls that need Pro answer `402 pro_required`;
-- the console's workflow and alert pages are not served;
+- **The licence is unpaid, expired or the server is disabled.** The portal stops delivering a key, and the server drops
+  the one it has at its next check-in, for itself and its workers.
+- **No key was ever given**, or the key was issued to another organization or server.
+
+Then:
+
+- SDK calls that need Pro answer `402 pro_required`, rate limits and the two release modes of unique jobs included;
+- the console's workflow and alert pages are not served after the next start;
 - jobs, queues, schedules and dead letters keep working.
 
 See [402 pro_required](/troubleshooting/licence#_402-pro-required).

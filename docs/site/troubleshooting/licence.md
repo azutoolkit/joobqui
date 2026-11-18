@@ -104,6 +104,24 @@ calls also answer it when the key's licence does not cover batches (the message 
    start checks in for the key first).
 See [Licensing: Core and Pro](/evaluate/licensing).
 
+## 402 pro_required with a message that the key expired
+
+**What you see.** Starting a workflow run, a workflow schedule change or `create_batch` answers `402 pro_required`, and
+the message says when the key expired. The console shows a banner and still has its workflow pages. Workflow schedules
+did not fire. At each start the log warned that the key was in its grace, with the date the grace ends.
+
+**Why.** The server's Pro key ran out and was not renewed, usually because the server could not reach the portal for
+longer than the key lasts. A paid key is honoured for 7 days after its expiry; after that it has lapsed. Runs in
+flight, signals, reads, rate limits, unique jobs and timeouts keep working; only new Pro work is refused.
+
+**What to do.**
+1. `GET /api/v1/capabilities`: `features.pro_lapsed: true` confirms it.
+2. Let the server reach the portal again, then `./joobqui license:refresh` (or wait up to 15 minutes): a new key arrives
+   with the check-in and is picked up without a restart.
+3. Schedules: fire times inside each schedule's catch-up window (60 seconds by default) run by themselves; backfill the
+   schedule over the lapse to run the older ones.
+See [When a key expires](/licensing/pro-keys#when-a-key-expires).
+
 ## 409 deployment_limit_reached
 
 **What you see.** A server that tries to connect is refused: the organization has connected as many servers as its

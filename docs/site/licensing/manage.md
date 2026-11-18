@@ -33,8 +33,20 @@ cancelled licence runs to the end of the period already paid.
 | A renewal fails | The licence stays active for 7 days from the start of the unpaid period, then lapses |
 | A refund or a dispute | The licence ends at once |
 | A change to a plan with fewer server slots | The oldest servers keep the slots. The newer ones stop being renewed: their consoles answer `402` after the next check-in, until you disable a server or move to a larger plan |
-| The licence lapses | Each server's console answers `402 paid_license_required` after its next check-in. Workers keep running |
+| The licence lapses | Each server's console answers `402 paid_license_required` after its next check-in, and the server drops its Pro key then: Pro features are off. Workers keep running Core jobs |
 | It is paid again | Servers recover at their next check-in, within 15 minutes, or at once with `./joobqui license:refresh` |
+
+A failed renewal, day by day, for a server that keeps reaching the portal:
+
+| Day | What happens |
+|---|---|
+| 0 | The renewal fails. Nothing changes: the licence stays active and the Pro key keeps being renewed |
+| 7 | The licence lapses. At its next check-in each server's console answers `402 paid_license_required` and the server drops its Pro key |
+| Any day after | You pay: servers recover at their next check-in |
+
+A server that cannot reach the portal follows its last Pro key instead: the key lasts up to 8 days from its last
+renewal, is honoured 7 more days, and then refuses only new Pro work
+([When a key expires](/licensing/pro-keys#when-a-key-expires)).
 
 ## Read the server list
 
