@@ -1272,11 +1272,11 @@ final class JoobQClient
         }
         $ch = $handle ?? curl_init();
         $method = $body === null
-            ? [CURLOPT_HTTPGET => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->token}"]]
+            ? [CURLOPT_HTTPGET => true, CURLOPT_HTTPHEADER => $this->headers(false)]
             : [
                 CURLOPT_POST => true,
                 CURLOPT_POSTFIELDS => json_encode((object)$body, JSON_THROW_ON_ERROR),
-                CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->token}", 'Content-Type: application/json', 'Expect:'],
+                CURLOPT_HTTPHEADER => [...$this->headers(true), 'Expect:'],
             ];
         curl_setopt_array($ch, [
             CURLOPT_URL => $this->gatewayUrl . $path,
@@ -1285,6 +1285,13 @@ final class JoobQClient
             CURLOPT_TIMEOUT_MS => (int)round($this->requestTimeout * 1000),
         ] + $method);
         return $ch;
+    }
+
+    /** The fixed headers of every gateway call, for both transports; $json adds the body's Content-Type. */
+    private function headers(bool $json): array
+    {
+        $headers = ["Authorization: Bearer {$this->token}", 'X-JoobQ-SDK: php/' . self::SDK_VERSION];
+        return $json ? [...$headers, 'Content-Type: application/json'] : $headers;
     }
 
     /** The gateway's answer to a curl call: its JSON, or a GatewayException / RuntimeException. */
@@ -1322,11 +1329,12 @@ final class JoobQClient
             $ch = $this->prepare($path, $body, $this->curl);
             return self::answer($ch, curl_exec($ch), $path);
         }
+        $header = implode("\r\n", $this->headers($body !== null)) . "\r\n";
         $http = $body === null
-            ? ['method' => 'GET', 'header' => "Authorization: Bearer {$this->token}\r\n"]
+            ? ['method' => 'GET', 'header' => $header]
             : [
                 'method' => 'POST',
-                'header' => "Authorization: Bearer {$this->token}\r\nContent-Type: application/json\r\n",
+                'header' => $header,
                 'content' => json_encode((object)$body, JSON_THROW_ON_ERROR),
             ];
         $ctx = stream_context_create(['http' => $http + ['ignore_errors' => true, 'timeout' => $this->requestTimeout]]);

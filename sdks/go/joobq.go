@@ -1765,6 +1765,7 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("X-JoobQ-SDK", "go/"+SDKVersion)
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

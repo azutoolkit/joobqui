@@ -23,6 +23,15 @@ defmodule JoobQ.TransportTest do
     assert Transport.request(name, :post, "/ping", %{a: 1}) == {:ok, %{"ok" => true}}
   end
 
+  test "names the SDK and its version on every call", %{bypass: bypass, name: name} do
+    Bypass.expect_once(bypass, "GET", "/api/v1/sdk/ping", fn conn ->
+      assert Plug.Conn.get_req_header(conn, "x-joobq-sdk") == ["elixir/" <> JoobQ.sdk_version()]
+      Plug.Conn.resp(conn, 200, ~s({}))
+    end)
+
+    assert Transport.request(name, :get, "/ping") == {:ok, %{}}
+  end
+
   test "answers the gateway's error once, without retrying a 5xx", %{bypass: bypass, name: name} do
     Bypass.expect_once(bypass, "POST", "/api/v1/sdk/ping", fn conn ->
       Plug.Conn.resp(
