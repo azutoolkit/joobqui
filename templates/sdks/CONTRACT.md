@@ -401,6 +401,22 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
 - `script/sdk-conformance` checks the header on every call a worker makes through a recording proxy (`sdk_header`) and the
   worker's behaviour against a proxy that answers 426 to every call, to the poll, and to the outcome call (`sdk_too_old`).
 
+## Error codes
+
+- Every error the gateway answers on `/api/v1` carries the registry's code when it has one: `{"error":{"code":"unauthenticated",
+  "jq_code":"JQ-8nn","docs_url":"https://joobq.io/errors/<jq_code>",...}}` (`errors/codes.json` is the one list; JoobQ, JoobQ Pro,
+  the console and the SDKs share it). The SDKs keep `code` (the string code) and `jq_code` on their gateway error and build
+  `docs_url` themselves as `https://joobq.io/errors/<jq_code>`: a `jq_code` that is not `JQ-` and three or four digits is ignored,
+  and a `docs_url` in the body is never used. Parsing never throws: a body that is not that shape leaves the fields empty and the
+  error behaves as before. When a `jq_code` is present the error's message ends with ` [JQ-xxx] https://joobq.io/errors/JQ-xxx`
+  exactly once (the convention JoobQ's own coded errors use), after the server's text has been cleaned as above; the typed 426
+  error is one of these, so the worker's single stop line carries the code too.
+- Two codes belong to the SDKs themselves: `JQ-901` (a worker leased a task whose job type has no registered handler: the failure
+  it reports ends with ` [JQ-901] https://joobq.io/errors/JQ-901`) and `JQ-902` (the gateway refused a workflow blueprint with a 4xx:
+  the line the worker logs ends with ` [JQ-902] https://joobq.io/errors/JQ-902`; the worker goes on, only a 426 stops it). A new
+  SDK code is added to the registry first, then to every SDK (`spec/sdk_error_codes_spec.cr` fails until all nine name it).
+- `script/sdk-conformance` (`error_codes`, and the log line of `sdk_too_old`) checks them in every language.
+
 ## Batched calls
 
 - `POST /sdk/tasks/ack` `{worker_id, items: [{token, outcome: "complete", output} |

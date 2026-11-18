@@ -882,6 +882,26 @@
       "api_code": "untrusted_license_signer"
     },
     {
+      "code": "JQ-901",
+      "title": "No handler is registered for a job type",
+      "summary": "A worker leased a task whose job type has no handler in that worker, so it reported the task as a failure that is not retried.",
+      "fix": "Register a handler for that job type in the worker, or remove the queue from the worker so it only leases job types it handles.",
+      "url": "https://joobq.io/errors/JQ-901",
+      "layer": "sdk",
+      "since": "0.7.2",
+      "sdk_code": "handler_not_registered"
+    },
+    {
+      "code": "JQ-902",
+      "title": "The gateway refused a workflow blueprint",
+      "summary": "The gateway answered a workflow blueprint with a client error (4xx), so the worker logged it and does not send that blueprint again.",
+      "fix": "Read the message that follows the code in the worker's log and correct the workflow definition; a blueprint the gateway refuses is not retried.",
+      "url": "https://joobq.io/errors/JQ-902",
+      "layer": "sdk",
+      "since": "0.7.2",
+      "sdk_code": "blueprint_refused"
+    },
+    {
       "code": "JQ-8000",
       "title": "Public address refused by the portal",
       "summary": "The JoobQ portal refused the address this server asked to be connected for, when a reconnect started (502 on the Settings licence card): it must be an https address without a path, query or credentials.",
