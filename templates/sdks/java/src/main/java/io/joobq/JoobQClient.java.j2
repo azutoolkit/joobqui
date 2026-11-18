@@ -68,9 +68,12 @@ public final class JoobQClient {
      * The gateway answered 426 {@code sdk_too_old}: this SDK is older than the oldest the server supports. Retrying
      * cannot help, so no call is retried on it and a worker that gets it stops ({@link JoobQWorker#run()} throws it).
      * {@code code} is empty when the answer's body could not be read, the details ({@code min}, {@code server},
-     * {@code sdk}) when they are absent; {@link #getMessage()} is the server's message.
+     * {@code sdk}) when they are absent; {@link #getMessage()} is the server's message. The texts are made safe for
+     * one log line: no control or format characters, one space for any whitespace, trimmed, at most 300 characters.
      */
     public static final class SdkTooOldException extends GatewayException {
+        private static final String REFUSED = "the gateway refuses this SDK's version (sdk_too_old): upgrade the SDK";
+
         public final String code;
         /** The oldest SDK version the server supports. */
         public final String min;
@@ -78,31 +81,74 @@ public final class JoobQClient {
         public final String server;
         /** This SDK's version, as the server read it. */
         public final String sdk;
+        /** The first 200 characters of the answer's body, cleaned (what answered when there is no code). */
+        final String answer;
 
         public SdkTooOldException(String code, String message, String min, String server, String sdk) {
+            this(code, message, min, server, sdk, "");
+        }
+
+        private SdkTooOldException(String code, String message, String min, String server, String sdk, String answer) {
             super(message, 426);
             this.code = code;
             this.min = min;
             this.server = server;
             this.sdk = sdk;
+            this.answer = answer;
         }
 
         static SdkTooOldException from(String body) {
             Map<?, ?> error = Map.of();
             try {
                 if (Json.parse(body) instanceof Map<?, ?> m && m.get("error") instanceof Map<?, ?> e) error = e;
-            } catch (RuntimeException unreadable) {
-                // still too old, with an empty code
+            } catch (Exception | StackOverflowError unreadable) {
+                // still too old, with an empty code (a body nested too deep overflows the parser's stack)
             }
             Map<?, ?> details = error.get("details") instanceof Map<?, ?> d ? d : Map.of();
-            String message = error.get("message") instanceof String m ? m
-                : "JoobQ Gateway 426: " + (body.length() > 300 ? body.substring(0, 300) : body);
-            return new SdkTooOldException(text(error.get("code")), message, text(details.get("min")),
-                text(details.get("server")), text(details.get("sdk")));
+            String answer = clean(body, 200);
+            String message = text(error.get("message"), 300);
+            if (message.isEmpty()) message = answer.isEmpty() ? REFUSED : REFUSED + " (answer: " + answer + ")";
+            return new SdkTooOldException(text(error.get("code"), 100), message, text(details.get("min"), 300),
+                text(details.get("server"), 300), text(details.get("sdk"), 300), answer);
         }
 
-        private static String text(Object v) {
-            return v instanceof String s ? s : "";
+        /** The one line a worker writes when it stops on this: the server's message, or, without the code, what answered. */
+        String logLine() {
+            if ("sdk_too_old".equals(code)) return "joobq: " + getMessage();
+            return "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " + answer;
+        }
+
+        private static String text(Object v, int max) {
+            return v instanceof String s ? clean(s, max) : "";
+        }
+
+        /**
+         * Gateway text made safe for one log line: control (C0, C1, DEL) and format characters (bidi controls,
+         * zero-width ones) dropped, every run of whitespace one space, the ends trimmed, at most {@code max} characters.
+         */
+        static String clean(String text, int max) {
+            StringBuilder out = new StringBuilder();
+            int kept = 0;
+            boolean space = false;
+            for (int i = 0; i < text.length(); ) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                int type = Character.getType(cp);
+                if (Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == 0x85) {
+                    space = kept > 0;
+                } else if (type != Character.CONTROL && type != Character.FORMAT && type != Character.SURROGATE) {
+                    if (space) {
+                        if (kept + 1 >= max) break;
+                        out.append(' ');
+                        kept++;
+                        space = false;
+                    }
+                    if (kept >= max) break;
+                    out.appendCodePoint(cp);
+                    kept++;
+                }
+            }
+            return out.toString();
         }
     }
 
@@ -1799,8 +1845,10 @@ public final class JoobQClient {
         private boolean halt(Throwable e) {
             if (!(e instanceof SdkTooOldException refused)) return false;
             if (tooOld.compareAndSet(null, refused)) {
-                System.err.println("joobq: worker stopped: " + refused.getMessage());
+                System.err.println(refused.logLine());
                 stop();
+                Transport t = transport;
+                if (t != null) t.changed(); // a drain waiting for the running tasks stops waiting
             }
             return true;
         }
@@ -1961,7 +2009,7 @@ public final class JoobQClient {
             }
 
             void ack() {
-                while (true) {
+                while (tooOld.get() == null) { // refused: the outcomes still queued would be refused too
                     Map<String, Object> first;
                     try {
                         first = acks.poll(100, TimeUnit.MILLISECONDS);
@@ -1986,13 +2034,14 @@ public final class JoobQClient {
                         if (more == null) break;
                         batch.add(more);
                     }
+                    if (tooOld.get() != null) return;
                     sendAcks(batch);
                 }
             }
 
             void sendAcks(List<Map<String, Object>> batch) {
                 long delay = 250;
-                while (true) {
+                while (tooOld.get() == null) {
                     try {
                         client.ackTasks(workerId, batch);
                         break; // a refused item (its lease is gone) is not sent again either
@@ -2078,7 +2127,12 @@ public final class JoobQClient {
         /**
          * Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks, sends their outcomes and deregisters.
          * When the gateway answers 426 {@code sdk_too_old} it stops at once, without the drain (outcomes and the
-         * deregistration would be refused too: the leases bring the tasks back), and throws that {@link SdkTooOldException}.
+         * deregistration would be refused too: the leases bring the tasks back), and throws that {@link SdkTooOldException};
+         * a refusal during the drain (an ack or a heartbeat answered 426) ends it the same way.
+         *
+         * @throws SdkTooOldException the gateway refuses this SDK's version (a checked {@link IOException}: a caller
+         *     that runs the worker should let it end the process with a non-zero status)
+         * @throws InterruptedException the thread running the worker was interrupted
          */
         public void run() throws InterruptedException, SdkTooOldException {
             // One hung call must not outlast the leases: a poll waits pollTimeoutMs at the gateway, and a sixth of a
@@ -2143,40 +2197,60 @@ public final class JoobQClient {
                 t.ready.addAll(tasks);
             }
 
-            if (tooOld.get() != null) {
-                // No drain: running handlers finish and their outcomes are dropped (settle); the acker and the
-                // heartbeater end after their call in flight.
-                for (int i = 0; i < threads.size(); i++) t.ready.add(Boolean.FALSE);
-                t.giveUp = true;
-                t.ackDone = true;
-                t.beatStop = true;
-                t.beatWake.release();
-                transport = null;
-                finish(hook);
-                throw tooOld.get();
-            }
+            if (tooOld.get() != null) throw abandon(t, threads.size(), false, hook);
             long deadline = System.currentTimeMillis() + drainTimeoutMs;
             synchronized (t.lock) {
-                while (t.held > 0 && System.currentTimeMillis() < deadline) t.lock.wait(50);
+                while (t.held > 0 && System.currentTimeMillis() < deadline && tooOld.get() == null) t.lock.wait(50);
             }
+            if (tooOld.get() != null) throw abandon(t, threads.size(), false, hook);
             for (int i = 0; i < threads.size(); i++) t.ready.add(Boolean.FALSE);
             t.ackDone = true;
-            acker.join(Math.max(1, deadline - System.currentTimeMillis()));
-            if (acker.isAlive()) {
+            joinUnlessRefused(acker, deadline);
+            if (acker.isAlive() && tooOld.get() == null) {
                 t.giveUp = true;
-                acker.join(5_000);
+                joinUnlessRefused(acker, System.currentTimeMillis() + 5_000);
             }
+            if (tooOld.get() != null) throw abandon(t, threads.size(), true, hook);
             t.giveUp = true;
             t.beatStop = true;
             t.beatWake.release();
             beat.join(5_000);
             transport = null;
+            if (tooOld.get() != null) { // a heartbeat refused while it stopped
+                finish(hook);
+                throw tooOld.get();
+            }
             try {
                 client.deregisterWorker(workerId);
             } catch (Exception ignored) {
                 // its registration expires
             }
             finish(hook);
+        }
+
+        /** Waits for {@code thread} until {@code deadline}, in short steps so a refusal stops the wait. */
+        private void joinUnlessRefused(Thread thread, long deadline) throws InterruptedException {
+            while (thread.isAlive() && tooOld.get() == null) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) return;
+                thread.join(Math.min(left, 50));
+            }
+        }
+
+        /**
+         * After a refusal (before the drain or during it): running handlers finish and their outcomes are dropped
+         * (settle), the acker and the heartbeater end after their call in flight, and the deregistration is not sent
+         * (it would be refused too). Answers the refusal, for {@link #run()} to throw.
+         */
+        private SdkTooOldException abandon(Transport t, int handlers, boolean handlersTold, Thread hook) {
+            if (!handlersTold) for (int i = 0; i < handlers; i++) t.ready.add(Boolean.FALSE);
+            t.giveUp = true;
+            t.ackDone = true;
+            t.beatStop = true;
+            t.beatWake.release();
+            transport = null;
+            finish(hook);
+            return tooOld.get();
         }
 
         /** Lets a shutdown hook waiting on the drain go, and removes it. */
