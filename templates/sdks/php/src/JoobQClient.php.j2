@@ -45,7 +45,7 @@ class GatewayException extends \RuntimeException
         $this->docsUrl = $this->jqCode === null ? null : self::DOCS . $this->jqCode;
         parent::__construct($this->jqCode === null
             ? "JoobQ Gateway {$status}: " . substr($body, 0, 300)
-            : "JoobQ Gateway {$status}" . ($this->serverMessage === '' ? '' : ": {$this->serverMessage}") . $this->codeSuffix());
+            : $this->withCode("JoobQ Gateway {$status}" . ($this->serverMessage === '' ? '' : ": {$this->serverMessage}")));
     }
 
     /** The exception for an error answer: a 426 is an SdkTooOldException, any other status a GatewayException. */
@@ -54,10 +54,11 @@ class GatewayException extends \RuntimeException
         return $status === 426 ? new SdkTooOldException($body) : new self($status, $body);
     }
 
-    /** ` [<jqCode>] <docsUrl>`, or '' without a registry code. */
-    protected function codeSuffix(): string
+    /** `text` followed by ` [<jqCode>] <docsUrl>` once (not again when it already ends with it); `text` without a registry code. */
+    protected function withCode(string $text): string
     {
-        return $this->jqCode === null ? '' : " [{$this->jqCode}] {$this->docsUrl}";
+        $suffix = $this->jqCode === null ? '' : " [{$this->jqCode}] {$this->docsUrl}";
+        return str_ends_with($text, $suffix) ? $text : $text . $suffix;
     }
 
     /** The envelope's `error` object, [] for any other body. */
@@ -119,9 +120,9 @@ final class SdkTooOldException extends GatewayException
         $this->serverVersion = $details['server'] ?? null;
         $this->sdkVersion = $details['sdk'] ?? null;
         $this->excerpt = self::clean(substr($body, 0, 16 * self::MAX_EXCERPT), self::MAX_EXCERPT); // room for what is stripped
-        $this->message = ($this->serverMessage !== ''
+        $this->message = $this->withCode($this->serverMessage !== ''
             ? $this->serverMessage
-            : 'JoobQ Gateway 426' . ($this->excerpt === '' ? '' : ": {$this->excerpt}")) . $this->codeSuffix();
+            : 'JoobQ Gateway 426' . ($this->excerpt === '' ? '' : ": {$this->excerpt}"));
     }
 
     /**
