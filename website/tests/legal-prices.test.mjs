@@ -36,18 +36,17 @@ test('the legal config offers the catalog deployment limits as tokens', () => {
   assert.deepEqual(
     {
       deploymentsPro: legalConfig.deploymentsPro,
+      extraDeploymentsMax: legalConfig.extraDeploymentsMax,
+      deploymentsProTotal: legalConfig.deploymentsProTotal,
       deploymentsEnterprise: legalConfig.deploymentsEnterprise,
     },
-    { deploymentsPro: pro.deployments, deploymentsEnterprise: enterprise.deployments },
+    { deploymentsPro: pro.deployments, extraDeploymentsMax: pro.extraMax, deploymentsProTotal: pro.extraTotal, deploymentsEnterprise: enterprise.deployments },
   );
 });
 
-test('the terms state the deployment limits from the catalog, and no Pro extra-deployment maximum', () => {
-  for (const token of ['deploymentsPro', 'deploymentsEnterprise']) {
+test('the terms state the Pro extra-deployment cap from the catalog', () => {
+  for (const token of ['deploymentsPro', 'extraDeploymentsMax', 'deploymentsProTotal', 'deploymentsEnterprise']) {
     assert.ok(terms.includes(`{{${token}}}`), `{{${token}}} is not used in terms-of-service.md`);
-  }
-  for (const name of ['terms-of-service', 'refund-policy', 'enterprise-order-form']) {
-    for (const token of ['extraDeploymentsMax', 'deploymentsProTotal']) assert.ok(!legal(name).includes(`{{${token}}}`), `{{${token}}} is still used in ${name}.md`);
   }
 });
 

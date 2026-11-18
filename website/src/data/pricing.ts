@@ -83,7 +83,7 @@ export const pricing: PricingTier[] = [
     features: [
       'Everything in Free',
       `Self-hosted JoobQUI: unlimited console accounts, ${facts.pro.deploymentsLabel}`,
-      `Each further deployment (staging counts too): ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year, added by our team`,
+      `Up to ${facts.pro.extraMax} further deployments (${facts.pro.extraTotal} in all, staging counts too): ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year each, added by our team; more is Enterprise`,
       `The SDK gateway your workers in the ${languageCount.sdks} SDK languages connect to`,
       'A JoobQ Pro key, renewed with each licence check-in',
       'Live KPIs, workflows, alerts, dead-letter triage',

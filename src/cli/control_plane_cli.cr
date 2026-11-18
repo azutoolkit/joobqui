@@ -120,9 +120,9 @@ module JoobQUI::ControlPlane
   module CLI
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
-    # What `platform:extra-deployments` accepts, from the tier's own number (0..100 for Pro: no commercial cap).
+    # What `platform:extra-deployments` accepts, from the tier's own numbers (0..3 for Pro, 4 deployments in all).
     PRO_EXTRAS_RANGE = "0..#{JoobQUI::Licensing::Tier::Pro.max_extra_deployments} for Pro " \
-                       "(no commercial cap; #{JoobQUI::Licensing::Tier::Pro.max_extra_deployments} is the ledger's sanity bound)"
+                       "(#{JoobQUI::Licensing::Tier::Pro.default_max_deployments + JoobQUI::Licensing::Tier::Pro.max_extra_deployments} deployments in all); more is Enterprise"
     CREDENTIAL_TABLES = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
     COMMANDS          = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:extra-deployments platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
