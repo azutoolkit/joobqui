@@ -26,28 +26,52 @@ module JoobQ
     end
   end
 
+  # Gateway text made fit for one log line: control (C0, C1, DEL) and format/bidi characters removed, every run of
+  # whitespace one space, trimmed, at most `max` characters. Reads at most `max * 64` characters; bytes that are not
+  # UTF-8 are replaced.
+  def self.clean_gateway_text(text, max)
+    text = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub("\uFFFD")[0, max * 64]
+    text.gsub(/[[:space:]]+/, " ").gsub(/[\p{Cc}\p{Cf}]/, "").gsub(/[[:space:]]+/, " ").strip[0, max].rstrip
+  end
+  private_class_method :clean_gateway_text
+
   # The gateway refuses this SDK's version (426 `sdk_too_old`): upgrade the SDK. Never retried; a worker that gets it
-  # stops and `start` raises it. `message` is the server's, `details` its "min", "server" and "sdk" versions (empty when
-  # the answer had none).
+  # stops and `start` raises it. `message` is the server's (cleaned for a log line), `details` its "min", "server" and
+  # "sdk" versions (empty when the answer had none). A 426 whose body cannot be read is still this error, with an empty
+  # `code`.
   class SdkTooOldError < GatewayError
-    attr_reader :code, :details
+    attr_reader :code, :details, :body
 
     def initialize(status, body)
       super
+      @body = body.to_s
       error = begin
-        parsed = JSON.parse(body.to_s)
+        parsed = JSON.parse(@body)
         parsed.is_a?(Hash) && parsed["error"].is_a?(Hash) ? parsed["error"] : {}
-      rescue JSON::ParserError
+      rescue StandardError, SystemStackError # whatever the parser throws (JSON::NestingError, bad bytes): still this error
         {}
       end
-      @code = error["code"].is_a?(String) ? error["code"] : ""
+      @code = error["code"].is_a?(String) ? clean(error["code"], 100) : ""
       details = error["details"]
-      @details = details.is_a?(Hash) ? details.select { |_, v| v.is_a?(String) } : {}
-      @server_message = error["message"] if error["message"].is_a?(String) && !error["message"].empty?
+      @details = {}
+      if details.is_a?(Hash)
+        details.each { |k, v| @details[clean(k, 100)] = clean(v, 100) if k.is_a?(String) && v.is_a?(String) }
+      end
+      message = error["message"].is_a?(String) ? clean(error["message"], 300) : ""
+      shown = clean(@body, 200)
+      @server_message = message.empty? ? "JoobQ Gateway error (#{status})#{": #{shown}" unless shown.empty?}" : message
     end
 
     def to_s
-      @server_message || super
+      @server_message
+    end
+
+    # The one line a worker logs when it stops on this error.
+    def log_line
+      return "joobq: #{@server_message}" if @code == "sdk_too_old"
+
+      "joobq: HTTP 426 from the gateway without the sdk_too_old code (a proxy in the path may be answering): " \
+        "#{clean(@body, 200)}"
     end
 
     def min
@@ -60,6 +84,12 @@ module JoobQ
 
     def sdk
       @details["sdk"]
+    end
+
+    private
+
+    def clean(text, max)
+      JoobQ.send(:clean_gateway_text, text, max)
     end
   end
 
@@ -1254,7 +1284,7 @@ module JoobQ
 
     def send_acks(client, worker_id, batch)
       delay = 0.25
-      loop do
+      until @fatal # refused meanwhile: nothing more is sent, the leases bring these back
         begin
           client.ack_tasks(worker_id: worker_id, items: batch)
           break # a refused item (its lease is gone) is not sent again either
@@ -1505,27 +1535,27 @@ module JoobQ
         t.leased(tasks)
       end
 
-      if t.fatal?
-        # The gateway refuses every call of this SDK: no drain (outcomes would be refused too); the leases bring the
-        # tasks back. A handler already running finishes on its own thread.
-        threads.size.times { t.ready << nil }
-        [acker, beat].each { |th| th.join(1) }
-        raise @fatal
-      end
-
+      # The drain. A refusal (426), before it or during it (on an outcome or a heartbeat), ends it at once: the gateway
+      # refuses every call of this SDK, so outcomes would be refused too; the leases bring the tasks back. A handler
+      # already running finishes on its own thread.
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @drain_timeout
       left = -> { deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-      t.lock.synchronize { t.changed.wait(t.lock, [left.call, 0.05].min) while t.held.positive? && left.call.positive? }
+      t.lock.synchronize do
+        t.changed.wait(t.lock, [left.call, 0.05].min) while t.held.positive? && left.call.positive? && !t.fatal?
+      end
       threads.size.times { t.ready << nil }
       t.ack_done = true
-      unless acker.join([left.call, 0.01].max)
+      acker.join(0.05) while acker.alive? && left.call.positive? && !t.fatal?
+      if acker.alive? && !t.fatal?
         t.give_up = true
         acker.join(5)
       end
       t.give_up = true
       t.stop_heartbeat
-      beat.join(5)
+      [acker, beat].each { |th| th.join(t.fatal? ? 1 : 5) }
       @transport = nil
+      raise @fatal if t.fatal?
+
       begin
         @client.deregister_worker(worker_id: @worker_id)
       rescue StandardError
@@ -1541,7 +1571,7 @@ module JoobQ
       first = @fatal_lock.synchronize { @fatal.nil? && (@fatal = error) }
       return unless first
 
-      warn "joobq: #{error.message}"
+      warn error.log_line
       @stopping = true
     end
 
