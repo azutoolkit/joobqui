@@ -42,6 +42,7 @@ import (
 	"os"
 	"os/signal"
 	"reflect"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -85,23 +86,76 @@ func Errorf(format string, args ...any) error {
 	return &TracedError{Err: fmt.Errorf(format, args...), frames: callers(3)}
 }
 
-// GatewayError is an error status from the gateway.
+// GatewayError is an error status from the gateway. For a status of 400 or above the answer's error envelope is read
+// (tolerantly: a body that is not that shape leaves the fields empty): Code is its string code, Message its text made
+// safe for one log line (no control or format characters, one space for any whitespace, at most 300 characters), and
+// JqCode its JoobQ registry code when it has one (JQ- and 3 or 4 digits; anything else is ignored). DocsURL is built
+// from JqCode by the SDK, never taken from the answer. Body is the answer as received.
 type GatewayError struct {
-	Status int
-	Body   string
+	Status  int
+	Body    string
+	Code    string
+	Message string
+	JqCode  string
+	DocsURL string
 }
 
-func (e *GatewayError) Error() string { return fmt.Sprintf("joobq gateway %d: %s", e.Status, e.Body) }
+func (e *GatewayError) Error() string {
+	if e.JqCode == "" {
+		return fmt.Sprintf("joobq gateway %d: %s", e.Status, e.Body)
+	}
+	text := e.Message
+	if text == "" {
+		text = e.Code
+	}
+	return fmt.Sprintf("joobq gateway %d: %s", e.Status, e.withCode(text))
+}
+
+// withCode ends text with the registry code and its page (` [JQ-801] https://joobq.io/errors/<jq_code>`), once; text is
+// unchanged when the answer had no registry code.
+func (e *GatewayError) withCode(text string) string {
+	if e.JqCode == "" {
+		return text
+	}
+	suffix := " [" + e.JqCode + "] " + e.DocsURL
+	if strings.HasSuffix(text, suffix) {
+		return text
+	}
+	return strings.TrimSpace(text + suffix)
+}
+
+var jqCodePattern = regexp.MustCompile(`^JQ-[0-9]{3,4}$`)
+
+// gatewayError reads an error answer's envelope (`{"error":{"code","jq_code","message","details",...}}`); details is
+// returned for the callers that read it.
+func gatewayError(status int, raw []byte) (*GatewayError, map[string]any) {
+	e := &GatewayError{Status: status, Body: string(raw)}
+	if status < 400 {
+		return e, nil
+	}
+	var body struct {
+		Error any `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) != nil { // not JSON, or nested too deep
+		return e, nil
+	}
+	envelope, _ := body.Error.(map[string]any)
+	e.Code = stringField(envelope["code"], 100)
+	e.Message = stringField(envelope["message"], 300)
+	if jq, _ := envelope["jq_code"].(string); jqCodePattern.MatchString(jq) {
+		e.JqCode = jq
+		e.DocsURL = "https://joobq.io/errors/" + jq
+	}
+	details, _ := envelope["details"].(map[string]any)
+	return e, details
+}
 
 // SdkTooOldError is the gateway's 426 sdk_too_old: this SDK is older than the oldest the server supports. Retrying
 // cannot help, so no call is retried on it and a worker that gets it stops. It unwraps to its *GatewayError, so
-// errors.As(err, &gw) still matches; Code is empty when the answer's body could not be read. Message and Details are
-// the server's text made safe for one log line (no control or format characters, one space for any whitespace, at
-// most 300 characters); Body is the answer as received.
+// errors.As(err, &gw) still matches; Code (from the GatewayError, with Message, JqCode and DocsURL) is empty when the
+// answer's body could not be read. Details are the server's text made safe for one log line, like Message.
 type SdkTooOldError struct {
 	GatewayError
-	Code    string
-	Message string
 	Details SdkTooOldDetails
 }
 
@@ -116,13 +170,13 @@ const sdkTooOldCode = "sdk_too_old"
 
 func (e *SdkTooOldError) Error() string {
 	if e.Message != "" {
-		return "joobq gateway 426: " + e.Message
+		return "joobq gateway 426: " + e.withCode(e.Message)
 	}
 	text := "joobq gateway 426: the gateway refuses this SDK's version (sdk_too_old): upgrade the SDK"
 	if body := cleanText(e.Body, 200); body != "" {
 		text += " (answer: " + body + ")"
 	}
-	return text
+	return e.withCode(text)
 }
 
 func (e *SdkTooOldError) Unwrap() error { return &e.GatewayError }
@@ -138,19 +192,9 @@ func (e *SdkTooOldError) logLine() string {
 }
 
 func sdkTooOld(raw []byte) *SdkTooOldError {
-	var body struct {
-		Error struct {
-			Code    any `json:"code"`
-			Message any `json:"message"`
-			Details any `json:"details"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &body) // an unreadable body (or one nested too deep) still means too old, with an empty code
-	details, _ := body.Error.Details.(map[string]any)
+	gw, details := gatewayError(http.StatusUpgradeRequired, raw) // an unreadable body still means too old, with an empty code
 	return &SdkTooOldError{
-		GatewayError: GatewayError{Status: http.StatusUpgradeRequired, Body: string(raw)},
-		Code:         stringField(body.Error.Code, 100),
-		Message:      stringField(body.Error.Message, 300),
+		GatewayError: *gw,
 		Details: SdkTooOldDetails{
 			Min: stringField(details["min"], 300), Server: stringField(details["server"], 300), SDK: stringField(details["sdk"], 300),
 		},
@@ -1879,7 +1923,8 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 		return sdkTooOld(raw)
 	}
 	if resp.StatusCode >= 300 {
-		return &GatewayError{Status: resp.StatusCode, Body: string(raw)}
+		gw, _ := gatewayError(resp.StatusCode, raw)
+		return gw
 	}
 	if out != nil && len(raw) > 0 {
 		return json.Unmarshal(raw, out)
@@ -2327,7 +2372,7 @@ func (w *Worker) register(ctx context.Context, concurrency int) error {
 			if !errors.As(err, &gw) || gw.Status >= 500 || errors.As(err, &tooOld) {
 				return err
 			}
-			fmt.Fprintf(os.Stderr, "joobq: blueprint of %s refused: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "joobq: blueprint of %s refused: %v [JQ-902] https://joobq.io/errors/JQ-902\n", name, err)
 		}
 		w.sent[name] = true
 	}
@@ -2457,7 +2502,7 @@ func (w *Worker) HandleJob(jobType string, h TaskHandler) *Worker {
 func (w *Worker) ProcessTask(ctx context.Context, task LeasedTask) error {
 	h, ok := w.handlers[task.Name]
 	if !ok {
-		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s", task.Name), false))
+		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s [JQ-901] https://joobq.io/errors/JQ-901", task.Name), false))
 	}
 	// A panic anywhere in the task's own code (a middleware, the handler) fails the task. Outside this recover it would
 	// end the whole worker process and lose every outcome not yet sent.
