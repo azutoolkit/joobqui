@@ -1,6 +1,7 @@
 require "spec"
 require "json"
 require "joobq"
+require "joobq_pro/src/error_codes"
 
 # errors/codes.json is the one registry of JQ-xxx error codes (JoobQ, JoobQ Pro, the API, the console, the SDKs), and
 # errors/issued.txt the append-only list of every code it ever gave (see script/errors_export.cr for the policy).
@@ -39,6 +40,15 @@ module ErrorsRegistrySpec
     digits = layer.in?("api", "console") ? /\AJQ-(?:[1-9]\d{2}|[1-9]\d{3})\z/ : /\AJQ-[1-9]\d{2}\z/
     return false unless digits.matches?(code)
     ranges.any?(&.includes?(number(code)))
+  end
+
+  # The codes each library ships: JoobQ's, and JoobQ Pro's (JoobQPro::ErrorCodes, the same shape).
+  def self.shipped(layer : String) : Array(JoobQ::ErrorCode)
+    case layer
+    when "joobq" then JoobQ::ErrorCodes.all
+    when "pro"   then JoobQPro::ErrorCodes.all
+    else              raise "no library ships the #{layer} layer"
+    end
   end
 
   # The codes errors/issued.txt lists (lines starting with `#` are comments).
@@ -146,28 +156,30 @@ describe "errors/codes.json" do
     end
   end
 
-  describe "the joobq layer" do
-    regenerate = "regenerate the registry with script/errors-export (a JoobQ bump that adds or changes a code must be exported)"
+  %w(joobq pro).each do |layer|
+    describe "the #{layer} layer" do
+      regenerate = "regenerate the registry with script/errors-export --write (a bump of the library that adds or changes a code must be exported)"
 
-    it "is identical to the codes JoobQ ships" do
-      registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == "joobq" }
-      registry.should_not be_empty, regenerate
-      by_code = registry.to_h { |entry| {entry["code"].as_s, entry} }
-      JoobQ::ErrorCodes.all.each do |shipped|
-        entry = by_code[shipped.code]?
-        entry.should_not be_nil, "#{shipped.code} is shipped by JoobQ but missing from errors/codes.json: #{regenerate}"
-        next unless entry
-        {% for field in %w(code title summary fix url) %}
-          entry[{{ field }}].as_s.should eq(shipped.{{ field.id }}), "#{shipped.code} #{ {{ field }} } differs from JoobQ's: #{regenerate}"
-        {% end %}
+      it "is identical to the codes the library ships" do
+        registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == layer }
+        registry.should_not be_empty, regenerate
+        by_code = registry.to_h { |entry| {entry["code"].as_s, entry} }
+        ErrorsRegistrySpec.shipped(layer).each do |shipped|
+          entry = by_code[shipped.code]?
+          entry.should_not be_nil, "#{shipped.code} is shipped by the #{layer} library but missing from errors/codes.json: #{regenerate}"
+          next unless entry
+          {% for field in %w(code title summary fix url) %}
+            entry[{{ field }}].as_s.should eq(shipped.{{ field.id }}), "#{shipped.code} #{ {{ field }} } differs from the library's: #{regenerate}"
+          {% end %}
+        end
       end
-    end
 
-    it "holds no code JoobQ does not ship" do
-      shipped = JoobQ::ErrorCodes.all.map(&.code)
-      registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == "joobq" }.map(&.["code"].as_s)
-      registry.should_not be_empty, regenerate
-      (registry - shipped).should be_empty
+      it "holds no code the library does not ship" do
+        shipped = ErrorsRegistrySpec.shipped(layer).map(&.code)
+        registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == layer }.map(&.["code"].as_s)
+        registry.should_not be_empty, regenerate
+        (registry - shipped).should be_empty
+      end
     end
   end
 end

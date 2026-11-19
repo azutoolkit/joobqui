@@ -16,7 +16,7 @@ module JoobQUI
     # Why Pro is unavailable (nil when it is available), for the console capabilities payload and log lines.
     def self.unavailable_reason : String?
       return nil if available?
-      JoobQPro::Licensing.error.try(&.message) || "no JoobQ Pro licence"
+      JoobQPro::Licensing.error.try { |error| Api.engine_message(error) } || "no JoobQ Pro licence"
     end
 
     # Runs the block and returns its value, or nil when Pro is unlicensed (the Pro object's constructor raises
@@ -89,7 +89,7 @@ module JoobQUI
     # The 402 for a refused Pro call: the engine's reason when the key has lapsed, the generic one otherwise.
     def self.refusal(error : JoobQPro::LicenseError? = JoobQPro::Licensing.error) : Api::ProRequired
       if error.is_a?(JoobQPro::ExpiredLicenseError)
-        Api::ProRequired.new(Api.clean(error.message.to_s, 300))
+        Api::ProRequired.new(Api.clean(Api.engine_message(error), 300))
       else
         Api::ProRequired.new
       end

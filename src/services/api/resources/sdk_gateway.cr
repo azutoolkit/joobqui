@@ -361,7 +361,7 @@ module JoobQUI::Api::Resources
       begin
         id, created = engine.try_start(req.name, req.input, id: wf_id, search_attributes: req.search_attributes, build: req.build)
       rescue ex : ArgumentError | KeyError | JoobQPro::Workflows::BuildError # an invalid id, an unregistered name
-        raise Invalid.new(ex.message.to_s)
+        raise Invalid.new(Api.engine_message(ex))
       end
       Views::SdkWorkflowStarted.new(id, created, "running")
     end
@@ -515,7 +515,7 @@ module JoobQUI::Api::Resources
           true
         end
       rescue ex : JoobQPro::Workflows::ScheduleError
-        raise Invalid.new(ex.message.to_s)
+        raise Invalid.new(Api.engine_message(ex))
       end
     end
 

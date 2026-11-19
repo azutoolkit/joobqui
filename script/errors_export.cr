@@ -1,4 +1,5 @@
-# The registry of error codes, errors/codes.json: this script imports the "joobq" layer from the JoobQ the app pins.
+# The registry of error codes, errors/codes.json: this script imports the "joobq" layer from the JoobQ the app pins and
+# the "pro" layer from the JoobQ Pro it pins (JoobQPro::ErrorCodes, the same shape; JoobQ Pro owns JQ-600..799).
 #
 # Codes are permanent: never renumber a code, never reuse one, never change what a code means. errors/issued.txt is the
 # append-only list of every code ever given (spec/errors_registry_spec.cr checks both ways): a new code is appended to
@@ -14,29 +15,42 @@
 # - sdk JQ-900..999; once it is full the SDKs continue the same way at four digits, from JQ-9000 (a second pair then).
 # The registry is sorted by number, so JQ-8000 comes after JQ-999.
 #
-# `since` is the family release a code first ships in; the family version is 0.7.2 (JoobQ and Pro are tagged 0.7.2;
-# `script/bump 0.7.2` puts the server and the SDKs there before the first release).
+# `since` is the release of the library that first ships the code (read from lib/<shard>/shard.yml; a code already in the
+# registry keeps its `since`): JoobQ's codes 0.7.0 and 0.7.2, JoobQ Pro's 0.7.4. The family version is 0.7.2 (JoobQ and
+# Pro are tagged together; `script/bump 0.7.2` puts the server and the SDKs there before the first release).
 #
 # The API's codes each carry the string `api_code` the error envelope carries; this script never touches them
 # (spec/api/error_codes_spec.cr fails when an API error code has no entry).
 #
-# Usage: script/errors-export [--write]. Without --write: exit 0 when errors/codes.json holds JoobQ's current codes,
-# exit 1 with a summary of the differences when it does not. With --write: rewrite the file, replacing only the
-# entries of layer "joobq" (every other layer's entries are kept as they are). Needs neither Redis nor PostgreSQL.
+# Usage: script/errors-export [--write]. Without --write: exit 0 when errors/codes.json holds the current codes of JoobQ
+# and JoobQ Pro and errors/issued.txt lists them, exit 1 with a summary of the differences when it does not. With
+# --write: rewrite errors/codes.json, replacing only the entries of the layers "joobq" and "pro" (every other layer's
+# entries are kept as they are), and add the new codes to errors/issued.txt (the union, in numeric order; a line is never
+# removed). Needs neither Redis nor PostgreSQL.
 require "json"
 require "joobq/src/joobq/error_codes"
+require "joobq_pro/src/error_codes"
 
 module ErrorsExport
   ROOT     = File.expand_path("..", __DIR__)
   REGISTRY = File.join(ROOT, "errors", "codes.json")
-  LAYER    = "joobq"
-  VERSION  = {{ read_file("#{__DIR__}/../lib/joobq/shard.yml").lines.find(&.starts_with?("version:")).split(":")[1].strip }}
+  ISSUED   = File.join(ROOT, "errors", "issued.txt")
   RANGES   = {
     "joobq" => [{"JQ-100", "JQ-599"}],
     "pro"   => [{"JQ-600", "JQ-799"}],
     "api"   => [{"JQ-800", "JQ-899"}, {"JQ-8000", "JQ-8999"}],
     "sdk"   => [{"JQ-900", "JQ-999"}],
   }
+
+  # A layer this script owns: the library that ships its codes, and that library's version (a new code's `since`).
+  record Layer, name : String, version : String, codes : Array(JoobQ::ErrorCode)
+
+  JOOBQ_VERSION = {{ read_file("#{__DIR__}/../lib/joobq/shard.yml").lines.find(&.starts_with?("version:")).split(":")[1].strip }}
+  PRO_VERSION   = {{ read_file("#{__DIR__}/../lib/joobq_pro/shard.yml").lines.find(&.starts_with?("version:")).split(":")[1].strip }}
+
+  def self.layers : Array(Layer)
+    [Layer.new("joobq", JOOBQ_VERSION, JoobQ::ErrorCodes.all), Layer.new("pro", PRO_VERSION, JoobQPro::ErrorCodes.all)]
+  end
 
   def self.existing : JSON::Any
     File.exists?(REGISTRY) ? JSON.parse(File.read(REGISTRY)) : JSON.parse(%({"codes": []}))
@@ -46,21 +60,23 @@ module ErrorsExport
     document["codes"].as_a
   end
 
-  # JoobQ's codes as registry entries; a code already in the registry keeps its `since`.
-  def self.joobq_entries(registry : Array(JSON::Any)) : Array(JSON::Any)
-    known = registry.select { |entry| entry["layer"]?.try(&.as_s?) == LAYER }.to_h { |entry| {entry["code"].as_s, entry} }
-    JoobQ::ErrorCodes.all.map do |shipped|
-      since = known[shipped.code]?.try(&.["since"]?.try(&.as_s?)) || VERSION
+  # One layer's codes as registry entries; a code already in the registry keeps its `since`.
+  def self.layer_entries(layer : Layer, registry : Array(JSON::Any)) : Array(JSON::Any)
+    known = registry.select { |entry| entry["layer"]?.try(&.as_s?) == layer.name }.to_h { |entry| {entry["code"].as_s, entry} }
+    layer.codes.map do |shipped|
+      since = known[shipped.code]?.try(&.["since"]?.try(&.as_s?)) || layer.version
       JSON.parse({code: shipped.code, title: shipped.title, summary: shipped.summary, fix: shipped.fix,
-                  url: shipped.url, layer: LAYER, since: since}.to_json)
+                  url: shipped.url, layer: layer.name, since: since}.to_json)
     end
   end
 
-  # Every other layer's entries as they are, then JoobQ's. An entry with one of JoobQ's codes is JoobQ's, whatever its layer.
+  # Every other layer's entries as they are, then the libraries'. An entry with a library's code is that library's,
+  # whatever its layer.
   def self.merged(document : JSON::Any) : Array(JSON::Any)
-    shipped = joobq_entries(entries(document))
+    shipped = layers.flat_map { |layer| layer_entries(layer, entries(document)) }
+    names = layers.map(&.name)
     codes = shipped.map(&.["code"].as_s).to_set
-    others = entries(document).reject { |entry| entry["layer"]?.try(&.as_s?) == LAYER || codes.includes?(entry["code"].as_s) }
+    others = entries(document).reject { |entry| names.includes?(entry["layer"]?.try(&.as_s?)) || codes.includes?(entry["code"].as_s) }
     (others + shipped).sort_by! { |entry| number(entry["code"].as_s) }
   end
 
@@ -87,17 +103,18 @@ module ErrorsExport
     end + "\n"
   end
 
-  # What differs between the registry's entries and the wanted ones, JoobQ's layer only: whole entries, field by field
-  # (title, summary, fix, url, layer and since included).
+  # What differs between the registry's entries and the wanted ones, the libraries' layers only: whole entries, field by
+  # field (title, summary, fix, url, layer and since included).
   def self.differences(current : Array(JSON::Any), wanted : Array(JSON::Any)) : Array(String)
-    want = wanted.select { |entry| entry["layer"].as_s == LAYER }.to_h { |entry| {entry["code"].as_s, entry.as_h} }
-    have = current.select { |entry| want.has_key?(entry["code"].as_s) || entry["layer"]?.try(&.as_s?) == LAYER }
+    names = layers.map(&.name)
+    want = wanted.select { |entry| names.includes?(entry["layer"].as_s) }.to_h { |entry| {entry["code"].as_s, entry.as_h} }
+    have = current.select { |entry| want.has_key?(entry["code"].as_s) || names.includes?(entry["layer"]?.try(&.as_s?)) }
       .to_h { |entry| {entry["code"].as_s, entry.as_h} }
     lines = [] of String
     want.each do |code, entry|
       if found = have[code]?
         fields = (entry.keys | found.keys).reject { |field| entry[field]? == found[field]? }
-        lines << "  #{code}: #{fields.join(", ")} differ from JoobQ's" unless fields.empty?
+        lines << "  #{code}: #{fields.join(", ")} differ from the library's" unless fields.empty?
       else
         lines << "  #{code}: missing"
       end
@@ -106,18 +123,33 @@ module ErrorsExport
     lines
   end
 
+  # errors/issued.txt as it should be: its comment lines first, then every code it lists and every code the libraries
+  # ship, once each, in numeric order (the list is append-only: nothing is removed).
+  def self.issued_text : String
+    lines = File.exists?(ISSUED) ? File.read_lines(ISSUED).map(&.strip).reject(&.empty?) : [] of String
+    comments, codes = lines.partition(&.starts_with?('#'))
+    codes = (codes + layers.flat_map(&.codes.map(&.code))).uniq!.sort_by! { |code| number(code) }
+    (comments + codes).join("\n") + "\n"
+  end
+
   def self.run(write : Bool) : Int32
     document = existing
-    wanted = render(merged(document))
-    return 0 if File.exists?(REGISTRY) && File.read(REGISTRY) == wanted
+    codes = merged(document)
+    wanted = render(codes)
+    issued = issued_text
+    registry_current = File.exists?(REGISTRY) && File.read(REGISTRY) == wanted
+    issued_current = File.exists?(ISSUED) && File.read(ISSUED) == issued
+    return 0 if registry_current && issued_current
     if write
       Dir.mkdir_p(File.dirname(REGISTRY))
-      File.write(REGISTRY, wanted)
-      puts "errors/codes.json rewritten (#{merged(document).size} codes)"
+      File.write(REGISTRY, wanted) unless registry_current
+      File.write(ISSUED, issued) unless issued_current
+      puts "errors/codes.json rewritten (#{codes.size} codes), errors/issued.txt #{issued_current ? "unchanged" : "updated"}"
       return 0
     end
-    STDERR.puts "errors/codes.json is out of date; run script/errors-export --write"
-    differences(entries(document), merged(document)).each { |line| STDERR.puts line }
+    STDERR.puts "errors/codes.json or errors/issued.txt is out of date; run script/errors-export --write"
+    differences(entries(document), codes).each { |line| STDERR.puts line }
+    STDERR.puts "  errors/issued.txt: does not list every shipped code" unless issued_current
     1
   end
 end

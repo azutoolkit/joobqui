@@ -100,7 +100,7 @@ module JoobQUI::Api::Resources
     rescue ex : AttributeError
       raise Invalid.new(EngineErrors.text_of(ex))
     rescue ex : ArgumentError
-      raise Invalid.new(ex.message || "Invalid workflow id")
+      raise Invalid.new(Api.engine_message(ex).presence || "Invalid workflow id")
     end
 
     def detail(id : String) : Views::WorkflowDetail

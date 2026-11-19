@@ -20,7 +20,7 @@ module JoobQUI::Api::Resources
     def filter(req : Request, status : WorkflowStatus?, workflow : String?) : JoobQPro::Workflows::Filter
       read(req, status, workflow)
     rescue ex : ArgumentError
-      raise Invalid.new(Api.clean(JobPayload.redact_text(ex.message.to_s), 300))
+      raise Invalid.new(Api.clean(JobPayload.redact_text(Api.engine_message(ex)), 300))
     end
 
     private def read(req : Request, status : WorkflowStatus?, workflow : String?) : JoobQPro::Workflows::Filter

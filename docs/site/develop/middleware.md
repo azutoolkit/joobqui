@@ -9,7 +9,8 @@ mode. Handlers use your application's own singletons and dependency injection: n
 A handler also gets the request context the producer attached (`tenant_id`, `request_id`, `traceparent`, ...), the
 counterpart of Rails' `CurrentAttributes`, which Sidekiq can carry with a job (opt-in in Sidekiq 7). Look up
 what differs per tenant from it, in a middleware or the handler. Work a handler starts through its context
-(`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on.
+(`ctx.enqueue*`, `ctx.start*`, `ctx.create_batch`) carries that context on. [Request context](./request-context.md) says
+how to attach it, how it merges and travels, and what it must not hold.
 
 | Language | Start a worker | Request context in a handler |
 |---|---|---|
