@@ -1227,35 +1227,35 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     end
 
     it "grants a Pro organization as many extra deployments as asked, up to the technical ceiling of 100" do
-      org = state.organizations.create("uncapped-#{UUID.random}", "Uncapped")
+      uncapped = state.organizations.create("uncapped-#{UUID.random}", "Uncapped")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
-      ledger.attach_customer(org.id, customer)
+      ledger.attach_customer(uncapped.id, customer)
       ledger.update(PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro"))
-      audits = -> { db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments'", org.id, as: Int64) }
-      stored = -> { db.query_one("SELECT extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", org.id, as: {Int32, Int32}) }
+      audits = -> { db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND action='platform.extra_deployments'", uncapped.id, as: Int64) }
+      stored = -> { db.query_one("SELECT extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", uncapped.id, as: {Int32, Int32}) }
 
-      ledger.platform_set_extra_deployments(org.id, 3)[:max_deployments].should eq(4)
-      ledger.platform_set_extra_deployments(org.id, 4)[:max_deployments].should eq(5)
-      ledger.platform_set_extra_deployments(org.id, 10)[:max_deployments].should eq(11)
-      ledger.platform_set_extra_deployments(org.id, 100)[:max_deployments].should eq(101)
+      ledger.platform_set_extra_deployments(uncapped.id, 3)[:max_deployments].should eq(4)
+      ledger.platform_set_extra_deployments(uncapped.id, 4)[:max_deployments].should eq(5)
+      ledger.platform_set_extra_deployments(uncapped.id, 10)[:max_deployments].should eq(11)
+      ledger.platform_set_extra_deployments(uncapped.id, 100)[:max_deployments].should eq(101)
       stored.call.should eq({100, 101})
       audits.call.should eq(4)
 
-      refusal = expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(org.id, 101) }
+      refusal = expect_raises(PL::L::Failure, "invalid_extra_deployments") { ledger.platform_set_extra_deployments(uncapped.id, 101) }
       refusal.http_status.should eq(422)
       stored.call.should eq({100, 101})
       audits.call.should eq(4)
     end
 
     it "keeps the extras of a Pro organization across a renewal, and refuses them on Enterprise" do
-      org = state.organizations.create("renewal-#{UUID.random}", "Renewal")
+      renewed = state.organizations.create("renewal-#{UUID.random}", "Renewal")
       customer = "cus_#{UUID.random.to_s.delete('-')}"
-      ledger.attach_customer(org.id, customer)
+      ledger.attach_customer(renewed.id, customer)
       evidence = PL::L::Subscription.new(customer, "sub_#{UUID.random.to_s.delete('-')}", "active", Time.utc + 30.days, true, "pro")
       ledger.update(evidence)
-      ledger.platform_set_extra_deployments(org.id, 6)
+      ledger.platform_set_extra_deployments(renewed.id, 6)
       ledger.update(evidence)
-      db.query_one("SELECT extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", org.id, as: {Int32, Int32}).should eq({6, 7})
+      db.query_one("SELECT extra_deployments, max_deployments FROM billing_accounts WHERE organization_id=$1", renewed.id, as: {Int32, Int32}).should eq({6, 7})
 
       ent = state.organizations.create("ent-extras-#{UUID.random}", "EntExtras")
       ent_customer = "cus_#{UUID.random.to_s.delete('-')}"
