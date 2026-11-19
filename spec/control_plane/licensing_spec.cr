@@ -273,6 +273,20 @@ describe "Multi-tier Stripe pricing and checkout" do
     expect_raises(PL::L::Failure, "invalid_license_plan") { PL::L::StripeGateway.new(http, {"team" => "price_team1"}, "https://console.example", false) }
   end
 
+  it "accepts a checkout or portal address on the Stripe custom domain only when it is configured" do
+    prices = {"pro_monthly" => "price_promonthly1"}
+    custom = JSON.parse({url: "https://pay.joobq.io/c/pay/cs_live_abc"}.to_json)
+    plan = PL::L::Plan.parse("pro_monthly")
+    with_domain = PL::L::StripeGateway.new(PL::RecordingHTTP.new(custom), prices, "https://app.joobq.io", true, "pay.joobq.io")
+    with_domain.checkout("cus_test123", UUID.random, "key-1", plan).should eq("https://pay.joobq.io/c/pay/cs_live_abc")
+    with_domain.portal("cus_test123").should eq("https://pay.joobq.io/c/pay/cs_live_abc")
+    expect_raises(PL::L::Failure, "billing_redirect_invalid") { PL::L::StripeGateway.new(PL::RecordingHTTP.new(custom), prices, "https://app.joobq.io", true).checkout("cus_test123", UUID.random, "key-1", plan) }
+    ["https://evil.example/c/pay/x", "http://pay.joobq.io/c/pay/x", "https://pay.joobq.io.evil.example/x", "https://u:p@pay.joobq.io/x"].each do |url|
+      forged = PL::RecordingHTTP.new(JSON.parse({url: url}.to_json))
+      expect_raises(PL::L::Failure, "billing_redirect_invalid") { PL::L::StripeGateway.new(forged, prices, "https://app.joobq.io", true, "pay.joobq.io").checkout("cus_test123", UUID.random, "key-1", plan) }
+    end
+  end
+
   it "asks Checkout for tax, a billing address and tax ids, no promotion codes, and returns the session id" do
     recorder = PL::RecordingHTTP.new(JSON.parse({url: "https://checkout.stripe.com/c/pay/cs_test"}.to_json))
     gateway = PL::L::StripeGateway.new(recorder, {"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1"}, "https://app.joobq.io", false)
@@ -307,6 +321,15 @@ describe "Control-plane billing configuration" do
     config.prices.should eq({"pro_monthly" => "price_promonthly1", "pro_yearly" => "price_proyearly1"})
     config.grace_days.should eq(7)
     config.inspect.should_not contain("rk_test_")
+  end
+
+  it "reads the Stripe custom domain, refuses what is not a bare host name" do
+    PL::L::BillingConfiguration.from_env(base, issuer).hosted_domain.should be_nil
+    PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_HOSTED_DOMAIN" => "  Pay.Joobq.io "}), issuer).hosted_domain.should eq("pay.joobq.io")
+    PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_HOSTED_DOMAIN" => ""}), issuer).hosted_domain.should be_nil
+    ["https://pay.joobq.io", "pay.joobq.io/c", "pay joobq.io", "localhost", "pay.joobq.io:443"].each do |bad|
+      expect_raises(ArgumentError, /JOOBQUI_STRIPE_HOSTED_DOMAIN must be a host name/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_HOSTED_DOMAIN" => bad}), issuer) }
+    end
   end
 
   it "refuses Stripe without Authly identity" do

@@ -66,7 +66,9 @@ module JoobQUI::Licensing
 
     # `prices` maps a plan key (`pro_monthly`, ... see `Plan`) to its Stripe price id. Only base plans with a price
     # are sold through Checkout; an add-on price is known so a subscription carrying one is recognised.
-    def initialize(@http : BillingHTTP, prices : Hash(String, String), public_origin : String, @live : Bool = true)
+    # `hosted_domain` is the account's Stripe custom domain (`pay.example.com`): Checkout and the customer portal then
+    # answer with that host instead of `checkout.stripe.com` / `billing.stripe.com`, and only it is accepted besides them.
+    def initialize(@http : BillingHTTP, prices : Hash(String, String), public_origin : String, @live : Bool = true, @hosted_domain : String? = nil)
       @origin = Licensing.origin(public_origin)
       prices.each do |key, price_id|
         Plan.parse(key)
@@ -239,7 +241,8 @@ module JoobQUI::Licensing
 
     private def hosted_url(value : String, host : String) : String
       uri = URI.parse(value)
-      raise Failure.new(503, "billing_redirect_invalid") unless uri.scheme == "https" && uri.host == host && uri.user.nil? && uri.password.nil?
+      allowed = uri.host == host || (!@hosted_domain.nil? && uri.host == @hosted_domain)
+      raise Failure.new(503, "billing_redirect_invalid") unless uri.scheme == "https" && allowed && uri.user.nil? && uri.password.nil?
       value
     end
   end

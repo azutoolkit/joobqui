@@ -13,6 +13,7 @@ module JoobQUI::Licensing
     getter prices : Hash(String, String)
     getter? live : Bool
     getter grace_days : Int32
+    getter hosted_domain : String?
 
     def self.configured?(env = ENV) : Bool
       # An empty value (a Render `sync: false` variable not filled in yet) does not count.
@@ -74,14 +75,22 @@ module JoobQUI::Licensing
       end
       grace = (env["JOOBQUI_BILLING_GRACE_DAYS"]? || "7").to_i? || raise ArgumentError.new("JOOBQUI_BILLING_GRACE_DAYS must be 0 to 30")
       raise ArgumentError.new("JOOBQUI_BILLING_GRACE_DAYS must be 0 to 30") unless (0..30).includes?(grace)
-      new(secret, webhook, origin, prices, live, grace)
+      new(secret, webhook, origin, prices, live, grace, hosted_domain(env))
+    end
+
+    # The Stripe custom domain (`JOOBQUI_STRIPE_HOSTED_DOMAIN`, a bare host name), or nil when Stripe's own are used.
+    def self.hosted_domain(env) : String?
+      value = env["JOOBQUI_STRIPE_HOSTED_DOMAIN"]?.try(&.strip.downcase).presence
+      return nil unless value
+      raise ArgumentError.new("JOOBQUI_STRIPE_HOSTED_DOMAIN must be a host name such as pay.example.com") unless /\A(?=.{1,253}\z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/.matches?(value)
+      value
     end
 
     def self.price_variable(key : String) : String
       "JOOBQUI_STRIPE_#{key.upcase}_PRICE"
     end
 
-    def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days)
+    def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days, @hosted_domain = nil)
     end
 
     def inspect(io : IO) : Nil
