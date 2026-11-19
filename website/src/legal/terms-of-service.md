@@ -27,7 +27,7 @@ The Paid Services are for businesses and professional developers. You must be at
 
 ### 1.5 Order of precedence
 
-If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Refund Policy](/refund), our [Privacy Policy](/privacy), our [Cookie Policy](/cookies) and, for personal data in support material, our [Data Processing Addendum](/dpa) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy and the Cookie Policy describe how we handle personal data and which items we set in your browser. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
+If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Refund Policy](/refund), our [Privacy Policy](/privacy) and, for personal data in support material, our [Data Processing Addendum](/dpa) together make up the entire agreement about the Paid Services. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy describes how we handle personal data and, in its Section 5.4, which cookies and browser-storage items we set.
 
 ---
 
@@ -54,7 +54,7 @@ Nothing in these Terms restricts rights the MIT License grants you in JoobQ OSS.
 |---|---|---|
 | **Free Forever** | $0 | JoobQ OSS under the MIT License. No account or key. |
 | **Pro** | {{priceProMonthly}} per month, or {{priceProYearly}} per year, bought self-serve in the Portal | A licensed self-hosted JoobQUI console with unlimited console accounts, {{deploymentsPro}} deployment and JoobQ Pro included. No single sign-on. Up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) at {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each, added by us on request (every registered deployment address counts, production or not); more than that is Enterprise. |
-| **Enterprise** | From {{priceEnterpriseYearly}} per year, by order form and invoice | Unlimited console accounts, {{deploymentsEnterprise}} deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an [order form](/order-form). |
+| **Enterprise** | From {{priceEnterpriseYearly}} per year, by order form and invoice | Unlimited console accounts, {{deploymentsEnterprise}} deployments, single sign-on and JoobQ Pro included. More deployments by custom quote, under an order form signed by both parties. |
 
 The features, console-account limits and deployment limits of each tier are those shown on our pricing page when you subscribe, or in your Enterprise order form. A "**deployment**" is one logical installation of JoobQUI identified by a single public origin and instance credential; application replicas that share an origin and instance credential count as one deployment. Every paid tier includes the JoobQ Pro entitlement; there is no separate Pro charge. We may change tier contents for new subscriptions at any time, and for existing subscriptions as described in Section 4.5.
 
@@ -87,7 +87,7 @@ When the grace period ends without a successful check-in, the deployment is trea
 
 ### 2.6 Registration of deployments
 
-You must register each deployment through the Portal, by device code or enrollment token (Section 5.1 of the License Agreement), and may register no more deployments than your tier allows. Do not share deployment credentials between unrelated organizations. The label "Sign in with JoobQ" is used for two separate steps: on the server's setup page it starts this registration, and on a registered server's sign-in page it lets people sign in with their Portal account, which is a separate OAuth sign-in; what each sends us is described in Sections 1.2(c) and 1.2(c-bis) of the [Privacy Policy](/privacy).
+You must register each deployment through the Portal, by device code or enrollment token, as the documentation describes, and may register no more deployments than your tier allows. Do not share deployment credentials between unrelated organizations. The label "Sign in with JoobQ" is used for two separate steps: on the server's setup page it starts this registration, and on a registered server's sign-in page it lets people sign in with their Portal account, which is a separate OAuth sign-in; what each sends us is described in Sections 1.2(c) and 1.2(c-bis) of the [Privacy Policy](/privacy).
 
 ---
 
@@ -174,7 +174,7 @@ If a renewal payment fails, we will retry and notify you. Your access continues 
 
 ### 4.8 Enterprise
 
-Enterprise is an annual plan, ordered and billed by order form and invoice. Where an order form is used, Enterprise fees, term, renewal, invoicing and payment terms are set out in it; our [Enterprise order form template](/order-form) shows what it covers (an annual term, the number of deployments, support and, where you ask for it, the [Data Processing Addendum](/dpa)). We may grant Enterprise entitlements manually, and invoice outside Stripe.
+Enterprise is an annual plan, ordered and billed by order form and invoice. Where an order form is used, Enterprise fees, term, renewal, invoicing and payment terms are set out in it, with the annual term, the number of deployments and the support. The [Data Processing Addendum](/dpa) applies as published, with or without an order form. We send our order form template on request. We may grant Enterprise entitlements manually, and invoice outside Stripe.
 
 ---
 
@@ -190,11 +190,15 @@ The following are proprietary to JoobQ and its licensors and are **not** open so
 
 ### 5.3 License to you
 
-While your subscription is in good standing, we grant you a limited, non-exclusive, non-transferable, non-sublicensable, revocable license to install and run the Proprietary Materials on infrastructure you control, for up to the number of deployments and console accounts of your tier, to operate your own applications and your organization's internal operations, and to make reasonable copies for backup and deployment. For JoobQ Pro and JoobQUI, the [License Agreement](/license), which is part of these Terms, sets out this license in more detail, how it is checked, and the rules that apply to the software.
+While your subscription is in good standing, we grant you a limited, non-exclusive, non-transferable, non-sublicensable, revocable license to install and run the Proprietary Materials on infrastructure you control, for up to the number of deployments and console accounts of your tier, to operate your own applications and your organization's internal operations, and to make reasonable copies for backup and deployment. The license is for you, and for your employees and contractors acting on your behalf and under your responsibility.
 
 ### 5.4 Restrictions
 
 Unless the law or an open-source license that applies to a specific component gives you the right regardless of this restriction, you may not: copy, modify, translate or create derivative works of the Proprietary Materials (except configuration); decompile, reverse engineer or attempt to extract source code or license-verification keys from them; remove or alter notices; circumvent, disable or interfere with license checks, signature verification or usage limits; sell, rent, lease, sublicense or provide the Proprietary Materials as a hosted service or to third parties on a managed or resale basis; use them to build a competing product; or use the JoobQ name or logos without our written consent.
+
+You may not forge, edit or reuse a license, an entitlement or a JoobQ Pro key, or use one issued to another organization or deployment; copy a deployment's data volume, installation key or credentials so that it runs as another deployment; replace the public keys the software trusts; or run a build with licensing switched off in production.
+
+The Proprietary Materials are "commercial computer software" and "commercial computer software documentation" under 48 C.F.R. 12.212 and 227.7202; U.S. government users receive only the rights these Terms give every customer.
 
 ### 5.5 Your data and your code
 
@@ -276,7 +280,7 @@ Subject to Section 7.2, any dispute that is not resolved informally will be sett
 - **By you.** You may stop using the Paid Services and cancel at any time (Section 4.4).
 - **By us.** We may suspend or terminate your account or license, with notice where practicable, if you materially breach these Terms and do not cure within ten (10) days of notice (or immediately for non-payment, for breach of Section 5.4 or 3.7, for a security risk, for legal reasons, or if you tamper with licensing), or if we discontinue the Paid Services (in which case we will refund prepaid fees for the unused period).
 - **Breach of the Acceptable Use Policy.** A breach of the [Acceptable Use Policy](/acceptable-use) is a breach of Section 3.7, so suspension or termination for it needs no cure period. Short of that, and without a cure period or prior notice, we may also take the narrower steps of Section 5.1 of that Policy, in proportion to the problem: rate-limit or block requests or addresses, refuse a request, or suspend a token or other credential or the license of a deployment. [PLACEHOLDER: counsel to confirm the draft position that no cure period applies to breaches of the Acceptable Use Policy, or to name the breaches that get the ten-day cure period.]
-- **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive, together with the sections of the License Agreement that its Section 10 lists and Sections 5.3, 5.4 and 6 of the Acceptable Use Policy.
+- **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive, together with Sections 5.3, 5.4 and 6 of the Acceptable Use Policy.
 - **Data export.** Because your data is in your infrastructure, you do not need to export it from us. We will provide your invoices and account records on request.
 
 ## 9. Changes to the Terms and Services
@@ -293,7 +297,7 @@ We may update these Terms. If a change is material we will post the new version 
 - **Assignment.** You may not assign these Terms without our prior written consent, except to a successor in a merger or sale of substantially all your business that is not our competitor. We may assign these Terms to an affiliate or successor.
 - **Force majeure.** Neither party is liable for delay or failure caused by events beyond its reasonable control (other than payment obligations).
 - **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}).
-- **Entire agreement; severability; waiver.** These Terms, with the License Agreement, the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Cookie Policy](/cookies), the [Refund Policy](/refund), the [Data Processing Addendum](/dpa) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
+- **Entire agreement; severability; waiver.** These Terms, with the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Refund Policy](/refund), the [Data Processing Addendum](/dpa) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
 - **Relationship.** The parties are independent contractors.
 - **Reporting security issues.** Please report vulnerabilities in JoobQ to [{{securityEmail}}](mailto:{{securityEmail}}). We ask you to give us reasonable time to fix them before disclosure.
 

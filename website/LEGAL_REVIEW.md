@@ -5,12 +5,40 @@ Status: **draft, pending legal review**. Every page shows the draft banner, is `
 ## Before publishing
 
 1. PR #89 (Pro and Enterprise plans, extra deployments) has merged, so the code now matches the offer the Terms and License Agreement describe. Re-read Terms 2.3 and 4 against the plan limits in `src/services/licensing/` once more before publishing.
-2. Fill the company facts in `src/legal/legal-config.mjs` that are still placeholders: DMCA designated agent (registered with the U.S. Copyright Office), registered mailing address, effective date.
+2. The company facts in `src/legal/legal-config.mjs` are filled (no street address is published, by the owner's choice; the effective date is 2026-11-19).
 3. Resolve every `[PLACEHOLDER: ...]` listed below (counsel and owner decisions). `pnpm check:legal` lists them.
 4. Settle the open owner decisions at the end of this file (licence files of the other repositories, IP assignment, data-subject request procedure, mailboxes).
 5. Have counsel review each document, then set `reviewed: true` in `legalConfig`. The build then fails while any placeholder remains or the draft banner is still shown, and the pages enter the sitemap and lose `noindex`.
 6. After the first deploy confirm the canonical address has no trailing slash on the host (`curl -I https://www.joobq.io/terms`, expect 200, not a redirect to `/terms/`).
 7. Update the date `lastUpdated` in `legal-config.mjs` whenever a text changes.
+
+## The cut from ten pages to six (2026-11-19)
+
+Approved by the owner on 2026-11-19, after an audit of the drafts. Published now: Terms, Privacy, Refund, DPA, Subprocessors, Acceptable Use. Sections further down that speak of the License Agreement, the Cookie Policy or the DMCA Policy describe the drafts as they were and are kept as history.
+
+- **`/dmca` removed** (redirects to `/acceptable-use`). JoobQ hosts no user content, and the safe harbor of 17 U.S.C. 512 needs a designated agent registered with a street address, which the owner does not publish. Acceptable Use Section 3 now takes infringement reports by email. Counsel: confirm that giving up the safe harbor is acceptable for a service with no user uploads.
+- **License Agreement merged into the Terms** (`/license` redirects to `/terms`). Terms 5.3 now says who may use the license (employees and contractors acting for the customer); Terms 5.4 carries the restrictions that only the License text had (forged or borrowed licenses and Pro keys, cloned deployments, replaced trusted keys, a licensing-off build in production) and the U.S. government clause. Not carried over, for counsel to decide whether the Terms need them: export classification and the download restriction, an audit right and charges for past overuse, the documentation license, the third-party notices page, supported releases, benchmark publication, how joined workers count, whether a breach of the new 5.4 sentences is uncapped under Terms 6.5.
+- **Cookie Policy merged into Privacy 5.4** (`/cookies` redirects to `/privacy#cookies`). The cookie names and lifetimes are those in `src/initializers/cookies.cr`; the storage keys were found in `frontend/` and `website/`. Left out because the code cannot show it: whether Render's load balancer sets a cookie of its own, and `nuxt-color-mode` (the console's colour-mode module writes it; confirm in a browser and add it). Stripe's cookies are left to Stripe's own cookie policy (link to confirm). Counsel: confirm that no consent banner is needed in the EEA, the United Kingdom and California for the strictly necessary cookies and the preference items.
+- **Enterprise order form unpublished** (`/order-form` redirects to `/terms`). The template is in `website/legal-drafts/enterprise-order-form.md`, outside the build, to send on request; it has its own blanks. Terms 4.8 now says the DPA applies as published, with or without an order form (it used to say "where you ask for it"), which is what the DPA itself says.
+- **Footer**: the six pages, a Security link to the docs' security and reliability brief, and support@joobq.io.
+- Outside the website, for the Software Factory session: the root `LICENSE` (line 14) and `README.md` (line 635) link `https://www.joobq.io/license`, which now redirects to the Terms.
+
+### Open items from the audit, for counsel
+
+As the audit reported them; they are not changed here.
+
+- Precedence: Terms 1.5 no longer has a blank, since only a signed order form can now conflict with the Terms; confirm that is enough.
+- Arbitration: the seat and the rules are blank (Terms 7).
+- IP indemnity: blank.
+- Billing blanks in Terms 4.
+- The trial has no terms.
+- Terms 4.6 contradicts the software: a paid Pro key is honoured for 7 more days after its 8-day life, and then only new Pro work is refused; rate limits, unique jobs and timeouts keep working (`docs/site/licensing/pro-keys.md`).
+- The Terms read as if they govern the MIT library (1.2 and the sections that follow from it).
+- No record is stored of a customer's assent at sign-up.
+- The entity name: "JoobQ LLC" here, "JoobQ, LLC" in `joobq-pro`; match the certificate of formation.
+- Dormant control-plane code stores sealed customer connection credentials, against the "we never receive your credentials" statements.
+- DPA Annex II measures and the entity facts (IONOS, Postmark) are unconfirmed.
+- A contact by email only: GDPR Article 13(1)(a) and CAN-SPAM's postal address.
 
 ## Facts supplied by the owner
 
@@ -65,14 +93,6 @@ In the `joobq-pro` repository (branch `claude/zen-maxwell-52li42`): `LICENSE` re
 - line 48: counsel to confirm, as for the corresponding bullets of Section 4.2 of the License Agreement, which go beyond Section 5.4 of the Terms: forged or reused licenses, copied deployments, and development builds in production.
 - line 105: owner and counsel to decide whether to commit to an acknowledgement and fix time, to publish a safe-harbor statement for good-faith research that follows this Section, whether to offer a bug bounty or credit, and whether to publish an encryption key or a security.txt file.
 
-### `cookie-policy.md` (5)
-
-- line 36: confirm with the hosting provider, Render Services, Inc., whether its load balancers or proxies set any technical cookie on `app.joobq.io` or `joobq.io`; none is set by our own code.
-- line 103: confirm that this statement is still true before publication, and that no tag manager, chat widget, error-monitoring script or similar service has been added to the Sites or the Portal.
-- line 111: list the Stripe cookies and storage items that checkout and the customer portal set today, their purposes and durations, and the link to Stripe's cookie notice; the code shows only the redirect to those two hosts.
-- line 137: counsel to confirm for each jurisdiction in which the Sites and the Portal are offered (including the EEA, the United Kingdom and California) that no consent banner is needed for the strictly necessary cookies and for each preference item listed in Sections 2 to 5, and whether the `joobqui.plan` item and the filters in `joobqui.scope.*` are to be treated as strictly necessary or as functional items.
-- line 145: counsel to decide whether to commit to updating this policy before any such item is added, together with the consent position in Section 9.
-
 ### `data-processing-addendum.md` (0 placeholders; rewritten 2026-11-19 as a support-only DPA)
 
 The owner asked for a DPA that covers only personal data in support material ("Support Data"), with no blanks. The text therefore states commitments and facts that the owner and counsel must confirm before `reviewed` is set to true:
@@ -90,42 +110,8 @@ The owner asked for a DPA that covers only personal data in support material ("S
 - Annex III: IONOS hosts the support mailbox (the owner's answer, 2026-11-19). The entity is written as "IONOS Inc. and its affiliate IONOS SE", location "United States and Germany": owner to confirm the contracting entity and the data location, and that a data-processing agreement with IONOS is in place.
 - The DPA prints no mailing address (owner's choice while none is on file). The page header still shows the site-wide "Effective" placeholder, and the draft banner stays while `reviewed` is false.
 - Owner's answers of 2026-11-19 (relayed by the Software Factory session, to be confirmed by the owner before publishing): no street address is published, `mailingAddress` is "New Jersey, United States" and the "with its mailing address at" clauses are gone; effective date 2026-11-19; Postmark delivers the Portal's email (legal entity and location to confirm from Postmark's own DPA page); retention is stated as today's behaviour with no invented periods (joobqui#122 tracks the automation).
-- A contact by email only may not be enough everywhere. Counsel to check: the DMCA designated agent must be registered with a physical street address (17 U.S.C. 512(c)(2); `/dmca` now prints only the state and country); GDPR Article 13(1)(a) asks for the controller's contact details; CAN-SPAM requires a postal address in commercial email; some customers' procurement and the order form expect a notice address; Stripe shows a business address on receipts if one is set.
+- A contact by email only may not be enough everywhere. Counsel to check: GDPR Article 13(1)(a) asks for the controller's contact details; CAN-SPAM requires a postal address in commercial email; some customers' procurement and the order form expect a notice address; Stripe shows a business address on receipts if one is set.
 - No Data Protection Officer or EU/UK representative is named; counsel to decide whether Article 27 requires one.
-
-### `dmca-policy.md` (8)
-
-- line 7: counsel to decide whether this Policy is incorporated into the Terms, as the AUP is; Sections 1.5 and 10 of the Terms do not list it yet. Also decide the precedence rule: the draft of Section 6.1 would let this Policy apply to the procedure for copyright notices where it conflicts with the AUP or the Terms, while Section 1.4 of the AUP says the Terms control.
-- line 16: owner to confirm the token and client name fields
-- line 21: owner to confirm that no upload, publishing or public-profile feature exists or is planned for the Portal, the license server or the Sites, and that nothing in the Portal is visible to people outside the customer's organization; if one is added, this Section and Section 3 must be revisited.
-- line 41: telephone number of the designated agent
-- line 47: the designated agent must be registered with the U.S. Copyright Office's DMCA Designated Agent Directory under 17 U.S.C. 512(c)(2) (name, address, telephone number and email address), the registration must be renewed every three years, and the details on this page must match it exactly; a service provider that has not designated an agent in this way can lose the safe harbor. Owner and counsel: register the agent and the mailbox before this page is published, and replace the agent name, address and telephone number above.
-- line 80: how long we keep notices, counter-notices and our correspondence about them, and whether we share notices with a public transparency database.
-- line 101: counsel to confirm what counts as a "business day" for this Section, for example Monday to Friday except U.S. federal holidays, and which time zone applies.
-- line 115: owner and counsel to decide how the notices we accept are recorded for each account, since the Portal has no tooling for it, and whether a notice counts only when it has not been withdrawn and the material has not been restored after a valid counter-notice. Also decide what counts as a repeat infringer, for example the number of accepted notices, within what period, that triggers termination; no number is set here, and none should be published that our practice does not follow.
-
-### `license-agreement.md` (20)
-
-- line 17: which document controls if this Agreement and the Terms conflict about the scope of the license; draft position: this Agreement controls on the scope of the license and on how it is checked, and the Terms control on everything else. Section 1.5 of the Terms refers to this placeholder.
-- line 17: how customers who received `joobq-pro` under its earlier end-user license agreement (licensor "Azu Toolkit", "Source URL" delivery, Organization, Limited Enterprise, Site and Appliance license types, an audit right in its Section 11.2 and a price cap on liability) move to this Agreement, and which document controls for them until they do.
-- line 29: how JoobQ Pro is delivered to customers, for example read access to a private repository, or the "Source URL" delivery model of the earlier `joobq-pro` end-user license agreement.
-- line 31: license of the documentation, for example whether it may be quoted or republished.
-- line 41: URL of the third-party notices page, and whether the notices also ship inside the Docker image
-- line 60: owner to confirm how joined workers count; Section 2.3 of the Terms does not say
-- line 64: whether your affiliates and your contractors may use the Licensed Software on your behalf, and whether the license may be transferred to a successor; the Terms allow assignment only as stated in their Section 10.
-- line 68: whether trial or evaluation licenses are offered, their length and limits; the Terms describe only paid tiers.
-- line 93: counsel to confirm; this restriction goes beyond Section 5.4 of the Terms
-- line 94: counsel to confirm; this restriction goes beyond Section 5.4 of the Terms
-- line 95: counsel to confirm; this restriction goes beyond Section 5.4 of the Terms
-- line 100: whether you may publish benchmark or performance results about the Licensed Software; the Terms say nothing about it.
-- line 108: counsel to confirm whether a breach of this Section 4, including the parts that go beyond Section 5.4 of the Terms, counts as a breach of Section 5.4 of the Terms for the uncapped liability of Section 6.5, the indemnity of Section 6.6(c) and the immediate termination of Section 8 of the Terms; draft position: it does.
-- line 159: supported releases, for example the previous minor release
-- line 203: whether you must keep records of the deployments and instances you run, and tell us of use beyond your license, for counsel and the owner to decide; the Terms impose no such duty.
-- line 207: whether we may also audit your use by request, by whom, how often, at whose cost, and what follows if an audit shows use beyond your license, for counsel and the owner to decide; the Terms contain no audit clause.
-- line 211: charges owed for past use beyond the license, for example the fees for the extra deployments for the period of use.
-- line 229: counsel to confirm; Section 10 of the Terms states the compliance duty and the restricted-party representation but no download restriction
-- line 229: export classification of the Licensed Software, for example an ECCN, and any license exception relied on.
-- line 235: counsel to confirm the U.S. government end user clause.
 
 ### `privacy-policy.md` (18)
 
@@ -190,14 +176,12 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - Purpose 5 (usage metadata to decide what to build and plan capacity): the code uses usage reports only for anomaly detection; keep it only if the business does this.
 - `control_tokens` (hashed credentials) and connection requests are not purged on expiry by a scheduled sweep; retention wording is deliberately loose, tighten after counsel review or add them to `Maintenance#sweep`.
 - Stripe "fraud screening" row is unverified in code.
-- S5 Cookie Policy must list sessionStorage `joobqui.organization` too, and the privacy policy must re-link /cookies there.
 
 ### License Agreement (S4): owner to confirm
 - Resolved by the merge of PR #89: `src/services/licensing/contracts.cr` now has Pro and Enterprise like the Terms and the Agreement (the earlier Starter/Team mismatch is gone).
 - RESOLVED by the owner: JoobQUI and joobq-pro are proprietary. The `joobq-pro` `LICENSE` (an older "JoobQ Pro Commercial License" naming "Azu Toolkit" as licensor, Oregon law, audit right, "Source URL" delivery, perpetual/fixed-term options, 2-week refund) and the MIT metadata of joobqui and joobq-pro were replaced with a short proprietary notice pointing to /license and /terms. Counsel still has to decide how customers who received joobq-pro under the old agreement move to the new License Agreement (placeholder in License Agreement 1.4).
 - All 8 SDKs (`sdks/*`) are MIT (LICENSE file and registry metadata, Copyright eliasjpr 2024), so the Agreement treats them as open source (Terms 5.2 allows it); confirm that is intended, and who holds the copyright.
 - Delivery of JoobQ Pro (private GitHub repo `azutoolkit/joobq-pro` read access vs "Source URL") and of the JoobQUI image (`ghcr.io/azutoolkit/joobqui-selfhosted`) is not described in the Terms; placeholder in 2.1.
-- Placeholders needing decisions: precedence between Agreement and Terms on license scope (1.4), documentation license (2.1), third-party notices URL (2.2), affiliates/contractors/transfer (3.3), trials (3.4), benchmark publication (4.3), supported releases (6.1), audit rights (9.2), charges for past over-use (9.3), export classification/ECCN (12), U.S. government clause (13).
 - 3.2: a `--worker` that joins by token runs under the server's license and is not a separate deployment or instance (code: `Bootstrap::Join`, bundle licence); the Terms do not say so.
 - 5.5: the payment grace is `JOOBQUI_BILLING_GRACE_DAYS` (default 7, range 0 to 30, a portal setting); Terms 4.7 hard-codes seven days. The Agreement says "default of seven days".
 - 5.7: instance counting (distinct instance ids within the last hour) and Pro-key withholding depend on `JOOBQUI_INSTANCE_LIMIT_ENFORCE` (off by default); an installation key does not stop a full copy of a data volume (stated in code), so 4.2 forbids cloning.
@@ -212,7 +196,6 @@ Terms of Service (code-reviewer's notes, not legal advice)
 
 ### Cookie Policy and AUP (S5)
 - Decided by the owner (2026-11-18): security reports go to support@joobq.io (`securityEmail`, `SECURITY.md`, `security.txt`); there is no security@ mailbox. The lines below that name security@ predate that.
-- dmcaEmail, securityEmail and abuseEmail are still legal@/security@/abuse@; contact, privacy, support and billing are support@ (owner-supplied); confirm which mailboxes exist.
 - `joobqui.saas` and `joobqui.saas_state` are NOT set by the Portal: `LicensedGate` in the self-hosted server sets them on the customer's own domain ("Sign in with JoobQ"); the Cookie Policy lists them in their own table (Section 5). The server sends the access-token value to the Portal's `/oauth/introspect` and `/oauth/revoke`: the Privacy Policy does not mention that exchange; confirm and add it to 1.2(c) if wanted.
 - Portal console storage found in code: `joobqui.theme`, `nuxt-color-mode` (written on load by the colour-mode module; not in the original list), `joobqui.sidebar`, `joobqui.plan`, `joobqui.scope.team/service/worker` (localStorage), `joobqui.organization` (sessionStorage; the console sends it as `X-Organization-ID`). `joobqui.plan` holds `starter`/`team` (code still uses the old tier names; Terms say Pro/Enterprise): align when the console is.
 - Docs site (`/docs`, VitePress) also stores `joobq-docs-language`, `vitepress-theme-appearance`, `vitepress:local-search-detailed-list` (localStorage) and `vitepress:local-search-filter` (sessionStorage); listed in Section 4. Privacy 1.2(d) was reworded to match.
@@ -222,16 +205,10 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - Owner supplied: formation state and governing state New Jersey; contact, privacy, support and billing mail are all support@joobq.io (legal-config.mjs). Still the defaults: security@, abuse@, dmca (legal@) mailboxes, DMCA agent, mailing address, effective date.
 
 ### DMCA and DPA (S6)
-- DMCA agent: `dmcaAgent` and the telephone are placeholders; the agent must be registered with the U.S. Copyright Office (17 U.S.C. 512(c)(2), renewed every 3 years) before publication or the safe harbor is at risk. `dmcaEmail` is still legal@joobq.io: confirm the mailbox exists and is monitored.
 - Hosting facts the DMCA page asserts (verified in this repo only): the Portal has no upload/publish feature; customers type only short text (email, username, organization name/slug, member roles, deployment name up to 100 chars, enrollment-token and API-client names, environment names), visible to their own organization and to us; the Sites are static with no comments or uploads. Owner to confirm nothing outside this repo (e.g. the licence portal front end, support desk) lets customers publish content.
-- Repeat-infringer policy: no strike count (placeholder). "We keep a record of accepted notices per account" is a process commitment: the Portal has no DMCA tooling. Retention of notices and whether we share them with a transparency database are placeholders.
-- Counter-notice: 10 to 14 business days per 512(g)(2)(C); "business day" definition is a placeholder.
-- The AUP section 3 still points IP reports at dmcaEmail without linking /dmca; consider linking it. Terms 1.5/10 and License 14 entire-agreement lists do not name the DMCA Policy or the DPA.
 - DPA scope is deliberately narrow: JoobQ is controller for account/billing/licence data (Privacy 1.2, intro); processor only for (1) support materials the customer sends and (2) carrying out the customer's administrators' instructions on organization membership/roles and "Sign in with JoobQ" authentication to its deployments (Privacy 1.2(a), 1.2(c-bis)). Counsel/owner must decide whether (2) really is processing on the customer's behalf or whether Privacy's "we are the controller of account data" means only (1); keep Privacy and DPA in step.
 - Terms 3.6 now limits support material to providing support and points at the DPA (reconciled 2026-11-19).
 - Subprocessor table copies Privacy 3 (Stripe, Render, email provider placeholder, other placeholder) and adds a column saying Stripe is not in the covered processing (billing data is controller data). Email provider and any support desk/error monitoring remain unnamed.
 - Placeholders needing decisions: notice period and objection period for new subprocessors, breach notification hours, audit terms, SCC modules/clauses 7, 9, 11, 17, 18 and UK addendum tables, Swiss coverage, DPF certification of Render/Stripe, government-access commitments (SCC clause 15), liability cap applying to the DPA (Terms 6.4), automatic vs signed DPA and the signing mechanism, DPO and EU/UK representatives, hosting region, deletion deadline and export form (no self-service deletion or export tooling exists).
 - Not verifiable in code: Render and Stripe transfer mechanisms and certifications; whether Render stores backups outside the US; whether any email provider or support desk processes customer data; encryption at rest at the host.
 - Dormant control-plane code stores sealed customer connection credentials (`environments.sealed_credentials` in `src/services/control_plane/postgres.cr`, the OperationsPort path): confirm it is unused and unreachable in production before relying on "connection strings never reach us" (Privacy 1.1, DPA 2.3); the DMCA page no longer lists connection names.
-- DMCA page (/dmca) is not in the footer; it is linked from the AUP (Section 3). Designated-agent details must be publicly accessible (17 U.S.C. 512(c)(2)(A)): consider linking /dmca from the Terms (3.7 or 10) or adding it to the footer once the agent is registered.
-- Owner supplied: security, abuse and DMCA mailboxes are also support@joobq.io, so every legal contact address is support@joobq.io (legal-config.mjs). Counsel: the DMCA designated agent registered with the Copyright Office needs its own name and address, and a shared support inbox must be monitored for DMCA notices and counter-notices within the statutory windows.

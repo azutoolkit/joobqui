@@ -16,6 +16,9 @@ export default defineConfig({
   // {{tokens}} in src/legal/*.md come from src/legal/legal-config.mjs.
   markdown: { remarkPlugins: [remarkLegalTokens] },
   trailingSlash: 'ignore',
+  // Legal pages that were cut or merged (2026-11-19): the old addresses stay as redirect stubs. scripts/check-legal.mjs
+  // checks each one.
+  redirects: { '/license': '/terms', '/cookies': '/privacy#cookies', '/dmca': '/acceptable-use', '/order-form': '/terms' },
   vite: {
     plugins: [tailwindcss()],
     // The site reads the repository's examples (src/lib/samples.ts) and the docs' console screenshots

@@ -227,10 +227,12 @@ export const site: SiteConfig = {
     },
     {
       heading: 'Legal',
-      // Every policy listed in src/legal/docs.json (footer: true), in that order: all but the Enterprise order form, a
-      // template. tests/legal-footer.test.mjs fails when a legal page exists that this list does not link.
+      // Every policy listed in src/legal/docs.json (footer: true), in that order, then the security brief in the docs
+      // and the support address. tests/legal-footer.test.mjs fails when a legal page exists that this list does not link.
       links: [
         ...legalDocs.filter((doc) => doc.footer).map((doc) => ({ label: doc.title, href: `/${doc.slug}` })),
+        { label: 'Security', href: '/docs/evaluate/security-and-reliability.html' },
+        { label: legalConfig.supportEmail, href: `mailto:${legalConfig.supportEmail}` },
       ],
     },
   ],

@@ -7,7 +7,7 @@
 import catalog from '../data/catalog.generated.mjs';
 import { pricingFacts } from '../lib/pricing-facts.mjs';
 
-/** @typedef {{ companyName: string, entityType: string, formationState: string, governingState: string, websiteUrl: string, portalUrl: string, contactEmail: string, privacyEmail: string, supportEmail: string, billingEmail: string, securityEmail: string, abuseEmail: string, dmcaEmail: string, dmcaAgent: string, mailingAddress: string, effectiveDate: string, lastUpdated: string, reviewed: boolean }} LegalConfig */
+/** @typedef {{ companyName: string, entityType: string, formationState: string, governingState: string, websiteUrl: string, portalUrl: string, contactEmail: string, privacyEmail: string, supportEmail: string, billingEmail: string, securityEmail: string, abuseEmail: string, mailingAddress: string, effectiveDate: string, lastUpdated: string, reviewed: boolean }} LegalConfig */
 
 // Prices and deployment limits the terms quote, from catalog/pricing.json: {{priceProMonthly}} ... in the Markdown, never typed there.
 const { pro, enterprise } = pricingFacts(catalog);
@@ -36,8 +36,6 @@ export const legalConfig = {
   billingEmail: 'support@joobq.io',
   securityEmail: 'support@joobq.io',
   abuseEmail: 'support@joobq.io',
-  dmcaEmail: 'support@joobq.io',
-  dmcaAgent: '[PLACEHOLDER: designated DMCA agent name, registered with the U.S. Copyright Office]',
   // The owner publishes no street address (decision of 2026-11-19): the state and country, with the email addresses below
   // as the contact. Never put a registered-agent or home address here.
   mailingAddress: 'New Jersey, United States',

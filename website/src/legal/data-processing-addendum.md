@@ -10,7 +10,7 @@
 
 ### 1.1 Parties and incorporation
 
-This Data Processing Addendum (the "**DPA**") is between **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**", "**our**"), and the person or organization that has accepted our [Terms of Service](/terms) (the "**Terms**") ("**Customer**", "**you**", "**your**"). It is incorporated by reference into the Terms and the [License Agreement](/license) (together, the "**Agreement**") and applies whenever we process Support Data that is subject to Data Protection Law. No signature is needed for it to apply; Section 11.2 says how to get a signed copy.
+This Data Processing Addendum (the "**DPA**") is between **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**", "**our**"), and the person or organization that has accepted our [Terms of Service](/terms) (the "**Terms**") ("**Customer**", "**you**", "**your**"). It is incorporated by reference into the Terms (with the documents they incorporate, the "**Agreement**") and applies whenever we process Support Data that is subject to Data Protection Law. No signature is needed for it to apply; Section 11.2 says how to get a signed copy.
 
 ### 1.2 Three kinds of data
 

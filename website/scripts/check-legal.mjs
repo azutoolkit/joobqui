@@ -1,4 +1,4 @@
-// Checks the legal pages of the built site (dist/, after `astro build`): the ten documents exist and carry their
+// Checks the legal pages of the built site (dist/, after `astro build`): the six documents exist and carry their
 // title, canonical URL, table of contents, last-updated badge and cross-navigation; no {{token}} is left unreplaced;
 // while legalConfig.reviewed is false every page shows the draft banner, and every [PLACEHOLDER], [OWNER: ...] and [COUNSEL: ...] blank is listed; sitemap.xml
 // names the pages and robots.txt points at it; the footer links to the six public policies. `pnpm check:legal`;
@@ -9,8 +9,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
-const REQUIRED = ['privacy', 'terms', 'refund', 'license', 'cookies', 'acceptable-use', 'dmca', 'dpa', 'subprocessors', 'order-form'];
-// The footer links every policy that docs.json marks `footer: true`: all of them but the Enterprise order form, a template.
+const REQUIRED = ['terms', 'privacy', 'refund', 'dpa', 'subprocessors', 'acceptable-use'];
+// Pages that were cut or merged (2026-11-19): each old address must be a redirect stub to the page that took its place.
+const REDIRECTS = { license: '/terms', cookies: '/privacy#cookies', dmca: '/acceptable-use', 'order-form': '/terms' };
+// The footer links every policy that docs.json marks `footer: true`.
 const FOOTER_LINKS = JSON.parse(readFileSync(join(root, 'src', 'legal', 'docs.json'), 'utf8')).filter((doc) => doc.footer).map((doc) => doc.slug);
 const partial = process.env.LEGAL_ALLOW_PARTIAL === '1';
 
@@ -65,6 +67,14 @@ for (const slug of REQUIRED) {
   placeholders.set(slug, new Set(found));
   if (config.reviewed && found.length) fail(`/${slug}: reviewed, but ${found.length} [PLACEHOLDER] field(s) remain`);
 }
+
+for (const [slug, to] of Object.entries(REDIRECTS)) {
+  const html = read(slug, 'index.html');
+  if (written.has(slug)) fail(`/${slug}: cut, but still in src/legal/docs.json`);
+  else if (!html) fail(`/${slug}: no redirect stub (astro.config.mjs redirects)`);
+  else if (!new RegExp(`http-equiv="refresh" content="[^"]*url=${(base + to).replace(/[#/]/g, '\\$&')}"`, 'i').test(html)) fail(`/${slug}: does not redirect to ${to}`);
+}
+if (!read('privacy', 'index.html')?.includes('id="cookies"')) fail('/privacy: no #cookies anchor for the /cookies redirect');
 
 const sitemap = read('sitemap.xml');
 if (!sitemap) fail('sitemap.xml is missing');

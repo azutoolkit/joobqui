@@ -5,8 +5,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const legal = new URL('../src/legal/', import.meta.url);
 const docs = JSON.parse(readFileSync(new URL('docs.json', legal), 'utf8'));
-// Not a policy: the template of the form an Enterprise customer signs, linked from the Terms and the pricing page.
-const NOT_IN_FOOTER = ['order-form'];
+// Every published legal page is a policy and is in the footer. The Enterprise order form is a template kept in
+// website/legal-drafts/, outside the build, and sent on request.
+const NOT_IN_FOOTER = [];
+const CUT = { license: '/terms', cookies: '/privacy#cookies', dmca: '/acceptable-use', 'order-form': '/terms' };
 
 test('every legal document on disk is in the registry', () => {
   const files = readdirSync(legal).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
@@ -23,4 +25,24 @@ test('the website footer takes its legal links from the registry, and the docs f
   assert.match(site, /legalDocs\.filter\(\(doc\) => doc\.footer\)/);
   const docsSite = readFileSync(new URL('../../docs/site/.vitepress/config.mts', import.meta.url), 'utf8');
   assert.match(docsSite, /website\/src\/legal\/docs\.json/);
+});
+
+test('the pages that were cut are redirects, and no page links to them', () => {
+  const config = readFileSync(new URL('../astro.config.mjs', import.meta.url), 'utf8');
+  for (const [slug, to] of Object.entries(CUT)) {
+    assert.ok(!docs.some((d) => d.slug === slug), `/${slug} is still in docs.json`);
+    assert.ok(config.includes(`'/${slug}': '${to}'`), `astro.config.mjs does not redirect /${slug} to ${to}`);
+  }
+  const link = new RegExp(`\\]\\(/(${Object.keys(CUT).join('|')})[)#]`);
+  for (const d of docs) {
+    const text = readFileSync(new URL(`${d.file}.md`, legal), 'utf8');
+    assert.ok(!link.test(text), `${d.file}.md links to a page that was cut`);
+    assert.ok(!/License Agreement|Cookie Policy|DMCA Policy/.test(text), `${d.file}.md names a document that was cut`);
+  }
+});
+
+test('the footer shows the security page and a support address', () => {
+  const site = readFileSync(new URL('../src/data/site.config.ts', import.meta.url), 'utf8');
+  assert.match(site, /label: 'Security', href: '\/docs\/evaluate\/security-and-reliability\.html'/);
+  assert.match(site, /mailto:\$\{legalConfig\.supportEmail\}/);
 });
