@@ -36,16 +36,18 @@ test('the legal config offers the catalog deployment limits as tokens', () => {
   assert.deepEqual(
     {
       deploymentsPro: legalConfig.deploymentsPro,
-      extraDeploymentsMax: legalConfig.extraDeploymentsMax,
-      deploymentsProTotal: legalConfig.deploymentsProTotal,
       deploymentsEnterprise: legalConfig.deploymentsEnterprise,
     },
-    { deploymentsPro: pro.deployments, extraDeploymentsMax: pro.extraMax, deploymentsProTotal: pro.extraTotal, deploymentsEnterprise: enterprise.deployments },
+    { deploymentsPro: pro.deployments, deploymentsEnterprise: enterprise.deployments },
   );
 });
 
-test('the terms state the Pro extra-deployment cap from the catalog', () => {
-  for (const token of ['deploymentsPro', 'extraDeploymentsMax', 'deploymentsProTotal', 'deploymentsEnterprise']) {
+test('the terms state the deployment limits from the catalog, and no cap on extra Pro deployments', () => {
+  for (const page of ['../src/data/pricing.ts', '../src/data/faq.ts', '../src/components/RoiCalculator.astro', '../src/legal/terms-of-service.md', '../src/legal/refund-policy.md']) {
+    const text = readFileSync(new URL(page, import.meta.url), 'utf8');
+    assert.ok(!/further deployments|more is Enterprise|more than that is Enterprise|extraDeploymentsMax|deploymentsProTotal|extraMax|extraTotal/.test(text), `${page} still caps the extra Pro deployments`);
+  }
+  for (const token of ['deploymentsPro', 'deploymentsEnterprise']) {
     assert.ok(terms.includes(`{{${token}}}`), `{{${token}}} is not used in terms-of-service.md`);
   }
 });

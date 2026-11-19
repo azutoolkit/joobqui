@@ -82,7 +82,7 @@ export const faq: FaqItem[] = [
     question: 'What does one licence cover?',
     answer: [
       `One deployment: one self-hosted JoobQUI installation. On Pro it may run up to 2 server instances at once (replicas, a blue/green switch); Enterprise sets no instance limit. Console accounts, workers, queues and jobs are unlimited, all ${languageCount.sdks} SDK languages are included, and nothing is billed by usage.`,
-      `Every connected server counts as a deployment, a staging server included. Up to ${pro.extraMax} further deployments (${pro.extraTotal} in all) are added to a Pro subscription at a lower price each; an organisation that needs more is what Enterprise is for.`,
+      `Every connected server counts as a deployment, a staging server included. As many additional deployments as you need are added to a Pro subscription, at the price per deployment shown on the pricing page; our team adds them on request.`,
     ],
   },
   {

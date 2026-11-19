@@ -67,6 +67,10 @@ Order of precedence; the carve-outs of 6.5; export controls; the grant for the P
 
 Supplied by the owner: 111 Town Square Pl Ste 1238 PMB 739610, Jersey City, New Jersey 07310-1810, United States (a private mailbox). It is typed once, in `legalConfig.postalAddress`; the contact lines of the six pages, the Privacy Policy's opening sentence, Terms 10 (notices by post), DPA Annex I and Section 12, and the Organization metadata read it. Lines below that say no street address is published, or that a contact by email only may not be enough, predate this. Still outside the website: a postal address in the Portal's emails (CAN-SPAM) and the business address shown by Stripe.
 
+## No cap on extra Pro deployments (2026-11-19)
+
+Owner's decision: Pro no longer limits the extra deployments (it was 3, 4 in all, "more is Enterprise"). Terms 2.3 (the Pro row) and 4.2 and the Refund Policy's price table now say "as many as you ask for", at the catalogue's per-deployment price, added by hand on request. The settings `extraDeploymentsMax` and `deploymentsProTotal` are gone. Counsel to confirm the wording; Enterprise is no longer the only way to more deployments. Lines below that mention the cap predate this.
+
 ## Facts supplied by the owner
 
 - Legal entity `JoobQ LLC`, a New Jersey limited liability company; governing state New Jersey.
