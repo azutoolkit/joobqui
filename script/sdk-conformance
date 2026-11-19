@@ -1039,7 +1039,10 @@ class Suite:
         try:
             self.restart(proxy.url)
             c = self.concurrency()
-            rounds, work = 4, 100
+            # Eight rounds, not four: scheduler jitter on a two-processor runner adds a roughly constant few hundred ms
+            # to the span, while the gap between waiting and not waiting grows with the rounds (two failures at 902 and
+            # 1296 ms against the old limit of 900 ms, in two different languages, on the same code).
+            rounds, work = 8, 100
             prefix = self.probe("slow_gateway") + "-"
             for i in range(rounds * c):
                 self.enqueue("conf.slow", {"probe": f"{prefix}{i}", "ms": work})
