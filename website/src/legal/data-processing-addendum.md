@@ -88,7 +88,7 @@ The help in Sections 4.4 and 4.5 is free where it takes reasonable effort. If yo
 
 ## 5. Deletion and Retention
 
-We delete or irreversibly anonymize Support Data, including attachments and logs, within **30 days** after the support request it belongs to is resolved or closed, and sooner if you ask us to in writing. We keep it longer only where a law requires us to, and then only for that purpose. We may keep the record that a request existed and how it was resolved, without the Support Data, as part of our correspondence with you under the Privacy Policy. Copies in a Subprocessor's backups are overwritten on that provider's normal cycle.
+We delete or irreversibly anonymize Support Data, including attachments and logs, once we no longer need it to resolve the support request it belongs to, and when you ask us to in writing. We keep it longer only where a law requires us to, and then only for that purpose. We may keep the record that a request existed and how it was resolved, without the Support Data, as part of our correspondence with you under the Privacy Policy. Copies in a Subprocessor's backups are overwritten on that provider's normal cycle.
 
 ---
 
@@ -123,7 +123,7 @@ Before a new Subprocessor starts to handle Support Data, we will give at least *
 
 ### 8.3 Objections
 
-You may object to a new Subprocessor on documented data-protection grounds within the notice period, by writing to [{{privacyEmail}}](mailto:{{privacyEmail}}). We will work with you in good faith to resolve the objection. If we cannot within **15 days**, your sole and exclusive remedy is to stop sending us Support Data; and where you bought support separately under an order form, you may end that support and receive a refund of the prepaid fees for the unused part of its term.
+You may object to a new Subprocessor on documented data-protection grounds within the notice period, by writing to [{{privacyEmail}}](mailto:{{privacyEmail}}). We will work with you in good faith to resolve the objection. If we cannot within **15 days**, your sole and exclusive remedy is to stop sending us Support Data.
 
 ---
 
@@ -222,7 +222,7 @@ This Annex is also Annex I of the SCCs where they apply.
 |---|---|
 | **Subject matter and nature** | Receiving, storing, reading and analysing material sent with a support request, to troubleshoot, debug and resolve developer support inquiries about self-hosted JoobQ software; then deleting it. |
 | **Purpose** | Technical support, and nothing else. |
-| **Duration and retention** | While the support request is open, plus up to 30 days until deletion (Section 5). |
+| **Duration and retention** | While we need it to resolve the support request; then it is deleted (Section 5). |
 | **Frequency** | Occasional: once per support request, when you choose to send material. |
 | **Data subjects** | Your developers, engineers and other personnel who contact support; and, only if your material happens to include them, your own end users. |
 | **Categories of personal data** | Names and email addresses of the people who write to us; IP addresses, host names and system metadata; and incidental identifiers contained in the stack traces, logs or snippets you choose to send. |
@@ -245,7 +245,7 @@ These measures apply to Support Data in our possession, on our own workstations,
 | **At rest** | Encryption at rest as provided by our mail provider and by our devices' disk encryption. |
 | **Access** | Least privilege: only the maintainers who answer support can read support mail. |
 | **Use** | Support Data is never placed in a public repository, issue tracker or dataset, and is never used to train machine-learning models. |
-| **Retention** | Deletion within 30 days of the closing of the request (Section 5). |
+| **Retention** | Deletion once the request no longer needs it, and on your written request (Section 5). |
 | **People** | A written duty of confidentiality for everyone with access (Section 4.2). |
 | **Incidents** | Investigation and notice as Section 6 says. |
 

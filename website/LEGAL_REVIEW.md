@@ -40,6 +40,27 @@ As the audit reported them; they are not changed here.
 - DPA Annex II measures and the entity facts (IONOS, Postmark) are unconfirmed.
 - A contact by email only: GDPR Article 13(1)(a) and CAN-SPAM's postal address.
 
+## Clause groups A and B of the audit, and the 30-day promise (2026-11-19)
+
+Approved by the owner on 2026-11-19. Group C is not approved and stays open (below).
+
+- **Terms 1.2, 6.1, 6.4**: the Terms do not govern JoobQ OSS or the open-source SDKs; a US$100 cap for the Sites and unpaid use.
+- **Terms 2.7 Trial** (new): one 14-day trial, no grace at its end, US$100 cap, we may decline or end a trial. Facts from `docs/site/licensing/pro-keys.md`.
+- **Terms 3.4**: fixes in new releases only. **4.1**: the company is the seller, Stripe is not. **4.2**: auto-renewal paragraph; extra deployments mid-period "as shown on the invoice". **4.4**: no refund or proration except as the Refund Policy states. **4.6**: the Pro key bullet now matches the software (8-day key, 7 more days honoured, then only new Pro work is refused) and adds a no-liability sentence. **4.7**: "Stripe retries the payment"; the grace note is gone (7 days is the code default). **8**: immediate termination where an invoice is unpaid after the 4.7 grace; no cure period for Acceptable Use breaches.
+- **Privacy 2** (emails we send) and the legal-basis row for the Portal. **Refund 3 to 5**: one list of four exceptions, payout and after-dispute sentences. **DPA 8.3**: the only remedy for an objection is to stop sending Support Data (the refund of unused prepaid support fees is gone).
+- **The 30-day deletion promise is removed** (owner, 2026-11-19): DPA Section 5, Annex I and Annex II and Privacy 4.1 now say Support Data is deleted once the request no longer needs it, and on written request. Lines further down that list "deletion within 30 days" as a commitment predate this.
+
+### Facts only the owner can supply
+
+- Whether Stripe's failed-payment and renewal-reminder emails are switched on (Terms 4.7 now says only that Stripe retries; some U.S. states require a renewal reminder before a yearly term renews and an online way to cancel).
+- The Stripe customer portal's cancellation settings (Terms 4.2 and 4.4 say cancellation is done there).
+- How an extra deployment added mid-period is charged in practice, and when the slots are removed after a subscription ends (Refund 2 still asks).
+- Who may approve a refund, the response time for a refund request (Refund 3 and 4 still ask), and whether to offer a refund window.
+
+### Group C, open for counsel
+
+Arbitration rules and seat (Terms 7.3); order of precedence; the optional IP indemnity (6.7); the carve-outs of 6.5; export controls; the grant for the Portal; a Data Protection Officer or EU/UK representative.
+
 ## Facts supplied by the owner
 
 - Legal entity `JoobQ LLC`, a New Jersey limited liability company; governing state New Jersey.

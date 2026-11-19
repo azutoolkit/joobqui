@@ -82,7 +82,7 @@ We use personal data only for these purposes:
 
 1. **License validation and entitlement.** Verifying that your subscription is paid and your deployment is within your tier's limits, issuing and renewing license and Pro entitlement tokens, and applying the grace period when the license server cannot be reached.
 2. **Providing the Portal and processing subscriptions.** Creating and securing your account, taking payment, calculating tax, issuing invoices and receipts, and handling cancellations, refunds and disputes.
-3. **Sending service and system alerts.** Transactional messages such as email verification, password resets, payment-failure notices, and **license-lapse or renewal warnings**, plus notices of material changes to our terms or this policy. These are not marketing. [PLACEHOLDER: if marketing emails are ever sent, add an opt-in and an unsubscribe link here.]
+3. **Sending service and system alerts.** Transactional messages such as email verification, password resets, invitations, trial notices and license and connection notices to your organization's administrators; receipts and payment notices that Stripe sends on our behalf; and notices of material changes to our terms or this policy. These are not marketing. [PLACEHOLDER: if marketing emails are ever sent, add an opt-in and an unsubscribe link here.]
 4. **Security, fraud prevention and abuse detection.** Protecting accounts and the license server, rate limiting, detecting license tampering or sharing, and keeping audit records.
 5. **Improving performance and the product.** Using usage and performance metadata per deployment, such as the version in use and how Pro features are used, to decide what to fix and build, and to plan capacity.
 6. **Support and communications.** Responding to your requests.
@@ -94,7 +94,7 @@ We **do not sell** personal data, we **do not share** it for cross-context behav
 
 | Purpose | Legal basis |
 |---|---|
-| Providing the Portal, license checks and subscriptions | Performance of a contract with you |
+| Providing the Portal, license checks and subscriptions | Performance of our contract with you or, where you use the Portal as a member of a customer organization, our legitimate interest in performing our contract with that organization |
 | Security, fraud prevention, product improvement from usage metadata, support | Our legitimate interests in running and protecting a secure business (balanced against your rights) |
 | Tax and accounting records, legal requests | Legal obligation |
 | Any optional marketing or non-essential cookies we may add | Your consent, which you can withdraw at any time |
@@ -127,7 +127,7 @@ We may also disclose information: (a) to professional advisers (lawyers, account
 - **Short-lived technical records**: most sign-in sessions, authorization codes and tokens, including the "Sign in with JoobQ" authorization-code and access-token records of Section 1.2(c-bis), are deleted, in batches, once they have expired, connection requests are removed the next time a server asks to connect once they have been expired for an hour, processed Stripe event identifiers are deleted after 90 days, and rate-limit counters (which can include the client IP address or a hash of it) after about one day.
 - **After you close your account**: the Portal has no self-service account deletion today. To close an account or have its data deleted, email the privacy address in Section 7, and we handle the request ourselves.
 - **Billing and tax records** held by Stripe are kept as Stripe and the law require, and any billing record we keep ourselves is kept for as long as tax law requires.
-- **Support communications** are kept for as long as we need them to resolve your request, and are deleted when you ask us to, unless the law requires us to keep them. Personal data in the material attached to a support request (logs, traces, screenshots, snippets) is deleted or anonymized within **30 days** after the request is closed, as Section 5 of the [Data Processing Addendum](/dpa) says.
+- **Support communications** are kept for as long as we need them to resolve your request, and are deleted when you ask us to, unless the law requires us to keep them. Personal data in the material attached to a support request (logs, traces, screenshots, snippets) is deleted or anonymized once we no longer need it for the request, as Section 5 of the [Data Processing Addendum](/dpa) says.
 - **Server logs and database backups** are kept by our hosting provider, Render, for the standard retention period of the plan we use, and are then overwritten.
 
 We may keep data longer where needed to resolve a dispute, enforce an agreement, or comply with the law.

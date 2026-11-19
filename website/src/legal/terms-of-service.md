@@ -10,12 +10,13 @@ These Terms govern your use of:
 
 - the websites at **joobq.io** and **joobq-website.onrender.com** (the latter is a mirror of the same site; these Terms apply identically to both), and the documentation published there (together, the "**Sites**");
 - the licensing and account portal at **app.joobq.io** (the "**Portal**");
-- **JoobQ OSS**, the open-source job queue library for Crystal;
 - **JoobQ Pro**, our commercial Crystal shard that adds event-sourced durable workflows and sagas;
 - **JoobQUI**, our licensed operator console and multi-language SDK gateway, which you run yourself (the "**Self-Hosted Software**"), including its Docker images and Docker Compose files; and
 - the SDKs we publish for Python, TypeScript, Go, Rust, Ruby, Java, PHP and .NET, to the extent they are not separately licensed under an open-source license.
 
-JoobQ Pro, JoobQUI, the Portal and the licensing service are together the "**Paid Services**". JoobQ OSS is governed by its own license, as explained in Section 5.
+JoobQ Pro, JoobQUI, the Portal and the licensing service are together the "**Paid Services**".
+
+These Terms do not govern JoobQ OSS (the open-source job queue library for Crystal) or any SDK or other component we publish under an open-source license. Each is licensed to you solely under its own open-source license (for JoobQ OSS, the MIT License), and nothing in these Terms limits, conditions or adds to the rights that license gives you.
 
 ### 1.3 Acceptance
 
@@ -89,6 +90,10 @@ When the grace period ends without a successful check-in, the deployment is trea
 
 You must register each deployment through the Portal, by device code or enrollment token, as the documentation describes, and may register no more deployments than your tier allows. Do not share deployment credentials between unrelated organizations. The label "Sign in with JoobQ" is used for two separate steps: on the server's setup page it starts this registration, and on a registered server's sign-in page it lets people sign in with their Portal account, which is a separate OAuth sign-in; what each sends us is described in Sections 1.2(c) and 1.2(c-bis) of the [Privacy Policy](/privacy).
 
+### 2.7 Trial
+
+An organization may start one 14-day trial of JoobQUI and JoobQ Pro from the Portal, without a payment method. For the life of the trial key we grant you the license in Section 5.3 for evaluation and internal use on a server you control. A trial server uses local accounts only and does not contact the license server. When the trial key expires there is no grace period: the console stops serving requests and answers that a paid license is required (its Settings page stays reachable), new JoobQ Pro work is refused as Section 4.6 describes, your workers keep running ordinary jobs through the SDK gateway, and nothing in your infrastructure is deleted. A trial does not become a paid subscription unless you buy one. **THE TRIAL IS PROVIDED "AS IS"; SECTION 6 APPLIES TO IT, AND OUR TOTAL LIABILITY FOR A TRIAL WILL NOT EXCEED US$100.** We may decline or end a trial at any time.
+
 ---
 
 ## 3. Use of Self-Hosted Software (JoobQUI)
@@ -118,7 +123,7 @@ You are responsible for deciding who may access the console and with what role (
 
 ### 3.4 Keeping the software current
 
-You are responsible for applying updates, including security fixes we publish, in a reasonable time. We generally support the current release and [PLACEHOLDER: supported releases, for example the previous minor release]. We are not responsible for problems in versions we no longer support or in modified images.
+You are responsible for applying updates, including security fixes we publish, in a reasonable time. We publish fixes, including security fixes, in new releases only. We are not responsible for problems in a release other than the most recent one, or in modified images.
 
 ### 3.5 Your compliance obligations
 
@@ -138,13 +143,15 @@ You may not use the Paid Services to violate law or others' rights; to attack, p
 
 ### 4.1 Billing through Stripe
 
-Paid subscriptions are billed through **Stripe**, our payment processor. By subscribing you authorize us and Stripe to charge your payment method for the subscription fee, taxes and any other amounts you owe. Stripe's terms and privacy policy apply to payment processing. We do not store full card numbers.
+Paid subscriptions are billed through **Stripe**, our payment processor. By subscribing you authorize us and Stripe to charge your payment method for the subscription fee, taxes and any other amounts you owe. Stripe's terms and privacy policy apply to payment processing. We do not store full card numbers. {{companyName}} is the seller of the Paid Services; Stripe processes payments on our behalf and is not the seller.
 
 ### 4.2 Subscriptions renew automatically
 
-Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. Enterprise is an annual plan, billed yearly in advance; it is ordered and billed by order form and invoice (Section 4.8). A subscription **renews automatically** for the same period at the then-current price until cancelled. Fees are quoted in U.S. dollars unless stated otherwise. [COUNSEL: some U.S. states (for example California and New York) require specific auto-renewal disclosures, a renewal reminder before a yearly term renews, and an online way to cancel; confirm that Stripe Checkout, the receipt emails and the Stripe customer portal meet them.]
+Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. Enterprise is an annual plan, billed yearly in advance; it is ordered and billed by order form and invoice (Section 4.8). Fees are quoted in U.S. dollars unless stated otherwise.
 
-**Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request we add up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) as an additional item on your Pro subscription, on the same billing period, at the price in Section 2.3; they are not bought in self-serve checkout. More deployments than that need Enterprise. Removing one takes effect at the next renewal. [OWNER: confirm how an extra deployment added mid-period is charged (prorated by Stripe, or from the next renewal), and that removing one is done by us on request.]
+**Auto-renewal.** Your subscription renews automatically at the end of each monthly or yearly period for another period of the same length, and your payment method is charged the then-current price plus applicable taxes at each renewal, until you cancel. To stop a renewal, cancel in the Stripe customer portal linked from your Portal account before the renewal date (Section 4.4).
+
+**Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request we add up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) as an additional item on your Pro subscription, on the same billing period, at the price in Section 2.3; they are not bought in self-serve checkout. More deployments than that need Enterprise. An extra deployment added during a billing period is charged as shown on the invoice issued for the change. We remove an extra deployment on request, effective at the next renewal.
 
 ### 4.3 Taxes
 
@@ -152,7 +159,7 @@ Fees exclude sales, use, VAT, GST and similar taxes. We use Stripe Tax to calcul
 
 ### 4.4 Cancellation
 
-You can cancel at any time (for subscriptions billed through Stripe; invoiced Enterprise terms follow Section 4.8) through the Stripe customer portal linked from your Portal account, **before the next billing date**. Cancellation takes effect at the end of the current paid period, for monthly and yearly plans alike. You keep access to the Paid Services until that date, and you will not be charged again. If you cancel a yearly subscription, it runs to the end of the paid year and does not renew; cancelling does not shorten it or refund the rest of it. The extra-deployment charge ends with the subscription it belongs to. [OWNER: when the extra deployment slots themselves are removed from an organization whose subscription has ended.] An Enterprise order form may set its own term and notice for non-renewal (Section 4.8). We do not refund or prorate partial periods, unused time or downgrades, except where the law requires it or where we choose to as a goodwill gesture. Our [Refund Policy](/refund) sets this out in one place. [PLACEHOLDER: optional refund window, for example within 14 days of your first payment if you have not deployed the software; for counsel and the owner to decide.]
+You can cancel at any time (for subscriptions billed through Stripe; invoiced Enterprise terms follow Section 4.8) through the Stripe customer portal linked from your Portal account, **before the next billing date**. Cancellation takes effect at the end of the current paid period, for monthly and yearly plans alike. You keep access to the Paid Services until that date, and you will not be charged again. If you cancel a yearly subscription, it runs to the end of the paid year and does not renew; cancelling does not shorten it or refund the rest of it. The extra-deployment charge ends with the subscription it belongs to. An Enterprise order form may set its own term and notice for non-renewal (Section 4.8). We do not refund or prorate partial periods, unused time or downgrades, except as our [Refund Policy](/refund) states.
 
 ### 4.5 Price and plan changes
 
@@ -164,13 +171,13 @@ A license lapses when your subscription ends or is cancelled and the paid period
 
 - **Console operations lock.** The JoobQUI console's management API and metrics endpoint refuse requests with an **HTTP 402 (Payment Required)** error. Features gated to a higher tier, such as single sign-on, refuse with a 402 error if your tier does not include them.
 - **Your applications keep running.** We deliberately do not stop your production workloads because of a billing problem. Your background workers, your queues and the **SDK gateway** continue to run, and your applications continue to enqueue and process jobs, so that your own service availability is preserved. The license, account, settings and worker-join routes remain available so that you can renew. These continuity measures apply to a server that has been connected to a license; a server that has never been connected serves only its setup page.
-- **JoobQ Pro entitlement.** JoobQ Pro verifies its own signed entitlement token, which we renew with each check-in; by default it is valid for about eight days and never beyond your paid-through date plus seven days. When the token expires and is not renewed, or when the license server tells your deployment that its license has lapsed, JoobQ Pro components that are already running keep running until their process restarts; after a restart they do not start, and the Pro features that check the license on every call (timeouts, unique-job locks, rate-limit reservations and the metrics endpoint) stop working at once. JoobQ Core keeps running either way. [COUNSEL: wording follows the behaviour pinned in joobq-pro `spec/license/pro_key_expiry_spec.cr`; please review.]
+- **JoobQ Pro entitlement.** JoobQ Pro verifies its own signed Pro key, which we renew at each check-in. A paid Pro key is valid for about eight days and never beyond your paid-through date plus seven days. If it is not renewed, the software honors an expired paid key for about seven more days and then treats it as lapsed; a trial key lapses when it expires. On a lapsed key, Pro work already accepted (such as workflow runs in flight) may finish, and new Pro work (such as starting a workflow run, creating or changing a workflow schedule or a batch, and Pro metrics and alerting) is refused with HTTP 402. If we disable a deployment or the license server refuses its credentials, the deployment drops its Pro key at once. Continued technical operation after a license has ended is a continuity measure only: it is not a license, an extension of your subscription or a waiver, and gives no right to a refund or credit. We are not liable for loss of console access or Pro features that follows a lapsed license or an expired grace period.
 - **Your data is untouched.** We do not delete, lock or access your data, because it is in your infrastructure.
 - **Reactivation.** The console unlocks at your next successful check-in after your subscription returns to good standing.
 
 ### 4.7 Failed payments, refunds and disputes
 
-If a renewal payment fails, we will retry and notify you. Your access continues for up to **seven (7) days** from the start of the unpaid period; if the invoice is still unpaid after that, the license lapses under Section 4.6. This failed-payment grace is separate from the offline grace period of Section 2.5: one does not extend the other. [COUNSEL: the seven days are a setting of our license server that can be set between 0 and 30 days; if it is ever changed, this Section must change with it.] If we give a full refund of your latest payment, or you dispute or charge back a payment, the license ends immediately. You agree to contact us before filing a dispute so that we can try to resolve the problem. We may charge reasonable collection costs where permitted by law.
+If a renewal payment fails, Stripe retries the payment. Your access continues for up to **seven (7) days** from the start of the unpaid period; if the invoice is still unpaid after that, the license lapses under Section 4.6. This failed-payment grace is separate from the offline grace period of Section 2.5: one does not extend the other. If we give a full refund of your latest payment, or you dispute or charge back a payment, the license ends immediately. You agree to contact us before filing a dispute so that we can try to resolve the problem. We may charge reasonable collection costs where permitted by law.
 
 ### 4.8 Enterprise
 
@@ -218,7 +225,7 @@ We own the license and usage metadata described in Section 2.4 and may use it to
 
 ### 6.1 "As is"
 
-**THE SITES AND PAID SERVICES, AND JOOBQ OSS, ARE PROVIDED "AS IS" AND "AS AVAILABLE," WITHOUT WARRANTIES OF ANY KIND. TO THE FULLEST EXTENT PERMITTED BY LAW, WE DISCLAIM ALL WARRANTIES, EXPRESS, IMPLIED OR STATUTORY, INCLUDING IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT, AND ANY WARRANTY THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE, SECURE OR FREE OF HARMFUL COMPONENTS, OR THAT JOBS WILL BE PROCESSED EXACTLY ONCE OR WITHIN ANY TIME.** Job queue and workflow software depends on your infrastructure, network and code; you must design your applications to tolerate retries, duplicates, delays and failures.
+**THE SITES AND PAID SERVICES ARE PROVIDED "AS IS" AND "AS AVAILABLE," WITHOUT WARRANTIES OF ANY KIND. TO THE FULLEST EXTENT PERMITTED BY LAW, WE DISCLAIM ALL WARRANTIES, EXPRESS, IMPLIED OR STATUTORY, INCLUDING IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT, AND ANY WARRANTY THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE, SECURE OR FREE OF HARMFUL COMPONENTS, OR THAT JOBS WILL BE PROCESSED EXACTLY ONCE OR WITHIN ANY TIME.** Job queue and workflow software depends on your infrastructure, network and code; you must design your applications to tolerate retries, duplicates, delays and failures.
 
 ### 6.2 Your infrastructure, your data
 
@@ -238,7 +245,7 @@ in each case except to the extent caused by our breach of these Terms. Nothing i
 
 ### 6.4 Cap
 
-**OUR TOTAL AGGREGATE LIABILITY ARISING OUT OF OR RELATED TO THESE TERMS, THE SITES AND THE PAID SERVICES WILL NOT EXCEED THE GREATER OF (A) THE AMOUNTS YOU PAID US FOR THE PAID SERVICES IN THE TWELVE (12) MONTHS BEFORE THE EVENT THAT GAVE RISE TO THE CLAIM AND (B) US$100.** For JoobQ OSS and any free use, our liability is limited to US$100 to the extent the law allows any liability at all. These limits apply even if a remedy fails of its essential purpose.
+**OUR TOTAL AGGREGATE LIABILITY ARISING OUT OF OR RELATED TO THESE TERMS, THE SITES AND THE PAID SERVICES WILL NOT EXCEED THE GREATER OF (A) THE AMOUNTS YOU PAID US FOR THE PAID SERVICES IN THE TWELVE (12) MONTHS BEFORE THE EVENT THAT GAVE RISE TO THE CLAIM AND (B) US$100.** For the Sites and any use for which you paid us nothing, our total liability will not exceed US$100. JoobQ OSS and our open-source SDKs are provided solely under their open-source licenses, including the warranty disclaimers and limitations of liability in those licenses. These limits apply even if a remedy fails of its essential purpose.
 
 ### 6.5 Exceptions
 
@@ -278,8 +285,8 @@ Subject to Section 7.2, any dispute that is not resolved informally will be sett
 
 - **Term.** These Terms apply from when you accept them until terminated.
 - **By you.** You may stop using the Paid Services and cancel at any time (Section 4.4).
-- **By us.** We may suspend or terminate your account or license, with notice where practicable, if you materially breach these Terms and do not cure within ten (10) days of notice (or immediately for non-payment, for breach of Section 5.4 or 3.7, for a security risk, for legal reasons, or if you tamper with licensing), or if we discontinue the Paid Services (in which case we will refund prepaid fees for the unused period).
-- **Breach of the Acceptable Use Policy.** A breach of the [Acceptable Use Policy](/acceptable-use) is a breach of Section 3.7, so suspension or termination for it needs no cure period. Short of that, and without a cure period or prior notice, we may also take the narrower steps of Section 5.1 of that Policy, in proportion to the problem: rate-limit or block requests or addresses, refuse a request, or suspend a token or other credential or the license of a deployment. [PLACEHOLDER: counsel to confirm the draft position that no cure period applies to breaches of the Acceptable Use Policy, or to name the breaches that get the ten-day cure period.]
+- **By us.** We may suspend or terminate your account or license, with notice where practicable, if you materially breach these Terms and do not cure within ten (10) days of notice (or immediately where an invoice remains unpaid after the grace period in Section 4.7, for breach of Section 5.4 or 3.7, for a security risk, for legal reasons, or if you tamper with licensing), or if we discontinue the Paid Services (in which case we will refund prepaid fees for the unused period).
+- **Breach of the Acceptable Use Policy.** A breach of the [Acceptable Use Policy](/acceptable-use) is a breach of Section 3.7, so suspension or termination for it needs no cure period. Short of that, and without a cure period or prior notice, we may also take the narrower steps of Section 5.1 of that Policy, in proportion to the problem: rate-limit or block requests or addresses, refuse a request, or suspend a token or other credential or the license of a deployment.
 - **Effect.** Your licenses end on termination. You must stop using and delete the Proprietary Materials, though your own data in your infrastructure remains yours and is unaffected. Sections 2.4 (as to past use), 4 (as to amounts owed), 5, 6, 7, 8 and 10 survive, together with Sections 5.3, 5.4 and 6 of the Acceptable Use Policy.
 - **Data export.** Because your data is in your infrastructure, you do not need to export it from us. We will provide your invoices and account records on request.
 

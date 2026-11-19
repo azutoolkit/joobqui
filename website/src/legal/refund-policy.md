@@ -28,22 +28,20 @@ Taxes are added where they apply (Section 4.3 of the Terms).
 
 1. where the law requires a refund;
 2. where we discontinue the Paid Services, in which case we refund prepaid fees for the unused period (Section 8 of the Terms);
-3. where we choose to as a goodwill gesture, case by case; and
-4. [PLACEHOLDER: optional refund window, for example a full refund of your first payment if you ask within 14 days and have not connected a deployment; for counsel and the owner to decide, together with Section 4.4 of the Terms.]
-
-[COUNSEL: Section 9 of the Terms promises a prorated refund option when we materially reduce the features of a paid tier during a paid period, and Section 8.3 of the [Data Processing Addendum](/dpa) gives a refund of unused prepaid support fees to a customer who bought support separately and objects to a new subprocessor. Decide whether both stay, and list them here if they do.]
+3. where we materially reduce the features of your paid tier during a paid period and you choose the prorated refund that Section 9 of the Terms gives you; and
+4. where we choose to, case by case.
 
 [OWNER: who at JoobQ may approve a refund, and how much without a second approval.]
 
 ## 4. How to ask for a refund
 
-Email **[{{billingEmail}}](mailto:{{billingEmail}})** from your Portal account's address, with your organization's name and the invoice concerned. We answer within [OWNER: response time, for example five business days]. Approved refunds of payments made through Stripe are paid through Stripe to the original payment method; [OWNER: how a refund of an Enterprise payment made by bank transfer or invoice is paid.] For Stripe refunds, how long they take to arrive depends on your bank or card issuer.
+Email **[{{billingEmail}}](mailto:{{billingEmail}})** from your Portal account's address, with your organization's name and the invoice concerned. We answer within [OWNER: response time, for example five business days]. Approved refunds are paid to the original payment method; how long they take to arrive depends on your bank or card issuer.
 
 ## 5. What a refund or a dispute does to your license
 
 - A **full refund** of your latest payment ends the license at once: your deployments are treated as unlicensed at their next check-in, and Section 4.6 of the Terms applies (the console's management API answers HTTP 402; your workers, queues and the SDK gateway keep running).
 - A **partial refund** does not change your license.
-- If you **dispute or charge back** a payment, the license ends at once, as for a full refund. Please contact us first so that we can try to resolve the problem (Section 4.7 of the Terms). If the dispute is resolved in our favor, or withdrawn, we restore the license by hand; this is not automatic. [OWNER: confirm this manual reinstatement is the intended practice.]
+- If you **dispute or charge back** a payment, the license ends at once, as for a full refund. Please contact us first so that we can try to resolve the problem (Section 4.7 of the Terms). If the dispute is resolved in our favor or withdrawn, contact us and we will restore the license.
 - A refund never touches your data, which stays in your own infrastructure.
 
 ## 6. Failed payments
