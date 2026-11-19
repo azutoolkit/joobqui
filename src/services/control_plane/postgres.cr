@@ -24,43 +24,6 @@ module JoobQUI::ControlPlane
     end
   end
 
-  class PostgresEnvironments < T::EnvironmentStore
-    COLUMNS = "id,organization_id,slug,name,sealed_credentials,credential_revision,status,probe_summary::text"
-
-    def initialize(@db : DB::Database, @box : SecretBox); end
-
-    def create(organization_id : UUID, slug : String, name : String, credentials : String) : T::Environment
-      scope = T::Scope.new(organization_id, UUID.random)
-      record = Records::Environment.insert(@db).values(id: scope.environment_id.to_s, organization_id: organization_id.to_s, slug: slug, name: name, sealed_credentials: @box.seal(credentials, scope))
-        .back(Records::Environment.table_columns.keys).get!(Records::Environment)
-      decode(record)
-    end
-
-    def find(scope : T::Scope) : T::Environment?
-      Records::Environment.on(@db).where(organization_id: scope.organization_id.to_s, id: scope.environment_id.to_s).first.try { |record| decode(record) }
-    end
-
-    def list(organization_id : UUID) : Array(T::Environment)
-      Records::Environment.on(@db).where(organization_id: organization_id.to_s).order(:slug).all.map { |record| decode(record) }
-    end
-
-    def page(organization_id : UUID, limit : Int32, offset : Int32) : Array(T::Environment)
-      Records::Environment.on(@db).where(organization_id: organization_id.to_s).order(:slug).limit(limit).offset(offset).all.map { |record| decode(record) }
-    end
-
-    def rotate(scope : T::Scope, credentials : String, expected_revision : Int64) : T::Environment
-      @db.query_one?("UPDATE environments SET sealed_credentials=$1, credential_revision=credential_revision+1, status='pending', probe_summary='{}', updated_at=now() WHERE organization_id=$2 AND id=$3 AND credential_revision=$4 RETURNING #{COLUMNS}", @box.seal(credentials, scope), scope.organization_id, scope.environment_id, expected_revision) { |r| decode(r) } || raise T::Conflict.new("Environment changed or is unavailable")
-    end
-
-    private def decode(record : Records::Environment) : T::Environment
-      T::Environment.new(record.id!, record.organization_id, record.slug, record.name, record.sealed_credentials, record.credential_revision, record.status, record.probe_summary.to_json)
-    end
-
-    private def decode(r : DB::ResultSet) : T::Environment
-      T::Environment.new(r.read(UUID), r.read(UUID), r.read(String), r.read(String), r.read(String), r.read(Int64), r.read(String), r.read(String))
-    end
-  end
-
   class PostgresIdempotency < T::IdempotencyStore
     def initialize(@db : DB::Database); end
 
@@ -122,14 +85,12 @@ module JoobQUI::ControlPlane
 
   class PostgresControlState < T::ControlState
     getter organizations : PostgresOrganizations
-    getter environments : PostgresEnvironments
     getter idempotency : PostgresIdempotency
     getter audit : PostgresAudit
     getter leadership : PostgresLeadership
 
-    def initialize(db : DB::Database, box : SecretBox)
+    def initialize(db : DB::Database)
       @organizations = PostgresOrganizations.new(db)
-      @environments = PostgresEnvironments.new(db, box)
       @idempotency = PostgresIdempotency.new(db)
       @audit = PostgresAudit.new(db)
       @leadership = PostgresLeadership.new(db)

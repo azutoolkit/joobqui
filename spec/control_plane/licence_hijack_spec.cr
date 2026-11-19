@@ -48,7 +48,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Licence hijack hardening (PostgreSQL)" do
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     LHJ::CP::Migrations.run(db)
-    state = LHJ::CP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    state = LHJ::CP::PostgresControlState.new(db)
     Spec.after_suite { db.close }
 
     organization = ->(name : String) do

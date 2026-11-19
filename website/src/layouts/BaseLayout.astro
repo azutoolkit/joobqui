@@ -1,4 +1,5 @@
 ---
+import { legalConfig } from '../legal/legal-config.mjs';
 import '../styles/global.css';
 import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
@@ -26,6 +27,14 @@ const organization = {
   '@type': 'Organization',
   name: site.name,
   legalName: site.legalName,
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: legalConfig.postalAddress.street,
+    addressLocality: legalConfig.postalAddress.city,
+    addressRegion: legalConfig.postalAddress.region,
+    postalCode: legalConfig.postalAddress.postalCode,
+    addressCountry: legalConfig.postalAddress.country,
+  },
   url: new URL('/', Astro.site).toString(),
   logo: new URL(url('/favicon.svg'), Astro.site).toString(),
 };

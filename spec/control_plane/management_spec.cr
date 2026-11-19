@@ -7,7 +7,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Tenant management HTTP and persistence" do
     db = DB.open(url + "?max_pool_size=12")
     MCP::Migrations.run(db)
-    state = MCP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    state = MCP::PostgresControlState.new(db)
     org = state.organizations.create("manage-#{UUID.random}", "Managed")
     other = state.organizations.create("foreign-#{UUID.random}", "Foreign")
     admin = ControlPlaneSpec.account(db, "admin")
@@ -16,7 +16,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     state.organizations.grant(org.id, admin, MT::Role::Admin)
     state.organizations.grant(org.id, member, MT::Role::Viewer)
     state.organizations.grant(other.id, member, MT::Role::Admin)
-    env = state.environments.create(org.id, "prod", "Production", "rediss://acl:secret@redis.example")
+    env = ControlPlaneSpec.environment(db, org.id, "prod")
     auth = MCP::PostgresAuthenticator.new(db)
     admin_token = auth.issue(org.id, admin)
     viewer_token = auth.issue(org.id, member)

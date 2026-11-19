@@ -40,3 +40,12 @@ test('every legal document names the company through the token', () => {
   const without = docs.map((d) => d.file).filter((file) => !read(`website/src/legal/${file}.md`).includes('{{companyName}}'));
   assert.deepEqual(without, []);
 });
+
+test('the mailing address is typed once, in the setting', () => {
+  assert.equal(legalConfig.mailingAddress, '111 Town Square Pl Ste 1238 PMB 739610, Jersey City, New Jersey 07310-1810, United States');
+  const typed = [...files('website/src'), ...files('docs/site')]
+    .filter((path) => /\.(md|astro|ts|mts|mjs|vue|json)$/.test(path) && path !== 'website/src/legal/legal-config.mjs')
+    .filter((path) => /Town Square|07310/.test(read(path)));
+  assert.deepEqual(typed, []);
+  assert.match(read('website/src/layouts/BaseLayout.astro'), /streetAddress: legalConfig\.postalAddress\.street/);
+});

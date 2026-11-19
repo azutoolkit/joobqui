@@ -43,7 +43,6 @@ require "../initializers/control_plane"
 require "../services/control_plane/migrations"
 require "../services/control_plane/bounded_json"
 require "../services/control_plane/schema_registry"
-require "../services/control_plane/request_context"
 
 # 4. Shared Primitives (SMTP, API Roles/Audit/MFA/SSO)
 require "../services/smtp_client"

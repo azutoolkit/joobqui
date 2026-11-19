@@ -1,6 +1,6 @@
 ## About this policy
 
-This Privacy Policy explains how **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**"), collects, uses, shares and protects personal data when you:
+This Privacy Policy explains how **{{companyName}}**, a {{formationState}} {{entityType}} at {{mailingAddress}} ("**JoobQ**", "**we**", "**us**"), collects, uses, shares and protects personal data when you:
 
 - visit **joobq.io** or its mirror **joobq-website.onrender.com** (the "**Sites**");
 - create an account on, or sign in to, the licensing and account portal at **app.joobq.io** (the "**Portal**"); or

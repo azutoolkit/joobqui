@@ -48,12 +48,12 @@ private def build(db : DB::Database)
     "JOOBQUI_AUTH_MODE" => "dual", "JOOBQUI_AUTH_ISSUER" => "https://identity.example.test", "JOOBQUI_AUTH_KEY_ID" => "test",
     "JOOBQUI_AUTH_SIGNING_KEY" => key.to_pem, "JOOBQUI_AUTH_PUBLIC_KEYS" => {"test" => key.public_key.to_pem}.to_json,
   }))
-  state = LockCP::PostgresControlState.new(db, ControlPlaneSpec.box)
+  state = LockCP::PostgresControlState.new(db)
   a, b = Array.new(2) { |i| state.organizations.create("lock-#{i}-#{UUID.random}", "Lock #{i}") }
   email = "#{UUID.random}@example.test"
   account = db.query_one("INSERT INTO accounts(email,username,password_hash) VALUES($1,'lock',$2) RETURNING id", email, Crypto::Bcrypt::Password.create(PASSWORD).to_s, as: Int64)
   {a => ControlPlaneSpec::T::Role::Viewer, b => ControlPlaneSpec::T::Role::Admin}.each { |org, role| state.organizations.grant(org.id, account, role) }
-  environment = state.environments.create(a.id, "prod", "Production", "rediss://acl:secret@redis.example")
+  environment = ControlPlaneSpec.environment(db, a.id, "prod")
   limits, idp = ControlPlaneSpec::Limit.new, SsoSpec::Idp.new
   mfa = LockCP::IdentityMfa.new(db, limits, JoobQUI::Api::Notifications::SecretBox.new("test-mfa-key-only"))
   directory = LockCP::ConsoleDirectory.new(LockCP::PostgresOrganizationsReader.new(db))

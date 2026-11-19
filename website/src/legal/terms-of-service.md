@@ -255,11 +255,7 @@ The exclusions and cap do not limit liability for fraud or fraudulent misreprese
 
 You will defend, indemnify and hold harmless JoobQ and its officers, directors, employees and agents from claims, damages, liabilities, fines, costs and expenses (including reasonable attorneys' fees) arising from: (a) Customer Content or the data your applications process; (b) your use of the Paid Services in violation of these Terms or applicable law; (c) your breach of Section 5.4 or 3.7; or (d) a dispute between you and your own users or customers. We will notify you promptly of a claim, let you control its defense and settlement (but you may not settle in a way that admits fault by us or imposes obligations on us without our consent), and reasonably cooperate at your cost.
 
-### 6.7 Our indemnification
-
-[PLACEHOLDER: optional Enterprise-only intellectual property indemnity, for counsel to decide: we would defend you against third-party claims that the unmodified Proprietary Materials, used as permitted, infringe a patent, copyright or trademark, subject to the cap in Section 6.4 and the usual exclusions.] For other tiers we provide no intellectual property indemnity.
-
-### 6.8 Basis of the bargain
+### 6.7 Basis of the bargain
 
 You acknowledge that our prices reflect these allocations of risk and that they are a fundamental part of the agreement.
 
@@ -277,7 +273,7 @@ Before starting a formal proceeding, each party will first send written notice o
 
 ### 7.3 Binding arbitration and class-action waiver
 
-Subject to Section 7.2, any dispute that is not resolved informally will be settled by **binding individual arbitration** administered under the [PLACEHOLDER: arbitration rules, for example the AAA Commercial Arbitration Rules] with its seat in [PLACEHOLDER: arbitration seat], by one arbitrator, in English. **You and we each waive the right to a jury trial and to bring or take part in any class, collective or representative action.** The arbitrator may not consolidate claims or award relief to anyone but the parties. Either party may bring an individual claim in small-claims court, and may seek injunctive relief in any competent court to protect its intellectual property or confidential information. If this Section 7.3 is held unenforceable as to a claim, that claim will be heard exclusively in the state courts located in, and the federal courts for, {{governingState}}, and each party submits to their personal jurisdiction.
+Subject to Section 7.2, any dispute that is not resolved informally will be settled by **binding individual arbitration** administered under the American Arbitration Association (AAA) Commercial Arbitration Rules with its seat in Newark, New Jersey, by one arbitrator, in English. **You and we each waive the right to a jury trial and to bring or take part in any class, collective or representative action.** The arbitrator may not consolidate claims or award relief to anyone but the parties. Either party may bring an individual claim in small-claims court, and may seek injunctive relief in any competent court to protect its intellectual property or confidential information. If this Section 7.3 is held unenforceable as to a claim, that claim will be heard exclusively in the state courts located in, and the federal courts for, {{governingState}}, and each party submits to their personal jurisdiction.
 
 ---
 
@@ -303,7 +299,7 @@ We may update these Terms. If a change is material we will post the new version 
 - **Export and sanctions.** You will comply with applicable export-control and sanctions laws and represent that you are not on a restricted-party list or located in an embargoed jurisdiction.
 - **Assignment.** You may not assign these Terms without our prior written consent, except to a successor in a merger or sale of substantially all your business that is not our competitor. We may assign these Terms to an affiliate or successor.
 - **Force majeure.** Neither party is liable for delay or failure caused by events beyond its reasonable control (other than payment obligations).
-- **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}).
+- **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}) or by post to {{companyName}}, {{mailingAddress}}.
 - **Entire agreement; severability; waiver.** These Terms, with the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Refund Policy](/refund), the [Data Processing Addendum](/dpa) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
 - **Relationship.** The parties are independent contractors.
 - **Reporting security issues.** Please report vulnerabilities in JoobQ to [{{securityEmail}}](mailto:{{securityEmail}}). We ask you to give us reasonable time to fix them before disclosure.
