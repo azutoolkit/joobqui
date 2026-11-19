@@ -53,11 +53,10 @@ Do not quote a response time to a customer until the owner has filled the rows a
 A Pro licence has 1 deployment (server slot). Each extra one is <!--price:pro.extraMonthly-->$75<!--/price--> a month, or <!--price:pro.extraYearly-->$750<!--/price--> a year on a yearly plan. The
 customer asks by mail; nothing is self-serve (the add-on price is never sold in Checkout).
 
-**Cap.** At most 3 extras (4 deployments in all), decided in azutoolkit/joobqui#81 (comment) and built in
-azutoolkit/joobqui#94. It is enforced: `platform:extra-deployments` takes 0 to 3 for Pro and refuses a larger N with
-`extra_deployments_enterprise_only` (a row already above 3 may keep or lower its extras, never raise them). A Stripe
-add-on quantity above 3 stays licensed and leaves a `billing.extra_deployments_over_cap` audit row (once a day): fix the
-quantity or move the customer to Enterprise (section 3).
+**No cap.** A customer gets as many extras as they ask for (owner decision, 2026-11-19; it replaced the limit of 3 decided in
+azutoolkit/joobqui#81 and built in #94). `platform:extra-deployments` takes 0 to 100 for Pro: 100 is a technical ceiling
+shared with the database check and the add-on quantity the portal reads, not a product limit, and a larger N is refused
+with `invalid_extra_deployments`. Beyond 100 is a custom quote (section 3).
 
 1. Find `ORG` and read the licence (section 0). It must be `tier = pro`, `state = active`, `manual_override = false`. A
    manual licence refuses extras (`manual_override_active`); Enterprise too (`extra_deployments_pro_only`).
@@ -75,7 +74,7 @@ quantity or move the customer to Enterprise (section 3).
    joobqui-control-plane platform:extra-deployments 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 2
    ```
 
-   Output: `{"organization_id":"2f6c...","extra_deployments":2,"max_deployments":3}`. N is 0 to 3 and sets the
+   Output: `{"organization_id":"2f6c...","extra_deployments":2,"max_deployments":3}`. N is 0 to 100 and sets the
    total, it does not add. The number is not read from Stripe: keep the two equal.
 6. Check it took effect:
    - billing query: `extra_deployments = 2`, `max_deployments = 3`;

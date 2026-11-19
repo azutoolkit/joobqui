@@ -308,7 +308,7 @@ All commands run via `joobqui-control-plane <command>`:
 | `joobqui-control-plane healthcheck` | Probe `GET http://127.0.0.1:$PORT/health/live` (used by container `HEALTHCHECK`) |
 | `joobqui-control-plane bootstrap SLUG NAME EMAIL USERNAME` | Provision the Platform Creator organization and `platform_admin` account (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |
 | `joobqui-control-plane platform:grant-license ORG_UUID TIER [DAYS]` | Grant or override a customer organization's license (`pro` or `enterprise`; default `365` days) with `manual_override = true` |
-| `joobqui-control-plane platform:extra-deployments ORG_UUID N` | Set the deployments an organization has beyond its tier's (0 to 3, Pro only; not on a manual licence); audited as `platform.extra_deployments`. Add the matching add-on item to its Stripe subscription first (see `OPERATIONS.md`, "Stripe") |
+| `joobqui-control-plane platform:extra-deployments ORG_UUID N` | Set the deployments an organization has beyond its tier's (0 to 100, Pro only; not on a manual licence); audited as `platform.extra_deployments`. Add the matching add-on item to its Stripe subscription first (see `OPERATIONS.md`, "Stripe") |
 | `joobqui-control-plane platform:clear-override ORG_UUID` | End a manual grant: Stripe evidence decides again (no subscription means no licence) |
 | `joobqui-control-plane billing:attach-customer ORG_UUID cus_...` | Attach an existing Stripe customer (for example one invoiced by hand) to an organization, replacing the manual placeholder |
 | `joobqui-control-plane member-add ORG_UUID EMAIL USERNAME admin` | Add an administrator to an organization (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |
