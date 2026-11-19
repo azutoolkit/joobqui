@@ -31,6 +31,8 @@ Taxes are added where they apply (Section 4.3 of the Terms).
 3. where we materially reduce the features of your paid tier during a paid period and you choose the prorated refund that Section 9 of the Terms gives you; and
 4. where we choose to, case by case.
 
+A switch between the monthly and the yearly Pro price is not a refund: Stripe credits the unused part of the period you paid for against the new price (Section 4.2 of the Terms).
+
 [OWNER: who at JoobQ may approve a refund, and how much without a second approval.]
 
 ## 4. How to ask for a refund

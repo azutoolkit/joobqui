@@ -147,7 +147,7 @@ Paid subscriptions are billed through **Stripe**, our payment processor. By subs
 
 ### 4.2 Subscriptions renew automatically
 
-Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. Enterprise is an annual plan, billed yearly in advance; it is ordered and billed by order form and invoice (Section 4.8). Fees are quoted in U.S. dollars unless stated otherwise.
+Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. A switch takes effect at once: Stripe credits the unused part of the period you paid for and charges the new price for the rest, on an invoice issued at the switch. Enterprise is an annual plan, billed yearly in advance; it is ordered and billed by order form and invoice (Section 4.8). Fees are quoted in U.S. dollars unless stated otherwise.
 
 **Auto-renewal.** Your subscription renews automatically at the end of each monthly or yearly period for another period of the same length, and your payment method is charged the then-current price plus applicable taxes at each renewal, until you cancel. To stop a renewal, cancel in the Stripe customer portal linked from your Portal account before the renewal date (Section 4.4).
 
