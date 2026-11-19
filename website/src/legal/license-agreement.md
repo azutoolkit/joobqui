@@ -2,7 +2,7 @@
 
 ### 1.1 Who we are
 
-This License Agreement (the "**Agreement**") is a binding agreement between **{{companyName}}**, a {{formationState}} {{entityType}} with its mailing address at {{mailingAddress}} ("**JoobQ**", "**we**", "**us**", "**our**"), and the person or organization that installs or runs the Licensed Software ("**you**", "**your**", "**Customer**").
+This License Agreement (the "**Agreement**") is a binding agreement between **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**", "**our**"), and the person or organization that installs or runs the Licensed Software ("**you**", "**your**", "**Customer**").
 
 ### 1.2 Relationship to the Terms of Service
 

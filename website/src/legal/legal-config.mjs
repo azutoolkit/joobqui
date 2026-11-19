@@ -38,8 +38,10 @@ export const legalConfig = {
   abuseEmail: 'support@joobq.io',
   dmcaEmail: 'support@joobq.io',
   dmcaAgent: '[PLACEHOLDER: designated DMCA agent name, registered with the U.S. Copyright Office]',
-  mailingAddress: '[PLACEHOLDER: registered mailing address]',
-  effectiveDate: '[PLACEHOLDER: effective date]',
+  // The owner publishes no street address (decision of 2026-11-19): the state and country, with the email addresses below
+  // as the contact. Never put a registered-agent or home address here.
+  mailingAddress: 'New Jersey, United States',
+  effectiveDate: '2026-11-19',
   lastUpdated: '2026-11-19',
   // false while counsel has not signed the texts off: every page shows the draft banner. Flip it only then.
   reviewed: false,

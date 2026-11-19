@@ -267,3 +267,4 @@ These providers handle Account Data under the Privacy Policy and do not receive 
 |---|---|---|
 | **Stripe, Inc.** (and its affiliates) | Checkout, subscriptions, invoices, tax calculation and fraud screening | Handles billing data for us and as a controller in its own right; receives no Support Data |
 | **Render Services, Inc.** | Hosts the Sites, the Portal and the license server with its database | Our processor for Account Data; receives no Support Data |
+| **Postmark** | Delivers the Portal's transactional email (verification, password resets, invitations, license notices) | Our processor for Account Data; receives no Support Data |

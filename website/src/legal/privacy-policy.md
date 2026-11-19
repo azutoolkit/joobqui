@@ -1,6 +1,6 @@
 ## About this policy
 
-This Privacy Policy explains how **{{companyName}}** ("**JoobQ**", "**we**", "**us**"), {{mailingAddress}}, collects, uses, shares and protects personal data when you:
+This Privacy Policy explains how **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**"), collects, uses, shares and protects personal data when you:
 
 - visit **joobq.io** or its mirror **joobq-website.onrender.com** (the "**Sites**");
 - create an account on, or sign in to, the licensing and account portal at **app.joobq.io** (the "**Portal**"); or
@@ -110,7 +110,7 @@ We share personal data only as needed with providers that process it for us unde
 | **Stripe, Inc.** (and its affiliates) | Payment processing, subscription and invoice management, tax calculation (Stripe Tax), fraud screening | Name, email, billing address, tax ID and payment details (collected and kept by Stripe), subscription data |
 | **Render Services, Inc.** | Hosting of the Sites, Portal and license database | All data described in Section 1.2(a) to (e), stored on its infrastructure |
 | **IONOS** (IONOS Inc. and its affiliate IONOS SE) | Hosting the mailbox behind our support and contact address | The messages you send us and their attachments |
-| **[PLACEHOLDER: email provider]** | Delivering transactional email | Email address, message content |
+| **Postmark** | Delivering the Portal's transactional email | Email address, message content |
 | **[PLACEHOLDER: any other provider added later, such as error monitoring or a support desk]** | [PLACEHOLDER: function] | [PLACEHOLDER: data] |
 
 We may also disclose information: (a) to professional advisers (lawyers, accountants, insurers) under confidentiality duties; (b) if required by law, subpoena or court order, or to protect rights, safety or property; and (c) in connection with a merger, acquisition, financing or sale of assets, in which case we will tell you and the acquirer must honor this policy or give you notice of changes. We do not sell your data to anyone.
@@ -123,12 +123,12 @@ We may also disclose information: (a) to professional advisers (lawyers, account
 
 ### 4.1 Retention
 
-- **Account and license metadata** is kept for as long as your account is active, and so that we can run your license. License check-in and usage records (which include the IP address and instance identifier) are kept [PLACEHOLDER: retention period for usage reports and the audit trail; today the Portal keeps them until they are deleted by hand].
+- **Account and license metadata** is kept for as long as your account is active, and so that we can run your license. License check-in and usage records (which include the IP address and instance identifier) are kept until we delete them, which we do when your account is closed or when you ask us to; the Portal does not delete them on a schedule today.
 - **Short-lived technical records**: most sign-in sessions, authorization codes and tokens, including the "Sign in with JoobQ" authorization-code and access-token records of Section 1.2(c-bis), are deleted, in batches, once they have expired, connection requests are removed the next time a server asks to connect once they have been expired for an hour, processed Stripe event identifiers are deleted after 90 days, and rate-limit counters (which can include the client IP address or a hash of it) after about one day.
-- **After you close your account**: [PLACEHOLDER: closure procedure and timeline. Today the Portal has no self-service account deletion, so a closure or deletion request is handled by us after you email the privacy address below.]
-- **Billing and tax records** held by Stripe are kept as Stripe and the law require; [PLACEHOLDER: retention period for any billing records we keep ourselves, for example seven (7) years].
-- **Support communications** are kept for [PLACEHOLDER: retention period] after the case closes. Personal data in the material attached to a support request (logs, traces, screenshots, snippets) is deleted or anonymized within **30 days** after the request is closed, as Section 5 of the [Data Processing Addendum](/dpa) says.
-- **Backups** are overwritten on their normal cycle, within [PLACEHOLDER: backup retention period of the hosting provider].
+- **After you close your account**: the Portal has no self-service account deletion today. To close an account or have its data deleted, email the privacy address in Section 7, and we handle the request ourselves.
+- **Billing and tax records** held by Stripe are kept as Stripe and the law require, and any billing record we keep ourselves is kept for as long as tax law requires.
+- **Support communications** are kept for as long as we need them to resolve your request, and are deleted when you ask us to, unless the law requires us to keep them. Personal data in the material attached to a support request (logs, traces, screenshots, snippets) is deleted or anonymized within **30 days** after the request is closed, as Section 5 of the [Data Processing Addendum](/dpa) says.
+- **Server logs and database backups** are kept by our hosting provider, Render, for the standard retention period of the plan we use, and are then overwritten.
 
 We may keep data longer where needed to resolve a dispute, enforce an agreement, or comply with the law.
 

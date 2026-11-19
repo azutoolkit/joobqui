@@ -2,7 +2,7 @@
 
 ### 1.1 Who we are
 
-These Terms of Service (the "**Terms**") are a binding agreement between **{{companyName}}**, a {{formationState}} {{entityType}} with its mailing address at {{mailingAddress}} ("**JoobQ**", "**we**", "**us**", "**our**"), and the person or organization that accesses or uses JoobQ ("**you**", "**your**", "**Customer**").
+These Terms of Service (the "**Terms**") are a binding agreement between **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**", "**our**"), and the person or organization that accesses or uses JoobQ ("**you**", "**your**", "**Customer**").
 
 ### 1.2 What these Terms cover
 
@@ -262,7 +262,7 @@ These Terms and any dispute arising out of or relating to them or the Paid Servi
 
 ### 7.2 Informal resolution
 
-Before starting a formal proceeding, each party will first send written notice of the dispute to the other and try in good faith to resolve it for at least thirty (30) days. Send notices to us at [{{contactEmail}}](mailto:{{contactEmail}}) and {{mailingAddress}}.
+Before starting a formal proceeding, each party will first send written notice of the dispute to the other and try in good faith to resolve it for at least thirty (30) days. Send notices to us at [{{contactEmail}}](mailto:{{contactEmail}}).
 
 ### 7.3 Binding arbitration and class-action waiver
 

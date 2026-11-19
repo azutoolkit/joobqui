@@ -2,7 +2,7 @@
 
 ### 1.1 Who we are and what this policy is
 
-This Acceptable Use Policy (the "**Policy**") is issued by **{{companyName}}**, a {{formationState}} {{entityType}} with its mailing address at {{mailingAddress}} ("**JoobQ**", "**we**", "**us**", "**our**"). It tells you ("**you**", "**your**", "**Customer**") what you may not do with our websites, our Portal and the Paid Services, and how to report abuse and security problems.
+This Acceptable Use Policy (the "**Policy**") is issued by **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**", "**our**"). It tells you ("**you**", "**your**", "**Customer**") what you may not do with our websites, our Portal and the Paid Services, and how to report abuse and security problems.
 
 This Policy is incorporated into, and supports, our [Terms of Service](/terms) (the "**Terms**"; Sections 1.5, 3.7, 8 and 10 of the Terms refer to it). Words defined in the Terms, such as "**Sites**", "**Portal**", "**Paid Services**", "**Self-Hosted Software**", "**Proprietary Materials**", "**Customer Content**" and "**deployment**", have the same meaning here. The [License Agreement](/license) and the [Privacy Policy](/privacy) apply together with it.
 
