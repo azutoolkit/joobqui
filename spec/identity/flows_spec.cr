@@ -9,7 +9,7 @@ module IdentitySpec
     org = state.organizations.create("identity-#{UUID.random}", "Identity")
     state.organizations.grant(org.id, account, Tenancy::Role::Admin)
     mfa = CP::IdentityMfa.new(db, CP::PostgresRateLimits.new(db), JoobQUI::Api::Notifications::SecretBox.new("test-mfa-key-only"))
-    login = CP::PasswordLogin.new(db, CP::PostgresRateLimits.new(db), CP::ConsoleDirectory.new(CP::PostgresOrganizationsReader.new(db), state.environments), CP::PostgresBrowserSessions.new(db, runtime), mfa)
+    login = CP::PasswordLogin.new(db, CP::PostgresRateLimits.new(db), CP::ConsoleDirectory.new(CP::PostgresOrganizationsReader.new(db)), CP::PostgresBrowserSessions.new(db, runtime), mfa)
     {runtime, state, account, org, mfa, login}
   end
 end
