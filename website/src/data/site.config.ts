@@ -2,6 +2,7 @@
 // Components read everything from here; change copy in this file, not in a component.
 
 import legalDocs from '../legal/docs.json';
+import { legalConfig } from '../legal/legal-config.mjs';
 import { languageCount, sdkNames, sdkNamesOr } from './languages';
 import { repositoryVersions } from '../lib/versions.mjs';
 
@@ -81,6 +82,10 @@ export interface SiteConfig {
   footerTagline: string;
   footer: { heading: string; links: NavLink[] }[];
   copyright: string;
+  /** The company's legal name, from src/legal/legal-config.mjs. */
+  legalName: string;
+  /** "© <year> <legal name>", shown in the footer. */
+  copyrightLine: string;
   notFound: { title: string; body: string; home: string; docs: string };
 }
 
@@ -222,14 +227,19 @@ export const site: SiteConfig = {
     },
     {
       heading: 'Legal',
-      // Every policy listed in src/legal/docs.json (footer: true), in that order: all but the Enterprise order form, a
-      // template. tests/legal-footer.test.mjs fails when a legal page exists that this list does not link.
+      // Every policy listed in src/legal/docs.json (footer: true), in that order, then the security brief in the docs
+      // and the support address. tests/legal-footer.test.mjs fails when a legal page exists that this list does not link.
       links: [
         ...legalDocs.filter((doc) => doc.footer).map((doc) => ({ label: doc.title, href: `/${doc.slug}` })),
+        { label: 'Security', href: '/docs/evaluate/security-and-reliability.html' },
+        { label: legalConfig.supportEmail, href: `mailto:${legalConfig.supportEmail}` },
       ],
     },
   ],
   copyright: 'JoobQ OSS is MIT licensed. JoobQ Pro and JoobQUI are commercial software.',
+  // The company behind the site, from the legal pages' one setting; the year is the build's.
+  legalName: legalConfig.companyName,
+  copyrightLine: `© ${new Date().getFullYear()} ${legalConfig.companyName}`,
   notFound: {
     title: 'Page not found',
     body: 'That page does not exist, or it moved.',

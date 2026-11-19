@@ -2,9 +2,9 @@
 
 ### 1.1 Who we are and what this policy is
 
-This Acceptable Use Policy (the "**Policy**") is issued by **{{companyName}}**, a {{formationState}} {{entityType}} with its mailing address at {{mailingAddress}} ("**JoobQ**", "**we**", "**us**", "**our**"). It tells you ("**you**", "**your**", "**Customer**") what you may not do with our websites, our Portal and the Paid Services, and how to report abuse and security problems.
+This Acceptable Use Policy (the "**Policy**") is issued by **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**", "**our**"). It tells you ("**you**", "**your**", "**Customer**") what you may not do with our websites, our Portal and the Paid Services, and how to report abuse and security problems.
 
-This Policy is incorporated into, and supports, our [Terms of Service](/terms) (the "**Terms**"; Sections 1.5, 3.7, 8 and 10 of the Terms refer to it). Words defined in the Terms, such as "**Sites**", "**Portal**", "**Paid Services**", "**Self-Hosted Software**", "**Proprietary Materials**", "**Customer Content**" and "**deployment**", have the same meaning here. The [License Agreement](/license) and the [Privacy Policy](/privacy) apply together with it.
+This Policy is incorporated into, and supports, our [Terms of Service](/terms) (the "**Terms**"; Sections 1.5, 3.7, 8 and 10 of the Terms refer to it). Words defined in the Terms, such as "**Sites**", "**Portal**", "**Paid Services**", "**Self-Hosted Software**", "**Proprietary Materials**", "**Customer Content**" and "**deployment**", have the same meaning here. The [Privacy Policy](/privacy) applies together with it.
 
 ### 1.2 What it covers
 
@@ -22,7 +22,7 @@ It also does not restrict anything the MIT License gives you in **JoobQ OSS** or
 
 ### 1.4 How it fits with the Terms
 
-Section 3.7 of the Terms already bars you from using the Paid Services to violate law or others' rights, to attack, probe or overload systems you do not own or have permission to test, to introduce malware, to bypass licensing or usage limits, and to build a competing product by copying our proprietary code or images. Sections 2.4 and 5.4 of the Terms, and Sections 4.1 and 4.2 of the License Agreement, restrict tampering with license checks and the use of the Proprietary Materials. **This Policy does not replace or narrow them.** It spells out, for our own services, what those rules mean in practice. Where this Policy and the Terms differ, the Terms control (and a signed order form controls over both, Section 1.5 of the Terms).
+Section 3.7 of the Terms already bars you from using the Paid Services to violate law or others' rights, to attack, probe or overload systems you do not own or have permission to test, to introduce malware, to bypass licensing or usage limits, and to build a competing product by copying our proprietary code or images. Sections 2.4 and 5.4 of the Terms restrict tampering with license checks and the use of the Proprietary Materials. **This Policy does not replace or narrow them.** It spells out, for our own services, what those rules mean in practice. Where this Policy and the Terms differ, the Terms control (and a signed order form controls over both, Section 1.5 of the Terms).
 
 ---
 
@@ -41,11 +41,11 @@ You must not do any of the following yourself, and must not help, instruct or al
 
 - Sharing a Portal account, a password, a second-factor secret or recovery codes with another person, or letting more people use one named account than that account is for (Section 2.1 of the Terms makes you responsible for everything done under your account).
 - Handing an API token, an enrollment token, a join token, an SDK gateway token or a **deployment credential** to a person or an organization that you are not responsible for, or sharing a deployment's credentials between unrelated organizations (Section 2.6 of the Terms).
-- Using a license, an entitlement or a JoobQ Pro key that was issued to another organization or deployment, or letting another organization use yours, or reselling or sublicensing your license (Sections 5.3 and 5.4 of the Terms; Sections 4.1 and 4.2 of the License Agreement).
+- Using a license, an entitlement or a JoobQ Pro key that was issued to another organization or deployment, or letting another organization use yours, or reselling or sublicensing your license (Sections 5.3 and 5.4 of the Terms).
 
 ### 2.3 Circumventing the license check
 
-- Blocking, spoofing, replaying or altering a check-in, forging or editing an entitlement or a license, or running a deployment that has been copied from another so that it appears to be a different deployment, and using a development or test build with licensing switched off or its trusted keys replaced in production (Sections 2.4 and 5.4 of the Terms; Section 4.2 of the License Agreement, which sets these out). [PLACEHOLDER: counsel to confirm, as for the corresponding bullets of Section 4.2 of the License Agreement, which go beyond Section 5.4 of the Terms: forged or reused licenses, copied deployments, and development builds in production.]
+- Blocking, spoofing, replaying or altering a check-in, forging or editing an entitlement or a license, or running a deployment that has been copied from another so that it appears to be a different deployment, and using a development or test build with licensing switched off or its trusted keys replaced in production (Sections 2.4 and 5.4 of the Terms).
 - Using the Paid Services on more deployments than your tier allows (Section 2.3 of the Terms).
 
 ### 2.4 Scanning, probing and attacks
@@ -89,7 +89,7 @@ Using the Sites, the Portal or the Paid Services in violation of applicable law,
 
 If you see conduct that breaks this Policy, such as spam that appears to come from our systems, use of our name for fraud, or someone else misusing a JoobQ-branded service, report it to **[{{abuseEmail}}](mailto:{{abuseEmail}})**. Please include what you saw, when, any message headers or links, and how we can reach you. We will try to treat the report in confidence, as far as the law allows, but we may need to give the person you report enough information to answer it.
 
-Reports of intellectual-property infringement go to [{{dmcaEmail}}](mailto:{{dmcaEmail}}); see our [DMCA Policy](/dmca) for what a notice must contain. For problems with your own account, write to [{{supportEmail}}](mailto:{{supportEmail}}) or use the support channel on our pricing page or in your order form (Section 10 of the Terms).
+To report material on our systems that you believe infringes your copyright or another intellectual-property right, email [{{contactEmail}}](mailto:{{contactEmail}}) with a description of the work, where the material is, and how to reach you. We review each report and remove material from our systems where warranted. For problems with your own account, write to [{{supportEmail}}](mailto:{{supportEmail}}) or use the support channel on our pricing page or in your order form (Section 10 of the Terms).
 
 ---
 
@@ -102,7 +102,7 @@ If you find a security vulnerability in the Portal, the license server, the Site
 - make a good-faith effort to avoid harm: do not access, change, copy or delete data that is not yours, do not degrade the service, do not use social engineering against our staff or customers, and stop and tell us as soon as you reach other people's data; and
 - send us no more personal data or secrets than are needed to show the problem.
 
-[PLACEHOLDER: owner and counsel to decide whether to commit to an acknowledgement and fix time, to publish a safe-harbor statement for good-faith research that follows this Section, whether to offer a bug bounty or credit, and whether to publish an encryption key or a security.txt file.] Testing your **own** JoobQUI deployment, on infrastructure you control and subject to the License Agreement, is not prohibited by Section 2.4: it is yours to test. Findings in the software itself are still welcome at the address above.
+[PLACEHOLDER: owner and counsel to decide whether to commit to an acknowledgement and fix time, to publish a safe-harbor statement for good-faith research that follows this Section, whether to offer a bug bounty or credit, and whether to publish an encryption key or a security.txt file.] Testing your **own** JoobQUI deployment, on infrastructure you control and subject to the Terms, is not prohibited by Section 2.4: it is yours to test. Findings in the software itself are still welcome at the address above.
 
 ---
 
@@ -121,7 +121,7 @@ Which step we take depends on the harm, how often and how deliberately it was do
 
 ### 5.2 How this relates to the Terms
 
-Suspension and termination work as Section 8 of the Terms provides. A breach of this Policy is a breach of Section 3.7 of the Terms, so, as Section 8 of the Terms says, we may suspend or terminate for it **at once**, without the ten-day cure period that applies to other material breaches, and we may take the narrower steps in Section 5.1 (rate limiting, blocking, or suspending a credential or a deployment's license) without one either. When a license is suspended or ends, a deployment is treated as in Section 4.6 of the Terms and Section 5.6 of the License Agreement: the console is locked, but, as those Sections say, we do not delete, lock or access your data, and your own applications are not stopped by us. The effects of termination in Section 8 of the Terms apply. A suspension or termination under this Policy does not entitle you to a refund or credit, except as Section 4.4 and Section 8 of the Terms provide or the law requires.
+Suspension and termination work as Section 8 of the Terms provides. A breach of this Policy is a breach of Section 3.7 of the Terms, so, as Section 8 of the Terms says, we may suspend or terminate for it **at once**, without the ten-day cure period that applies to other material breaches, and we may take the narrower steps in Section 5.1 (rate limiting, blocking, or suspending a credential or a deployment's license) without one either. When a license is suspended or ends, a deployment is treated as in Section 4.6 of the Terms: the console is locked, but, as that Section says, we do not delete, lock or access your data, and your own applications are not stopped by us. The effects of termination in Section 8 of the Terms apply. A suspension or termination under this Policy does not entitle you to a refund or credit, except as Section 4.4 and Section 8 of the Terms provide or the law requires.
 
 ### 5.3 What we may look at
 

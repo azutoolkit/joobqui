@@ -137,6 +137,20 @@ const toc = getHeadings().filter((heading) => heading.depth === 2);
     margin-top: 0.875rem;
     line-height: 1.7;
   }
+  /* A notice box: a Markdown quote at the top of a document (the DPA's architectural notice). */
+  .legal :global(blockquote) {
+    margin-top: 0;
+    margin-bottom: 2rem;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--line-strong);
+    border-left: 3px solid var(--accent);
+    border-radius: 0.75rem;
+    background: var(--card);
+    color: var(--ink);
+  }
+  .legal :global(blockquote > :first-child) {
+    margin-top: 0;
+  }
   .legal :global(ul) {
     list-style: disc;
     padding-left: 1.5rem;

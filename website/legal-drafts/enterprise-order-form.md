@@ -28,7 +28,7 @@ The fields in [square brackets] are completed for each customer when the form is
 | **Invoicing and payment** | Invoiced annually in advance | [invoice date; payment due within OWNER: number of days; payment method: card through Stripe, or bank transfer] |
 | **Support** | Priority live support. You first email [{{supportEmail}}](mailto:{{supportEmail}}) with the details of the issue; we then work on it with you by email or in a live session on Zoom or Google Meet. Support hours are 9:00 to 17:00 U.S. Eastern Time on working days. We reply to your email within 24 hours | [any agreed changes] |
 | **Service levels** | None: the Terms give no uptime guarantee for the Portal or license server and no service-level credits (Section 10 of the Terms) | [OWNER: whether any service level is offered to Enterprise] |
-| **Data Processing Addendum** | Available on request | [Yes: the [Data Processing Addendum](/dpa) is signed with this order / No] |
+| **Data Processing Addendum** | The [Data Processing Addendum](/dpa) applies as published: it covers personal data in support material only, and needs no signature | [A signed copy is attached to this order / No signed copy requested] |
 | **Offline or restricted-network arrangement** | None: deployments check in with app.joobq.io, with the offline grace of Section 2.5 of the Terms | [OWNER: whether an arrangement is offered for networks that forbid outbound connections (Section 2.5 of the Terms)] |
 | **Intellectual property indemnity** | [PLACEHOLDER: Section 6.7 of the Terms leaves an Enterprise-only indemnity for counsel to decide] | [Yes / No] |
 
@@ -44,7 +44,7 @@ The fields in [square brackets] are completed for each customer when the form is
 
 ## 5. Signatures
 
-By signing, each party agrees to this order form and to the Terms in effect on the date of the last signature, [and to the Data Processing Addendum, where Section 2 says so].
+By signing, each party agrees to this order form and to the Terms in effect on the date of the last signature, and to the Data Processing Addendum.
 
 | | Provider | Customer |
 |---|---|---|

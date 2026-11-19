@@ -1,6 +1,6 @@
 ## About this policy
 
-This Privacy Policy explains how **{{companyName}}** ("**JoobQ**", "**we**", "**us**"), {{mailingAddress}}, collects, uses, shares and protects personal data when you:
+This Privacy Policy explains how **{{companyName}}**, a {{formationState}} {{entityType}} ("**JoobQ**", "**we**", "**us**"), collects, uses, shares and protects personal data when you:
 
 - visit **joobq.io** or its mirror **joobq-website.onrender.com** (the "**Sites**");
 - create an account on, or sign in to, the licensing and account portal at **app.joobq.io** (the "**Portal**"); or
@@ -10,7 +10,7 @@ JoobQ is infrastructure software. **You run it in your own network, so the data 
 
 This policy does not cover JoobQ OSS (the open-source library, which has no connection to us and sends us nothing), your own deployments, or other companies' services we link to.
 
-**Our role.** For the account, billing and license data described in this policy, we are the **controller** (GDPR) or **business** (CCPA). Where the [Data Processing Addendum](/dpa) applies to a customer organization, we handle some of that data on its behalf as its processor, as Section 2 of that addendum describes (support material it sends us [PLACEHOLDER: and the administration of its members, for counsel to confirm]). For the data in your jobs, workflows and applications, **you** are the controller or business and we are not a processor, because we never receive that data.
+**Our role.** For the account, billing and license data described in this policy, we are the **controller** (GDPR) or **business** (CCPA). The one case in which we act as a **processor** (GDPR) or **service provider** (CCPA) is personal data that a customer chooses to send us in a support request; the [Data Processing Addendum](/dpa) governs that data and nothing else. For the data in your jobs, workflows and applications, **you** are the controller or business and we are not a processor, because we never receive that data.
 
 ---
 
@@ -55,11 +55,11 @@ Each check-in carries the deployment's client identifier and secret, which we is
 
 #### (c-bis) Sign in with JoobQ
 
-A self-hosted server can let its users sign in with their JoobQ Portal account ("**Sign in with JoobQ**"). The same label is also used, on the server's setup page, for connecting the server (Section 1.2(c) and Section 2.6 of the Terms), but the two are separate steps: connecting a server is the device-code or enrollment flow (`/v1/licensing/device/authorize` and `/v1/licensing/device/token`, or `/v1/licensing/enroll`), while signing a person in is the OAuth authorization-code flow with PKCE described here. When a person signs in this way, the server sends the person's browser to the Portal (from its own `/api/v1/saas/start`), the Portal sends it back to the server's `/api/v1/saas/callback` with an authorization code, and the server then contacts `app.joobq.io` over HTTPS, using the deployment's own credentials (its client identifier and secret, as HTTP Basic credentials), and sends us: (i) the **authorization code**, the PKCE **code verifier** that belongs to it and its callback address, to `/oauth/token`, in exchange for an access token; (ii) the **access token** itself, to `/oauth/introspect`, to ask whether it is still valid and for whom, which the server repeats while the person stays signed in (it may keep an answer for a few seconds); and (iii) the access token again, to `/oauth/revoke`, when the person signs out. Our servers also see the **IP address** of the server that makes these requests, as Section 1.2(c) says. The access token is a token that we issued, for a session on our Portal, and it is not an API token, an SDK gateway token or any other secret of your own. We answer with the signed-in person's Portal account identifier, username and role in your organization, your organization and deployment identifiers, the token's scope and the time the session ends. Until the server exchanges it, we keep a record of the authorization code (as a one-way hash) with the PKCE challenge, the account, the Portal browser session it was issued in and its expiry. We keep a record of each access token (as a one-way hash, not the token itself) with the account, organization and deployment it was issued for, its expiry and whether it was revoked, together with the Portal session it belongs to, and our token service keeps the token's claims (such as the account, the deployment, the scope and the expiry) until it expires. We use these records to authenticate the person, to apply the role and the license status of your organization, and to protect accounts and the license server (Section 2). As Section 4.1 says, they are deleted, in batches, once they have expired; a code is also deleted as soon as it is exchanged. The cookies that the server itself sets for this sign-in are listed in Section 5 of our [Cookie Policy](/cookies).
+A self-hosted server can let its users sign in with their JoobQ Portal account ("**Sign in with JoobQ**"). The same label is also used, on the server's setup page, for connecting the server (Section 1.2(c) and Section 2.6 of the Terms), but the two are separate steps: connecting a server is the device-code or enrollment flow (`/v1/licensing/device/authorize` and `/v1/licensing/device/token`, or `/v1/licensing/enroll`), while signing a person in is the OAuth authorization-code flow with PKCE described here. When a person signs in this way, the server sends the person's browser to the Portal (from its own `/api/v1/saas/start`), the Portal sends it back to the server's `/api/v1/saas/callback` with an authorization code, and the server then contacts `app.joobq.io` over HTTPS, using the deployment's own credentials (its client identifier and secret, as HTTP Basic credentials), and sends us: (i) the **authorization code**, the PKCE **code verifier** that belongs to it and its callback address, to `/oauth/token`, in exchange for an access token; (ii) the **access token** itself, to `/oauth/introspect`, to ask whether it is still valid and for whom, which the server repeats while the person stays signed in (it may keep an answer for a few seconds); and (iii) the access token again, to `/oauth/revoke`, when the person signs out. Our servers also see the **IP address** of the server that makes these requests, as Section 1.2(c) says. The access token is a token that we issued, for a session on our Portal, and it is not an API token, an SDK gateway token or any other secret of your own. We answer with the signed-in person's Portal account identifier, username and role in your organization, your organization and deployment identifiers, the token's scope and the time the session ends. Until the server exchanges it, we keep a record of the authorization code (as a one-way hash) with the PKCE challenge, the account, the Portal browser session it was issued in and its expiry. We keep a record of each access token (as a one-way hash, not the token itself) with the account, organization and deployment it was issued for, its expiry and whether it was revoked, together with the Portal session it belongs to, and our token service keeps the token's claims (such as the account, the deployment, the scope and the expiry) until it expires. We use these records to authenticate the person, to apply the role and the license status of your organization, and to protect accounts and the license server (Section 2). As Section 4.1 says, they are deleted, in batches, once they have expired; a code is also deleted as soon as it is exchanged. The cookies that the server itself sets for this sign-in are listed in Section 5.4.
 
 #### (d) Information from our Sites and Portal
 
-When you use the Sites or Portal, our servers and hosting provider automatically log technical information such as your **IP address, browser and device type, pages requested, referring page and timestamps**. The Portal sets **strictly necessary cookies** to keep you signed in and to complete sign-in steps such as two-factor and single sign-on (they are marked Secure, HttpOnly and SameSite, and last from a few minutes to about an hour). The Portal's web console also keeps preferences, such as your theme, sidebar state, chosen plan and selected filters, in your browser's local storage, and the organization you are working in in its session storage; this stays on your device. The Sites and the documentation set no cookies from our own code and keep only display choices (your theme, your preferred code language and your search settings) in local storage. Our [Cookie Policy](/cookies) lists each item. [PLACEHOLDER: confirm that the Sites still use no advertising cookies, no cross-site tracking and no third-party analytics; if analytics are added, update this section.]
+When you use the Sites or Portal, our servers and hosting provider automatically log technical information such as your **IP address, browser and device type, pages requested, referring page and timestamps**. The Portal sets **strictly necessary cookies** to keep you signed in and to complete sign-in steps such as two-factor and single sign-on (they are marked Secure, HttpOnly and SameSite, and last from a few minutes to about an hour). The Portal's web console also keeps preferences, such as your theme, sidebar state, chosen plan and selected filters, in your browser's local storage, and the organization you are working in in its session storage; this stays on your device. The Sites and the documentation set no cookies from our own code and keep only display choices (your theme, your preferred code language and your search settings) in local storage. Section 5.4 lists each item. [PLACEHOLDER: confirm that the Sites still use no advertising cookies, no cross-site tracking and no third-party analytics; if analytics are added, update this section.]
 
 #### (e) Communications
 
@@ -82,7 +82,7 @@ We use personal data only for these purposes:
 
 1. **License validation and entitlement.** Verifying that your subscription is paid and your deployment is within your tier's limits, issuing and renewing license and Pro entitlement tokens, and applying the grace period when the license server cannot be reached.
 2. **Providing the Portal and processing subscriptions.** Creating and securing your account, taking payment, calculating tax, issuing invoices and receipts, and handling cancellations, refunds and disputes.
-3. **Sending service and system alerts.** Transactional messages such as email verification, password resets, payment-failure notices, and **license-lapse or renewal warnings**, plus notices of material changes to our terms or this policy. These are not marketing. [PLACEHOLDER: if marketing emails are ever sent, add an opt-in and an unsubscribe link here.]
+3. **Sending service and system alerts.** Transactional messages such as email verification, password resets, invitations, trial notices and license and connection notices to your organization's administrators; receipts and payment notices that Stripe sends on our behalf; and notices of material changes to our terms or this policy. These are not marketing. [PLACEHOLDER: if marketing emails are ever sent, add an opt-in and an unsubscribe link here.]
 4. **Security, fraud prevention and abuse detection.** Protecting accounts and the license server, rate limiting, detecting license tampering or sharing, and keeping audit records.
 5. **Improving performance and the product.** Using usage and performance metadata per deployment, such as the version in use and how Pro features are used, to decide what to fix and build, and to plan capacity.
 6. **Support and communications.** Responding to your requests.
@@ -94,7 +94,7 @@ We **do not sell** personal data, we **do not share** it for cross-context behav
 
 | Purpose | Legal basis |
 |---|---|
-| Providing the Portal, license checks and subscriptions | Performance of a contract with you |
+| Providing the Portal, license checks and subscriptions | Performance of our contract with you or, where you use the Portal as a member of a customer organization, our legitimate interest in performing our contract with that organization |
 | Security, fraud prevention, product improvement from usage metadata, support | Our legitimate interests in running and protecting a secure business (balanced against your rights) |
 | Tax and accounting records, legal requests | Legal obligation |
 | Any optional marketing or non-essential cookies we may add | Your consent, which you can withdraw at any time |
@@ -109,7 +109,8 @@ We share personal data only as needed with providers that process it for us unde
 |---|---|---|
 | **Stripe, Inc.** (and its affiliates) | Payment processing, subscription and invoice management, tax calculation (Stripe Tax), fraud screening | Name, email, billing address, tax ID and payment details (collected and kept by Stripe), subscription data |
 | **Render Services, Inc.** | Hosting of the Sites, Portal and license database | All data described in Section 1.2(a) to (e), stored on its infrastructure |
-| **[PLACEHOLDER: email provider]** | Delivering transactional email | Email address, message content |
+| **IONOS** (IONOS Inc. and its affiliate IONOS SE) | Hosting the mailbox behind our support and contact address | The messages you send us and their attachments |
+| **Postmark** | Delivering the Portal's transactional email | Email address, message content |
 | **[PLACEHOLDER: any other provider added later, such as error monitoring or a support desk]** | [PLACEHOLDER: function] | [PLACEHOLDER: data] |
 
 We may also disclose information: (a) to professional advisers (lawyers, accountants, insurers) under confidentiality duties; (b) if required by law, subpoena or court order, or to protect rights, safety or property; and (c) in connection with a merger, acquisition, financing or sale of assets, in which case we will tell you and the acquirer must honor this policy or give you notice of changes. We do not sell your data to anyone.
@@ -122,12 +123,12 @@ We may also disclose information: (a) to professional advisers (lawyers, account
 
 ### 4.1 Retention
 
-- **Account and license metadata** is kept for as long as your account is active, and so that we can run your license. License check-in and usage records (which include the IP address and instance identifier) are kept [PLACEHOLDER: retention period for usage reports and the audit trail; today the Portal keeps them until they are deleted by hand].
+- **Account and license metadata** is kept for as long as your account is active, and so that we can run your license. License check-in and usage records (which include the IP address and instance identifier) are kept until we delete them, which we do when your account is closed or when you ask us to; the Portal does not delete them on a schedule today.
 - **Short-lived technical records**: most sign-in sessions, authorization codes and tokens, including the "Sign in with JoobQ" authorization-code and access-token records of Section 1.2(c-bis), are deleted, in batches, once they have expired, connection requests are removed the next time a server asks to connect once they have been expired for an hour, processed Stripe event identifiers are deleted after 90 days, and rate-limit counters (which can include the client IP address or a hash of it) after about one day.
-- **After you close your account**: [PLACEHOLDER: closure procedure and timeline. Today the Portal has no self-service account deletion, so a closure or deletion request is handled by us after you email the privacy address below.]
-- **Billing and tax records** held by Stripe are kept as Stripe and the law require; [PLACEHOLDER: retention period for any billing records we keep ourselves, for example seven (7) years].
-- **Support communications** are kept for [PLACEHOLDER: retention period] after the case closes.
-- **Backups** are overwritten on their normal cycle, within [PLACEHOLDER: backup retention period of the hosting provider].
+- **After you close your account**: the Portal has no self-service account deletion today. To close an account or have its data deleted, email the privacy address in Section 7, and we handle the request ourselves.
+- **Billing and tax records** held by Stripe are kept as Stripe and the law require, and any billing record we keep ourselves is kept for as long as tax law requires.
+- **Support communications** are kept for as long as we need them to resolve your request, and are deleted when you ask us to, unless the law requires us to keep them. Personal data in the material attached to a support request (logs, traces, screenshots, snippets) is deleted or anonymized once we no longer need it for the request, as Section 5 of the [Data Processing Addendum](/dpa) says.
+- **Server logs and database backups** are kept by our hosting provider, Render, for the standard retention period of the plan we use, and are then overwritten.
 
 We may keep data longer where needed to resolve a dispute, enforce an agreement, or comply with the law.
 
@@ -165,9 +166,39 @@ In the last 12 months we have collected the following categories of personal inf
 
 This policy is linked from the footer of every page of the Sites. You can visit the Sites without giving us personal information, and you can review and request changes to your data as described above. We do not track you across other websites, and the Sites do not currently change their behavior in response to browser "Do Not Track" signals because we do not engage in that kind of tracking.
 
-### 5.4 Cookies
+<a id="cookies"></a>
 
-The Portal uses strictly necessary cookies for authentication and security. You can block cookies in your browser, but then you cannot sign in to the Portal. The Sites use no analytics or marketing cookies today; our [Cookie Policy](/cookies) lists every cookie and browser-storage item. [PLACEHOLDER: if analytics or marketing cookies are ever added, add a consent banner and describe them here.]
+### 5.4 Cookies and browser storage
+
+Every item below is set by our own addresses and is either strictly necessary to sign you in and protect your session, or a display preference kept on your own device. We use no advertising or analytics cookies, no third-party scripts, fonts or widgets, and no cross-site tracking, so we show no cookie banner.
+
+**Cookies the Portal sets** (`app.joobq.io`). All three are Secure, HttpOnly and carry a SameSite setting; they are set only when you sign in or take a sign-in step.
+
+| Name | Purpose | Duration |
+|---|---|---|
+| `joobqui.control_session` | Keeps you signed in to the Portal | 1 hour; removed when you sign out |
+| `joobqui.mfa_challenge` | Holds a pending two-factor challenge during single sign-on | 5 minutes |
+| `joobqui.oidc` | Ties a single sign-on attempt to the browser that started it | 5 minutes |
+
+**Browser storage.** These items stay in your browser; your browser does not send them to us by itself, and none holds a password or token.
+
+| Name | Where | Purpose | Duration |
+|---|---|---|---|
+| `joobqui.theme`, `joobqui.sidebar` (`localStorage`) | Portal console | Your light or dark theme and whether the side navigation is collapsed | Until you clear site data |
+| `joobqui.plan` (`localStorage`) | Portal console | The plan you picked on a pricing button, so checkout can preselect it | Until a checkout starts or your licence is active |
+| `joobqui.scope.team`, `joobqui.scope.service`, `joobqui.scope.worker` (`localStorage`) | Portal console | The filters you selected | Until you clear site data |
+| `joobqui.organization` (`sessionStorage`) | Portal console | The organization you are working in; the console sends it to the Portal as a request header | Until you sign out or close the tab |
+| `joobq-theme` (`localStorage`) | Website and legal pages | Your light or dark theme | Until you clear site data |
+| `joobq-docs-language`, `vitepress-theme-appearance`, `vitepress:local-search-detailed-list` (`localStorage`) | Documentation | Your preferred code language, theme and search display | Until you clear site data |
+| `vitepress:local-search-filter` (`sessionStorage`) | Documentation | The text of your last documentation search, which runs in your browser | Until you close the tab |
+
+**Cookies your own JoobQUI server sets.** When a person uses "Sign in with JoobQ" (Section 1.2(c-bis)), your server, on your own domain, sets `joobqui.saas_state` (5 minutes, the state of the sign-in attempt) and `joobqui.saas` (1 hour, the access token the Portal issued; removed at sign-out). We do not set them and do not receive them from the browser. Any other cookie your server sets is yours to describe to your own users.
+
+**Stripe.** To pay or to manage a subscription, the Portal sends your browser to pages hosted by Stripe. Stripe may set its own cookies there; [Stripe's cookie policy](https://stripe.com/legal/cookies-policy) describes them. The Portal does not embed Stripe's scripts in its own pages.
+
+**Your choices.** You can block or delete cookies and site data in your browser. Without the Portal's cookies you cannot sign in to the Portal; without browser storage you lose only your preferences. The website and the documentation stay readable either way.
+
+If we ever add analytics, advertising or other non-essential items, we will list them here and, where the law requires it, ask for your consent before they are set.
 
 ### 5.5 Data of your own users
 

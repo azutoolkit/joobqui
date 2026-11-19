@@ -50,8 +50,8 @@ test('the terms state the Pro extra-deployment cap from the catalog', () => {
   }
 });
 
-test('the refund policy and the order form type no catalog price, they use the tokens', () => {
-  for (const name of ['refund-policy', 'enterprise-order-form']) {
+test('the refund policy types no catalog price, it uses the tokens', () => {
+  for (const name of ['refund-policy']) {
     const text = legal(name);
     for (const amount of [pro.monthly, pro.yearly, pro.extraMonthly, pro.extraYearly, enterprise.monthlyEquivalent, enterprise.yearly]) {
       assert.ok(!text.includes(amount), `${amount} is typed in ${name}.md`);
@@ -62,7 +62,7 @@ test('the refund policy and the order form type no catalog price, they use the t
 
 test('the legal config no longer offers an Enterprise monthly equivalent', () => {
   assert.equal(legalConfig.priceEnterpriseMonthly, undefined);
-  for (const name of ['terms-of-service', 'refund-policy', 'enterprise-order-form']) {
+  for (const name of ['terms-of-service', 'refund-policy']) {
     assert.ok(!legal(name).includes('{{priceEnterpriseMonthly}}'), `{{priceEnterpriseMonthly}} is still used in ${name}.md`);
   }
 });

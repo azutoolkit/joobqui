@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
+import { legalConfig } from '../../../website/src/legal/legal-config.mjs'
 
 // The JoobQ documentation site. Pages are Markdown under docs/site/; the reference pages and the code-sample partials are
 // generated (docs/scripts/generate.mjs) before every build. Every code sample is a region of a worker the docs gates run.
@@ -41,6 +42,8 @@ const legalLinks = (JSON.parse(readFileSync(new URL('../../../website/src/legal/
   .filter((doc) => doc.footer)
   .map((doc) => `<a href="${home}${doc.slug}" target="_self">${doc.short}</a>`)
   .join(' · ')
+// The company, from the legal pages' one setting; the year is the build's.
+const companyLine = `© ${new Date().getFullYear()} ${legalConfig.companyName}`
 
 export default defineConfig({
   title: 'JoobQ',
@@ -205,6 +208,6 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     socialLinks: [{ icon: 'github', link: 'https://github.com/azutoolkit/joobqui' }],
-    footer: { message: 'JoobQ Core is MIT licensed. JoobQ Pro needs a licence key.', copyright: legalLinks },
+    footer: { message: 'JoobQ Core is MIT licensed. JoobQ Pro needs a licence key.', copyright: `${companyLine} · ${legalLinks}` },
   },
 })
