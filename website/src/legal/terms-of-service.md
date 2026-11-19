@@ -151,7 +151,7 @@ Pro is billed monthly or yearly in advance, as you choose at checkout in the Por
 
 **Auto-renewal.** Your subscription renews automatically at the end of each monthly or yearly period for another period of the same length, and your payment method is charged the then-current price plus applicable taxes at each renewal, until you cancel. Stripe emails you a reminder about seven days before each renewal. To stop a renewal, cancel in the Stripe customer portal linked from your Portal account before the renewal date (Section 4.4).
 
-**Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request we add up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) as an additional item on your Pro subscription, on the same billing period, at the price in Section 2.3; they are not bought in self-serve checkout. More deployments than that need Enterprise. An extra deployment added during a billing period is charged as shown on the invoice issued for the change. We remove an extra deployment on request, effective at the next renewal.
+**Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request by email to [{{billingEmail}}](mailto:{{billingEmail}}), we add by hand up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) as an additional item on your Pro subscription, on the same billing period, at the price in Section 2.3; they are not bought in self-serve checkout. More deployments than that need Enterprise. An extra deployment added during a billing period is charged as shown on the invoice issued for the change. We remove an extra deployment on request, effective at the next renewal.
 
 ### 4.3 Taxes
 

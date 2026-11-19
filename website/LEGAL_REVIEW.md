@@ -56,6 +56,7 @@ Approved by the owner on 2026-11-19. Group C is not approved and stays open (bel
 - SUPPLIED by the owner (2026-11-19): JoobQ support staff decide refunds; requests are answered within 48 hours (Refund 4). Counsel: 48 hours is a promise that includes weekends as written.
 - SUPPLIED by the owner (Stripe screenshots, 2026-11-19): customers can cancel in the customer portal, effective at the end of the billing period, with a cancellation survey (matches Terms 4.4 and Refund 2). Customers can switch between the monthly and yearly Pro price there; changes apply immediately, with prorated charges and credits invoiced immediately (Terms 4.2 and Refund 3 now say so). Customers cannot change quantities or apply promotion codes there, so extra deployments stay a request to us. Receipts and refund emails are sent by Stripe.
 - How an extra deployment added mid-period is charged in practice, and when the slots are removed after a subscription ends (Refund 2 still asks).
+- SUPPLIED by the owner (2026-11-19): extra deployments are added by hand, on a request by email (Terms 4.2).
 - Whether to offer a refund window.
 
 ### Group C, open for counsel
