@@ -7,6 +7,16 @@ module ControlPlaneSpec
   alias CP = JoobQUI::ControlPlane
   alias T = JoobQPro::Tenancy
 
+  # A row of `environments`: the scope id that environment-scoped tokens and sessions carry. The application writes no
+  # row of this table (it keeps no customer connection details); specs only need an id to scope credentials to.
+  record Environment, id : UUID, organization_id : UUID
+
+  def self.environment(db : DB::Database, organization_id : UUID, slug : String = "prod") : Environment
+    id = UUID.random
+    CP::Records::Environment.insert(db).values(id: id.to_s, organization_id: organization_id.to_s, slug: slug, name: slug, sealed_credentials: "unused").commit
+    Environment.new(id, organization_id)
+  end
+
   # A rate limiter that allows everything, or nothing when `enabled` is false.
   class Limit < CP::RateLimiter
     property enabled = true

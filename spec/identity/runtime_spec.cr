@@ -43,7 +43,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       DB.open(url) do |db|
         CP::Migrations.run(db)
         runtime = JoobQUI::Identity::Runtime.new(db, IdentitySpec.settings)
-        state = CP::PostgresControlState.new(db, CP::SecretBox.new("test:#{KEY}"))
+        state = CP::PostgresControlState.new(db)
         account = db.query_one("INSERT INTO accounts(email,username,password_hash) VALUES($1,'authly','unused') RETURNING id", "#{UUID.random}@example.test", as: Int64)
         org = state.organizations.create("authly-#{UUID.random}", "Authly")
         state.organizations.grant(org.id, account, Tenancy::Role::Admin)
@@ -70,7 +70,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       DB.open(url) do |db|
         CP::Migrations.run(db)
         runtime = JoobQUI::Identity::Runtime.new(db, IdentitySpec.settings)
-        state = CP::PostgresControlState.new(db, CP::SecretBox.new("test:#{KEY}"))
+        state = CP::PostgresControlState.new(db)
         account = db.query_one("INSERT INTO accounts(email,username,password_hash) VALUES($1,'machine-owner','unused') RETURNING id", "#{UUID.random}@example.test", as: Int64)
         org = state.organizations.create("machine-#{UUID.random}", "Machine")
         state.organizations.grant(org.id, account, Tenancy::Role::Operator)

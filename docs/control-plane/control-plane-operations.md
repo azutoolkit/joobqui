@@ -17,7 +17,7 @@ flowchart TB
     Ops --> Static["Api::StaticUi · Serves /ui/* Nuxt Console"]
     Static --> Boundary["ControlPlane::ApiBoundary & RequestBodyLimiter"]
     Boundary --> Auth["ControlPlane::AuthenticationHandler · Session, Bearer & CSRF"]
-    Auth --> Router["Azu::Router · /v1/console/*, /v1/organizations/*, /v1/environments/*, /oauth/*"]
+    Auth --> Router["Azu::Router · /v1/console/*, /v1/organizations/*, /oauth/*"]
 ```
 
 ## Verified toolchain
@@ -255,14 +255,14 @@ operation. The MCP server runs in the development environment and adds no servic
 to the production Compose deployment. Subsequent implementation phases retain their confirmation
 gates.
 
-## Phase 2 — tenant job API
+## Phase 2 — organization-bound tokens and sessions
 
-Phase 2 adds organization-bound bearer tokens, PostgreSQL sessions, scoped Redis
-leases, and `POST /v1/environments/{environment UUID}/jobs`. The existing legacy
-`/api/v1` engine routes stay disabled in SaaS mode. Environment onboarding and
-its persistence/durability report are the next gated phase; use pre-provisioned
-environment records for this phase's API. Customer workers and queues remain on
-customer infrastructure.
+Phase 2 adds organization-bound bearer tokens and PostgreSQL sessions. The existing
+legacy `/api/v1` engine routes stay disabled in SaaS mode. The control plane does not
+connect to a customer's Redis or PostgreSQL, accepts no job, and stores no connection
+details for them: customer workers, queues and data stay on customer infrastructure.
+(An earlier design for a tenant job API and for onboarding customer Redis connections
+was removed before launch; its code and its documentation are gone.)
 
 ### Upgrade and credentials
 
@@ -302,307 +302,11 @@ PostgreSQL-backed session credentials can be supplied as a bearer token with
 mutations also require `X-Requested-With: joobqui`. Cookie issuance belongs to the
 sign-in flow; this phase does not expose legacy sign-in routes to SaaS tenants.
 
-### Worker-published schemas
-
-The customer worker publishes its own job types and queue associations:
-
-```crystal
-require "joobq"
-require "./src/services/control_plane/job_registry"
-
-JoobQUI::ControlPlane::JobRegistryPublisher.publish(
-  JoobQ::RedisStore.instance.redis,
-  MailJob,
-  "mail",
-  retries: 3,
-  ttl: 24.hours,
-)
-```
-
-This worker-side entrypoint does not boot the console. It derives the payload
-schema from `MailJob.json_schema`, removes the engine envelope fields, and stores
-a bounded version-1 entry at `joobqui:registry:v1:MailJob`. Namespaced job types use
-their full Crystal name. The configured queue must match the customer's worker
-queue. Publish after deploying schema changes. No customer class is loaded by
-the console.
-
-The supported schema subset includes objects/properties/required/additional
-properties, arrays/items, enum, anyOf, nullable, primitive types, numeric bounds,
-length/item bounds, and UUID/RFC3339 string formats. Integer token validation
-matches Crystal's job wire format. Remote/local `$ref`, regex patterns, and other
-unsupported validation keywords fail closed. Registry replies are at most 256 KiB,
-pre-parsing depth is bounded, schemas allow at most 2,048 nodes and depth 24, and
-validation has a 10,000-step budget. Payloads are objects and cannot override
-`jid`, `queue`, `retries`, `max_retries`, `expires`, `status`, or `error`.
-
-### Submit a job
-
-Use HTTPS through the configured deployment proxy. Supply:
-
-- `Authorization: Bearer <token>`.
-- `Content-Type: application/json`.
-- `Idempotency-Key`: 1–200 ASCII letters/digits or `_.:-`.
-
-```json
-{
-  "job_type": "MailJob",
-  "queue": "mail",
-  "payload": {"message": "hello"}
-}
-```
-
-A successful response is `202` with `{"job_id":"<UUID>"}`. Errors use
-`{"error":{"code":"..."}}`. Authenticated clients can retrieve the OpenAPI 3.1
-contract at `/v1/openapi.json`. Bodies are limited to 64 KiB and JSON depth 24.
-Shared PostgreSQL limits are 60 submissions/minute per account/organization and
-120/minute per environment. A `429` includes `Retry-After: 60`.
-
-Object-key ordering is canonicalized for request fingerprints. Reusing a key for
-a different body returns `409`. Completed responses, including schema/registry
-validation failures, replay for 24 hours. An in-flight request returns `409`;
-after the 30-second processing lease expires, the same identity can recover.
-Redis atomically records admission and enqueues the job, retaining its receipt
-for 48 hours. Recovery checks that receipt before rereading a possibly changed
-registry. A cached PostgreSQL response needs no Redis commands.
-
-An outcome-unknown Redis call is not automatically retried. Clients retry with the
-same idempotency key. Deduplication depends on customer Redis persistence and
-retention of the receipt; it is not an exactly-once execution guarantee. Audit
-intent precedes enqueue and includes organization, environment, account and job
-identity; success or recovery is recorded without payloads or credentials.
-
-### Connection and resource policy
-
-Every new customer connection requires `rediss://` with explicit ACL user/password,
-system-trusted TLS certificates and hostname verification. DNS answers are checked
-before connecting to a validated IP with the original hostname retained for SNI.
-Mixed public/private answers, reserved/metadata addresses and IPv6 transition
-bypasses are refused. There is no production private-address or TLS-verification
-bypass. Allow outbound DNS and TCP to approved customer Redis endpoints in your
-hosting network configuration.
-
-Pools are keyed by organization, environment and credential revision. They allow
-four connections per environment, 128 total per instance, up to eight waiters per
-pool and a one-second checkout deadline. Up to 32 cached environment pools are
-retained; idle pools are retired after five minutes on subsequent acquisition.
-Rotation retires older pools, rejects stale revisions and closes borrowed sockets
-when returned. DNS and TCP deadlines are two seconds; TLS/authentication and each
-RESP command have five-second total deadlines. Protocol failures close the socket
-and never silently replay writes. Redis outages do not affect process readiness.
-
-Recommended console ACL commands are AUTH, SELECT, GET, SET, DEL, TYPE, RPUSH and
-EVAL, restricted to published queue names and the registry/admission namespaces.
-On Redis 7+, use read-only key permissions for `joobqui:registry:v1:*` and read/write
-permissions for `joobqui:admission:v1:*` and the selected queues. Worker publishing
-uses its own registry-write permission. This transport does not require CONFIG.
-The next phase's optional durability probe will declare its additional commands.
-
-## Phase 2 acceptance record — 2026-10-31
-
-- Final full Crystal regression suite: **980 examples, zero failures/errors/pending**
-  against PostgreSQL, Redis and TLS/ACL fixtures.
-- Focused control-plane suite: **29 examples, zero failures/errors/pending**,
-  including the repeatable native TLS/ACL fixture with four Crystal workers.
-- Official Azu CLI **0.1.62** built and reported its version successfully; Azu
-  **1.0.5**, Crystal **1.22.2**, and the committed shard resolutions remain pinned.
-- Release/static OCI build passed. Image `joobqui:phase2` is approximately 51 MiB,
-  runs as the unprivileged `joobqui` user, and serves the generated SPA.
-  Locally validated image ID:
-  `sha256:259bab24ab31104e7a7c1baec650ad326ccfad177cb0c56754547969bce7a3a6`.
-- Compose upgraded the existing Phase 1 database through both additive Phase 2
-  migrations. Doctor reported valid configuration, reachable PostgreSQL and a
-  current schema; repeated bootstrap preserved the existing membership.
-- Container smoke checks passed liveness/readiness, restart, nested SPA navigation,
-  token issuance, authenticated OpenAPI retrieval, token revocation and rejection
-  of unknown environments. Legacy engine APIs remained unavailable in SaaS mode.
-- Real TLS integration exercised the complete Azu → PostgreSQL → Redis path,
-  worker-compatible job deserialization, admission deduplication and replay.
-- OpenAPI 3.1 JSON and local references, source/spec formatting, and
-  `git diff --check` passed.
-
-Onboarding probes, durability classification and their additional Redis permissions
-remain Phase 3. No customer endpoint or production credential was used for these
-checks.
-
-## Phase 3 — secure environment onboarding
-
-The SaaS binary now exposes administrator-only onboarding operations:
-
-| Operation | Route | Body |
-| --- | --- | --- |
-| Probe without saving | `POST /v1/environments/probe` | `redis_url` |
-| Create after probing | `POST /v1/environments` | `slug`, `name`, `redis_url` |
-| Rotate after probing | `POST /v1/environments/{UUID}/credentials` | `redis_url`, `expected_revision` |
-| Refresh stored connection | `POST /v1/environments/{UUID}/probe` | `{}` |
-
-Use an organization-bound administrator token. An environment-restricted token
-cannot create another environment or probe arbitrary URLs. Membership and role
-are read on every request. Cross-organization IDs return 404 before decryption or
-network access. The shared PostgreSQL throttle permits ten administrator
-operations per organization/account per minute; 429 responses include
-`Retry-After: 60`. Browser session mutations also require the Phase 2 CSRF header.
-
-All routes are described by the authenticated `/v1/openapi.json` document. A
-successful probe returns 200; creation returns 201. Responses contain a report,
-observation time, and, for saved environments, ID and credential revision. They
-never contain Redis URLs, ACL credentials, sealed ciphertext, or raw Redis errors.
-A successful authenticated connection may report Weak, None or Unverified; the
-operator decides whether the observed persistence configuration is acceptable.
-
-### Connect from a terminal
-
-Use the Phase 2 token command to obtain an administrator token in a private file.
-Create request/header files inside the ignored, private `secrets` directory, with
-credentials entered through hidden prompts rather than command arguments:
-
-```sh
-umask 077
-python3 - <<'PY'
-import getpass, json
-from pathlib import Path
-root = Path('secrets')
-root.mkdir(mode=0o700, exist_ok=True)
-(root/'api_headers').write_text('Authorization: Bearer '+getpass.getpass('Administrator token: ')+'\nContent-Type: application/json\n')
-(root/'environment.json').write_text(json.dumps({
-    'slug': 'production', 'name': 'Production',
-    'redis_url': getpass.getpass('Public Redis TLS URL: ')
-}))
-PY
-curl --fail-with-body --header @secrets/api_headers \
-  --data-binary @secrets/environment.json \
-  https://console.example.com/v1/environments
-rm secrets/environment.json secrets/api_headers
-```
-
-For a probe without saving, use the probe route and a body containing only
-`redis_url`. For rotation, use the credentials route with the current
-`expected_revision` and replacement `redis_url`. A stale revision returns 409.
-A failed rotation preserves the old ciphertext, revision and pools; a successful
-rotation increments the revision and drains old sockets as their borrowers
-return. Other environments retain their own connections. A retry after an
-ambiguous creation response may return a name conflict; use the environment list
-in the subsequent console release to inspect the existing record.
-
-### Destination and TLS policy
-
-`require "joobqui/redis_endpoint"` provides the typed
-`JoobQ::RedisStore::Endpoint.parse(url)` extension without booting JoobQ's default
-configuration. Parsing and destination authorization remain separate operations.
-The parser requires `rediss://user:password@hostname[:port][/database]`, validates
-percent escapes and host labels, and rejects empty ACL credentials, fragments,
-query options, ambiguous authorities, control characters and oversized URLs.
-Percent-encode reserved characters in ACL credentials. Its inspection output is
-redacted. Standalone Redis is the supported V1 topology; Cluster, Sentinel and
-private networking are outside this release's support.
-
-Before **every new socket**, all DNS answers must pass the public-address policy.
-Private, reserved, metadata, IPv4-mapped and IPv6 transition destinations are
-refused, including mixed public/private DNS responses. TCP connects to the
-approved address; TLS uses the original hostname for SNI and certificate identity.
-System CA verification is mandatory. No production configuration disables TLS
-verification or enables private destinations. DNS and TCP each have a two-second
-bound; TLS/authentication and commands each have a five-second total bound. Probe
-work has a fifteen-second overall deadline that closes the active socket.
-
-### Observed durability
-
-The read-only probe runs `INFO persistence`, `INFO memory`,
-`CONFIG GET appendfsync` and `CONFIG GET save`. It never changes customer Redis
-settings, enumerates secrets through CONFIG, or loads customer worker code.
-
-| Level | Required observations |
-| --- | --- |
-| Durable | `noeviction`, enabled AOF, healthy AOF write/rewrite status, verified `appendfsync always` |
-| Weak | `noeviction` and healthy AOF with `everysec`/`no`, or healthy configured RDB snapshots |
-| None | Eviction enabled, unhealthy persistence, or both AOF and snapshots disabled |
-| Unverified | Missing or ACL-restricted evidence prevents a classification |
-
-A report includes reason codes, `observed_at`, the observed policy, and available
-memory byte counts. These are observations of Redis settings, not an execution or
-data-loss guarantee. Missing evidence never becomes a Durable result. Narrow ACL
-refusals produce Unverified rather than inventing persistence settings. Connection,
-authentication, certificate and destination failures return sanitized 503 errors.
-
-For probing, add `+info +config|get` to the environment's existing console ACL
-permissions, retaining its selected key restrictions. No CONFIG write, ACL admin,
-KEYS or FLUSH permission is required. Redis ACL subcommands cannot generally
-restrict CONFIG GET to parameter names; the console itself requests only the two
-settings above. Keep the customer-side publisher's registry-write permissions
-separate. The test fixture's configuration-writing account is test-only and is
-never used by the console.
-
-### Resource and observation operations
-
-Defaults are four connections/environment, 128 total connections/instance, eight
-waiters/pool, a one-second checkout wait, 32 cached pools and five-minute idle
-retirement. Probes share the same total connection budget as job admission, with
-at most eight simultaneous probes per instance. Bounded maintenance sweeps idle
-pools every minute, including periods without incoming requests. Rotation uses
-organization/environment/revision pool keys and rejects stale revisions while the
-new pool is resident. Old borrowed sockets close on return.
-
-The following validated settings are available in `.env.example` and Compose:
-
-| Setting | Default | Allowed range |
-| --- | --- | --- |
-| `JOOBQUI_REDIS_PER_ENVIRONMENT` | 4 | 1–32, at most total |
-| `JOOBQUI_REDIS_TOTAL` | 128 | 4–2048 |
-| `JOOBQUI_REDIS_CACHED_POOLS` | 32 | 1–512 |
-| `JOOBQUI_REDIS_WAITERS` | 8 | 1–64 |
-| `JOOBQUI_REDIS_CHECKOUT_MS` | 1000 | 100–1000 |
-| `JOOBQUI_REDIS_IDLE_SECONDS` | 300 | 1–300 |
-| `JOOBQUI_POLL_CONCURRENCY` | 8 | 1–8 |
-
-Reserve budget for probes when choosing environment and pool limits. An exhausted
-budget returns 503 without creating another connection. Fleet polling in the
-next phase must use the same concurrency ceiling. Protected `/metrics` now exposes
-connection count, pool pressure, probe attempts/failures, durability observation
-counters and aggregate environment status. No credential or tenant-identifying
-labels are emitted. Process counters reset on restart; environment status is the
-last recorded observation in PostgreSQL, not a continuous availability claim.
-
-A refresh failure marks only the requested revision disconnected and records a
-safe reason and timestamp. Revision checks prevent a late probe from overwriting
-new credentials' observations. Customer Redis outages never change application
-readiness. Phase 4 will display these stored observations and their age.
-
-Phase 3 adds no database schema migration: it uses the existing versioned
-credentials and JSONB observation columns. Upgrade with the normal one-shot
-migration command and image replacement from the deployment section. PostgreSQL
-backups plus the encryption key ring remain required for recovery; credential
-rotation does not replace the encryption-key rotation runbook.
-
-### Phase 3 acceptance record — 2026-10-31
-
-- Full Crystal regression suite: **990 examples, zero failures/errors/pending**.
-- Real TLS/ACL control-plane suite: **39 examples, zero failures/errors/pending**,
-  with both one and four Crystal workers. Tests include actual AOF/RDB/eviction
-  changes, ACL-restricted evidence, Azu onboarding and rotation, wrong credentials,
-  revision races, cross-organization refusal, deadlines, pool pressure and drain.
-- Release/static production image passed; validated image ID:
-  `sha256:3b1577653edad76598acd4b1a8c0f343f77e81882f5b5843d16e3f881c8856e3`.
-- Existing Compose installation upgraded, repeated migrations/bootstrap succeeded,
-  and doctor reported the current schema. Liveness/readiness and nested UI routes
-  returned 200. Legacy engine routes remained unavailable.
-- Actual production-image onboarding refused loopback Redis destinations and
-  plaintext URLs, saved no failed credentials, and retained application readiness.
-  Protected metrics, secret-free logs/responses and absence of default JoobQ store
-  initialization were verified. Positive network tests used isolated TLS fixtures.
-- The standalone `JoobQ::RedisStore::Endpoint.parse` import compiled and printed
-  only redacted inspection output, without configuring the engine.
-- OpenAPI JSON/local references and JSON Schema 2020-12 structural checks passed,
-  along with Crystal formatting, Compose configuration and `git diff --check`.
-
-The new DaisyUI console and fleet UI integration remain the Phase 4 confirmation
-gate. The existing UI is available separately as an explicitly marked synthetic
-preview; see [preview screenshots](previews/README.md).
-
 ## Phase 4 — tenant console and release operations
 
 The default image now serves the new **Nuxt 4 / Vue 3 / Tailwind 4 / DaisyUI 5**
-SPA at `/ui/`. It contains an original AI-Ops-style layout, organization and
-environment selectors, paginated fleet telemetry, a connection wizard, light/dark
-themes, and a read-only Vue Flow explorer. The self-hosted frontend remains the
+SPA at `/ui/`. It contains an original AI-Ops-style layout, an organization
+selector, light/dark themes, and a read-only Vue Flow explorer. The self-hosted frontend remains the
 default for `Dockerfile.selfhosted`; its source directory and legacy API stay
 separate from the SaaS entrypoint. The SaaS build selects `frontend/console` with
 `NUXT_CONTROL_PLANE=true`; production still runs one non-root Crystal process.
@@ -642,25 +346,7 @@ which expands the schema without changing earlier migration ledger entries.
 Run the one-shot migration before starting the new image. The previous image can
 still use its earlier schema and health check during rollback.
 
-### Live data and explicit demo mode
-
-Authorized endpoints now include `GET /v1/organizations`, `GET /v1/environments`
-and `GET /v1/fleet`. Environment pages contain at most eight records and a
-`next_offset`; membership discovery is bounded to 100 organizations. Fleet reads
-have an instance-wide concurrency ceiling of eight, a twelve-second engine-read
-deadline, a ten-second organization/environment/revision cache and a shared
-PostgreSQL limit of 30 requests/minute per organization.
-
-The fleet reader uses fixed JoobQ SDK keys: HGET on global processed/completed/
-retry counters and ZCARD on the delayed/dead-letter sorted sets. Grant console
-ACL users **HGET and ZCARD** for these specific `joobq:stats:*`,
-`joobq:delayed_jobs` and `joobq:dead_letter` keys in addition to earlier permissions.
-It never scans customer keys or loads customer classes. Totals exclude failed
-reads. Each row includes an observation timestamp and explicit failure; the UI
-retains timestamps, marks stale samples, and clears old scope state immediately
-when the organization or environment changes. Late responses are discarded even
-if an abort races with parsing. The live chart shows only successful samples
-collected while this page is open. Redis counter resets restart that series.
+### Explicit demo mode
 
 `/ui/?demo=1` explicitly enables deterministic fixtures with a persistent banner.
 Demo mode never opens customer connections, submits jobs, or saves credentials.
@@ -741,19 +427,9 @@ docker compose -f compose.yml -f deploy/compose.smoke.yml down
 - **Sign-in rejected:** use an active, unrevoked credential and its organization
   UUID for account sessions. Confirm membership and current role. Cookies require
   HTTPS. Reload after another tab changes the browser credential.
-- **Redis unavailable:** check public DNS answers, certificate chain/hostname,
-  ACL username/password, selected database and outbound DNS/TCP access. Mixed
-  private/public answers are rejected. Raw URLs and driver errors are not logged.
-- **Unverified durability:** grant INFO and CONFIG GET if appropriate; missing
-  evidence is not replaced with guessed settings. Check observation age before
-  relying on a saved assessment.
-- **Fleet partial failures:** check HGET/ZCARD ACL permissions, pool-pressure and
-  probe-failure metrics. More replicas multiply the per-instance connection budget.
-- **429:** fleet limits are shared by organization, so multiple browser tabs share
-  the budget. Respect Retry-After and avoid tight refresh loops.
 - **PostgreSQL unavailable:** run doctor, check the current migration and the
-  connection budget across all replicas; customer Redis is not part of readiness.
-- **Credential rotation/recovery:** use expected revisions; retain PostgreSQL
+  connection budget across all replicas.
+- **Credential rotation/recovery:** retain PostgreSQL
   backups and the full encryption key ring. Follow the earlier backup, restore,
   key-rotation and application-rollback procedures rather than down-migrating.
 

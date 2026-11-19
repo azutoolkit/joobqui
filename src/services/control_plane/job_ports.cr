@@ -146,38 +146,4 @@ module JoobQUI::ControlPlane
   abstract class RateLimiter
     abstract def allow?(bucket : String, limit : Int32, seconds : Int32 = 60) : Bool
   end
-
-  record PublishedJob, queue : String, schema : JSON::Any, retries : Int32, ttl_ms : Int64
-
-  abstract class OperationsPort
-    abstract def read(resource : String, offset : Int32, queue : String, state : String, id : String) : JSON::Any
-    abstract def redrive(claim : UUID, fingerprint : String, position : Int32, revision : String, jid : String) : Nil
-    abstract def set_paused(resource : String, id : String, paused : Bool, actor : String) : Nil
-  end
-
-  abstract class EngineStore
-    # Segregated optional capability; callers never receive database or Redis drivers.
-    def operations : OperationsPort
-      raise ApiFailure.new(503, "operations_unsupported")
-    end
-
-    def telemetry : JSON::Any
-      raise ApiFailure.new(503, "telemetry_unavailable")
-    end
-
-    abstract def registry(job_type : String) : PublishedJob?
-    abstract def receipt(id : UUID, fingerprint : String) : String?
-    abstract def admit(id : UUID, fingerprint : String, queue : String, wire : String) : String
-  end
-
-  abstract class StoreLease
-    abstract def store : EngineStore
-    abstract def close : Nil
-  end
-
-  abstract class StoreProvider
-    abstract def acquire(environment : JoobQPro::Tenancy::Environment) : StoreLease
-  end
-
-  record TenantContext, principal : Principal, environment : JoobQPro::Tenancy::Environment, store : EngineStore
 end

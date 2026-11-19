@@ -9,9 +9,6 @@ module JoobQPro::Tenancy
 
   record Organization, id : UUID, slug : String, name : String
   record Membership, organization_id : UUID, account_id : Int64, role : Role
-  record Environment, id : UUID, organization_id : UUID, slug : String,
-    name : String, sealed_credentials : String, credential_revision : Int64,
-    status : String, probe_summary : String
   record Scope, organization_id : UUID, environment_id : UUID
   record IdempotencyRequest, scope : Scope, operation : String, key : String, fingerprint : String
   record Claim, id : UUID, lease_token : UUID, outcome : String,
@@ -33,20 +30,6 @@ module JoobQPro::Tenancy
     abstract def membership(organization_id : UUID, account_id : Int64) : Membership?
   end
 
-  abstract class Directory
-    abstract def find(scope : Scope) : Environment?
-    abstract def list(organization_id : UUID) : Array(Environment)
-
-    def page(organization_id : UUID, limit : Int32, offset : Int32) : Array(Environment)
-      list(organization_id).skip(offset).first(limit)
-    end
-  end
-
-  abstract class EnvironmentStore < Directory
-    abstract def create(organization_id : UUID, slug : String, name : String, credentials : String) : Environment
-    abstract def rotate(scope : Scope, credentials : String, expected_revision : Int64) : Environment
-  end
-
   abstract class IdempotencyStore
     abstract def claim(request : IdempotencyRequest) : Claim
     abstract def complete(request : IdempotencyRequest, claim : Claim, status : Int32, body : String) : Nil
@@ -63,7 +46,6 @@ module JoobQPro::Tenancy
 
   abstract class ControlState
     abstract def organizations : OrganizationStore
-    abstract def environments : EnvironmentStore
     abstract def idempotency : IdempotencyStore
     abstract def audit : AuditStore
     abstract def leadership : Leadership

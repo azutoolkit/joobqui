@@ -67,8 +67,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     db = DB.open(url + "?max_pool_size=12&checkout_timeout=5")
     Spec.after_suite { db.close }
     CP::Migrations.run(db)
-    box = CP::SecretBox.new("test:#{KEY}")
-    state = CP::PostgresControlState.new(db, box)
+    state = CP::PostgresControlState.new(db)
 
     it "migrates repeatedly and concurrently without losing existing accounts" do
       before = db.query_one("SELECT count(*) FROM accounts", as: Int64)
@@ -86,25 +85,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       CP::Migrations.ready?(db).should be_true
     end
 
-    it "isolates environments and credentials including optimistic rotation" do
+    it "scopes audit rows to an organization's environment" do
       a = state.organizations.create("a-#{UUID.random}", "A")
-      b = state.organizations.create("b-#{UUID.random}", "B")
-      env = state.environments.create(a.id, "production", "Production", "secret")
-      state.environments.create(b.id, "production", "Other", "other")
-      state.environments.find(Tenancy::Scope.new(b.id, env.id)).should be_nil
-      state.environments.list(a.id).map(&.id).should eq([env.id])
-      scope = Tenancy::Scope.new(a.id, env.id)
-      box.open(env.sealed_credentials, scope).should eq("secret")
-      updated = state.environments.rotate(scope, "rotated", 1)
-      updated.credential_revision.should eq(2)
-      expect_raises(Tenancy::Conflict) { state.environments.rotate(scope, "stale", 1) }
-      expect_raises(Tenancy::Conflict) { state.environments.rotate(Tenancy::Scope.new(b.id, env.id), "wrong", 2) }
-      state.audit.append(a.id, "spec", "environment.test", "success")
+      env = ControlPlaneSpec.environment(db, a.id, "production")
+      state.audit.append(a.id, "spec", "environment.test", "success", environment_id: env.id)
+      db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND environment_id=$2", a.id, env.id, as: Int64).should eq(1)
     end
 
     it "deduplicates concurrent claims, replays responses and rejects conflicting bodies" do
       a = state.organizations.create("idem-#{UUID.random}", "Idempotency")
-      env = state.environments.create(a.id, "prod", "Prod", "secret")
+      env = ControlPlaneSpec.environment(db, a.id, "prod")
       request = Tenancy::IdempotencyRequest.new(Tenancy::Scope.new(a.id, env.id), "enqueue", "same-key", "a" * 64)
       done = Channel(Tenancy::Claim).new
       10.times { spawn { done.send(state.idempotency.claim(request)) } }
@@ -118,13 +108,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       replay.response_body.not_nil!.should contain("stable")
       conflict = Tenancy::IdempotencyRequest.new(request.scope, "enqueue", "same-key", "b" * 64)
       expect_raises(Tenancy::Conflict) { state.idempotency.claim(conflict) }
-      other = state.environments.create(a.id, "other", "Other", "secret")
+      other = ControlPlaneSpec.environment(db, a.id, "other")
       state.idempotency.claim(Tenancy::IdempotencyRequest.new(Tenancy::Scope.new(a.id, other.id), "enqueue", "same-key", "b" * 64)).outcome.should eq("acquired")
     end
 
     it "fences expired leases and preserves the admission identity on recovery" do
       org = state.organizations.create("lease-#{UUID.random}", "Lease")
-      env = state.environments.create(org.id, "prod", "Prod", "secret")
+      env = ControlPlaneSpec.environment(db, org.id, "prod")
       req = Tenancy::IdempotencyRequest.new(Tenancy::Scope.new(org.id, env.id), "enqueue", "lease", "a" * 64)
       first = state.idempotency.claim(req)
       db.exec("UPDATE idempotency_keys SET lease_until=now()-interval '1 second' WHERE id=$1", first.id)
@@ -141,7 +131,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "enforces ownership through composite foreign keys" do
       org = state.organizations.create("fk-#{UUID.random}", "FK")
       other = state.organizations.create("fk-other-#{UUID.random}", "Other")
-      env = state.environments.create(org.id, "prod", "Prod", "secret")
+      env = ControlPlaneSpec.environment(db, org.id, "prod")
       req = Tenancy::IdempotencyRequest.new(Tenancy::Scope.new(other.id, env.id), "enqueue", "key", "a" * 64)
       expect_raises(CQL::Postgres::ForeignKeyViolation) { state.idempotency.claim(req) }
     end

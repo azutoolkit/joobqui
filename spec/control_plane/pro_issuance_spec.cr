@@ -64,7 +64,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Pro entitlement issuance (PostgreSQL)" do
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PI::CP::Migrations.run(db)
-    state = PI::CP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    state = PI::CP::PostgresControlState.new(db)
     Spec.after_suite { db.close }
 
     # One paid org + registered deployment, returning {org, deployment_id, secret, ledger, ring}.
@@ -179,7 +179,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Platform Pro endpoints authorization (PostgreSQL)" do
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PI::CP::Migrations.run(db)
-    state = PI::CP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    state = PI::CP::PostgresControlState.new(db)
     org = state.organizations.create("pro-authz-#{UUID.random}", "Authz")
     normal_admin = ControlPlaneSpec.account(db, "admin")
     platform = ControlPlaneSpec.account(db, "platform")
@@ -222,7 +222,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     end
 
     it "does not lend platform powers to the platform admin's environment-scoped token" do
-      environment = state.environments.create(org.id, "authz-#{Random::Secure.hex(3)}", "Scoped", "secret")
+      environment = ControlPlaneSpec.environment(db, org.id, "authz-#{Random::Secure.hex(3)}")
       scoped = ControlPlaneSpec.headers(auth.issue(org.id, platform, environment.id))
       client.get("/v1/platform/pro-usage", headers: scoped).status_code.should eq(403)
       client.post("/v1/platform/deployments/#{deployment.id}/pro/revoke", headers: scoped, body: "{}").status_code.should eq(403)
@@ -240,7 +240,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Trial mails and the checkout switch (PostgreSQL)" do
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PI::CP::Migrations.run(db)
-    state = PI::CP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    state = PI::CP::PostgresControlState.new(db)
     Spec.after_suite { db.close }
 
     trial_org = ->(name : String) do

@@ -4,7 +4,7 @@ module IdentitySpec
   def self.fixture(db)
     CP::Migrations.run(db)
     runtime = JoobQUI::Identity::Runtime.new(db, settings)
-    state = CP::PostgresControlState.new(db, CP::SecretBox.new("test:#{KEY}"))
+    state = CP::PostgresControlState.new(db)
     account = db.query_one("INSERT INTO accounts(email,username,password_hash) VALUES($1,'identity-test',$2) RETURNING id", "#{UUID.random}@example.test", Crypto::Bcrypt::Password.create("identity-test-password").to_s, as: Int64)
     org = state.organizations.create("identity-#{UUID.random}", "Identity")
     state.organizations.grant(org.id, account, Tenancy::Role::Admin)

@@ -65,7 +65,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Connecting self-hosted servers (PostgreSQL)" do
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     CF::CP::Migrations.run(db)
-    state = CF::CP::PostgresControlState.new(db, ControlPlaneSpec.box)
+    state = CF::CP::PostgresControlState.new(db)
     Spec.after_suite { db.close }
 
     # An organization with a paid licence and one admin: {org id, admin actor, admin email}.
@@ -619,7 +619,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       it "does not let an environment-scoped credential approve a code or make a token" do
         org, actor, _ = paid.call("http-scoped")
-        environment = state.environments.create(org, "connect-#{Random::Secure.hex(3)}", "Scoped", "secret")
+        environment = ControlPlaneSpec.environment(db, org, "connect-#{Random::Secure.hex(3)}")
         scoped = ControlPlaneSpec.headers(auth.issue(org, actor.account_id, environment.id))
         grant = ledger.device_authorize(CF.origin("scoped"), "", "1", nil, nil)
         client.post("/v1/licensing/device/approve", headers: scoped, body: {user_code: grant.user_code}.to_json).status_code.should eq(403)
