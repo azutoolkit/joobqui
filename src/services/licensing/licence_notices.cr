@@ -39,7 +39,7 @@ module JoobQUI::Licensing
 
     getter mailer : JoobQUI::SmtpClient?
 
-    def initialize(@db : DB::Database, @mailer : JoobQUI::SmtpClient?, @portal : String, @support : String = "noreply@joobqui.example", @async : Bool = true)
+    def initialize(@db : DB::Database, @mailer : JoobQUI::SmtpClient?, @portal : String, @support : String = "noreply@joobqui.example", @async : Bool = true, @postal : String? = nil)
     end
 
     # From `SMTP_*`, like the account mails; nil when no SMTP host is configured (notices are then not sent).
@@ -48,7 +48,7 @@ module JoobQUI::Licensing
       support = env["SMTP_FROM"]? || "noreply@joobqui.example"
       mailer = JoobQUI::SmtpClient.new(host, (env["SMTP_PORT"]? || "587").to_i, JoobQUI::Identity::Settings.secret(env, "SMTP_USERNAME"),
         JoobQUI::Identity::Settings.secret(env, "SMTP_PASSWORD"), support, "JoobQ")
-      new(db, mailer, portal, support)
+      new(db, mailer, portal, support, postal: R.postal_address(env))
     end
 
     def notify(notice : Notice) : Nil
@@ -112,13 +112,14 @@ module JoobQUI::Licensing
              else
                %(<strong style="color:#{R::INK}">Not you?</strong> #{HTML.escape("Disable the server on the licensing page (#{link}); it stops checking in at once. Then tell your team.")})
              end
-      html = R.layout(subject, intro, card, note, @support)
+      html = R.layout(subject, intro, card, note, @support, @postal)
       facts = notice.facts.join("\n") { |label, value| "#{label}: #{value}" }
       text = if trial
                "#{subject}\n\n#{intro}\n\n#{facts}\n\nSee plans and licensing: #{link}\n"
              else
                "#{subject}\n\n#{intro}\n\n#{facts}\n\nReview connected servers: #{link}\n\nNot you? Disable the server on the licensing page; it stops checking in at once.\n"
              end
+      text += "\n#{@postal}\n" if @postal
       {html, text}
     end
   end

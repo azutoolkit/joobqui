@@ -63,18 +63,30 @@ module JoobQUI::ControlPlane
         security: "You can ignore this email. Nobody can reach your account without your password."),
     }
 
-    # `purpose` is `verify`, `reset` or `exists`; `link` the single-use link; `email` the account's address; `support` the
-    # address named in the footer.
-    def self.render(purpose : String, link : String, email : String, support : String) : Message
-      copy = COPY[purpose]? || raise ArgumentError.new("Unknown recovery mail purpose: #{purpose}")
-      Message.new(copy.subject, html(copy, link, email, support), text(copy, link, email, support))
+    POSTAL_ADDRESS_ENV = "JOOBQUI_MAIL_POSTAL_ADDRESS"
+    POSTAL_ADDRESS_MAX = 200
+
+    # The postal address the footer of every Portal mail names (commercial mail must carry one): one line, control and
+    # invisible characters turned into spaces, at most 200 characters; nil when the variable is missing or blank.
+    def self.postal_address(env = ENV) : String?
+      raw = env[POSTAL_ADDRESS_ENV]? || return nil
+      line = raw.gsub(/[\p{Cc}\p{Cf}]+/, " ").strip
+      line = line[0, POSTAL_ADDRESS_MAX].strip if line.size > POSTAL_ADDRESS_MAX
+      line.presence
     end
 
-    private def self.html(copy : Copy, link : String, email : String, support : String) : String
+    # `purpose` is `verify`, `reset` or `exists`; `link` the single-use link; `email` the account's address; `support` the
+    # address named in the footer; `postal` the postal address named under it (none when nil).
+    def self.render(purpose : String, link : String, email : String, support : String, postal : String? = nil) : Message
+      copy = COPY[purpose]? || raise ArgumentError.new("Unknown recovery mail purpose: #{purpose}")
+      Message.new(copy.subject, html(copy, link, email, support, postal), text(copy, link, email, support, postal))
+    end
+
+    private def self.html(copy : Copy, link : String, email : String, support : String, postal : String?) : String
       intro = HTML.escape(copy.intro).sub("{email}", %(<strong style="color:#{INK}">#{HTML.escape(email)}</strong>))
       expiry = HTML.escape(copy.expiry).sub(HTML.escape(copy.bold), "<strong>#{HTML.escape(copy.bold)}</strong>")
       security = %(<strong style="color:#{INK}">Didn't request this?</strong> #{HTML.escape(copy.security)})
-      layout(copy.subject, copy.preheader, <<-HTML, security, support)
+      layout(copy.subject, copy.preheader, <<-HTML, security, support, postal)
          <p style="margin:0 0 10px;font:600 12px/1.4 #{FONT};letter-spacing:.08em;text-transform:uppercase;color:#{ACCENT}">#{HTML.escape(copy.eyebrow)}</p>
          <h1 style="margin:0 0 14px;font:700 24px/1.3 #{FONT};color:#{INK};letter-spacing:-0.015em">#{HTML.escape(copy.title)}</h1>
          <p style="margin:0 0 24px;font:400 15px/1.6 #{FONT};color:#{MUTED}">#{intro}</p>
@@ -100,7 +112,8 @@ module JoobQUI::ControlPlane
 
     # The page around a card: hidden preheader, brand header, the card (`card` is HTML), the note under it (`note` is
     # HTML) and the footer.
-    def self.layout(subject : String, preheader : String, card : String, note : String, support : String) : String
+    def self.layout(subject : String, preheader : String, card : String, note : String, support : String, postal : String? = nil) : String
+      address = postal ? "#{HTML.escape(postal)}<br>\n           " : ""
       <<-HTML
         <!doctype html><html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>#{HTML.escape(subject)}</title></head>
@@ -116,7 +129,7 @@ module JoobQUI::ControlPlane
            <p style="margin:0 0 16px;font:400 13px/1.6 #{FONT};color:#{MUTED}">#{note}</p>
            <p style="margin:0;font:400 12px/1.6 #{FONT};color:#{FAINT}">#{HTML.escape(TAGLINE)}<br>
            <a href="#{HOME}" style="color:#{FAINT}">app.joobq.io</a> · <a href="mailto:#{HTML.escape(support)}" style="color:#{FAINT}">#{HTML.escape(support)}</a><br>
-           #{HTML.escape(REASON)}</p>
+           #{address}#{HTML.escape(REASON)}</p>
           </td></tr>
          </table></td></tr></table></body></html>
         HTML
@@ -134,7 +147,7 @@ module JoobQUI::ControlPlane
         HTML
     end
 
-    private def self.text(copy : Copy, link : String, email : String, support : String) : String
+    private def self.text(copy : Copy, link : String, email : String, support : String, postal : String?) : String
       <<-TEXT
         #{copy.eyebrow.upcase}
 
@@ -152,7 +165,7 @@ module JoobQUI::ControlPlane
         --
         #{TAGLINE}
         #{HOME} · #{support}
-        #{REASON}
+        #{postal ? "#{postal}\n" : ""}#{REASON}
 
         TEXT
     end

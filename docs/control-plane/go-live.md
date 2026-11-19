@@ -95,6 +95,10 @@ secrets unreadable.
 Set `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM` from your mail provider (STARTTLS on port 587).
 Sign-up cannot be opened without it: new accounts confirm their address by mail.
 
+Also set `JOOBQUI_MAIL_POSTAL_ADDRESS` to the postal address the website prints (one line): every Portal mail names it in
+its footer. The trial-ending and trial-ended notices point to the plans, and any later marketing mail must carry a postal
+address; left empty, the footer has no address line.
+
 ### 4.3 The client address header: done
 
 `JOOBQUI_CLIENT_IP_HEADER` is `CF-Connecting-IP` on Render, proven with `script/probe-client-address` on

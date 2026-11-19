@@ -87,4 +87,40 @@ describe JoobQUI::ControlPlane::RecoveryMail do
   it "refuses an unknown purpose" do
     expect_raises(ArgumentError) { Mail.render("delete", link("x"), "ada@example.com", "support@joobq.io") }
   end
+
+  describe "the postal address" do
+    address = "JoobQ LLC, PO Box 100, Jersey City, NJ 07302"
+
+    it "closes the HTML and the text of every account mail when one is given" do
+      {"verify", "reset", "exists"}.each do |purpose|
+        mail = Mail.render(purpose, link(purpose), "ada@example.com", "support@joobq.io", address)
+        mail.html.should contain(address)
+        mail.text.should contain("\n#{address}\n")
+      end
+    end
+
+    it "is not in a mail without one" do
+      mail = Mail.render("verify", link("verify"), "ada@example.com", "support@joobq.io")
+      mail.html.should_not contain("Jersey City")
+      mail.text.should_not contain("Jersey City")
+      Mail.render("verify", link("verify"), "ada@example.com", "support@joobq.io", nil).text.should eq(mail.text)
+    end
+
+    it "is escaped in the HTML" do
+      mail = Mail.render("reset", link("reset"), "ada@example.com", "support@joobq.io", %(<script>alert(1)</script> Box 1))
+      mail.html.should_not contain("<script>")
+      mail.html.should contain("&lt;script&gt;")
+    end
+
+    it "is read from JOOBQUI_MAIL_POSTAL_ADDRESS, trimmed, on one line and cut to 200 characters" do
+      Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "  #{address}  "}).should eq(address)
+      Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "Box 1\r\nBcc: x@example.com\tJersey City"}).should eq("Box 1 Bcc: x@example.com Jersey City")
+      Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "x" * 500}).not_nil!.size.should eq(200)
+    end
+
+    it "is nil when the variable is missing or blank" do
+      Mail.postal_address({} of String => String).should be_nil
+      Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "   "}).should be_nil
+    end
+  end
 end
