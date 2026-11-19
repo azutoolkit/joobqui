@@ -1,6 +1,7 @@
 require "spec"
 require "../../src/cli/control_plane_cli"
 require "azu/testing"
+require "./support"
 
 alias CP = JoobQUI::ControlPlane
 alias Tenancy = JoobQPro::Tenancy

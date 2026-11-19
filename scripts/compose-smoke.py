@@ -86,7 +86,7 @@ try:
     assert request(4001,'/v1/organizations',token)[0]==401
     assert request(4000,'/v1/organizations',cookie=cookie)[0]==401
     assert request(4001,'/v1/organizations',cookie=cookie)[0]==401
-    print('Compose smoke passed: bootstrap, two replicas, shared throttling/revocation, real TLS onboarding/enqueue/rotation, restart and health')
+    print('Compose smoke passed: bootstrap, two replicas, shared throttling/revocation, restart and health')
 finally:
     private.unlink(missing_ok=True)
     subprocess.run(['docker','rm','-f',replica],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

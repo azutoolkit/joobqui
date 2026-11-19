@@ -26,10 +26,6 @@ module ControlPlaneSpec
     end
   end
 
-  def self.box : CP::SecretBox
-    CP::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
-  end
-
   def self.account(db : DB::Database, name : String, email = "#{UUID.random}@example.test") : Int64
     db.query_one("INSERT INTO accounts(email,username,password_hash) VALUES($1,$2,'unused') RETURNING id", email, name, as: Int64)
   end

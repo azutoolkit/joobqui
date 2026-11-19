@@ -470,7 +470,6 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "completes shared login, denies access after failed payment, and recovers without a local authentication fallback" do
       db = DB.open(database_url)
       LicensedControlPlane::Migrations.run(db)
-      box = LicensedControlPlane::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
       control = LicensedControlPlane::PostgresControlState.new(db)
       organization = control.organizations.create("sso-#{UUID.random}", "Shared login")
       account = db.query_one("INSERT INTO accounts(email,username,password_hash,active) VALUES ($1,'sso-user','unused',true) RETURNING id", "#{UUID.random}@example.test", as: Int64)

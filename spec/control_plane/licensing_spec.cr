@@ -651,7 +651,6 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     after_all { JoobQUI::Api::Background.inline = false }
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PL::CP::Migrations.run(db)
-    box = PL::CP::SecretBox.new("test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}")
     state = PL::CP::PostgresControlState.new(db)
     org = state.organizations.create("license-#{UUID.random}", "Licensed organization")
     other = state.organizations.create("license-other-#{UUID.random}", "Other organization")

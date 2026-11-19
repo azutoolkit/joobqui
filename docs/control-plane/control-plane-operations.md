@@ -168,12 +168,10 @@ Verify restore and decryption in an isolated environment before retiring backups
 ## Key rotation
 
 Generate a new random 32-byte key with a new identifier. Prepend it to the ring
-while retaining old keys; deploy the ring to every replica. New environment writes
-use the first key. Re-seal each environment with the new key through the authorized
-credential-update flow once Phase 3 is available. Keep old keys until no live
-ciphertext or retained backup requires them. Never rotate by overwriting a key
-under the same identifier. Ciphertexts authenticate their organization/environment
-binding; copying one to another tenant does not make it readable.
+while retaining old keys; deploy the ring to every replica. New seals use the
+first key. Keep old keys until no live ciphertext or retained backup requires
+them. Never rotate by overwriting a key under the same identifier. Ciphertexts
+authenticate their binding; copying one elsewhere does not make it readable.
 
 ## Verification and dependency updates
 
@@ -395,14 +393,12 @@ from `v*` tags. Keep the prior image tag/digest for rollback. Operators pulling 
 published image need neither Crystal/Node nor private shard credentials; registry
 access is required if the GHCR package is private.
 
-The separate `integration` Docker target contains a compiled test runner and is
-never published as the application. The CI-only `deploy/compose.smoke.yml`
-overlay provisions an isolated TLS Redis fixture. Its test adapter authorizes
-only fixture destinations; the production binary has no private-destination or
-certificate-verification bypass. The suite exercises real PostgreSQL/TLS Redis
-onboarding, enqueue, replay, rotation, resource bounds and advisory-lock
-contention. Two production HTTP replicas exercise shared rate limits and
-revocation, followed by application restart and readiness checks.
+The separate `integration` Docker target contains a compiled test runner
+(`spec/compose_runner.cr`) and is never published as the application. The CI-only
+`deploy/compose.smoke.yml` overlay still provisions an isolated TLS Redis fixture
+left from an earlier design: the control plane connects to no customer Redis, so
+the fixture is test scaffolding only. Two production HTTP replicas exercise shared
+rate limits and revocation, followed by application restart and readiness checks.
 
 Run this only in a disposable Compose project, with OpenSSL and Python installed:
 
@@ -442,13 +438,7 @@ were captured from the production Azu-hosted SPA, with demo data clearly marked.
 The test-only integration artifact uses its own PostgreSQL database and never
 changes the application's encryption key ring.
 
-For development-only recovery exercises, `scripts/check-recovery.cr` can seed a
-known sealed fixture in a disposable source database and verify it after restore,
-including retained-key recovery and missing-key refusal. It requires the locked
-Crystal development toolchain and explicit `RECOVERY_MODE`, `RESTORE_DATABASE`,
-`RECOVERY_ORGANIZATION` and `RECOVERY_ENVIRONMENT` settings; it is not an operator
-installation command or part of the production image. Standard operator backup/
-restore commands remain in the earlier recovery section.
+Standard operator backup/restore commands are in the earlier recovery section.
 
 ### CQL persistence models
 
