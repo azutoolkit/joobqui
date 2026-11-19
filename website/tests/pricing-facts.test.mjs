@@ -21,8 +21,10 @@ test('usd refuses what is not a whole, non-negative number of cents', () => {
 });
 
 test('the facts are the amounts the cards show today', () => {
+  // The cap on extra Pro deployments is leaving the catalogue (null: no cap); nothing on the website prints it.
+  const cap = catalog.tiers.pro.extra_deployment.max;
   assert.deepEqual(pricingFacts(catalog), {
-    pro: { monthly: '$149', yearly: '$1,490', extraMonthly: '$75', extraYearly: '$750', extraMax: '3', extraTotal: '4', deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
+    pro: { monthly: '$149', yearly: '$1,490', extraMonthly: '$75', extraYearly: '$750', extraMax: cap === null ? null : String(cap), extraTotal: cap === null ? null : String(1 + cap), deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
     enterprise: { monthlyEquivalent: '$750', yearly: '$9,000', deployments: '100', deploymentsLabel: '100 deployments', seats: 'Unlimited', sso: true },
   });
 });
