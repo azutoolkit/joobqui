@@ -67,10 +67,10 @@ module JoobQUI::ControlPlane
     POSTAL_ADDRESS_MAX = 200
 
     # The postal address the footer of every Portal mail names (commercial mail must carry one): one line, control and
-    # invisible characters turned into spaces, at most 200 characters; nil when the variable is missing or blank.
+    # invisible characters and line or paragraph separators turned into spaces, at most 200 characters; nil when the variable is missing or blank.
     def self.postal_address(env = ENV) : String?
       raw = env[POSTAL_ADDRESS_ENV]? || return nil
-      line = raw.gsub(/[\p{Cc}\p{Cf}]+/, " ").strip
+      line = raw.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/, " ").strip
       line = line[0, POSTAL_ADDRESS_MAX].strip if line.size > POSTAL_ADDRESS_MAX
       line.presence
     end
@@ -113,7 +113,7 @@ module JoobQUI::ControlPlane
     # The page around a card: hidden preheader, brand header, the card (`card` is HTML), the note under it (`note` is
     # HTML) and the footer.
     def self.layout(subject : String, preheader : String, card : String, note : String, support : String, postal : String? = nil) : String
-      address = postal ? "#{HTML.escape(postal)}<br>\n           " : ""
+      address = (line = postal.presence) ? "#{HTML.escape(line)}<br>\n           " : ""
       <<-HTML
         <!doctype html><html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>#{HTML.escape(subject)}</title></head>
@@ -165,7 +165,7 @@ module JoobQUI::ControlPlane
         --
         #{TAGLINE}
         #{HOME} · #{support}
-        #{postal ? "#{postal}\n" : ""}#{REASON}
+        #{(line = postal.presence) ? "#{line}\n" : ""}#{REASON}
 
         TEXT
     end

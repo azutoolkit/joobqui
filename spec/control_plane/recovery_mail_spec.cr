@@ -99,6 +99,12 @@ describe JoobQUI::ControlPlane::RecoveryMail do
       end
     end
 
+    it "treats an empty address like none" do
+      mail = Mail.render("verify", link("verify"), "ada@example.com", "support@joobq.io", "")
+      mail.text.should eq(Mail.render("verify", link("verify"), "ada@example.com", "support@joobq.io").text)
+      mail.html.should_not contain("<br>\n           <br>")
+    end
+
     it "is not in a mail without one" do
       mail = Mail.render("verify", link("verify"), "ada@example.com", "support@joobq.io")
       mail.html.should_not contain("Jersey City")
@@ -115,6 +121,7 @@ describe JoobQUI::ControlPlane::RecoveryMail do
     it "is read from JOOBQUI_MAIL_POSTAL_ADDRESS, trimmed, on one line and cut to 200 characters" do
       Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "  #{address}  "}).should eq(address)
       Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "Box 1\r\nBcc: x@example.com\tJersey City"}).should eq("Box 1 Bcc: x@example.com Jersey City")
+      Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "Box 1\u2028Jersey City\u2029NJ"}).should eq("Box 1 Jersey City NJ")
       Mail.postal_address({"JOOBQUI_MAIL_POSTAL_ADDRESS" => "x" * 500}).not_nil!.size.should eq(200)
     end
 

@@ -961,6 +961,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
     end
 
+    it "names the configured postal address in the footer of the verification mail" do
+      mailer = PL::CapturingMailer.new
+      address = "JoobQ LLC, PO Box 100, Jersey City, NJ 07302"
+      recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open", "JOOBQUI_MAIL_POSTAL_ADDRESS" => address}, mailer: mailer)
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+      login.signup("postal-#{UUID.random}@example.test", "postaluser", "StrongSecretPassw0rd!", "Postal Company", nil, "127.0.0.1")
+      mailer.sent.size.should eq(1)
+      mailer.sent.first[2].should contain(address)
+    end
+
     it "signs up an unverified account with no billing row, mails the link, and lets it in only once verified" do
       mailer = PL::CapturingMailer.new
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)

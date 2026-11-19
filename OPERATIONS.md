@@ -467,7 +467,7 @@ on and never change it. Do these steps in order, **before** the Blueprint change
    `public_keys.json` as `authly_public_keys.json` (Render mounts them under `/etc/secrets/`).
 3. **Secrets** (service > Environment): `JOOBQUI_SECRETS_KEY` (`openssl rand -hex 32`) and the SMTP credentials
    `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` from a mail provider (Postmark, SES, Resend...; STARTTLS on
-   587). **Back up** `JOOBQUI_SECRETS_KEY`, `JOOBQUI_ENCRYPTION_KEYS` and the signing PEM outside Render: losing the PEM
+   587), and `JOOBQUI_MAIL_POSTAL_ADDRESS` (the postal address every Portal mail names in its footer: the address the website prints). **Back up** `JOOBQUI_SECRETS_KEY`, `JOOBQUI_ENCRYPTION_KEYS` and the signing PEM outside Render: losing the PEM
    invalidates every licence key sold, losing the other two makes sealed values unreadable.
 4. **Client address header.** Set `JOOBQUI_CLIENT_IP_HEADER=CF-Connecting-IP` and prove it with
    `script/probe-client-address` (proven on 2026-11-10: Render's edge answers 403 to a request that carries its own

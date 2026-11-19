@@ -119,7 +119,9 @@ module JoobQUI::Licensing
              else
                "#{subject}\n\n#{intro}\n\n#{facts}\n\nReview connected servers: #{link}\n\nNot you? Disable the server on the licensing page; it stops checking in at once.\n"
              end
-      text += "\n#{@postal}\n" if @postal
+      if postal = @postal.presence
+        text += "\n#{postal}\n"
+      end
       {html, text}
     end
   end
