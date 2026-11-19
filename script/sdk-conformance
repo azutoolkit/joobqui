@@ -390,14 +390,24 @@ class Suite:
 
     def result(self, scenario: str, probe: str, timeout: float = 30.0) -> dict:
         def find() -> Optional[dict]:
-            page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
-            for item in page.get("items", []):
+            for item in self.result_items():
                 job = item.get("job") or {}
                 payload = job.get("payload") or {}
                 if payload.get("scenario") == scenario and payload.get("probe") == probe:
                     return job
             return None
         return wait_for(f"the {scenario} result job", find, timeout)
+
+    def result_items(self):
+        """Every job in this language's results queue, page by page: a suite leaves more than one page of them (the
+        slow_gateway scenario alone leaves 8 per slot), so a lookup that read only the first page lost later results."""
+        cursor = None
+        for _ in range(20):
+            page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100" + (f"&cursor={cursor}" if cursor else ""))
+            yield from page.get("items", [])
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return
 
     def unseen(self, scenario: str, what: str) -> None:
         """A state the harness wanted to look at was already over when it looked: said, not failed."""
@@ -672,13 +682,11 @@ class Suite:
                     self.api.call("POST", f"/api/v1/schedules/{urllib.parse.quote(item['id'], safe='')}/pause")
 
     def results_for(self, scenario: str, probe: str) -> List[dict]:
-        page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
-        return [i for i in page.get("items", []) if ((i.get("job") or {}).get("payload") or {}).get("scenario") == scenario
+        return [i for i in self.result_items() if ((i.get("job") or {}).get("payload") or {}).get("scenario") == scenario
                 and ((i.get("job") or {}).get("payload") or {}).get("probe") == probe]
 
     def result_now(self, scenario: str, probe: str) -> Optional[dict]:
-        page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
-        for item in page.get("items", []):
+        for item in self.result_items():
             payload = (item.get("job") or {}).get("payload") or {}
             if payload.get("scenario") == scenario and payload.get("probe") == probe:
                 return item
@@ -984,16 +992,11 @@ class Suite:
 
     def all_results(self, scenario: str, prefix: str) -> List[dict]:
         """Every result job of `scenario` whose probe starts with `prefix`, across pages."""
-        found, cursor = [], None
-        for _ in range(20):
-            page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100" + (f"&cursor={cursor}" if cursor else ""))
-            for item in page.get("items", []):
-                payload = (item.get("job") or {}).get("payload") or {}
-                if payload.get("scenario") == scenario and str(payload.get("probe", "")).startswith(prefix):
-                    found.append(payload)
-            cursor = page.get("next_cursor")
-            if not cursor:
-                break
+        found = []
+        for item in self.result_items():
+            payload = (item.get("job") or {}).get("payload") or {}
+            if payload.get("scenario") == scenario and str(payload.get("probe", "")).startswith(prefix):
+                found.append(payload)
         return found
 
     def queue_view(self) -> dict:
@@ -1039,7 +1042,10 @@ class Suite:
         try:
             self.restart(proxy.url)
             c = self.concurrency()
-            rounds, work = 4, 100
+            # Eight rounds, not four: scheduler jitter on a two-processor runner adds a roughly constant few hundred ms
+            # to the span, while the gap between waiting and not waiting grows with the rounds (two failures at 902 and
+            # 1296 ms against the old limit of 900 ms, in two different languages, on the same code).
+            rounds, work = 8, 100
             prefix = self.probe("slow_gateway") + "-"
             for i in range(rounds * c):
                 self.enqueue("conf.slow", {"probe": f"{prefix}{i}", "ms": work})
