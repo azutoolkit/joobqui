@@ -39,7 +39,7 @@ export const TIER_OPTIONS = Object.entries(TIERS).map(([id, tier]) => ({
   name: tier.name,
   seats: `${tier.limits.seats === 'unlimited' ? 'Unlimited' : tier.limits.seats} console accounts · ${plural(tier.limits.deployments)}`,
   sso: tier.extra_deployment
-    ? `${tier.extra_deployment.max ? `Up to ${tier.extra_deployment.max} extra deployments (${tier.limits.deployments + tier.extra_deployment.max} in all)` : 'Extra deployments'}: ${usd(tier.extra_deployment.prices.monthly.cents)} / month or ${usd(tier.extra_deployment.prices.yearly.cents)} / year each, added by our team${tier.extra_deployment.max ? '; more is Enterprise' : ''}`
+    ? `${tier.extra_deployment.max ? `Up to ${tier.extra_deployment.max} extra deployments (${tier.limits.deployments + tier.extra_deployment.max} in all)` : 'Additional deployments, as many as you need'}: ${usd(tier.extra_deployment.prices.monthly.cents)} / month or ${usd(tier.extra_deployment.prices.yearly.cents)} / year each, added by our team${tier.extra_deployment.max ? '; more is Enterprise' : ''}`
     : `${tier.limits.sso ? 'SSO included · ' : ''}more deployments by quote`,
 }))
 

@@ -9,7 +9,7 @@ is merged-ready and its tests pass. Last updated 2026-11-17.
   by joobq-pro, renewed by the portal) stays. No merchant-of-record webhook and no second key format.
 - **Price (decided 2026-11-17).** Pro is <!--price:pro.monthly-->$149<!--/price--> a month or
   <!--price:pro.yearly-->$1,490<!--/price--> a year for one production application, fully self-serve. Extra production
-  applications cost half (<!--price:pro.extraMonthly-->$75<!--/price--> a month), at most <!--price:pro.extraMax-->3<!--/price--> of them (more is Enterprise), granted by hand for now.
+  applications cost half (<!--price:pro.extraMonthly-->$75<!--/price--> a month), as many as a customer asks for (decided 2026-11-19: no cap), granted by hand for now.
   Enterprise is published from <!--price:enterprise.yearly-->$9,000<!--/price--> a year, by invoice, with what exists
   today (unlimited applications, OIDC single sign-on, audit streaming). The ROI calculator uses the visitor's own costs
   and names no competitor price. Stripe prices are created at launch.

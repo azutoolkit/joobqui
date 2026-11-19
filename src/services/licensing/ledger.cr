@@ -13,8 +13,6 @@ module JoobQUI::Licensing
     # How long a paid period runs past its end, and how long an active subscription whose renewal invoice is not
     # charged yet stays active (see `update`). Stripe charges about an hour after the period starts.
     RENEWAL_MARGIN = 24.hours
-    # The audit action for a Stripe add-on quantity above the tier's cap (`flag_over_cap`).
-    OVER_CAP = "billing.extra_deployments_over_cap"
 
     getter db : DB::Database
     getter identity_runtime : JoobQUI::Identity::Runtime
@@ -134,7 +132,7 @@ module JoobQUI::Licensing
       tier = evidence.tier
       tier_limits = Tier.limits_for(tier)
       # Extras ride only on a tier that sells them (Pro): a move to one that sells none clears them.
-      extras = Tier.parse(tier).max_extra_deployments > 0 ? row[5] : 0
+      extras = Tier.parse(tier).sells_extra_deployments? ? row[5] : 0
 
       sql.exec(
         "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7::int + $10::int,sso_allowed=$8,in_arrears=$9,verified_at=now(),extra_deployments=$10 WHERE customer_id=$1",
@@ -154,17 +152,6 @@ module JoobQUI::Licensing
         outcome = state == "active" && !evidence.eligible ? (evidence.arrears_since ? "grace" : "renewing") : state
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
       end
-      flag_over_cap(row[0], Tier.parse(tier), evidence.add_on_quantity, sql)
-    end
-
-    # Stripe sold more add-ons than Pro allows: the licence stays as it is, the platform admins see it in the audit
-    # (at most once a day per organization) and decide.
-    private def flag_over_cap(org : UUID, tier : Tier, quantity : Int32, sql : DB::Connection) : Nil
-      cap = tier.max_extra_deployments
-      return unless tier.pro? && quantity > cap
-      return if sql.query_one?("SELECT 1 FROM control_audit WHERE organization_id=$1 AND action=$2 AND created_at > now() - interval '1 day' LIMIT 1", org, OVER_CAP, as: Int32)
-      sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", org, OVER_CAP, "quantity #{quantity} > cap #{cap}")
-      Log.warn { "extra deployments over cap detected: organization #{org}, quantity #{quantity} > cap #{cap}" }
     end
 
     def status(org : UUID) : String
@@ -875,12 +862,12 @@ module JoobQUI::Licensing
 
     # Sets how many deployments an organization has beyond its tier's (Pro: extra production deployments, sold by hand
     # as an add-on item on its subscription). `max_deployments`, the limit every reader uses, is rewritten with it under
-    # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras, at most
-    # `Tier#max_extra_deployments` of them (more is Enterprise: 409 `extra_deployments_enterprise_only`; a row already above the
-    # cap may keep or lower its extras, never raise them). Enterprise beyond its 100 is a custom quote, set with the platform override. The grant outlives a cancelled subscription: set
+    # the row lock `update` takes. A manual licence keeps its own number, so it is refused, and only Pro sells extras, as many
+    # as asked up to `EXTRA_DEPLOYMENTS_CEILING` (a typo guard, 422 `invalid_extra_deployments` above it; Pro has no product
+    # cap). Enterprise beyond its 100 is a custom quote, set with the platform override. The grant outlives a cancelled subscription: set
     # 0 to remove it; `update` clears it when the tier becomes Enterprise. Audited as `old->new`.
     def platform_set_extra_deployments(org_id : UUID, extra : Int32, actor : String = "platform-admin") : NamedTuple(extra_deployments: Int32, max_deployments: Int32)
-      raise Failure.new(422, "invalid_extra_deployments") unless (0..100).includes?(extra)
+      raise Failure.new(422, "invalid_extra_deployments") unless (0..EXTRA_DEPLOYMENTS_CEILING).includes?(extra)
       limit = 0
       @db.transaction do |tx|
         c = tx.connection
@@ -892,7 +879,6 @@ module JoobQUI::Licensing
         raise Failure.new(409, "manual_override_active") if row[2]
         tier = Tier.parse(row[0])
         raise Failure.new(409, "extra_deployments_pro_only") if extra > 0 && tier != Tier::Pro
-        raise Failure.new(409, "extra_deployments_enterprise_only") if extra > tier.max_extra_deployments && extra > row[1]
         limit = Tier.limits_for(row[0])[:max_deployments] + extra
         c.exec("UPDATE billing_accounts SET extra_deployments=$2, max_deployments=$3 WHERE organization_id=$1", org_id, extra, limit)
         audit_extras(c, org_id, actor, row[1], extra)

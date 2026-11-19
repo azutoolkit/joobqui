@@ -51,11 +51,14 @@ describe "catalog/pricing.json" do
     end
   end
 
-  it "caps the extra deployments of each tier at what Tier#max_extra_deployments enforces" do
+  it "caps the extra deployments of each tier at what Tier#max_extra_deployments enforces: null is no product cap" do
     PRICING_CATALOG["tiers"].as_h.each do |name, spec|
       tier = PricingTier.parse(name)
-      cap = spec["extra_deployment"]?.try(&.["max"].as_i?)
-      (cap || 0).should eq(tier.max_extra_deployments)
+      extra = spec["extra_deployment"]?
+      tier.sells_extra_deployments?.should eq(!extra.nil?)
+      next unless extra
+      cap = extra["max"].as_i?
+      cap.should eq(tier.max_extra_deployments)
     end
   end
 

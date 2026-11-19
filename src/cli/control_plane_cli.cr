@@ -119,9 +119,8 @@ module JoobQUI::ControlPlane
   module CLI
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
-    # What `platform:extra-deployments` accepts, from the tier's own numbers (0..3 for Pro, 4 deployments in all).
-    PRO_EXTRAS_RANGE = "0..#{JoobQUI::Licensing::Tier::Pro.max_extra_deployments} for Pro " \
-                       "(#{JoobQUI::Licensing::Tier::Pro.default_max_deployments + JoobQUI::Licensing::Tier::Pro.max_extra_deployments} deployments in all); more is Enterprise"
+    # What `platform:extra-deployments` accepts: Pro sells extras without a product cap, up to the technical ceiling.
+    PRO_EXTRAS_RANGE  = "0..#{JoobQUI::Licensing::EXTRA_DEPLOYMENTS_CEILING} for Pro (a ceiling against typos, not a product limit)"
     CREDENTIAL_TABLES = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
     COMMANDS          = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override platform:pro-key-ttl platform:instance-limit platform:extra-deployments platform:revoke-pro platform:restore-pro billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
@@ -307,7 +306,7 @@ module JoobQUI::ControlPlane
           "state='active', tier=EXCLUDED.tier, max_users=EXCLUDED.max_users, " \
           "max_deployments=EXCLUDED.max_deployments + CASE WHEN $8 THEN billing_accounts.extra_deployments ELSE 0 END, " \
           "sso_allowed=EXCLUDED.sso_allowed, manual_override=true, paid_until=EXCLUDED.paid_until, verified_at=now()",
-          org, JoobQUI::Licensing::Ledger.manual_customer(org), tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until, tier.max_extra_deployments > 0
+          org, JoobQUI::Licensing::Ledger.manual_customer(org), tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until, tier.sells_extra_deployments?
         )
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'license.override', $3)", org, platform_actor, tier.to_s.downcase)
       end

@@ -5,6 +5,11 @@ require "uuid"
 require "uuid/json"
 
 module JoobQUI::Licensing
+  # The most extra deployments one organization can be granted: the `billing_accounts.extra_deployments` check, the add-on
+  # quantity (1 to 100) the portal reads as licensed, and what `platform:extra-deployments` accepts. A typo guard, not a
+  # product limit: Pro sells extras without a cap (`Tier#max_extra_deployments` is nil).
+  EXTRA_DEPLOYMENTS_CEILING = 100
+
   class Failure < Exception
     getter http_status : Int32
     getter code : String
@@ -73,10 +78,19 @@ module JoobQUI::Licensing
       end
     end
 
-    # The most extra deployments the tier sells on top of its own (Pro: 3, so 4 in all); more is Enterprise.
-    def max_extra_deployments : Int32
+    # Whether the tier sells extra deployments on top of its own (Pro: yes, added by hand on request).
+    def sells_extra_deployments? : Bool
       case self
-      in Pro        then 3
+      in Pro        then true
+      in Enterprise then false
+      end
+    end
+
+    # The most extra deployments the tier sells: nil is no product cap (Pro). The platform command still refuses more than
+    # `EXTRA_DEPLOYMENTS_CEILING`, the technical bound the database check and the add-on quantity the portal reads share.
+    def max_extra_deployments : Int32?
+      case self
+      in Pro        then nil
       in Enterprise then 0
       end
     end

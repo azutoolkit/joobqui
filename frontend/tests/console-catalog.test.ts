@@ -23,7 +23,7 @@ describe('the console prices come from catalog/pricing.json', () => {
 
   it('describes each tier from the catalog', () => {
     expect(TIER_OPTIONS).toEqual([
-      { id: 'pro', name: 'Pro', seats: 'Unlimited console accounts · 1 deployment', sso: 'Up to 3 extra deployments (4 in all): $75 / month or $750 / year each, added by our team; more is Enterprise' },
+      { id: 'pro', name: 'Pro', seats: 'Unlimited console accounts · 1 deployment', sso: 'Additional deployments, as many as you need: $75 / month or $750 / year each, added by our team' },
       { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited console accounts · 100 deployments', sso: 'SSO included · more deployments by quote' },
     ])
   })
