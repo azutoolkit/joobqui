@@ -52,10 +52,11 @@ Approved by the owner on 2026-11-19. Group C is not approved and stays open (bel
 
 ### Facts only the owner can supply
 
-- Whether Stripe's failed-payment and renewal-reminder emails are switched on (Terms 4.7 says only that Stripe retries; some U.S. states require a renewal reminder before a yearly term renews). The owner's screenshot of 2026-11-19 shows the Payments emails (successful payments and refunds: on) but not the subscription emails, which are under Billing, Subscriptions and emails.
+- SUPPLIED by the owner (Stripe screenshot, 2026-11-19): emails about upcoming renewals (7 days before), expiring cards and failed card and bank-debit payments are on, with a link to the Stripe customer portal to manage the subscription. Terms 4.2 and 4.7 now say so. To fix in Stripe: the "payment method updates" links in those emails point to www.joobq.io (the legacy mixed setting), where a customer cannot update a card; choose "Link to a Stripe-hosted page".
+- SUPPLIED by the owner (2026-11-19): JoobQ support staff decide refunds; requests are answered within 48 hours (Refund 4). Counsel: 48 hours is a promise that includes weekends as written.
 - SUPPLIED by the owner (Stripe screenshots, 2026-11-19): customers can cancel in the customer portal, effective at the end of the billing period, with a cancellation survey (matches Terms 4.4 and Refund 2). Customers can switch between the monthly and yearly Pro price there; changes apply immediately, with prorated charges and credits invoiced immediately (Terms 4.2 and Refund 3 now say so). Customers cannot change quantities or apply promotion codes there, so extra deployments stay a request to us. Receipts and refund emails are sent by Stripe.
 - How an extra deployment added mid-period is charged in practice, and when the slots are removed after a subscription ends (Refund 2 still asks).
-- Who may approve a refund, the response time for a refund request (Refund 3 and 4 still ask), and whether to offer a refund window.
+- Whether to offer a refund window.
 
 ### Group C, open for counsel
 

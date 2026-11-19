@@ -33,11 +33,9 @@ Taxes are added where they apply (Section 4.3 of the Terms).
 
 A switch between the monthly and the yearly Pro price is not a refund: Stripe credits the unused part of the period you paid for against the new price (Section 4.2 of the Terms).
 
-[OWNER: who at JoobQ may approve a refund, and how much without a second approval.]
-
 ## 4. How to ask for a refund
 
-Email **[{{billingEmail}}](mailto:{{billingEmail}})** from your Portal account's address, with your organization's name and the invoice concerned. We answer within [OWNER: response time, for example five business days]. Approved refunds are paid to the original payment method; how long they take to arrive depends on your bank or card issuer.
+Email **[{{billingEmail}}](mailto:{{billingEmail}})** from your Portal account's address, with your organization's name and the invoice concerned. JoobQ support staff decide refund requests, and we answer within 48 hours. Approved refunds are paid to the original payment method; how long they take to arrive depends on your bank or card issuer.
 
 ## 5. What a refund or a dispute does to your license
 

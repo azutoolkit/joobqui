@@ -149,7 +149,7 @@ Paid subscriptions are billed through **Stripe**, our payment processor. By subs
 
 Pro is billed monthly or yearly in advance, as you choose at checkout in the Portal; while your subscription has no extra-deployment item, you may switch between the monthly and the yearly Pro price in the Stripe customer portal, and with one we change both items for you on request. A switch takes effect at once: Stripe credits the unused part of the period you paid for and charges the new price for the rest, on an invoice issued at the switch. Enterprise is an annual plan, billed yearly in advance; it is ordered and billed by order form and invoice (Section 4.8). Fees are quoted in U.S. dollars unless stated otherwise.
 
-**Auto-renewal.** Your subscription renews automatically at the end of each monthly or yearly period for another period of the same length, and your payment method is charged the then-current price plus applicable taxes at each renewal, until you cancel. To stop a renewal, cancel in the Stripe customer portal linked from your Portal account before the renewal date (Section 4.4).
+**Auto-renewal.** Your subscription renews automatically at the end of each monthly or yearly period for another period of the same length, and your payment method is charged the then-current price plus applicable taxes at each renewal, until you cancel. Stripe emails you a reminder about seven days before each renewal. To stop a renewal, cancel in the Stripe customer portal linked from your Portal account before the renewal date (Section 4.4).
 
 **Extra deployments.** Pro includes {{deploymentsPro}} deployment. On request we add up to {{extraDeploymentsMax}} extra deployments ({{deploymentsProTotal}} in all) as an additional item on your Pro subscription, on the same billing period, at the price in Section 2.3; they are not bought in self-serve checkout. More deployments than that need Enterprise. An extra deployment added during a billing period is charged as shown on the invoice issued for the change. We remove an extra deployment on request, effective at the next renewal.
 
@@ -177,7 +177,7 @@ A license lapses when your subscription ends or is cancelled and the paid period
 
 ### 4.7 Failed payments, refunds and disputes
 
-If a renewal payment fails, Stripe retries the payment. Your access continues for up to **seven (7) days** from the start of the unpaid period; if the invoice is still unpaid after that, the license lapses under Section 4.6. This failed-payment grace is separate from the offline grace period of Section 2.5: one does not extend the other. If we give a full refund of your latest payment, or you dispute or charge back a payment, the license ends immediately. You agree to contact us before filing a dispute so that we can try to resolve the problem. We may charge reasonable collection costs where permitted by law.
+If a renewal payment fails, Stripe retries the payment and emails you. Your access continues for up to **seven (7) days** from the start of the unpaid period; if the invoice is still unpaid after that, the license lapses under Section 4.6. This failed-payment grace is separate from the offline grace period of Section 2.5: one does not extend the other. If we give a full refund of your latest payment, or you dispute or charge back a payment, the license ends immediately. You agree to contact us before filing a dispute so that we can try to resolve the problem. We may charge reasonable collection costs where permitted by law.
 
 ### 4.8 Enterprise
 
