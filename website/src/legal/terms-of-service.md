@@ -255,11 +255,7 @@ The exclusions and cap do not limit liability for fraud or fraudulent misreprese
 
 You will defend, indemnify and hold harmless JoobQ and its officers, directors, employees and agents from claims, damages, liabilities, fines, costs and expenses (including reasonable attorneys' fees) arising from: (a) Customer Content or the data your applications process; (b) your use of the Paid Services in violation of these Terms or applicable law; (c) your breach of Section 5.4 or 3.7; or (d) a dispute between you and your own users or customers. We will notify you promptly of a claim, let you control its defense and settlement (but you may not settle in a way that admits fault by us or imposes obligations on us without our consent), and reasonably cooperate at your cost.
 
-### 6.7 Our indemnification
-
-[PLACEHOLDER: optional Enterprise-only intellectual property indemnity, for counsel to decide: we would defend you against third-party claims that the unmodified Proprietary Materials, used as permitted, infringe a patent, copyright or trademark, subject to the cap in Section 6.4 and the usual exclusions.] For other tiers we provide no intellectual property indemnity.
-
-### 6.8 Basis of the bargain
+### 6.7 Basis of the bargain
 
 You acknowledge that our prices reflect these allocations of risk and that they are a fundamental part of the agreement.
 

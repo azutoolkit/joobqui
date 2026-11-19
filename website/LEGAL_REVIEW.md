@@ -29,7 +29,7 @@ As the audit reported them; they are not changed here.
 
 - Precedence: Terms 1.5 no longer has a blank, since only a signed order form can now conflict with the Terms; confirm that is enough.
 - Arbitration: DECIDED by the owner (2026-11-19): AAA Commercial Arbitration Rules, seat Newark, New Jersey (Terms 7.3). Counsel to confirm, and to check the consumer point: if the AAA treats a customer as a consumer its consumer rules and clause registry apply; Terms 1.4 limits the Paid Services to businesses and professional developers. Still not in the clause: an opt-out window, fee allocation, a mass-arbitration protocol.
-- IP indemnity: blank.
+- IP indemnity: DROPPED by the owner (2026-11-19). The Terms have no "Our indemnification" section; "Basis of the bargain" is now 6.7. Counsel may still want a sentence saying no indemnity is given.
 - Billing blanks in Terms 4.
 - The trial has no terms.
 - Terms 4.6 contradicts the software: a paid Pro key is honoured for 7 more days after its 8-day life, and then only new Pro work is refused; rate limits, unique jobs and timeouts keep working (`docs/site/licensing/pro-keys.md`).
@@ -61,7 +61,7 @@ Approved by the owner on 2026-11-19. Group C is not approved and stays open (bel
 
 ### Group C, open for counsel
 
-Order of precedence; the optional IP indemnity (6.7); the carve-outs of 6.5; export controls; the grant for the Portal; a Data Protection Officer or EU/UK representative.
+Order of precedence; the carve-outs of 6.5; export controls; the grant for the Portal; a Data Protection Officer or EU/UK representative.
 
 ## Facts supplied by the owner
 
@@ -162,7 +162,6 @@ The owner asked for a DPA that covers only personal data in support material ("S
 - line 30: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.
 - line 121: supported releases, for example the previous minor release
 - line 155: optional refund window, for example within 14 days of your first payment if you have not deployed the software; for counsel and the owner to decide.
-- line 249: optional Enterprise-only intellectual property indemnity, for counsel to decide: we would defend you against third-party claims that the unmodified Proprietary Materials, used as permitted, infringe a patent, copyright or trademark, subject to the cap in Section 6.4 and the usual exclusions.
 - line 278: counsel to confirm the draft position that no cure period applies to breaches of the Acceptable Use Policy, or to name the breaches that get the ten-day cure period.
 
 ### `legal-config.mjs` (4)
@@ -182,7 +181,7 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - The Terms describe the new offer (Pro monthly/yearly, extra deployments, Enterprise annual, Pro instance limit 2); that code is in PR #89, which has merged.
 - 7.3 arbitration (per #88): rules and seat were placeholders until 2026-11-19 (now AAA Commercial Rules, Newark); no opt-out window, fee allocation or mass-arbitration protocol; class-waiver severability should not leave arbitration standing alone; courts fallback in New Jersey.
 - 6.4 liability cap (greater of 12 months' fees or $100) also covers JoobQ OSS/free use at $100; 6.5 exceptions list willful misconduct and negligence causing death/injury but not gross negligence or indemnities; 6.3/6.4 are not mirrored for the customer's liability.
-- 6.6 broad customer indemnity ((a) customer content, (d) disputes with your own users) vs 3.5 (JoobQ is not a processor); "Our indemnification" is a placeholder; DPA page now in the suite.
+- 6.6 broad customer indemnity ((a) customer content, (d) disputes with your own users) vs 3.5 (JoobQ is not a processor); "Our indemnification" was a placeholder and is removed (2026-11-19); DPA page now in the suite.
 - 4.4/4.7: no refunds (optional 14-day window left as a placeholder), collection costs, dispute = licence ends; auto-renewal notices may be required by state law (California, New York): reminder email and click-to-cancel matching Stripe's portal.
 - 4.5/9: 30 days' notice with cancel as the only remedy; section 9 promises a prorated refund option for a material feature reduction, which conflicts with the no-refund rule in 4.4.
 - 2.4/5.7: use of usage metadata "to improve the Paid Services", IP addresses and network anomaly flags are personal-data processing; align with the Privacy Policy purposes.
@@ -190,7 +189,7 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - 5.4/3.7: anti-competition and anti-reverse-engineering limits may be restricted in some jurisdictions (EU Software Directive); check against the MIT licence of JoobQ OSS (2.2).
 - 8: immediate termination for non-payment and refund of prepaid fees on discontinuation vs 4.6 lapse behaviour.
 - 1.2 names the Render mirror domain joobq-website.onrender.com (third-party host).
-- Enterprise IP indemnity (6.7) is optional.
+- Enterprise IP indemnity: removed (2026-11-19).
 
 ### Privacy Policy (S3): owner to confirm
 - "Deletion and data export are carried out on request" is a manual process today (no tooling in the control plane); confirm it is a real commitment or build the tooling.
