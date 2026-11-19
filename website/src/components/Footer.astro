@@ -34,6 +34,7 @@ import { url } from '../lib/url';
     <div class="container-x flex flex-col gap-3 py-5 text-xs sm:flex-row sm:items-center sm:justify-between">
       <p class="font-mono uppercase tracking-wider text-faint">
         {site.name}<span class="mx-2.5 text-line-strong" aria-hidden="true">/</span><span class="normal-case tracking-normal">{site.footerTagline}</span>
+        <span class="mx-2.5 text-line-strong" aria-hidden="true">/</span><span class="normal-case tracking-normal" data-company>{site.copyrightLine}</span>
       </p>
       <p class="flex items-center gap-1.5 text-muted">
         <ShieldCheck size={14} class="shrink-0 text-accent" aria-hidden="true" />

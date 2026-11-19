@@ -14,7 +14,7 @@ Status: **draft, pending legal review**. Every page shows the draft banner, is `
 
 ## Facts supplied by the owner
 
-- Legal entity `JoobQ, LLC`, a New Jersey limited liability company; governing state New Jersey.
+- Legal entity `JoobQ LLC`, a New Jersey limited liability company; governing state New Jersey.
 - Contact, privacy, support, billing, security, abuse and DMCA mail all go to `support@joobq.io`.
 - JoobQUI and joobq-pro are proprietary; only the `joobq` repository (JoobQ OSS) and the SDK packages are MIT.
 
@@ -221,7 +221,7 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - Repo root `LICENSE` and `shard.yml` of joobqui say MIT, while Agreement 2.1 and Terms 5.2 call JoobQUI source and binaries proprietary. Placeholders in both: align the repository license and package metadata, or limit the proprietary claim to binaries and Docker images, before publication.
 - DECIDED by the owner (S4 follow-up): JoobQUI and joobq-pro are proprietary; only the `joobq` repo (JoobQ OSS) and the SDK packages are MIT. The root `LICENSE`/`shard.yml`/README of joobqui and the `LICENSE`/`shard.yml` of joobq-pro were replaced with a proprietary notice pointing to /license and /terms (the joobq-pro one replaces the earlier "Azu Toolkit" EULA). Counsel must still decide how customers who received joobq-pro under the old EULA move to the new Agreement (see the placeholder in Agreement 1.4).
 - PR OPEN (found in S4 review): the `joobq` OSS repo's `LICENSE` file was the GNU LGPL v2.1 text while its `shard.yml`/README say MIT, and the Terms and Agreement say "JoobQ OSS is MIT". azutoolkit/joobq#40 replaces it with the MIT text (copyright line `Elias J. Perez`, 2025: the owner confirms holder and year, and that no other contributor's code needs their agreement to relicense). Do not publish these pages before it merges.
-- The notices in joobqui and joobq-pro read "Copyright (c) JoobQ, LLC" with no years: confirm the IP assignment from the individual author (SDK LICENSE files say "Copyright (c) 2024 eliasjpr") to the LLC. Trials: the notices allow "a valid subscription or license issued by JoobQ" so 14-day trial keys are covered; Agreement 3.4 (trials) is still open.
+- The notices in joobqui and joobq-pro read "Copyright (c) JoobQ LLC" with no years: confirm the IP assignment from the individual author (SDK LICENSE files say "Copyright (c) 2024 eliasjpr") to the LLC. Trials: the notices allow "a valid subscription or license issued by JoobQ" so 14-day trial keys are covered; Agreement 3.4 (trials) is still open.
 - Terms 10 (entire agreement) lists fewer documents than Terms 1.5 and Agreement 14; align the three lists with counsel. Agreement Section 11 says the Terms' liability is unchanged, while the draft in 4.5 extends it to Section 4 breaches: reconcile when counsel decides.
 
 ### Cookie Policy and AUP (S5)

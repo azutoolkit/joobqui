@@ -20,6 +20,15 @@ const { title, description = site.description, noindex = false } = Astro.props;
 const pageTitle = title ? `${title} · ${site.name}` : site.title;
 // No trailing slash (except the root): the sitemap and the legal pages' canonical URLs are /terms, not /terms/.
 const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site).toString();
+// Who publishes the site, for search engines: only facts the legal pages state (no address, no profiles).
+const organization = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: site.name,
+  legalName: site.legalName,
+  url: new URL('/', Astro.site).toString(),
+  logo: new URL(url('/favicon.svg'), Astro.site).toString(),
+};
 ---
 
 <!doctype html>
@@ -41,6 +50,7 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    <script type="application/ld+json" is:inline set:html={JSON.stringify(organization)} />
     {noindex && <meta name="robots" content="noindex" />}
     <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={monoLatin} as="font" type="font/woff2" crossorigin />

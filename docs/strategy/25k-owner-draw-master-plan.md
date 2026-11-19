@@ -1,6 +1,6 @@
 # $25,000/month owner draw: master plan
 
-Planning document for JoobQ, LLC (New Jersey, formation pending). Every number here comes from
+Planning document for JoobQ LLC (New Jersey, formation pending). Every number here comes from
 `tools/breakeven-simulator/` (open `index.html` in a browser; no build, no network). Change an assumption there,
 export the scenario, and paste the result here when the plan changes.
 

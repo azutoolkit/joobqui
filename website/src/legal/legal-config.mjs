@@ -1,7 +1,8 @@
 // The one place the legal pages read the company's facts from. The Markdown documents in this folder use {{tokens}}
 // (see src/lib/remark-legal-tokens.mjs); the layout, the sitemap and scripts/check-legal.mjs read this too. A value that
 // is not known yet is a "[PLACEHOLDER: ...]" string: the built pages list them, and `reviewed: false` refuses any left.
-// Entity name: issue #88 ("JoobQ, LLC"); #68 may rename the selling entity, change it here only.
+// Entity name: the owner's decision of 2026-11-19 (no comma; it must match the certificate of formation). The site
+// footer, the docs footer and the pages' Organization metadata read it from here too: change it here only.
 
 import catalog from '../data/catalog.generated.mjs';
 import { pricingFacts } from '../lib/pricing-facts.mjs';
@@ -23,7 +24,7 @@ export const legalConfig = {
   extraDeploymentsMax: pro.extraMax,
   deploymentsProTotal: pro.extraTotal,
   deploymentsEnterprise: enterprise.deployments,
-  companyName: 'JoobQ, LLC',
+  companyName: 'JoobQ LLC',
   entityType: 'limited liability company',
   formationState: 'New Jersey',
   governingState: 'New Jersey',
