@@ -5,7 +5,7 @@ Status: **draft, pending legal review**. Every page shows the draft banner, is `
 ## Before publishing
 
 1. PR #89 (Pro and Enterprise plans, extra deployments) has merged, so the code now matches the offer the Terms and License Agreement describe. Re-read Terms 2.3 and 4 against the plan limits in `src/services/licensing/` once more before publishing.
-2. The company facts in `src/legal/legal-config.mjs` are filled (no street address is published, by the owner's choice; the effective date is 2026-11-19).
+2. The company facts in `src/legal/legal-config.mjs` are filled (mailing address and effective date, 2026-11-19).
 3. Resolve every `[PLACEHOLDER: ...]` listed below (counsel and owner decisions). `pnpm check:legal` lists them.
 4. Settle the open owner decisions at the end of this file (licence files of the other repositories, IP assignment, data-subject request procedure, mailboxes).
 5. Have counsel review each document, then set `reviewed: true` in `legalConfig`. The build then fails while any placeholder remains or the draft banner is still shown, and the pages enter the sitemap and lose `noindex`.
@@ -38,7 +38,7 @@ As the audit reported them; they are not changed here.
 - The entity name: "JoobQ LLC" here, "JoobQ, LLC" in `joobq-pro`; match the certificate of formation.
 - Dormant control-plane code stores sealed customer connection credentials, against the "we never receive your credentials" statements.
 - DPA Annex II measures and the entity facts (IONOS, Postmark) are unconfirmed.
-- A contact by email only: GDPR Article 13(1)(a) and CAN-SPAM's postal address.
+- A postal address in the Portal's emails (CAN-SPAM); the website now prints the mailing address.
 
 ## Clause groups A and B of the audit, and the 30-day promise (2026-11-19)
 
@@ -62,6 +62,10 @@ Approved by the owner on 2026-11-19. Group C is not approved and stays open (bel
 ### Group C, open for counsel
 
 Order of precedence; the carve-outs of 6.5; export controls; the grant for the Portal; a Data Protection Officer or EU/UK representative.
+
+## The mailing address (2026-11-19)
+
+Supplied by the owner: 111 Town Square Pl Ste 1238 PMB 739610, Jersey City, New Jersey 07310-1810, United States (a private mailbox). It is typed once, in `legalConfig.postalAddress`; the contact lines of the six pages, the Privacy Policy's opening sentence, Terms 10 (notices by post), DPA Annex I and Section 12, and the Organization metadata read it. Lines below that say no street address is published, or that a contact by email only may not be enough, predate this. Still outside the website: a postal address in the Portal's emails (CAN-SPAM) and the business address shown by Stripe.
 
 ## Facts supplied by the owner
 

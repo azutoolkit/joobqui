@@ -197,7 +197,7 @@ Apart from the SCCs, which have their own governing law (Section 9), this DPA is
 
 ## 12. Contact
 
-- **{{companyName}}**, a {{formationState}} {{entityType}}
+- **{{companyName}}**, a {{formationState}} {{entityType}}, {{mailingAddress}}
 - Privacy and data-protection requests, objections and signed copies: **[{{privacyEmail}}](mailto:{{privacyEmail}})**
 - Support: **[{{supportEmail}}](mailto:{{supportEmail}})**
 
@@ -211,7 +211,7 @@ This Annex is also Annex I of the SCCs where they apply.
 
 | | Data exporter | Data importer |
 |---|---|---|
-| **Who** | The Customer: the person or organization that accepted the Terms, at the address and with the contact it gave in its Portal account or its support request | {{companyName}}, a {{formationState}} {{entityType}}, United States; contact [{{privacyEmail}}](mailto:{{privacyEmail}}) |
+| **Who** | The Customer: the person or organization that accepted the Terms, at the address and with the contact it gave in its Portal account or its support request | {{companyName}}, a {{formationState}} {{entityType}}, {{mailingAddress}}; contact [{{privacyEmail}}](mailto:{{privacyEmail}}) |
 | **Role** | Controller (or processor for a third party) | Processor, for Support Data only |
 | **Activity** | Operating self-hosted JoobQ software and asking for technical support | Answering technical support requests about self-hosted JoobQ software |
 | **Signature and date** | Acceptance of the Terms | Publication of this DPA |
