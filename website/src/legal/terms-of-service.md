@@ -27,7 +27,7 @@ The Paid Services are for businesses and professional developers. You must be at
 
 ### 1.5 Order of precedence
 
-If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Refund Policy](/refund), our [Privacy Policy](/privacy) and our [Cookie Policy](/cookies) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy and the Cookie Policy describe how we handle personal data and which items we set in your browser. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
+If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the [License Agreement](/license), the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, our [Refund Policy](/refund), our [Privacy Policy](/privacy), our [Cookie Policy](/cookies) and, for personal data in support material, our [Data Processing Addendum](/dpa) together make up the entire agreement about the Paid Services. The License Agreement is incorporated into these Terms and applies to JoobQ Pro and JoobQUI. The Acceptable Use Policy is incorporated into these Terms and applies to the Sites, the Portal and the Paid Services; the Privacy Policy and the Cookie Policy describe how we handle personal data and which items we set in your browser. [PLACEHOLDER: which of these Terms and the License Agreement controls if they conflict; see Section 1.4 of the License Agreement.]
 
 ---
 
@@ -126,7 +126,7 @@ You are responsible for complying with the laws that apply to your use of the Pa
 
 ### 3.6 No remote access
 
-We do not access your deployment. If you ask for support, you decide what logs or information to share, and you should remove secrets and personal data first. You grant us permission to use what you send only to provide support and improve the Paid Services.
+We do not access your deployment. If you ask for support, you decide what logs or information to share, and you should remove secrets and personal data first. You grant us permission to use what you send only to provide support. Where it contains personal data, the [Data Processing Addendum](/dpa) applies to it.
 
 ### 3.7 Acceptable use
 
@@ -293,7 +293,7 @@ We may update these Terms. If a change is material we will post the new version 
 - **Assignment.** You may not assign these Terms without our prior written consent, except to a successor in a merger or sale of substantially all your business that is not our competitor. We may assign these Terms to an affiliate or successor.
 - **Force majeure.** Neither party is liable for delay or failure caused by events beyond its reasonable control (other than payment obligations).
 - **Notices.** We may give notice by email to your account address, in the Portal, or by posting on the Sites. You must give us notice at [{{contactEmail}}](mailto:{{contactEmail}}).
-- **Entire agreement; severability; waiver.** These Terms, with the License Agreement, the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Cookie Policy](/cookies), the [Refund Policy](/refund) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
+- **Entire agreement; severability; waiver.** These Terms, with the License Agreement, the [Acceptable Use Policy](/acceptable-use), the [Privacy Policy](/privacy), the [Cookie Policy](/cookies), the [Refund Policy](/refund), the [Data Processing Addendum](/dpa) and any order form, are the entire agreement on their subject and supersede earlier discussions. If a provision is unenforceable, the rest remains in effect, and the provision is limited to the minimum extent necessary. A failure to enforce a right is not a waiver. No third-party beneficiaries, except indemnified parties.
 - **Relationship.** The parties are independent contractors.
 - **Reporting security issues.** Please report vulnerabilities in JoobQ to [{{securityEmail}}](mailto:{{securityEmail}}). We ask you to give us reasonable time to fix them before disclosure.
 

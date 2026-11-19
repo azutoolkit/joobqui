@@ -73,39 +73,23 @@ In the `joobq-pro` repository (branch `claude/zen-maxwell-52li42`): `LICENSE` re
 - line 137: counsel to confirm for each jurisdiction in which the Sites and the Portal are offered (including the EEA, the United Kingdom and California) that no consent banner is needed for the strictly necessary cookies and for each preference item listed in Sections 2 to 5, and whether the `joobqui.plan` item and the filters in `joobqui.scope.*` are to be treated as strictly necessary or as functional items.
 - line 145: counsel to decide whether to commit to updating this policy before any such item is added, together with the consent position in Section 9.
 
-### `data-processing-addendum.md` (31)
+### `data-processing-addendum.md` (0 placeholders; rewritten 2026-11-19 as a support-only DPA)
 
-- line 21: counsel to decide whether the liability cap in Section 6.4 of the Terms applies in full to this DPA, as the draft says, or whether data-protection liability gets its own cap or an exception in Section 6.5 of the Terms; customers' counsel commonly challenge this. Section 1.5 of the Terms does not list the DPA in its order of precedence yet, and neither does the entire-agreement clause in Section 10 of the Terms; see Section 12.1.
-- line 29: counsel to confirm that the Standard Contractual Clauses for transfers of this data from a customer in the EEA or the United Kingdom to us are Module One (controller to controller), and whether a transfer exists at all when the individual enters the data in the Portal directly.
-- line 35: counsel to confirm this narrower use, or to align Section 3.6 of the Terms and this item.
-- line 38: owner and counsel to decide whether item 2 is processing on the Customer's behalf, as the draft says, or whether the Privacy Policy position (we are the controller of Portal account data, Section 1.2(a) and the controller statement in its introduction) means that the only processor activity is item 1. If it is only item 1, Section 3 is shorter and the DPA is correspondingly narrow. Sections 2.1 and 2.2 must be reconciled together by counsel, and the "Our role" paragraph of the Privacy Policy kept in step with them.
-- line 60: counsel to confirm that no special-category data is processed.
-- line 62: the hosting provider's region for backups.
-- line 74: owner to confirm that staff and contractors are bound by a written duty of confidentiality, or drop that part of this sentence; the Privacy Policy does not state it.
-- line 78: owner and counsel to decide whether to attach a fuller security annex (for example encryption at rest at the hosting provider, backups, vulnerability management, staff training, incident response); the text above is limited to the measures the Privacy Policy already states, and nothing more should be promised than is in place.
-- line 82: how quickly we will forward and help, for example within a set number of business days.
-- line 100: owner to confirm that each Subprocessor's contract imposes data-protection obligations that are in substance the same as those in this DPA, as GDPR Article 28(4) requires, before this is promised.
-- line 110: email provider
-- line 110: whether the provider handles any Customer Personal Data, for example the notices we send to your organization's administrators
-- line 111: any other provider added later, such as error monitoring or a support desk
-- line 111: function
-- line 111: data
-- line 111: whether it is involved
-- line 115: notice period, for example 30 days
-- line 115: objection period, for example 14 days
-- line 115: whether an objecting customer gets a refund of prepaid fees for the unused period; Section 4.4 of the Terms says no refunds, except as the law requires or we choose.
-- line 121: number of hours, counted from when we become aware of the Security Incident
-- line 135: confirm each provider's current certification, as Section 3 of the Privacy Policy also says
-- line 139: counsel to confirm the module choices and complete the SCC options: the docking clause (Clause 7), the form of authorization for Subprocessors (Clause 9, which should match Section 6.3), the redress option (Clause 11), the governing law (Clause 17, a law of an EU member state) and the courts (Clause 18), the competent supervisory authority, the annexes (parties, description of the transfer taken from Section 3, security measures from Section 4.3 and the Subprocessor list from Section 6.2), the tables and the ending option of the UK Addendum, and whether the Swiss addendum terms are to be included.
-- line 143: owner to confirm whether each Subprocessor is required to use a transfer mechanism.
-- line 143: counsel to decide what to commit to about requests from public authorities for Customer Personal Data (notice to you, challenge, minimum disclosure), as Clause 15 of the SCCs requires where they apply; Section 3 of the Privacy Policy says only that we may disclose information where the law requires it.
-- line 149: the deadline for completing deletion after closure (for example 30 days), the form of an export, the backup retention period of the hosting provider and the closure procedure; these must match Section 4.1 of the Privacy Policy, which has the same open points.
-- line 155: owner and counsel to decide how audits work: whether we offer third-party audit reports or certifications (none are claimed here), how often and on what notice you may audit or ask for a questionnaire, how it is kept confidential and who bears the cost; supervisory authorities' audit rights stay unaffected.
-- line 169: counsel to decide whether this DPA applies automatically as part of the Terms, with the SCCs incorporated by reference, once a Customer accepts the Terms, or only once a signed copy is returned. Sections 1.4 and 11 depend on this decision. If it applies automatically, Sections 1.5 and 10 (entire agreement) of the Terms must list it.
-- line 173: the signing mechanism: for example a pre-signed PDF at a stated address that the customer countersigns, or an e-signature request sent by us; who signs for JoobQ; and the time in which we will return it.
-- line 192: name and email, if one is appointed
-- line 193: name and address, if required
-- line 194: name and address, if required
+The owner asked for a DPA that covers only personal data in support material ("Support Data"), with no blanks. The text therefore states commitments and facts that the owner and counsel must confirm before `reviewed` is set to true:
+
+- Scope: JoobQ is a processor for Support Data only; Portal accounts, organization members and roles and "Sign in with JoobQ" are Account Data under the Privacy Policy (the earlier draft's item 2 is dropped). Counsel to confirm that position.
+- The opening notice describes licensing as the code has it: tokens verified in the server against built-in keys, the Pro key checked offline, and a check-in with app.joobq.io about every 15 minutes (Terms 2.4). It does not say "no telemetry" or "offline licensing": both would be false.
+- Section 1.1: the DPA applies without a signature, incorporated into the Terms and the License Agreement (their entire-agreement clauses now list it).
+- Section 4.2 and Annex II: a written duty of confidentiality for everyone with access to support mail. Owner to confirm it exists.
+- Annex II: full-disk encryption on company-managed workstations, multi-factor authentication on the email, source-control, hosting and administrative accounts, least-privilege access, no use for training. The owner listed these (with FileVault and hardware-backed MFA) but did not confirm each one when asked; the text says "full-disk encryption" and "multi-factor authentication". Owner to confirm every row is true today.
+- Section 5: deletion or anonymization of Support Data within 30 days of closing a request. Owner to confirm it can be kept (the mailbox has no automatic purge that we know of).
+- Section 6: breach notice within 72 hours of confirming a breach.
+- Section 8: 30 days' notice of a new Subprocessor, 15 days to resolve an objection, remedy limited to stopping (and a refund of unused prepaid fees only where support was bought separately).
+- Section 9: SCCs Module Two (Module Three where the customer is a processor), Clause 7 applies, Clause 9 Option 2 with 30 days, Clause 11 optional language off, Clauses 17 and 18 Ireland; UK Addendum B1.0, either party may end it (Table 4); Swiss changes. Counsel to confirm. No reliance on the Data Privacy Framework is claimed.
+- Section 10: audits by documentation first, once per 12 months; inspection only after a confirmed breach or on a regulator's demand, at the customer's cost. Liability under the cap of Terms 6.3 to 6.5. Counsel to confirm the cap may apply to the SCCs as between the parties.
+- Annex III: IONOS hosts the support mailbox (the owner's answer, 2026-11-19). The entity is written as "IONOS Inc. and its affiliate IONOS SE", location "United States and Germany": owner to confirm the contracting entity and the data location, and that a data-processing agreement with IONOS is in place.
+- The DPA prints no mailing address (owner's choice while none is on file). The page header still shows the site-wide "Effective" placeholder, and the draft banner stays while `reviewed` is false.
+- No Data Protection Officer or EU/UK representative is named; counsel to decide whether Article 27 requires one.
 
 ### `dmca-policy.md` (8)
 
@@ -242,7 +226,7 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - Counter-notice: 10 to 14 business days per 512(g)(2)(C); "business day" definition is a placeholder.
 - The AUP section 3 still points IP reports at dmcaEmail without linking /dmca; consider linking it. Terms 1.5/10 and License 14 entire-agreement lists do not name the DMCA Policy or the DPA.
 - DPA scope is deliberately narrow: JoobQ is controller for account/billing/licence data (Privacy 1.2, intro); processor only for (1) support materials the customer sends and (2) carrying out the customer's administrators' instructions on organization membership/roles and "Sign in with JoobQ" authentication to its deployments (Privacy 1.2(a), 1.2(c-bis)). Counsel/owner must decide whether (2) really is processing on the customer's behalf or whether Privacy's "we are the controller of account data" means only (1); keep Privacy and DPA in step.
-- Terms 3.6 lets us use support material "to improve the Paid Services"; Terms 5.5 and the DPA limit it to responding. Reconcile.
+- Terms 3.6 now limits support material to providing support and points at the DPA (reconciled 2026-11-19).
 - Subprocessor table copies Privacy 3 (Stripe, Render, email provider placeholder, other placeholder) and adds a column saying Stripe is not in the covered processing (billing data is controller data). Email provider and any support desk/error monitoring remain unnamed.
 - Placeholders needing decisions: notice period and objection period for new subprocessors, breach notification hours, audit terms, SCC modules/clauses 7, 9, 11, 17, 18 and UK addendum tables, Swiss coverage, DPF certification of Render/Stripe, government-access commitments (SCC clause 15), liability cap applying to the DPA (Terms 6.4), automatic vs signed DPA and the signing mechanism, DPO and EU/UK representatives, hosting region, deletion deadline and export form (no self-service deletion or export tooling exists).
 - Not verifiable in code: Render and Stripe transfer mechanisms and certifications; whether Render stores backups outside the US; whether any email provider or support desk processes customer data; encryption at rest at the host.

@@ -10,7 +10,7 @@ JoobQ is infrastructure software. **You run it in your own network, so the data 
 
 This policy does not cover JoobQ OSS (the open-source library, which has no connection to us and sends us nothing), your own deployments, or other companies' services we link to.
 
-**Our role.** For the account, billing and license data described in this policy, we are the **controller** (GDPR) or **business** (CCPA). Where the [Data Processing Addendum](/dpa) applies to a customer organization, we handle some of that data on its behalf as its processor, as Section 2 of that addendum describes (support material it sends us [PLACEHOLDER: and the administration of its members, for counsel to confirm]). For the data in your jobs, workflows and applications, **you** are the controller or business and we are not a processor, because we never receive that data.
+**Our role.** For the account, billing and license data described in this policy, we are the **controller** (GDPR) or **business** (CCPA). The one case in which we act as a **processor** (GDPR) or **service provider** (CCPA) is personal data that a customer chooses to send us in a support request; the [Data Processing Addendum](/dpa) governs that data and nothing else. For the data in your jobs, workflows and applications, **you** are the controller or business and we are not a processor, because we never receive that data.
 
 ---
 
@@ -109,6 +109,7 @@ We share personal data only as needed with providers that process it for us unde
 |---|---|---|
 | **Stripe, Inc.** (and its affiliates) | Payment processing, subscription and invoice management, tax calculation (Stripe Tax), fraud screening | Name, email, billing address, tax ID and payment details (collected and kept by Stripe), subscription data |
 | **Render Services, Inc.** | Hosting of the Sites, Portal and license database | All data described in Section 1.2(a) to (e), stored on its infrastructure |
+| **IONOS** (IONOS Inc. and its affiliate IONOS SE) | Hosting the mailbox behind our support and contact address | The messages you send us and their attachments |
 | **[PLACEHOLDER: email provider]** | Delivering transactional email | Email address, message content |
 | **[PLACEHOLDER: any other provider added later, such as error monitoring or a support desk]** | [PLACEHOLDER: function] | [PLACEHOLDER: data] |
 
@@ -126,7 +127,7 @@ We may also disclose information: (a) to professional advisers (lawyers, account
 - **Short-lived technical records**: most sign-in sessions, authorization codes and tokens, including the "Sign in with JoobQ" authorization-code and access-token records of Section 1.2(c-bis), are deleted, in batches, once they have expired, connection requests are removed the next time a server asks to connect once they have been expired for an hour, processed Stripe event identifiers are deleted after 90 days, and rate-limit counters (which can include the client IP address or a hash of it) after about one day.
 - **After you close your account**: [PLACEHOLDER: closure procedure and timeline. Today the Portal has no self-service account deletion, so a closure or deletion request is handled by us after you email the privacy address below.]
 - **Billing and tax records** held by Stripe are kept as Stripe and the law require; [PLACEHOLDER: retention period for any billing records we keep ourselves, for example seven (7) years].
-- **Support communications** are kept for [PLACEHOLDER: retention period] after the case closes.
+- **Support communications** are kept for [PLACEHOLDER: retention period] after the case closes. Personal data in the material attached to a support request (logs, traces, screenshots, snippets) is deleted or anonymized within **30 days** after the request is closed, as Section 5 of the [Data Processing Addendum](/dpa) says.
 - **Backups** are overwritten on their normal cycle, within [PLACEHOLDER: backup retention period of the hosting provider].
 
 We may keep data longer where needed to resolve a dispute, enforce an agreement, or comply with the law.

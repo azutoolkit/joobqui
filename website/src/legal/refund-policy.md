@@ -31,7 +31,7 @@ Taxes are added where they apply (Section 4.3 of the Terms).
 3. where we choose to as a goodwill gesture, case by case; and
 4. [PLACEHOLDER: optional refund window, for example a full refund of your first payment if you ask within 14 days and have not connected a deployment; for counsel and the owner to decide, together with Section 4.4 of the Terms.]
 
-[COUNSEL: Section 9 of the Terms promises a prorated refund option when we materially reduce the features of a paid tier during a paid period, and Section 6.3 of the [Data Processing Addendum](/dpa) leaves open a refund for a customer who objects to a new subprocessor. Decide whether both stay, and list them here if they do.]
+[COUNSEL: Section 9 of the Terms promises a prorated refund option when we materially reduce the features of a paid tier during a paid period, and Section 8.3 of the [Data Processing Addendum](/dpa) gives a refund of unused prepaid support fees to a customer who bought support separately and objects to a new subprocessor. Decide whether both stay, and list them here if they do.]
 
 [OWNER: who at JoobQ may approve a refund, and how much without a second approval.]
 

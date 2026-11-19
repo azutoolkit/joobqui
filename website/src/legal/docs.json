@@ -60,7 +60,7 @@
     "file": "data-processing-addendum",
     "title": "Data Processing Addendum",
     "short": "DPA",
-    "description": "A summary of the data-processing terms for GDPR, UK GDPR and CCPA: roles, what JoobQ processes on your behalf, subprocessors, security, transfers and how to get a signed copy.",
+    "description": "JoobQ is self-hosted and never receives your job data. This addendum covers the one case in which JoobQ is a processor: personal data you send in a support request (GDPR, UK GDPR, SCCs, CCPA).",
     "footer": true
   },
   {

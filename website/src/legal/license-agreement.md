@@ -241,7 +241,7 @@ The Licensed Software and its documentation are "commercial computer software" a
 - **Changes.** We may update this Agreement as Section 9 of the Terms describes, on at least 30 days' notice of a material change.
 - **Governing law and disputes.** Section 7 of the Terms applies, including its governing law of **{{governingState}}**, the informal resolution step, and the arbitration and class-action waiver.
 - **Assignment, notices, severability and the rest.** The provisions of Section 10 of the Terms apply to this Agreement.
-- **Entire agreement.** This Agreement, the Terms, the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, the [Privacy Policy](/privacy), the [Cookie Policy](/cookies) and any order form are the entire agreement about the Licensed Software. If a provision of this Agreement is unenforceable, the rest remains in effect.
+- **Entire agreement.** This Agreement, the Terms, the [Acceptable Use Policy](/acceptable-use), the pricing page in effect when you purchase, the [Privacy Policy](/privacy), the [Cookie Policy](/cookies), the [Data Processing Addendum](/dpa) (for personal data in support material) and any order form are the entire agreement about the Licensed Software. If a provision of this Agreement is unenforceable, the rest remains in effect.
 - **Third-party notices.** See Section 2.2.
 
 ---

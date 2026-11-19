@@ -40,7 +40,7 @@ export const legalConfig = {
   dmcaAgent: '[PLACEHOLDER: designated DMCA agent name, registered with the U.S. Copyright Office]',
   mailingAddress: '[PLACEHOLDER: registered mailing address]',
   effectiveDate: '[PLACEHOLDER: effective date]',
-  lastUpdated: '2026-11-12',
+  lastUpdated: '2026-11-19',
   // false while counsel has not signed the texts off: every page shows the draft banner. Flip it only then.
   reviewed: false,
 };
