@@ -242,7 +242,8 @@ module JoobQUI::Licensing
     private def hosted_url(value : String, host : String) : String
       uri = URI.parse(value)
       allowed = uri.host == host || (!@hosted_domain.nil? && uri.host == @hosted_domain)
-      raise Failure.new(503, "billing_redirect_invalid") unless uri.scheme == "https" && allowed && uri.user.nil? && uri.password.nil?
+      standard_port = uri.port.nil? || uri.port == 443
+      raise Failure.new(503, "billing_redirect_invalid") unless uri.scheme == "https" && allowed && standard_port && uri.user.nil? && uri.password.nil?
       value
     end
   end

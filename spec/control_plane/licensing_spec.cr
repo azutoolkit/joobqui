@@ -281,7 +281,9 @@ describe "Multi-tier Stripe pricing and checkout" do
     with_domain.checkout("cus_test123", UUID.random, "key-1", plan).should eq("https://pay.joobq.io/c/pay/cs_live_abc")
     with_domain.portal("cus_test123").should eq("https://pay.joobq.io/c/pay/cs_live_abc")
     expect_raises(PL::L::Failure, "billing_redirect_invalid") { PL::L::StripeGateway.new(PL::RecordingHTTP.new(custom), prices, "https://app.joobq.io", true).checkout("cus_test123", UUID.random, "key-1", plan) }
-    ["https://evil.example/c/pay/x", "http://pay.joobq.io/c/pay/x", "https://pay.joobq.io.evil.example/x", "https://u:p@pay.joobq.io/x"].each do |url|
+    stripe_host = PL::L::StripeGateway.new(PL::RecordingHTTP.new(JSON.parse({url: "https://checkout.stripe.com/c/pay/cs_test"}.to_json)), prices, "https://app.joobq.io", true, "pay.joobq.io")
+    stripe_host.checkout("cus_test123", UUID.random, "key-1", plan).should eq("https://checkout.stripe.com/c/pay/cs_test")
+    ["https://evil.example/c/pay/x", "http://pay.joobq.io/c/pay/x", "https://pay.joobq.io.evil.example/x", "https://u:p@pay.joobq.io/x", "https://pay.joobq.io:8443/c/pay/x"].each do |url|
       forged = PL::RecordingHTTP.new(JSON.parse({url: url}.to_json))
       expect_raises(PL::L::Failure, "billing_redirect_invalid") { PL::L::StripeGateway.new(forged, prices, "https://app.joobq.io", true, "pay.joobq.io").checkout("cus_test123", UUID.random, "key-1", plan) }
     end
