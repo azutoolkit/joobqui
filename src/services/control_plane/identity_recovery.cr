@@ -4,6 +4,7 @@ module JoobQUI::ControlPlane
   class IdentityRecovery
     @mailer : JoobQUI::SmtpClient?
     @support : String
+    @postal : String?
     getter signup : Bool
 
     # `mailer` replaces the SMTP client built from `SMTP_*` (specs pass one that records what it was asked to send).
@@ -12,6 +13,7 @@ module JoobQUI::ControlPlane
       raise ArgumentError.new("JOOBQUI_SIGNUP_POLICY must be closed or open") unless %w[closed open].includes?(env["JOOBQUI_SIGNUP_POLICY"]? || "closed")
       # The sender is also the address the mails name for support.
       @support = env["SMTP_FROM"]? || "noreply@joobqui.example"
+      @postal = RecoveryMail.postal_address(env)
       if mailer
         @mailer = mailer
       elsif host = env["SMTP_HOST"]?.presence
@@ -75,7 +77,7 @@ module JoobQUI::ControlPlane
       Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(token), payload: JSON.parse(payload.to_json), expires_at: Time.utc + (purpose == "reset" ? 30.minutes : 24.hours)).commit
       # The fragment is not sent to the server or in Referer headers.
       link = "#{@identity.settings.issuer}/ui/?recovery=#{purpose}#token=#{token}"
-      deliver(email, RecoveryMail.render(purpose, link, email, @support))
+      deliver(email, RecoveryMail.render(purpose, link, email, @support, @postal))
     end
 
     # Tells the owner of an existing account that someone signed up with its address. Silent for an address with no
@@ -83,7 +85,7 @@ module JoobQUI::ControlPlane
     def notify_exists(email : String) : Nil
       return unless @limits.allow?("recovery:exists:#{Digest::SHA256.hexdigest(email)}", 1, 3600)
       Records::Account.on(@db).where(active: true).where { CQL.raw("lower(email) = ?", email) }.first || return
-      deliver(email, RecoveryMail.render("exists", "#{@identity.settings.issuer}/ui/", email, @support))
+      deliver(email, RecoveryMail.render("exists", "#{@identity.settings.issuer}/ui/", email, @support, @postal))
     end
 
     # Mail goes out after the answer, so a caller cannot tell an address that has an account by how long the answer takes.

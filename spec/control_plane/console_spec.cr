@@ -7,11 +7,11 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "exchanges a bearer token for a scoped browser session and authorizes organization switching" do
       DB.open(database_url + "?max_pool_size=8") do |db|
         CCP::Migrations.run(db)
-        state = CCP::PostgresControlState.new(db, ControlPlaneSpec.box)
+        state = CCP::PostgresControlState.new(db)
         account = ControlPlaneSpec.account(db, "console")
         orgs = Array.new(2) { state.organizations.create("console-#{UUID.random}", "Console") }
         orgs.each { |org| state.organizations.grant(org.id, account, ControlPlaneSpec::T::Role::Viewer) }
-        environment = state.environments.create(orgs.first.id, "prod", "Production", "rediss://acl:secret@redis.example")
+        environment = ControlPlaneSpec.environment(db, orgs.first.id, "prod")
         auth = CCP::PostgresAuthenticator.new(db)
         app = Azu::App.new
         CCP.register_console(app, CCP::ConsoleDirectory.new(CCP::PostgresOrganizationsReader.new(db)), CCP::PostgresBrowserSessions.new(db))

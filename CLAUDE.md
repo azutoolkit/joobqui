@@ -411,6 +411,7 @@ None for the self-hosted server: the setup page saves `DATABASE_URL` and the Red
 | `LOG_LEVEL` | INFO (control plane: warn) | Logging level, via `Log.setup_from_env` in JoobQ; `joobqui-control-plane serve` reads it with a `warn` default |
 | `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | warn, 2000 | Control plane request log (`ControlPlane::RequestLog`): `info` every request, `warn` 4xx except 404 and slow ones plus 5xx, `error` 5xx only, `off` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", the SMTP user when it is an address, else `noreply@<SMTP host>`, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
+| `JOOBQUI_MAIL_POSTAL_ADDRESS` | none | Control plane only: the postal address named in the footer of every Portal mail (account mails, licence and trial notices; commercial mail must carry one). One line, control characters turned into spaces, at most 200 characters (`RecoveryMail.postal_address`); empty: no address line. Set it to the address the website prints (`postalAddress` in `website/src/legal/legal-config.mjs`) |
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: another YAML file |
 | `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 (`CI_SPECS_WORKERS=4 script/ci-specs` for 4) |

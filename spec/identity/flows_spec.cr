@@ -4,12 +4,12 @@ module IdentitySpec
   def self.fixture(db)
     CP::Migrations.run(db)
     runtime = JoobQUI::Identity::Runtime.new(db, settings)
-    state = CP::PostgresControlState.new(db, CP::SecretBox.new("test:#{KEY}"))
+    state = CP::PostgresControlState.new(db)
     account = db.query_one("INSERT INTO accounts(email,username,password_hash) VALUES($1,'identity-test',$2) RETURNING id", "#{UUID.random}@example.test", Crypto::Bcrypt::Password.create("identity-test-password").to_s, as: Int64)
     org = state.organizations.create("identity-#{UUID.random}", "Identity")
     state.organizations.grant(org.id, account, Tenancy::Role::Admin)
     mfa = CP::IdentityMfa.new(db, CP::PostgresRateLimits.new(db), JoobQUI::Api::Notifications::SecretBox.new("test-mfa-key-only"))
-    login = CP::PasswordLogin.new(db, CP::PostgresRateLimits.new(db), CP::ConsoleDirectory.new(CP::PostgresOrganizationsReader.new(db), state.environments), CP::PostgresBrowserSessions.new(db, runtime), mfa)
+    login = CP::PasswordLogin.new(db, CP::PostgresRateLimits.new(db), CP::ConsoleDirectory.new(CP::PostgresOrganizationsReader.new(db)), CP::PostgresBrowserSessions.new(db, runtime), mfa)
     {runtime, state, account, org, mfa, login}
   end
 end
