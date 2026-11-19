@@ -17,8 +17,6 @@ This page lists the third-party providers that **{{companyName}}** ("**JoobQ**",
 
 [OWNER: confirm that no other provider processes Portal data. The code of the Portal and license server calls no external service other than Stripe's API and the configured mail server, and the Sites load no third-party scripts, fonts or analytics; services used outside this code (a support desk, a CRM, a shared mailbox) are not visible in it.]
 
-[OWNER: the repository also contains a Fly.io configuration (`fly.toml`, an app named `joobqui` with an Upstash Redis host). If JoobQ itself runs that app with real users, for example as a demo, Fly.io and Upstash process personal data for us and belong in this list; if it is unused, it should be removed from the repository or marked as an example.]
-
 ## 2. Providers you use directly
 
 Some providers you deal with directly, under their own terms, not as our subprocessors:
