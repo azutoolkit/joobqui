@@ -117,12 +117,19 @@ module JoobQUI::Api
       @router = router
       retention_settings = retention || Retention::Settings.new
       # Whether this deployment has a valid JoobQ Pro licence. The console reads `pro` and the Pro-family feature flags
-      # to hide (or explain) Pro features instead of calling a route that answers 402.
-      pro = Pro.available?
+      # to hide (or explain) Pro features instead of calling a route that answers 402. Decided on every call: a key
+      # that lapses or is renewed while the server runs shows at once, as the routes themselves already answer.
       # A key that lapsed still built the engine client above (joobq-pro 0.6): runs in flight stay visible and can be
-      # signalled or cancelled, while starting one answers 402.
-      lapsed = !pro && Pro.lapsed? && !pro_client.nil?
-      features = Server.features(pro, archive, retention_settings, settings: !settings.nil?, worker_join: !worker_join.nil?, lapsed: lapsed)
+      # signalled or cancelled, while starting one answers 402. The workflow routes exist only when the client was
+      # built at start, so a server started without a key reports no Pro until it restarts with one.
+      engine_built = !pro_client.nil?
+      has_settings = !settings.nil?
+      has_worker_join = !worker_join.nil?
+      features = -> do
+        pro = engine_built && Pro.available?
+        Server.features(pro, archive, retention_settings, settings: has_settings, worker_join: has_worker_join,
+          lapsed: engine_built && !pro && Pro.lapsed?)
+      end
       Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off, enterprise).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }

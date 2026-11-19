@@ -236,6 +236,32 @@ describe "Pro enforcement (workstream D2)" do
       end
     end
 
+    it "shows a key that lapses, and one that is renewed, while the server runs" do
+      server = AccessSpec.server
+      read = -> { ApiSpec.get("/api/v1/capabilities", on: server).json["features"] }
+      read.call["pro"].as_bool.should be_true
+      read.call["pro_lapsed"].as_bool.should be_false
+      ProLicense.expired do
+        feats = read.call
+        feats["pro"].as_bool.should be_false
+        feats["pro_lapsed"].as_bool.should be_true
+        feats["workflows"].as_bool.should be_true
+        feats["latency_percentiles"].as_bool.should be_false
+      end
+      feats = read.call
+      feats["pro"].as_bool.should be_true
+      feats["pro_lapsed"].as_bool.should be_false
+      feats["latency_percentiles"].as_bool.should be_true
+    end
+
+    it "keeps a server started without a key off Pro when a key arrives later (its workflow routes do not exist)" do
+      server = ProLicense.without { AccessSpec.server }
+      feats = ApiSpec.get("/api/v1/capabilities", on: server).json["features"]
+      feats["pro"].as_bool.should be_false
+      feats["pro_lapsed"].as_bool.should be_false
+      feats["workflows"].as_bool.should be_false
+    end
+
     it "is still fully licensed inside the 7-day grace" do
       ProLicense.expired(2.days) do
         feats = ApiSpec.get("/api/v1/capabilities", on: AccessSpec.server).json["features"]

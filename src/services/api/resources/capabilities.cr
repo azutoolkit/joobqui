@@ -29,8 +29,9 @@ module JoobQUI::Api::Resources
       end
     end
 
-    # *enterprise* is read on every call, so a licence upgrade or downgrade shows without a restart.
-    def initialize(@features : Hash(String, Bool), @versions : Hash(String, String), @sign_up : SignUp, @sso : Sso::Info = Sso::Info.off,
+    # *features* and *enterprise* are read on every call, so a Pro key that lapses or is renewed, and a licence
+    # upgrade or downgrade, show without a restart.
+    def initialize(@features : -> Hash(String, Bool), @versions : Hash(String, String), @sign_up : SignUp, @sso : Sso::Info = Sso::Info.off,
                    @enterprise : -> Bool = -> { false })
     end
 
@@ -42,7 +43,7 @@ module JoobQUI::Api::Resources
       Document.new(
         api_version: VERSION,
         versions: @versions,
-        features: @features.merge({"siem_streaming" => @enterprise.call}),
+        features: @features.call.merge({"siem_streaming" => @enterprise.call}),
         sign_up: @sign_up.wire, # "open", "invite" or "closed": the sign-in page shows or hides its link
         sso: @sso,              # the sign-in page shows "Sign in with <name>" when enabled; `only` closes password sign-in to non-admins
         limits: Limits.new(MAX_PAGE, MAX_BODY_BYTES),
