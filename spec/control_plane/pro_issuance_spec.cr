@@ -303,6 +303,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       account = db.query_one("SELECT account_id FROM organization_memberships WHERE organization_id=$1 AND role='admin'", org, as: Int64)
       ledger = PI::L::Ledger.new(db)
       auth = PI::CP::PostgresAuthenticator.new(db)
+      # No billing service on purpose: the status reports the configured domain whether or not Stripe is wired.
       [{nil, nil}, {"pay.joobq.io", "pay.joobq.io"}].each do |configured, expected|
         app = Azu::App.new
         app.routes { endpoint PI::CP::LicensingSubscriptionEndpoint.new(ledger, nil, PI::AllowAll.new, true, configured) }

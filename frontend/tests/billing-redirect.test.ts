@@ -27,6 +27,6 @@ describe('billingRedirect', () => {
   })
 
   it('has a message for a refused address', () => {
-    expect(consoleError(new Error('billing_redirect_invalid'))).not.toContain('could not be completed')
+    expect(consoleError(new Error('billing_redirect_invalid'))).toContain('payment page address')
   })
 })
