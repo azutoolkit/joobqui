@@ -17,10 +17,11 @@ module JoobQUI
                                                        the account made with it gets ROLE (default viewer)
         license:status                                 inspect the active self-hosted license tier, seat usage and expiration
         license:refresh                                check in with the JoobQ licence portal now and keep the renewed licence
-        keyspace:migrate [--queue NAME]... [--all-found] [--dry-run]   move a Redis from before JoobQ 0.8 to its joobq:v1: keys; stop the server, the SDK workers
+        keyspace:migrate [--queue NAME]... [--all-found] [--leave-unnamed] [--dry-run] [--ignore-leases]   move a Redis from before JoobQ 0.8 to its joobq:v1: keys; stop the server, the SDK workers
                                                        and every JoobQ worker first. --dry-run lists what would move and moves nothing. A list is moved as
-                                                       a queue only if the configuration names it, --queue names it, or --all-found is given. Refused while a
-                                                       JoobQ worker has a heartbeat or SDK workers hold task leases (--ignore-leases when they are gone)
+                                                       a queue only if the configuration names it, --queue names it, or --all-found is given; with none of
+                                                       those, lists nobody named stop the run (exit 1) unless --leave-unnamed. Refused while a JoobQ worker has a
+                                                       heartbeat or SDK workers hold unexpired task leases (--ignore-leases when they are gone)
         sdk:openapi [OUTPUT_PATH]                      export the Polyglot SDK Gateway OpenAPI 3.1 spec (default openapi/joobq-sdk.openapi.json)
         sdk:generate [--lang LANG]                     render the 8 thin polyglot SDKs from Crinja templates (templates/sdks -> sdks/)
       TEXT
@@ -32,7 +33,8 @@ module JoobQUI
 
     # Runs the task named by the first argument and returns the process exit status.
     def self.run(args : Array(String), stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
-      args, role_name = take_option(args, "--role")
+      # `--role` belongs to the tasks that make an account or an invite; another task refuses it as an unknown flag.
+      args, role_name = take_option(args, "--role") if {"accounts:create", "invites:create"}.includes?(args.first?)
       role = Api::Role.from_wire?(role_name) if role_name
       if role_name && role.nil?
         stderr.puts "Unknown role #{role_name.inspect}: use viewer, operator or admin."
@@ -228,11 +230,16 @@ module JoobQUI
       0
     end
 
-    private record KeyspaceOptions, queues : Array(String), dry_run : Bool, all_found : Bool, ignore_leases : Bool
+    private record KeyspaceOptions, queues : Array(String), dry_run : Bool, all_found : Bool, ignore_leases : Bool, leave_unnamed : Bool do
+      # Nobody said what to do with the lists that are not queues of the configuration.
+      def undecided? : Bool
+        queues.empty? && !all_found && !leave_unnamed
+      end
+    end
 
     private def self.keyspace_options(args : Array(String)) : KeyspaceOptions?
       queues = [] of String
-      dry_run = all_found = ignore_leases = false
+      dry_run = all_found = ignore_leases = leave_unnamed = false
       rest = args[1..]
       index = 0
       while index < rest.size
@@ -240,6 +247,7 @@ module JoobQUI
         when "--dry-run"       then dry_run = true
         when "--all-found"     then all_found = true
         when "--ignore-leases" then ignore_leases = true
+        when "--leave-unnamed" then leave_unnamed = true
         when "--queue"
           value = rest[index += 1]? || return
           return if value.starts_with?("--")
@@ -252,19 +260,19 @@ module JoobQUI
       end
       return if queues.any? { |name| name.empty? || name.starts_with?("--") }
 
-      KeyspaceOptions.new(queues, dry_run, all_found, ignore_leases)
+      KeyspaceOptions.new(queues, dry_run, all_found, ignore_leases, leave_unnamed)
     end
 
     # Key names come from Redis, so they may hold control characters: they are printed escaped.
-    private def self.keyspace_listing(names : Array(String), limit : Int32 = 50) : String
-      shown = names.first(limit).map { |name| "  #{name.inspect}" }.join('\n')
+    private def self.keyspace_listing(names : Array(String), limit : Int32 = 50, quote : Bool = true) : String
+      shown = names.first(limit).map { |name| "  #{quote ? name.inspect : name}" }.join('\n')
       names.size > limit ? "#{shown}\n  ... and #{names.size - limit} more" : shown
     end
 
     private def self.migrate_keyspace(args : Array(String), stdout : IO, stderr : IO) : Int32
       options = keyspace_options(args)
       unless options
-        stderr.puts "keyspace:migrate takes --queue NAME (repeatable, a plain name), --all-found, --ignore-leases and --dry-run.\n#{USAGE}"
+        stderr.puts "keyspace:migrate takes --queue NAME (repeatable, a plain name), --all-found, --leave-unnamed, --ignore-leases and --dry-run.\n#{USAGE}"
         return 1
       end
       if (owned = options.queues.find { |name| KeyspaceMigrate.owned?(name) })
@@ -292,44 +300,60 @@ module JoobQUI
       if moves.empty?
         stdout.puts "Nothing to migrate."
       else
-        stdout.puts "Would move #{moves.size} key#{"s" unless moves.size == 1}:\n#{keyspace_listing(moves.map { |old, new| "#{old} -> #{new}" })}"
+        stdout.puts "Would move #{moves.size} key#{"s" unless moves.size == 1}:\n#{keyspace_listing(moves.map { |old, new| "#{old.inspect} -> #{new.inspect}" }, quote: false)}"
       end
-      stdout.puts "Lists that are not named and would stay (add --queue NAME, or --all-found):\n#{keyspace_listing(left)}" unless left.empty?
+      stdout.puts "Lists that are not named and would stay (add --queue NAME or --all-found, or --leave-unnamed to leave them on purpose):\n#{keyspace_listing(left)}" unless left.empty?
       live = KeyspaceMigrate.live_owners(store)
-      stdout.puts "JoobQ workers with a live heartbeat (a real run is refused until they stop): #{live.to_a.sort.join(", ")}" unless live.empty?
-      leases = KeyspaceMigrate.open_leases(store.redis)
-      stdout.puts "SDK workers hold #{leases} open task lease#{"s" unless leases == 1} (a real run is refused unless you pass --ignore-leases)." if leases > 0
+      stdout.puts "JoobQ workers with a live heartbeat (a real run is refused until they stop): #{keyspace_names(live.to_a.sort)}" unless live.empty?
+      leases = KeyspaceMigrate.leases(store.redis)
+      stdout.puts "SDK leases: #{leases.open} open#{keyspace_until(leases)} (a real run is refused unless you pass --ignore-leases), #{leases.expired} expired (#{KeyspaceMigrate::EXPIRED_NOTE})." if leases.open > 0
+      stdout.puts "SDK leases: #{leases.expired} expired (#{KeyspaceMigrate::EXPIRED_NOTE})." if leases.open == 0 && leases.expired > 0
       0
     end
 
-    # Only JoobQ processes that start a queue leave a heartbeat; the server, the SDK workers and Pro workers do not.
-    private def self.keyspace_still_running(store : JoobQ::RedisStore, options : KeyspaceOptions, stderr : IO) : Bool
+    private def self.keyspace_names(names : Array(String)) : String
+      names.map(&.inspect).join(", ")
+    end
+
+    private def self.keyspace_until(leases : KeyspaceMigrate::Leases) : String
+      leases.latest.try { |at| ", the last until #{Time.unix_ms(at).to_utc.to_rfc3339}" } || ""
+    end
+
+    # Only JoobQ processes that start a queue leave a heartbeat; the server, the SDK workers and the Pro workers do not,
+    # so what is refused here is what Redis shows, and the rest is for the operator to have stopped.
+    private def self.keyspace_still_running(store : JoobQ::RedisStore, options : KeyspaceOptions, stdout : IO, stderr : IO) : Bool
       live = KeyspaceMigrate.live_owners(store)
       unless live.empty?
-        stderr.puts "Not migrated: JoobQ workers are running (#{live.to_a.sort.join(", ")}). Stop them first. This check sees only JoobQ workers with a heartbeat: stop the server instances, the SDK workers and the Pro workers yourself."
+        stderr.puts "Not migrated: JoobQ workers are running (#{keyspace_names(live.to_a.sort)}). Stop them first. This check sees only JoobQ workers with a heartbeat: stop the server instances, the SDK workers and the Pro workers yourself."
         return true
       end
-      leases = KeyspaceMigrate.open_leases(store.redis)
-      if leases > 0 && !options.ignore_leases
-        stderr.puts "Not migrated: SDK workers hold #{leases} open task lease#{"s" unless leases == 1} (#{Api::Resources::SdkGateway::LEASES}). Stop the SDK workers and let the old server settle the leases, or pass --ignore-leases when they are gone."
+      leases = KeyspaceMigrate.leases(store.redis)
+      if leases.open > 0 && !options.ignore_leases
+        stderr.puts "Not migrated: SDK workers hold #{leases.open} open lease#{"s" unless leases.open == 1}#{keyspace_until(leases)} (#{Api::Resources::SdkGateway::LEASES}). Wait for them to expire or stop the SDK workers; expired leases are fine. --ignore-leases overrides this when the workers are gone."
         return true
       end
+      stdout.puts "#{leases.expired} expired SDK lease#{"s" unless leases.expired == 1}: #{KeyspaceMigrate::EXPIRED_NOTE}." if leases.expired > 0
       false
     end
 
     private def self.keyspace_move(store : JoobQ::RedisStore, names : Array(String), moves : Array({String, String}), left : Array(String),
                                    options : KeyspaceOptions, stdout : IO, stderr : IO) : Int32
+      # Lists that are not queues of the configuration and that nobody named or chose to leave: stop before anything moves, so a
+      # script cannot go on to start a stack whose SDK queues are invisible, and there is no half-moved state to explain.
+      if !left.empty? && options.undecided?
+        stderr.puts "Not migrated: these lists may be queues of JoobQ 0.7 (SDK queues, engine queues) or another application's lists, and no one said which. Name them with --queue NAME, move them all with --all-found, or pass --leave-unnamed to leave them where they are:\n#{keyspace_listing(left)}"
+        return 1
+      end
+      unless left.empty?
+        stderr.puts "Left where they are, because they are not named (a queue of JoobQ 0.7, or another application's list):\n#{keyspace_listing(left)}"
+      end
       if moves.empty?
-        stderr.puts "Not moved, because they are not named (a queue of JoobQ 0.7, or another application's list): add --queue NAME, or --all-found.\n#{keyspace_listing(left)}" unless left.empty?
         stdout.puts "Nothing to migrate."
         return 0
       end
       # A refusal happens before anything is written, audit log included: nothing was attempted.
-      return 1 if keyspace_still_running(store, options, stderr)
+      return 1 if keyspace_still_running(store, options, stdout, stderr)
 
-      unless left.empty?
-        stderr.puts "Not moved, because they are not named (a queue of JoobQ 0.7, or another application's list): add --queue NAME, or --all-found.\n#{keyspace_listing(left)}"
-      end
       # The intent is recorded first, and nothing moves if it cannot be.
       unless audit("keyspace.migrate", JoobQ::Keys::PREFIX, "#{moves.size} keys to move", outcome: "pending")
         stderr.puts "Not migrated: the audit log could not be written."
@@ -340,11 +364,11 @@ module JoobQUI
         KeyspaceMigrate.migrator.call(names, store)
       rescue ex : JoobQ::KeyspaceMigrationError # a process started after the check: JoobQ moved nothing
         audit("keyspace.migrate", JoobQ::Keys::PREFIX, "refused: a process is running", outcome: "failure")
-        stderr.puts "Not migrated: #{ex.message}."
+        stderr.puts "Not migrated: #{(ex.message || ex.class.name).inspect}."
         return 1
       rescue ex
         audit("keyspace.migrate", JoobQ::Keys::PREFIX, "interrupted (#{ex.class}): re-run, it is idempotent", outcome: "failure")
-        stderr.puts "Migration interrupted (#{ex.message || ex.class.name}); some keys are partly moved, none are lost. Stop every process and run it again: it picks up where it stopped."
+        stderr.puts "Migration interrupted (#{(ex.message || ex.class.name).inspect}); some keys may be partly moved, none are lost. Stop every process and run it again: it picks up where it stopped."
         return 1
       end
       audit("keyspace.migrate", JoobQ::Keys::PREFIX, "renamed #{report.renamed}, merged #{report.merged}, left #{report.skipped.size}", outcome: report.skipped.empty? ? "success" : "failure")

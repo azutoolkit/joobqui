@@ -63,7 +63,7 @@ describe "keyspace:migrate" do
     stderr.should contain("keyspace:migrate")
   end
 
-  it "changes nothing on a dry run, and says what a run would move and which lists it would leave" do
+  it "moves and renames nothing on a dry run, and says what a run would move and which lists it would leave" do
     seed_old
     redis.rpush("ks-other", %({"jid":"x"}))
     redis.rpush("joobqui:audit:events", "kept") # the console's own list: never a queue
@@ -135,6 +135,7 @@ describe "keyspace:migrate" do
   it "refuses a queue named like one of JoobQ's own keys" do
     redis.rpush("joobqui:audit:events", "kept")
 
+    task("--queue=joobq:x")[0].should eq(1)
     ["joobqui:audit:events", "joobq:delayed_jobs", "joobq_pro:wf:x"].each do |name|
       status, _, stderr = task("--queue", name)
       status.should eq(1)
@@ -198,21 +199,59 @@ describe "keyspace:migrate" do
     stderr.should contain("SDK workers")
   end
 
-  it "refuses while SDK workers hold leases, unless --ignore-leases says they are gone" do
+  it "refuses while SDK workers hold an unexpired lease, saying until when, unless --ignore-leases says they are gone" do
     seed_old
     redis.zadd(JoobQUI::Api::Resources::SdkGateway::LEASES, Time.utc.to_unix_ms + 60_000, "token-1")
     cursor = newest_audit_id
 
-    status, stdout, stderr = task("--queue", "ks-mail")
+    status, _, stderr = task("--queue", "ks-mail")
 
     status.should eq(1)
     stderr.should contain("--ignore-leases")
+    stderr.should contain("until")
+    stderr.should contain("expire")
     redis.llen("ks-mail").should eq(1)
     audit_after(cursor).should be_empty
-    task("--dry-run", "--queue", "ks-mail")[1].should contain("lease") # the dry run names them too
 
     task("--queue", "ks-mail", "--ignore-leases")[0].should eq(0)
     redis.llen(JoobQ::Keys.queue("ks-mail")).should eq(1)
+  end
+
+  it "does not refuse for expired leases (the new server's reaper requeues them), and reports them" do
+    seed_old
+    redis.zadd(JoobQUI::Api::Resources::SdkGateway::LEASES, Time.utc.to_unix_ms - 60_000, "token-old")
+
+    status, stdout, _ = task("--queue", "ks-mail")
+
+    status.should eq(0)
+    stdout.should contain("1 expired SDK lease")
+    stdout.should contain("reaper")
+    redis.llen(JoobQ::Keys.queue("ks-mail")).should eq(1)
+  end
+
+  it "reports leases on a dry run, open and expired apart, and writes no audit row" do
+    seed_old
+    redis.zadd(JoobQUI::Api::Resources::SdkGateway::LEASES, Time.utc.to_unix_ms + 60_000, "token-live")
+    redis.zadd(JoobQUI::Api::Resources::SdkGateway::LEASES, Time.utc.to_unix_ms - 60_000, "token-old")
+    cursor = newest_audit_id
+
+    status, stdout, _ = task("--dry-run", "--queue", "ks-mail")
+
+    status.should eq(0)
+    stdout.should contain("1 open")
+    stdout.should contain("1 expired")
+    audit_after(cursor).should be_empty
+  end
+
+  it "still honours a live heartbeat when --ignore-leases is given" do
+    seed_old
+    redis.zadd(JoobQ::Keys::PROCESSING_OWNERS, Time.utc.to_unix_ms, "other-host:9")
+
+    status, _, stderr = task("--queue", "ks-mail", "--ignore-leases")
+
+    status.should eq(1)
+    stderr.should contain("other-host:9")
+    redis.llen("ks-mail").should eq(1)
   end
 
   it "leaves a key whose v1 name holds another type, names it, exits 1 and records a failure" do
@@ -264,17 +303,57 @@ describe "keyspace:migrate" do
     old_keys.should be_empty
   end
 
+  it "records a refusal that JoobQ's own check raises after ours, moving nothing" do
+    seed_old
+    JoobQUI::KeyspaceMigrate.migrator = ->(names : Array(String), store : JoobQ::RedisStore) : JoobQ::Keyspace::Report {
+      raise JoobQ::KeyspaceMigrationError.new("processes are live (late-host:1); stop them before migrating the keyspace")
+    }
+    cursor = newest_audit_id
+
+    status, _, stderr = task("--queue", "ks-mail")
+
+    status.should eq(1)
+    stderr.should contain("late-host:1")
+    rows = audit_after(cursor)
+    rows.map(&.outcome).should eq(["failure", "pending"])
+    rows.first.detail.to_s.should contain("refused")
+    redis.llen("ks-mail").should eq(1)
+  end
+
+  it "prints a Redis error's message escaped" do
+    seed_old
+    JoobQUI::KeyspaceMigrate.migrator = ->(names : Array(String), store : JoobQ::RedisStore) : JoobQ::Keyspace::Report {
+      raise ::Redis::Error.new("bad \e[31mnews")
+    }
+
+    _, _, stderr = task("--queue", "ks-mail")
+
+    stderr.should_not contain('\e')
+    stderr.should contain("\\e[31m")
+  end
+
   it "takes --queue=NAME, and refuses --queue without a value, with an empty one or with another flag in its place" do
     seed_old
     task("--queue=ks-mail")[0].should eq(0)
     redis.llen(JoobQ::Keys.queue("ks-mail")).should eq(1)
 
-    ["--queue"].each { |args| task(args)[0].should eq(1) }
+    task("--queue")[0].should eq(1)
     task("--queue", "")[0].should eq(1)
     task("--queue=")[0].should eq(1)
     status, _, stderr = task("--queue", "--dry-run")
     status.should eq(1)
     stderr.should contain("--queue")
+    task("--queue=--dry-run")[0].should eq(1)
+  end
+
+  it "refuses --role, which is for the account tasks, as a flag it does not know" do
+    seed_old
+
+    status, _, stderr = task("--role", "admin", "--queue", "ks-mail")
+
+    status.should eq(1)
+    stderr.should contain("keyspace:migrate")
+    redis.llen("ks-mail").should eq(1)
   end
 
   it "moves a queue the configuration names with no flag at all" do
@@ -290,11 +369,38 @@ describe "keyspace:migrate" do
     end
   end
 
-  it "warns and exits 0 when the only lists left are ones nobody named" do
+  it "exits 1 and moves nothing when lists are left that nobody named and nothing says to leave them" do
+    seed_old
+    redis.rpush("ks-sdk-queue", %({"jid":"x"}))
+    cursor = newest_audit_id
+
+    status, _, stderr = task()
+
+    status.should eq(1)
+    stderr.should contain("ks-sdk-queue")
+    stderr.should contain("--leave-unnamed")
+    redis.exists("joobq:delayed_jobs").should eq(1) # nothing moved: no mixed state to explain
+    redis.llen("ks-sdk-queue").should eq(1)
+    audit_after(cursor).should be_empty
+  end
+
+  it "leaves lists nobody named, warns and exits 0 with --leave-unnamed, still moving the joobq: keys" do
+    seed_old
+    redis.rpush("ks-sdk-queue", %({"jid":"x"}))
+
+    status, _, stderr = task("--leave-unnamed")
+
+    status.should eq(0)
+    stderr.should contain("ks-sdk-queue")
+    redis.zcard(JoobQ::Keys::DELAYED_JOBS).should eq(1)
+    redis.llen("ks-sdk-queue").should eq(1)
+  end
+
+  it "says nothing to migrate and exits 1 when only unnamed lists exist, unless they are left on purpose" do
     redis.rpush("ks-other", %({"jid":"x"}))
 
-    status, stdout, stderr = task()
-
+    task()[0].should eq(1)
+    status, stdout, stderr = task("--leave-unnamed")
     status.should eq(0)
     stdout.should contain("Nothing to migrate")
     stderr.should contain("ks-other")
@@ -303,10 +409,16 @@ describe "keyspace:migrate" do
 
   it "prints key names escaped, so a foreign key cannot write control characters to the terminal" do
     redis.rpush("ks-\e[31mred", %({"jid":"x"}))
+    redis.hset("joobq:stats:\e[31mmoved", "a", "1")
+    redis.zadd(JoobQ::Keys::PROCESSING_OWNERS, Time.utc.to_unix_ms, "host\e[31m:9")
 
     _, stdout, stderr = task("--dry-run")
-
     (stdout + stderr).should_not contain('\e')
     stdout.should contain("\\e[31m")
+
+    _, _, refused = task("--queue", "joobq:\e[1mx")
+    refused.should_not contain('\e')
+    _, _, running = task("--queue", "ks-mail")
+    running.should_not contain('\e') # the heartbeat's owner id
   end
 end

@@ -5,6 +5,8 @@ module JoobQUI
     # The prefixes of keys that belong to JoobQ, JoobQ Pro and this console: none of them is a queue.
     OWNED = {"joobq:", "joobqui:", "joobq_pro:"}
 
+    EXPIRED_NOTE = "the new server's reaper requeues them onto the v1 list, nothing to do"
+
     alias Migrator = Proc(Array(String), JoobQ::RedisStore, JoobQ::Keyspace::Report)
 
     DEFAULT_MIGRATOR = Migrator.new { |names, store| JoobQ.migrate_keyspace!(queues: names, store: store) }
@@ -31,10 +33,17 @@ module JoobQUI
       found.uniq.sort!
     end
 
-    # How many task leases SDK workers hold (the gateway's `joobqui:sdk:leases`). The heartbeat check cannot see SDK
-    # workers, so an open lease is how a run knows some are still working.
-    def self.open_leases(redis : ::Redis::PooledClient) : Int64
-      redis.zcard(Api::Resources::SdkGateway::LEASES)
+    # The task leases of SDK workers (the gateway's `joobqui:sdk:leases`, token => deadline in ms): *open* ones have not
+    # reached their deadline, *expired* ones have. The heartbeat check cannot see SDK workers, so an open lease is how a
+    # run knows some are still working. An expired one is fine: only a running server's sweeper removes it, and the new
+    # server's requeues the task onto the v1 list. *latest* is the last open deadline, in ms.
+    record Leases, open : Int64, expired : Int64, latest : Int64?
+
+    def self.leases(redis : ::Redis::PooledClient, now_ms : Int64 = Time.utc.to_unix_ms) : Leases
+      key = Api::Resources::SdkGateway::LEASES
+      open = redis.zcount(key, now_ms.to_s, "+inf")
+      latest = open > 0 ? redis.zrange(key, -1, -1, with_scores: true).last?.try { |score| score.to_s.to_f.to_i64 } : nil
+      Leases.new(open, redis.zcount(key, "-inf", "(#{now_ms}"), latest)
     end
 
     # The JoobQ processes with a live heartbeat, in either keyspace, except this one. Only a process that starts a queue
