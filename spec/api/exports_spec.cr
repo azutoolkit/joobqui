@@ -26,13 +26,13 @@ private def dead_job(queue : String, message : String? = nil) : String
   return job.jid.to_s unless message
 
   # Give the stored entry an error message, the way a failed run would.
-  ApiSpec.store.redis.zrange("joobq:dead_letter", 0, -1).each do |member|
+  ApiSpec.store.redis.zrange(JoobQ::Keys::DEAD_LETTER, 0, -1).each do |member|
     next unless member.to_s.includes?(job.jid.to_s)
 
     parsed = JSON.parse(member.to_s).as_h.dup
     parsed["error"] = JSON.parse({message: message}.to_json)
-    ApiSpec.store.redis.zrem("joobq:dead_letter", member.to_s)
-    ApiSpec.store.redis.zadd("joobq:dead_letter", Time.utc.to_unix_ms, JSON::Any.new(parsed).to_json)
+    ApiSpec.store.redis.zrem(JoobQ::Keys::DEAD_LETTER, member.to_s)
+    ApiSpec.store.redis.zadd(JoobQ::Keys::DEAD_LETTER, Time.utc.to_unix_ms, JSON::Any.new(parsed).to_json)
   end
   job.jid.to_s
 end

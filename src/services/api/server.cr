@@ -369,7 +369,7 @@ module JoobQUI::Api
 
     # Cumulative jobs processed per queue, as JoobQ's workers count them.
     def self.processed(redis : ::Redis::PooledClient) : Hash(String, Int64)
-      redis.hgetall("joobq:stats:processed").transform_values { |count| count.to_i64? || 0_i64 }
+      redis.hgetall(JoobQ::Keys.stat("processed")).transform_values { |count| count.to_i64? || 0_i64 }
     end
 
     # A dedicated (non-pooled) connection for blocking reads. It must reach the same database as

@@ -1,5 +1,5 @@
 # The live feed (`GET /api/v1/stream`, WebSocket). Events come from the Redis stream JoobQ appends to
-# (`joobq:events`), so one reader fiber per process serves every browser, and a client that reconnects
+# (`JoobQ::Keys::EVENTS`), so one reader fiber per process serves every browser, and a client that reconnects
 # with `?since=<id>` is caught up from the stream first.
 module JoobQUI::Api::Stream
   STREAM = JoobQ::RedisEventSink::STREAM

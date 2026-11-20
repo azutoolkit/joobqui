@@ -110,7 +110,7 @@ describe "queue discovery" do
   end
 
   it "includes queues that only Redis knows about: processed counters and what workers serve" do
-    ApiSpec.store.redis.hset("joobq:stats:processed", "reports", "10")
+    ApiSpec.store.redis.hset(JoobQ::Keys.stat("processed"), "reports", "10")
     JoobQ::WorkerRegistry.new(ApiSpec.store, "node-a:1").beat # advertises the queues of this process (none configured here)
 
     names = ApiSpec.get("/api/v1/queues")["items"].as_a.map { |q| q["name"].as_s }

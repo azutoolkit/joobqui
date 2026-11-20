@@ -15,8 +15,7 @@ module JoobQUI::Api
 
     DELAYED    = JoobQ::RedisStore::DELAYED_SET
     DEAD       = JoobQ::DeadLetterQueue::KEY
-    PROCESSING = "joobq:processing" # the store keeps this one private: "joobq:processing:<queue>[:<owner>]"
-    RETRY_LOCK = "joobq:retry_lock" # "joobq:retry_lock:<jid>", which the store sets while a job retries
+    PROCESSING = JoobQ::Keys::PROCESSING # "<PROCESSING>:<queue>[:<owner>]" (`Keys.processing`)
 
     # Reads `ARGV[3]` entries from position `ARGV[2]` of the key and returns {entries read, 1 if that was the end,
     # the entries whose jid is among ARGV[4..]}. Lists are read from the head, where workers take from; sets
@@ -101,7 +100,7 @@ module JoobQUI::Api
 
     # Next to run first: producers push to the tail and workers take the head (JoobQ 0.6+, BLMOVE ... LEFT).
     private def waiting(queue : String, offset : Int32, count : Int32) : Array(Views::Job)
-      members = @redis.lrange(queue, offset, offset + count - 1).map(&.to_s)
+      members = @redis.lrange(JoobQ::Keys.queue(queue), offset, offset + count - 1).map(&.to_s)
       members.compact_map { |member| Views::Job.from(member, JobState::Waiting, queue) }
     end
 
@@ -154,7 +153,7 @@ module JoobQUI::Api
 
     private def total(state : JobState, queue : String?, places : Array({String, String})) : Int64?
       case state
-      in .waiting?          then @redis.llen(queue.not_nil!)
+      in .waiting?          then @redis.llen(JoobQ::Keys.queue(queue.not_nil!))
       in .processing?       then places.sum(0_i64) { |key, _| @redis.llen(key) }
       in .delayed?          then @redis.zcard(DELAYED)
       in .retrying?, .dead? then nil
@@ -176,7 +175,7 @@ module JoobQUI::Api
       end
     end
 
-    # Every key under `joobq:processing:` (`:<queue>` and what follows, when a queue is given).
+    # Every key under `PROCESSING:` (`:<queue>` and what follows, when a queue is given).
     private def scan_processing(queue : String?) : Array(String)
       pattern = queue ? "#{PROCESSING}:#{queue.gsub(/[*?\[\]\\]/) { |c| "\\#{c}" }}*" : "#{PROCESSING}:*"
       keys = [] of String
@@ -190,7 +189,7 @@ module JoobQUI::Api
       keys
     end
 
-    # The longest known queue name that is the key's whole name after `joobq:processing:` or starts it before a `:`.
+    # The longest known queue name that is the key's whole name after `PROCESSING:` or starts it before a `:`.
     private def owner_queue(key : String, known : Set(String)) : String?
       rest = key.lchop("#{PROCESSING}:")
       return rest if known.includes?(rest)
@@ -223,7 +222,7 @@ module JoobQUI::Api
       places = processing_places(nil).map { |key, name| Place.new(JobState::Processing, key, "list", name) }
       places << Place.new(JobState::Delayed, DELAYED, "zset", nil)
       places << Place.new(JobState::Dead, DEAD, "zrev", nil)
-      names.each { |name| places << Place.new(JobState::Waiting, name, "list", name) }
+      names.each { |name| places << Place.new(JobState::Waiting, JoobQ::Keys.queue(name), "list", name) }
 
       found, complete = locate(places, [jid])
       {found.first?, complete}
@@ -237,7 +236,7 @@ module JoobQUI::Api
     # The entries of `jids` that are in the place `state` names (and `queue`, for waiting and processing jobs).
     private def locate_in(state : JobState, queue : String?, jids : Array(String)) : {Array(Found), Bool}
       places = case state
-               in .waiting?             then [Place.new(state, queue.not_nil!, "list", queue)]
+               in .waiting?             then [Place.new(state, JoobQ::Keys.queue(queue.not_nil!), "list", queue)]
                in .processing?          then processing_places(queue).map { |key, name| Place.new(state, key, "list", name) }
                in .delayed?, .retrying? then [Place.new(state, DELAYED, "zset", nil)]
                in .dead?                then [Place.new(state, DEAD, "zrev", nil)]
@@ -372,7 +371,7 @@ module JoobQUI::Api
 
     private def delete_found(found : Found, tally : Tally) : Nil
       # never a processing job: `delete` refuses those before it gets here
-      removed = found.state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(found.queue, 1, found.member)
+      removed = found.state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(JoobQ::Keys.queue(found.queue), 1, found.member)
       removed == 1 ? (tally.succeeded += 1) : tally.conflicted << found.jid
     end
 
@@ -382,7 +381,7 @@ module JoobQUI::Api
 
       fields = found.job.as_h.dup
       fields["status"] = JSON::Any.new("Enqueued") # as the store's own scheduler does when a delayed job falls due
-      case run(RUN_NOW, RUN_NOW_SHA, [DELAYED, found.queue, "#{RETRY_LOCK}:#{found.jid}"], [found.member, JSON::Any.new(fields).to_json])
+      case run(RUN_NOW, RUN_NOW_SHA, [DELAYED, JoobQ::Keys.queue(found.queue), JoobQ::Keys.retry_lock(found.jid)], [found.member, JSON::Any.new(fields).to_json])
       when  1 then tally.succeeded += 1
       when -1 then tally.unsupported << found.jid # its queue name is not a queue
       else         tally.conflicted << found.jid

@@ -282,7 +282,7 @@ describe JoobQUI::Api::Metrics do
       ApiSpec.store.enqueue(ApiSpecJob.new("default"))
       ApiSpec.store.enqueue(ApiSpecJob.new("default"))
       ApiSpec.store.set_paused("mailers", true)
-      redis.hset("joobq:stats:processed", "default", "42")
+      redis.hset(JoobQ::Keys.stat("processed"), "default", "42")
       redis.hset(JoobQ::Latency::KEY, "default|5", "7")
       redis.hset(JoobQ::Latency::KEY, "default|8", "3")
 
@@ -388,14 +388,14 @@ describe JoobQUI::Api::Metrics do
         ApiSpec.store.enqueue(ApiSpecJob.new("default"))
         redis = ApiSpec.store.redis
         before = redis.keys("*").map(&.to_s).sort!
-        sizes = {ApiSpec.store.queue_size("default"), redis.hgetall("joobq:stats:processed").size}
+        sizes = {ApiSpec.store.queue_size("default"), redis.hgetall(JoobQ::Keys.stat("processed")).size}
 
         %w[POST PUT DELETE PATCH].each { |verb| metrics_call(verb).status.should eq(405) }
         scrape
         scrape
 
         redis.keys("*").map(&.to_s).sort!.should eq(before)
-        {ApiSpec.store.queue_size("default"), redis.hgetall("joobq:stats:processed").size}.should eq(sizes)
+        {ApiSpec.store.queue_size("default"), redis.hgetall(JoobQ::Keys.stat("processed")).size}.should eq(sizes)
       end
 
       it "refuses unauthenticated writes before looking at the method" do
