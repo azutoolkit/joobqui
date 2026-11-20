@@ -257,8 +257,13 @@ module JoobQUI::Api::Stream
   end
 
   # What the channel needs from the call that opened it: the hub to join, the caller (whose session is re-checked every
-  # `ping_every`), and how often to check. Azu builds a channel with the socket alone, so this travels on the call.
-  record Session, hub : Hub, principal : Principal, ping_every : Time::Span
+  # `ping_every`), how often to check, and the licence check the gate left on the call (asked at the same time; none
+  # outside a licensed server). Azu builds a channel with the socket alone, so this travels on the call.
+  record Session, hub : Hub, principal : Principal, ping_every : Time::Span, licensed : (-> Bool)? = nil do
+    def licensed? : Bool
+      licensed.try(&.call) != false
+    end
+  end
 
   # What stands between an authenticated caller and the stream: how many connections are live (too many are refused with
   # 503 before the upgrade) and the session the channel will be given. Azu's channel upgrader does the handshake.
@@ -273,8 +278,8 @@ module JoobQUI::Api::Stream
       @hub.size >= @max_clients
     end
 
-    def session(principal : Principal) : Session
-      Session.new(@hub, principal, @ping_every)
+    def session(principal : Principal, licensed : (-> Bool)? = nil) : Session
+      Session.new(@hub, principal, @ping_every, licensed)
     end
   end
 end
@@ -282,4 +287,7 @@ end
 class HTTP::Server::Context
   # Set by the routing hook for `StreamChannel`, which Azu builds with the socket alone.
   property joobqui_stream_session : JoobQUI::Api::Stream::Session?
+  # Set by `LicensedGate` on the live stream's route: whether the licence still lets the console run (the gate's own
+  # test, answered from the verifier's current entitlement), so an open stream can end when the licence does.
+  property joobqui_licence : (-> Bool)?
 end

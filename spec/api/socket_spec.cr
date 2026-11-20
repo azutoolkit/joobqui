@@ -27,6 +27,19 @@ ensure
   http.try(&.close)
 end
 
+# Stands where the licence gate stands in the app: it leaves the licence check on the call, as `LicensedGate` does.
+private class LicenceStub
+  include HTTP::Handler
+
+  def initialize(@licensed : -> Bool, @inner : HTTP::Handler)
+  end
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.joobqui_licence = @licensed
+    @inner.call(context)
+  end
+end
+
 private def open_socket(port : Int32, headers : Hash(String, String) = ApiSpec::HEADER, path : String = "/api/v1/stream") : HTTP::WebSocket
   HTTP::WebSocket.new("ws://127.0.0.1:#{port}#{path}", HTTP::Headers.new.tap { |h| headers.each { |k, v| h[k] = v } })
 end
@@ -225,6 +238,37 @@ describe "the live stream over a socket" do
         fail "the socket stayed open after the session ended"
       end
       within { server.hub.size == 0 }.should be_true
+    end
+  end
+
+  it "closes a socket whose licence has lapsed, at the next check, with the session's close code" do
+    licensed = true
+    server = build(browser, ping_every: 100.milliseconds)
+    http = HTTP::Server.new([LicenceStub.new(-> { licensed }, server.handler)] of HTTP::Handler)
+    port = http.bind_tcp("127.0.0.1", 0).port
+    spawn { http.listen }
+    Fiber.yield
+    begin
+      socket = open_socket(port)
+      closed = Channel({HTTP::WebSocket::CloseCode, String}).new(1)
+      socket.on_close { |code, reason| closed.send({code, reason}) }
+      spawn { socket.run }
+      within { server.hub.size == 1 }.should be_true
+      sleep 250.milliseconds
+      server.hub.size.should eq(1) # a licensed stream is left alone
+
+      licensed = false
+
+      select
+      when result = closed.receive
+        result[0].should eq(HTTP::WebSocket::CloseCode::PolicyViolation)
+        result[1].should eq("licence ended")
+      when timeout(3.seconds)
+        fail "the socket stayed open after the licence lapsed"
+      end
+      within { server.hub.size == 0 }.should be_true
+    ensure
+      http.close
     end
   end
 
