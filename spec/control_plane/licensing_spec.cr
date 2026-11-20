@@ -743,6 +743,66 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.event_seen?(event["id"].as_s).should be_true
     end
 
+    describe "the Terms consent Checkout reports (#124)" do
+      session_event = ->(customer : String?, consent : String?, version : String?, email : String?) do
+        session = {
+          customer:         customer,
+          consent:          consent ? {terms_of_service: consent} : nil,
+          metadata:         version ? {joobqui_terms_version: version} : {} of String => String,
+          customer_details: {email: email},
+        }
+        JSON.parse({id: "evt_#{UUID.random.to_s.delete('-')}", type: "checkout.session.completed", data: {object: session}}.to_json)
+      end
+      completed = ->(customer : String?, consent : String?) { session_event.call(customer, consent, PL::CP::TERMS_VERSION, "Buyer@Example.test") }
+      versioned = ->(customer : String?, version : String?) { session_event.call(customer, "accepted", version, "Buyer@Example.test") }
+      accepted = ->(buyer : UUID) do
+        db.query_all("SELECT terms_version, context, email, account_id FROM terms_acceptances WHERE organization_id=$1 ORDER BY terms_version", buyer, as: {String, String, String?, Int64?})
+      end
+      buyer_of = -> do
+        buyer = state.organizations.create("terms-buyer-#{UUID.random}", "Terms buyer").id
+        customer = "cus_#{UUID.random.to_s.delete('-')}"
+        ledger.attach_customer(buyer, customer)
+        {buyer, customer}
+      end
+
+      it "records the acceptance Stripe reports for the organization's customer, once, and audits it" do
+        buyer, customer = buyer_of.call
+        event = completed.call(customer, "accepted")
+        billing.event(event)
+        accepted.call(buyer).should eq([{PL::CP::TERMS_VERSION, "checkout", "buyer@example.test", nil}])
+        db.query_all("SELECT actor FROM control_audit WHERE organization_id=$1 AND action='terms.accept'", buyer, as: String).should eq(["stripe"])
+        ledger.event_seen?(event["id"].as_s).should be_true
+        billing.event(event)
+        billing.event(completed.call(customer, "accepted"))
+        accepted.call(buyer).size.should eq(1)
+      end
+
+      it "records the version the customer saw, which may be older than the current one" do
+        buyer, customer = buyer_of.call
+        billing.event(versioned.call(customer, "2026-01-01"))
+        billing.event(completed.call(customer, "accepted"))
+        accepted.call(buyer).map(&.[0]).should eq(["2026-01-01", PL::CP::TERMS_VERSION])
+      end
+
+      it "records nothing without the consent, for an unknown customer or for a version that is not one, and still takes the event" do
+        buyer, customer = buyer_of.call
+        [completed.call(customer, nil), completed.call(customer, "declined"), versioned.call(customer, nil),
+         versioned.call(customer, "not a version"), versioned.call(customer, "9" * 41),
+         completed.call(nil, "accepted"), completed.call("cus_nobody#{UUID.random.to_s.delete('-')}", "accepted")].each do |event|
+          billing.event(event)
+          ledger.event_seen?(event["id"].as_s).should be_true
+        end
+        accepted.call(buyer).should be_empty
+      end
+
+      it "leaves the licence as it was" do
+        buyer, customer = buyer_of.call
+        before = {ledger.status(buyer), ledger.eligible?(buyer)}
+        billing.event(completed.call(customer, "accepted"))
+        {ledger.status(buyer), ledger.eligible?(buyer)}.should eq(before)
+      end
+    end
+
     it "denies unpaid organizations and viewers, and binds client credentials to one organization" do
       expect_raises(PL::L::Failure, "paid_license_required") { ledger.register(actor, "https://queues.example") }
       expect_raises(PL::L::Failure, "admin_required") { ledger.register(viewer, "https://queues.example") }

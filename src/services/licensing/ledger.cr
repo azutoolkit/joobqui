@@ -182,6 +182,15 @@ module JoobQUI::Licensing
       end
     end
 
+    def record_terms_acceptance(customer : String, version : String, email : String?) : Nil
+      @db.transaction do |tx|
+        c = tx.connection
+        if organization = c.query_one?("SELECT organization_id FROM billing_accounts WHERE customer_id=$1", customer, as: UUID)
+          ControlPlane::TermsAcceptances.record(c, organization, "checkout", email: email, version: version)
+        end
+      end
+    end
+
     def process_event(id : String, customer : String?, subscription : String?, &block : String -> Subscription) : Nil
       failure = nil.as(Failure?)
       @db.transaction do |tx|

@@ -89,6 +89,8 @@ module JoobQUI::Licensing
         customer, subscription = object["customer"].as_s, object["id"].as_s
       elsif %w[invoice.paid invoice.payment_failed].includes?(type)
         customer, subscription = object["customer"].as_s, object["subscription"]?.try(&.as_s?)
+      elsif type == "checkout.session.completed"
+        record_terms_consent(object)
       elsif type == "charge.dispute.created"
         customer = @gateway.customer_for_charge(object["charge"].as_s)
       elsif type == "charge.refunded" && object["refunded"]?.try(&.as_bool?) == true
@@ -102,6 +104,26 @@ module JoobQUI::Licensing
       raise ex
     rescue ex : KeyError | TypeCastError | ArgumentError
       raise Failure.new(400, "invalid_stripe_event")
+    end
+
+    # A completed session whose Terms checkbox (`consent_collection`) was accepted is the customer's acceptance at Checkout,
+    # under the Terms version the session was made with. A session without the consent records nothing: a notice is not an
+    # acceptance. The licence is not touched: only the acceptance is written, once per organization and version.
+    private def record_terms_consent(session : JSON::Any) : Nil
+      return unless string_at(session, "consent", "terms_of_service") == "accepted"
+      customer = string_at(session, "customer") || return
+      version = string_at(session, "metadata", "joobqui_terms_version")
+      return unless version && /\A[0-9A-Za-z._-]{1,40}\z/.matches?(version)
+      email = string_at(session, "customer_details", "email").try(&.strip.downcase).presence
+      @ledger.record_terms_acceptance(customer, version, email && email.bytesize <= 254 ? email : nil)
+    end
+
+    # The string at a path of JSON objects, nil when any step is missing or not an object.
+    private def string_at(node : JSON::Any, *path : String) : String?
+      path.each do |key|
+        node = node.as_h?.try(&.[key]?) || return nil
+      end
+      node.as_s?
     end
   end
 end
