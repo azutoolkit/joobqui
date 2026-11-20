@@ -378,6 +378,7 @@ module JoobQUI::ControlPlane
         organization_name: req.organization_name,
         organization_slug: req.organization_slug,
         peer: peer,
+        accept_terms: req.accept_terms,
       )
       Json(Views::SignUpAccepted).new(Views::SignUpAccepted.new, status: 202)
     end

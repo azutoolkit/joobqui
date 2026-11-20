@@ -970,7 +970,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       email = "closed-cust-#{UUID.random}@example.test"
       [closed, closed_with_recovery].each do |login|
         expect_raises(PL::CP::ApiFailure, "sign_up_closed") do
-          login.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1")
+          login.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1", accept_terms: true)
         end
       end
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
@@ -991,7 +991,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       address = "JoobQ LLC, PO Box 100, Jersey City, NJ 07302"
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open", "JOOBQUI_MAIL_POSTAL_ADDRESS" => address}, mailer: mailer)
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
-      login.signup("postal-#{UUID.random}@example.test", "postaluser", "StrongSecretPassw0rd!", "Postal Company", nil, "127.0.0.1")
+      login.signup("postal-#{UUID.random}@example.test", "postaluser", "StrongSecretPassw0rd!", "Postal Company", nil, "127.0.0.1", accept_terms: true)
       mailer.sent.size.should eq(1)
       mailer.sent.first[2].should contain(address)
     end
@@ -1002,13 +1002,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       new_email = "new-cust-#{UUID.random}@example.test"
       new_password = "StrongSecretPassw0rd!"
-      expect_raises(PL::CP::ApiFailure, "invalid_password") { login.signup(new_email, "custuser", "Short1!", "My New Company", nil, "127.0.0.1") }
+      expect_raises(PL::CP::ApiFailure, "invalid_password") { login.signup(new_email, "custuser", "Short1!", "My New Company", nil, "127.0.0.1", accept_terms: true) }
 
       app = Azu::App.new
       PL::CP.register_api(app)
       app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(login) }
       client = Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
-      response = client.post("/auth/signup", body: {email: new_email, username: "custuser", password: new_password, organization_name: "My New Company"}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      response = client.post("/auth/signup", body: {email: new_email, username: "custuser", password: new_password, organization_name: "My New Company", accept_terms: true}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
       response.status_code.should eq(202)
       JSON.parse(response.body)["verification"].as_s.should eq("sent")
       response.headers["Set-Cookie"]?.to_s.should_not contain(JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE)
@@ -1039,7 +1039,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       # An address that already has an account answers as a new one does (nothing tells the caller), makes nothing, and the
       # owner is told by mail.
-      login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
+      login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1", accept_terms: true)
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", new_email, as: Int64).should eq(1)
       db.query_one("SELECT count(*) FROM organizations WHERE name=$1", "Another Company", as: Int64).should eq(0)
       mailer.sent.size.should eq(2)
@@ -1048,17 +1048,75 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       mailer.sent.last[2].should_not contain("token=")
     end
 
+    describe "terms acceptance at sign-up (#124)" do
+      post_signup = ->(login : PL::CP::PasswordLogin, body : String) do
+        app = Azu::App.new
+        PL::CP.register_api(app)
+        app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(login) }
+        Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
+          .post("/auth/signup", body: body, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      end
+
+      it "refuses a sign-up that does not accept the Terms, makes nothing and mails nothing" do
+        mailer = PL::CapturingMailer.new
+        recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
+        login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+        email = "no-terms-#{UUID.random}@example.test"
+        expect_raises(PL::CP::ApiFailure, "terms_not_accepted") do
+          login.signup(email, "custuser", "StrongSecretPassw0rd!", "No Terms Company", nil, "127.0.0.1", accept_terms: false)
+        end
+        {
+          "missing" => {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "No Terms Company"},
+          "false"   => {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "No Terms Company", accept_terms: false},
+        }.each do |name, body|
+          response = post_signup.call(login, body.to_json)
+          response.status_code.should eq(422), "accept_terms #{name}"
+          error = JSON.parse(response.body)["error"]
+          error["code"].as_s.should eq("terms_not_accepted")
+          error["details"]["message"].as_s.should contain("Terms of Service")
+          error["details"]["message"].as_s.should contain("Privacy Policy")
+        end
+        post_signup.call(login, {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "No Terms Company", accept_terms: "yes"}.to_json)
+          .status_code.should eq(422)
+        db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
+        db.query_one("SELECT count(*) FROM organizations WHERE name='No Terms Company'", as: Int64).should eq(0)
+        mailer.sent.should be_empty
+      end
+
+      it "records the acceptance with the account, in the transaction that creates it, and audits it" do
+        mailer = PL::CapturingMailer.new
+        recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
+        login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+        email = "terms-#{UUID.random}@example.test"
+        post_signup.call(login, {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "Terms Company", accept_terms: true}.to_json).status_code.should eq(202)
+        signed_up = db.query_one("SELECT id FROM accounts WHERE email=$1", email, as: Int64)
+        joined = db.query_one("SELECT organization_id FROM organization_memberships WHERE account_id=$1", signed_up, as: UUID)
+        db.query_all("SELECT terms_version, context, email, account_id FROM terms_acceptances WHERE organization_id=$1", joined, as: {String, String, String?, Int64?})
+          .should eq([{PL::CP::TERMS_VERSION, "signup", email, signed_up}])
+        db.query_all("SELECT actor, action FROM control_audit WHERE organization_id=$1 AND action IN ('terms.accept', 'account.signup') ORDER BY action", joined, as: {String, String})
+          .should eq([{"account:#{signed_up}", "account.signup"}, {"account:#{signed_up}", "terms.accept"}])
+      end
+
+      it "records nothing for an address that already has an account" do
+        recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: PL::CapturingMailer.new)
+        login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+        email = "twice-#{UUID.random}@example.test"
+        2.times { |i| login.signup(email, "custuser", "StrongSecretPassw0rd!", "Twice Company #{i}", nil, "127.0.0.1", accept_terms: true) }
+        db.query_one("SELECT count(*) FROM terms_acceptances WHERE email=$1", email, as: Int64).should eq(1)
+      end
+    end
+
     it "does not make a caller wait for the mail, whether or not the address has an account" do
       JoobQUI::Api::Background.inline = false
       mailer = PL::SlowMailer.new
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       known, resent = Array.new(2) { "known-#{UUID.random}@example.test" }
-      {known, resent}.each { |address| login.signup(address, "knownuser", "StrongSecretPassw0rd!", "Known Company", nil, "127.0.0.2") }
+      {known, resent}.each { |address| login.signup(address, "knownuser", "StrongSecretPassw0rd!", "Known Company", nil, "127.0.0.2", accept_terms: true) }
       timed = ->(work : ->) { started = Time.instant; work.call; Time.instant - started }
       {
-        "sign-up, new address"      => -> { login.signup("new-#{UUID.random}@example.test", "newuser", "StrongSecretPassw0rd!", "New Company", nil, "127.0.0.3") },
-        "sign-up, existing address" => -> { login.signup(known, "again", "StrongSecretPassw0rd!", "Again Company", nil, "127.0.0.4") },
+        "sign-up, new address"      => -> { login.signup("new-#{UUID.random}@example.test", "newuser", "StrongSecretPassw0rd!", "New Company", nil, "127.0.0.3", accept_terms: true) },
+        "sign-up, existing address" => -> { login.signup(known, "again", "StrongSecretPassw0rd!", "Again Company", nil, "127.0.0.4", accept_terms: true) },
         "resend, existing address"  => -> { recovery.request_link(resent, "reset") },
         "resend, unknown address"   => -> { recovery.request_link("nobody-#{UUID.random}@example.test", "reset") },
       }.each do |name, work|
@@ -1073,7 +1131,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       unverified = "unverified-#{UUID.random}@example.test"
-      login.signup(unverified, "unverifieduser", "StrongSecretPassw0rd!", "Unverified Company", nil, "127.0.0.1")
+      login.signup(unverified, "unverifieduser", "StrongSecretPassw0rd!", "Unverified Company", nil, "127.0.0.1", accept_terms: true)
       db.query_one("SELECT email_verified FROM accounts WHERE email=$1", unverified, as: Bool).should be_false
 
       recovery.request_link(unverified, "reset")

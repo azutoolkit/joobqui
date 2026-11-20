@@ -8,6 +8,8 @@ module JoobQUI::ControlPlane
     getter password : String = ""
     getter organization_name : String = ""
     getter organization_slug : String? = nil
+    # Ticking the box for the Terms of Service and the Privacy Policy; missing or false is refused (`terms_not_accepted`).
+    getter accept_terms : Bool = false
 
     def initialize(
       @email : String = "",
@@ -15,6 +17,7 @@ module JoobQUI::ControlPlane
       @password : String = "",
       @organization_name : String = "",
       @organization_slug : String? = nil,
+      @accept_terms : Bool = false,
     )
     end
 
