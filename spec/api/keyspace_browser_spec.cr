@@ -37,8 +37,9 @@ describe "the joobq:v1 keyspace in the job browser" do
     ApiSpec.get("/api/v1/dlq")["items"].as_a.should be_empty
 
     queue = ApiSpec.get("/api/v1/queues")["items"].as_a.find { |q| q["name"].as_s == "default" }
-    queue.try(&.["size"].as_i).should eq(0) if queue
-    queue.try(&.["processing"].as_i).should eq(0) if queue
+    queue.should_not be_nil # the queue is listed (the spec server knows "default"), with nothing waiting or processing
+    queue.not_nil!["size"].as_i.should eq(0)
+    queue.not_nil!["processing"].as_i.should eq(0)
     JoobQUI::Api::ObservedQueues.new(JoobQUI::Api::StaticQueues.new({} of String => Int32), redis, -> { [] of JoobQ::WorkerInfo })
       .names.should be_empty
     JoobQUI::Api::Server.processed(redis).should be_empty
