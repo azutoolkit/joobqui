@@ -27,6 +27,7 @@ const messages: Record<string, string> = {
   invalid_credentials: 'The email or password is incorrect, or this account requires another sign-in method.',
   billing_not_configured: 'Billing is not configured. Ask the SaaS operator to configure Stripe.',
   billing_unavailable: 'Stripe is temporarily unavailable. No license has been granted. Try again shortly.',
+  billing_redirect_invalid: 'The payment page address was not recognised, so nothing was opened. No license has been granted. Contact support.',
   paid_license_required: 'Your organization needs an active paid self-hosted subscription.',
   subscription_already_active: 'Your subscription is already active. Use Manage Stripe subscription.',
   deployment_limit_reached: 'This subscription has reached its deployment limit. Revoke an old deployment before registering another.',

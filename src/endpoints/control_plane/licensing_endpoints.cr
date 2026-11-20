@@ -5,6 +5,11 @@ module JoobQUI::ControlPlane
       true
     end
 
+    # The Stripe custom domain, told to the console in the status (`JOOBQUI_STRIPE_HOSTED_DOMAIN`); the status endpoint overrides it.
+    private def billing_domain : String?
+      nil
+    end
+
     private def execute_licensing(
       ledger : JoobQUI::Licensing::LicenseStore?,
       billing : JoobQUI::Licensing::Billing?,
@@ -87,6 +92,7 @@ module JoobQUI::ControlPlane
             self_serve_tiers: billing && checkout_open? ? billing.tiers : [] of String,
             self_serve_plans: billing && checkout_open? ? billing.plans : [] of String,
             checkout_open: checkout_open?,
+            billing_domain: billing_domain,
             billing_portal: !billing.nil? && !ledger.customer(actor.organization_id).nil?,
             pro_key_ttl_days: pro_key_ttl_days,
             pro_key_type: pro_key_type,
@@ -282,11 +288,15 @@ module JoobQUI::ControlPlane
     summary "Read licensing subscription status and registered self-hosted deployments"
 
     def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?,
-                   @checkout_open : Bool = true)
+                   @checkout_open : Bool = true, @billing_domain : String? = nil)
     end
 
     private def checkout_open? : Bool
       @checkout_open
+    end
+
+    private def billing_domain : String?
+      @billing_domain
     end
 
     def call : Json(Views::LicensingStatus)
@@ -1114,7 +1124,7 @@ module JoobQUI::ControlPlane
       signature = JoobQUI::Licensing::StripeSignature.new(settings.webhook_secret)
       mount_oauth_endpoints(app)
       app.routes do
-        endpoint LicensingSubscriptionEndpoint.new(ledger, billing, limiter, checkout_open)
+        endpoint LicensingSubscriptionEndpoint.new(ledger, billing, limiter, checkout_open, settings.hosted_domain)
         endpoint LicensingCheckoutEndpoint.new(ledger, billing, limiter, checkout_open)
         endpoint LicensingPortalEndpoint.new(ledger, billing, limiter)
         endpoint LicensingRegisterDeploymentEndpoint.new(ledger, billing, limiter)

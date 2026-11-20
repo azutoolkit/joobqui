@@ -798,6 +798,9 @@
       },
       "JoobQUI.ControlPlane.Views.LicensingStatus": {
         "properties": {
+          "billing_domain": {
+            "type": "string"
+          },
           "billing_portal": {
             "type": "boolean"
           },

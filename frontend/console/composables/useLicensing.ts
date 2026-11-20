@@ -1,5 +1,6 @@
 import { useEnvironment } from './useEnvironment'
 import { consoleError } from '../utils/errors'
+import { billingRedirect } from '../utils/billingRedirect'
 import { forgetPlan, readBilling, readPlan, type BillingInterval, type SelfServePlan } from '../utils/plan'
 export interface LicensedDeployment {
   id: string
@@ -47,6 +48,8 @@ export interface LicenseStatus {
   billing_portal?: boolean
   /** False before launch (JOOBQUI_CHECKOUT_MODE=closed): no plan can be bought yet; the trial can be started. Absent on an older portal: open. */
   checkout_open?: boolean
+  /** The account's Stripe custom domain (`JOOBQUI_STRIPE_HOSTED_DOMAIN`), null when Stripe's own hosts are used: Checkout and portal addresses on it are followed. */
+  billing_domain?: string | null
   /** Per-customer Pro key lifetime in days (null ⇒ platform default). Set by the platform team only. */
   pro_key_ttl_days?: number | null
   /** The Pro entitlement the next renewal would issue: "paid", "trial" or "none". */
@@ -125,10 +128,10 @@ export function useLicensing() {
         forgetPlan(); preferredPlan.value = null; preferredBilling.value = null
         const choice = typeof value === 'string' ? { tier: value || 'pro' } : value
         const result = await scope.api<{ url: string }>('/v1/licensing/checkout', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(choice) })
-        if (generation === scope.generation()) { const url = new URL(result.url); if (url.protocol !== 'https:' || !['checkout.stripe.com', 'billing.stripe.com'].includes(url.hostname)) throw new Error('billing_redirect_invalid'); window.location.assign(url.href) }
+        if (generation === scope.generation()) window.location.assign(billingRedirect(result.url, data.value?.billing_domain))
       } else if (action === 'portal') {
         const result = await scope.api<{ url: string }>('/v1/licensing/portal', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: '{}' })
-        if (generation === scope.generation()) { const url = new URL(result.url); if (url.protocol !== 'https:' || !['checkout.stripe.com', 'billing.stripe.com'].includes(url.hostname)) throw new Error('billing_redirect_invalid'); window.location.assign(url.href) }
+        if (generation === scope.generation()) window.location.assign(billingRedirect(result.url, data.value?.billing_domain))
       } else {
         await scope.api(`/v1/licensing/deployments/${encodeURIComponent(String(value))}/disable`, { method: 'POST', body: '{}' })
         if (generation === scope.generation()) await refresh()

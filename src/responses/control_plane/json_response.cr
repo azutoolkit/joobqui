@@ -171,6 +171,9 @@ module JoobQUI::ControlPlane
       getter max_instances : Int32
       # False before launch (`JOOBQUI_CHECKOUT_MODE=closed`): no plan can be bought yet; the trial can be started.
       getter checkout_open : Bool
+      # The Stripe custom domain (`JOOBQUI_STRIPE_HOSTED_DOMAIN`), null when Stripe's own hosts are used: the console
+      # follows a Checkout or portal address on it, besides checkout.stripe.com and billing.stripe.com.
+      getter billing_domain : String?
 
       def initialize(
         @eligible : Bool,
@@ -190,6 +193,7 @@ module JoobQUI::ControlPlane
         @pro_key_expires_at : Time? = nil,
         @max_instances : Int32 = 0,
         @checkout_open : Bool = true,
+        @billing_domain : String? = nil,
       )
       end
     end

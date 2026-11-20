@@ -298,6 +298,24 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       PI::L::TrialNotices.new(db, nil).sweep(started + 12.days).should eq(0)
     end
 
+    it "tells the console the Stripe custom domain in the status, absent without one" do
+      org, _email = trial_org.call("domain")
+      account = db.query_one("SELECT account_id FROM organization_memberships WHERE organization_id=$1 AND role='admin'", org, as: Int64)
+      ledger = PI::L::Ledger.new(db)
+      auth = PI::CP::PostgresAuthenticator.new(db)
+      [{nil, nil}, {"pay.joobq.io", "pay.joobq.io"}].each do |configured, expected|
+        app = Azu::App.new
+        app.routes { endpoint PI::CP::LicensingSubscriptionEndpoint.new(ledger, nil, PI::AllowAll.new, true, configured) }
+        client = Azu::Testing::Client.new(app, PI::CP.api_handlers(PI::CP::PostgresReadiness.new(db), "m" * 32, auth))
+        begin
+          status = JSON.parse(client.get("/v1/licensing", headers: ControlPlaneSpec.headers(auth.issue(org, account))).body)
+          status["billing_domain"]?.try(&.as_s?).should eq(expected)
+        ensure
+          client.close
+        end
+      end
+    end
+
     it "sells nothing while checkout is closed: 409 from checkout, and the status lists no plan" do
       org, _email = trial_org.call("closed")
       account = db.query_one("SELECT account_id FROM organization_memberships WHERE organization_id=$1 AND role='admin'", org, as: Int64)
