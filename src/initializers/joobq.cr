@@ -35,7 +35,9 @@ JoobQUI::Licensing::ProKeyBinding.apply!
 # The Pro metrics middleware records per-queue latency percentiles while a Pro licence is present; without one (yet),
 # jobs pass straight through and Core keeps running (see JoobQUI::Pro::LicensedMetrics).
 JoobQ.config.middlewares << JoobQUI::Pro::LicensedMetrics.new
-JoobQUI::Pro.start_metrics
+# A one-off task (keyspace:migrate, accounts:create ...) starts no collector, percentile or alert loops: it ends in seconds,
+# and a migration must not have a metrics loop running beside it.
+JoobQUI::Pro.start_metrics unless JoobQUI::Cli.task?(ARGV)
 # Keys for the jobs' `encrypted_property` arguments (JOOBQUI_PAYLOAD_KEYS). After the configuration is loaded, which resets
 # it, and before the workers start, so a missing or malformed key stops here with a clear line instead of in JoobQ.
 JoobQUI::PayloadKeys.check!(worker: ARGV.includes?("--worker"))
