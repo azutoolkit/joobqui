@@ -16,7 +16,7 @@ private def seed_old(queue : String = "ks-mail") : Nil
   redis.hset("joobq:stats:processed", queue, "3")
 end
 
-private def task(*args : String) : {Int32, String, String}
+private def task(*args) : {Int32, String, String}
   stdout, stderr = IO::Memory.new, IO::Memory.new
   status = JoobQUI::Cli.run(["keyspace:migrate"] + args.to_a, stdout, stderr)
   {status, stdout.to_s, stderr.to_s}
@@ -28,11 +28,32 @@ private def old_keys(queues : Array(String) = ["ks-mail"]) : Array(String)
   stale + queues.select { |name| redis.exists(name) == 1 }
 end
 
+# A Redis that cannot take the audit row: the intent is recorded first, so the move must not start.
+class JoobQUI::AuditStore
+  class_property fail_writes = false
+
+  def write(event : JoobQUI::Api::AuditEvent) : Nil
+    raise "audit store down" if self.class.fail_writes
+    previous_def
+  end
+end
+
+# The `keyspace.migrate` rows written after *cursor* (the table is not flushed between examples), newest first.
+private def audit_after(cursor : Int64) : Array(JoobQUI::Api::AuditEvent)
+  JoobQUI::AuditStore.new.after(cursor, 100).select { |event| event.action == "keyspace.migrate" }.reverse
+end
+
+private def newest_audit_id : Int64
+  JoobQUI::AuditStore.new.newest_id
+end
+
 describe "keyspace:migrate" do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     ApiSpec.reset
     JoobQUI.migrate! # the audit table; the application does this at startup
+    JoobQUI::AuditStore.fail_writes = false
+    JoobQUI::KeyspaceMigrate.migrator = JoobQUI::KeyspaceMigrate::DEFAULT_MIGRATOR
   end
 
   it "is a task, and a flag it does not know is refused with the usage" do
@@ -123,25 +144,169 @@ describe "keyspace:migrate" do
     redis.keys("#{JoobQ::Keys::PREFIX}:*").should be_empty
   end
 
-  it "records the move in the audit log as the command line, without a queue name or any value" do
+  it "records the move in the audit log as the command line, a pending row then a success row, without a queue name or any value" do
     seed_old
+    cursor = newest_audit_id
 
     task("--queue", "ks-mail")[0].should eq(0)
 
-    rows = JoobQUI::AuditStore.new.search(JoobQUI::Api::AuditFilter.new(action: "keyspace.migrate"), 0, 10)
-    rows.map(&.outcome).should contain("success")
+    rows = audit_after(cursor)
+    rows.map(&.outcome).should eq(["success", "pending"])
     rows.each { |row| row.actor.should start_with("cli:") }
     rows.each { |row| row.detail.to_s.should_not contain("ks-mail") }
   end
 
   it "does not audit a dry run" do
     seed_old
-
-    rows = -> { JoobQUI::AuditStore.new.search(JoobQUI::Api::AuditFilter.new(action: "keyspace.migrate"), 0, 100).size } # the table is not flushed between examples
-    before = rows.call
+    cursor = newest_audit_id
 
     task("--dry-run", "--queue", "ks-mail")[0].should eq(0)
 
-    rows.call.should eq(before)
+    audit_after(cursor).should be_empty
+  end
+
+  it "moves nothing when the intent cannot be written to the audit log" do
+    seed_old
+    JoobQUI::AuditStore.fail_writes = true
+
+    status, _, stderr = task("--queue", "ks-mail")
+
+    status.should eq(1)
+    stderr.should contain("audit log")
+    redis.llen("ks-mail").should eq(1)
+    redis.keys("#{JoobQ::Keys::PREFIX}:*").should be_empty
+  end
+
+  it "refuses a live heartbeat before any audit row is written, so a refusal records nothing" do
+    seed_old
+    redis.zadd(JoobQ::Keys::PROCESSING_OWNERS, Time.utc.to_unix_ms, "other-host:9")
+    cursor = newest_audit_id
+
+    task("--queue", "ks-mail")[0].should eq(1)
+
+    audit_after(cursor).should be_empty
+  end
+
+  it "says that only JoobQ workers with a heartbeat are seen, when it refuses one" do
+    seed_old
+    redis.zadd(JoobQ::Keys::PROCESSING_OWNERS, Time.utc.to_unix_ms, "other-host:9")
+
+    _, _, stderr = task("--queue", "ks-mail")
+
+    stderr.should contain("other-host:9")
+    stderr.should contain("server")
+    stderr.should contain("SDK workers")
+  end
+
+  it "refuses while SDK workers hold leases, unless --ignore-leases says they are gone" do
+    seed_old
+    redis.zadd(JoobQUI::Api::Resources::SdkGateway::LEASES, Time.utc.to_unix_ms + 60_000, "token-1")
+    cursor = newest_audit_id
+
+    status, stdout, stderr = task("--queue", "ks-mail")
+
+    status.should eq(1)
+    stderr.should contain("--ignore-leases")
+    redis.llen("ks-mail").should eq(1)
+    audit_after(cursor).should be_empty
+    task("--dry-run", "--queue", "ks-mail")[1].should contain("lease") # the dry run names them too
+
+    task("--queue", "ks-mail", "--ignore-leases")[0].should eq(0)
+    redis.llen(JoobQ::Keys.queue("ks-mail")).should eq(1)
+  end
+
+  it "leaves a key whose v1 name holds another type, names it, exits 1 and records a failure" do
+    seed_old
+    redis.set(JoobQ::Keys.queue("ks-mail"), "not a list")
+    cursor = newest_audit_id
+
+    status, _, stderr = task("--queue", "ks-mail")
+
+    status.should eq(1)
+    stderr.should contain("another kind of key")
+    stderr.should contain(%("ks-mail"))
+    redis.llen("ks-mail").should eq(1)
+    redis.get(JoobQ::Keys.queue("ks-mail")).should eq("not a list")
+    audit_after(cursor).map(&.outcome).should eq(["failure", "pending"])
+  end
+
+  it "merges into a v1 list that already exists, reports it as merged, and exits 0" do
+    seed_old
+    redis.rpush(JoobQ::Keys.queue("ks-mail"), %({"jid":"new"}))
+
+    status, stdout, _ = task("--queue", "ks-mail")
+
+    status.should eq(0)
+    stdout.should contain("merged 1")
+    redis.llen(JoobQ::Keys.queue("ks-mail")).should eq(2)
+    redis.exists("ks-mail").should eq(0)
+  end
+
+  it "says it moved part of the keys when Redis fails half way, records a failure, and is safe to run again" do
+    seed_old
+    JoobQUI::KeyspaceMigrate.migrator = ->(names : Array(String), store : JoobQ::RedisStore) : JoobQ::Keyspace::Report {
+      store.redis.renamenx("joobq:delayed_jobs", JoobQ::Keys::DELAYED_JOBS)
+      raise ::Redis::Error.new("connection lost")
+    }
+    cursor = newest_audit_id
+
+    status, _, stderr = task("--queue", "ks-mail")
+
+    status.should eq(1)
+    stderr.should contain("partly moved")
+    stderr.should contain("run it again")
+    rows = audit_after(cursor)
+    rows.map(&.outcome).should eq(["failure", "pending"]) # no pending row left on its own
+    rows.first.detail.to_s.should contain("interrupted")
+
+    JoobQUI::KeyspaceMigrate.migrator = JoobQUI::KeyspaceMigrate::DEFAULT_MIGRATOR
+    task("--queue", "ks-mail")[0].should eq(0)
+    old_keys.should be_empty
+  end
+
+  it "takes --queue=NAME, and refuses --queue without a value, with an empty one or with another flag in its place" do
+    seed_old
+    task("--queue=ks-mail")[0].should eq(0)
+    redis.llen(JoobQ::Keys.queue("ks-mail")).should eq(1)
+
+    ["--queue"].each { |args| task(args)[0].should eq(1) }
+    task("--queue", "")[0].should eq(1)
+    task("--queue=")[0].should eq(1)
+    status, _, stderr = task("--queue", "--dry-run")
+    status.should eq(1)
+    stderr.should contain("--queue")
+  end
+
+  it "moves a queue the configuration names with no flag at all" do
+    JoobQ.config.queues["ks-config"] = JoobQ::Queue(ApiSpecJob).new("ks-config", 1)
+    redis.rpush("ks-config", %({"jid":"c"}))
+
+    begin
+      task()[0].should eq(0)
+      redis.llen(JoobQ::Keys.queue("ks-config")).should eq(1)
+      redis.exists("ks-config").should eq(0)
+    ensure
+      JoobQ.config.queues.delete("ks-config")
+    end
+  end
+
+  it "warns and exits 0 when the only lists left are ones nobody named" do
+    redis.rpush("ks-other", %({"jid":"x"}))
+
+    status, stdout, stderr = task()
+
+    status.should eq(0)
+    stdout.should contain("Nothing to migrate")
+    stderr.should contain("ks-other")
+    redis.llen("ks-other").should eq(1)
+  end
+
+  it "prints key names escaped, so a foreign key cannot write control characters to the terminal" do
+    redis.rpush("ks-\e[31mred", %({"jid":"x"}))
+
+    _, stdout, stderr = task("--dry-run")
+
+    (stdout + stderr).should_not contain('\e')
+    stdout.should contain("\\e[31m")
   end
 end
