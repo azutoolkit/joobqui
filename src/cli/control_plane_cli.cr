@@ -38,6 +38,7 @@ require "../models/control_plane"
 # 3. Control Plane Core Foundations & Configuration
 require "../services/control_plane/tenancy"
 require "../services/control_plane/terms"
+require "../services/control_plane/terms_acceptances"
 require "../services/control_plane/secret_box"
 require "../services/control_plane/job_ports"
 require "../initializers/control_plane"
