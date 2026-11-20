@@ -1,6 +1,6 @@
 # Legal pages: review checklist for counsel
 
-Status: **draft, pending legal review**. Every page shows the draft banner, is `noindex` and stays out of the sitemap while `legalConfig.reviewed` is `false` (`src/legal/legal-config.mjs`). The texts are working drafts written from the code, for counsel to review and complete; they are not legal advice. Issue: azutoolkit/joobqui#88.
+Status: **published 2026-11-20 on the owner's approval, without counsel sign-off** (`legalConfig.reviewed` is `true` in `src/legal/legal-config.mjs`: no draft banner, no `noindex`, pages in the sitemap). The blanks the drafts carried were settled from what the code does (see the 2026-11-20 section below). Counsel review is still recommended; the open questions listed below stay open.
 
 ## Before publishing
 
@@ -240,3 +240,17 @@ Terms of Service (code-reviewer's notes, not legal advice)
 - Placeholders needing decisions: notice period and objection period for new subprocessors, breach notification hours, audit terms, SCC modules/clauses 7, 9, 11, 17, 18 and UK addendum tables, Swiss coverage, DPF certification of Render/Stripe, government-access commitments (SCC clause 15), liability cap applying to the DPA (Terms 6.4), automatic vs signed DPA and the signing mechanism, DPO and EU/UK representatives, hosting region, deletion deadline and export form (no self-service deletion or export tooling exists).
 - Not verifiable in code: Render and Stripe transfer mechanisms and certifications; whether Render stores backups outside the US; whether any email provider or support desk processes customer data; encryption at rest at the host.
 - Dormant control-plane code stores sealed customer connection credentials (`environments.sealed_credentials` in `src/services/control_plane/postgres.cr`, the OperationsPort path): confirm it is unused and unreachable in production before relying on "connection strings never reach us" (Privacy 1.1, DPA 2.3); the DMCA page no longer lists connection names.
+
+## Published without counsel sign-off (2026-11-20)
+
+The owner approved publication on 2026-11-20 and asked for the draft status to be removed. The 19 blanks were filled from the code and the repository, not from legal advice:
+
+- **Security reporting** (Acceptable Use, Section 4): the 3 business day acknowledgement, 10 business day assessment and 90 day fix target of `SECURITY.md`, a good-faith safe harbor, no bug bounty, and the published `security.txt`. These are commitments: confirm them.
+- **Sites**: stated to use no advertising cookies, cross-site tracking or third-party analytics (checked: no analytics scripts in `website/src`). Update the Privacy Policy before adding any.
+- **Marketing email**: stated as not sent; opt-in and unsubscribe if it ever is.
+- **Providers**: Stripe and Render locations and transfer mechanisms point at their own documentation; the list is stated to be complete for the Portal and license server (the code calls only Stripe's API and the configured mail server). GitHub is stated to receive image and shard downloads as its own controller.
+- **Contacts**: no Data Protection Officer and no EU or UK representative are stated as appointed. Online-only, so email is the CCPA request channel. All addresses are still `support@joobq.io`.
+- **Extra deployments** (Refund Policy): they stop with the subscription because the license ends with it.
+- **Audit streaming**: described as available (the sender, `Siem::Runner`, ships).
+
+Still for counsel: liability cap, the 4.4 refund window, courts or arbitration, the international transfer wording, and whether the controller-to-controller position on GitHub and on SIEM destinations is right.

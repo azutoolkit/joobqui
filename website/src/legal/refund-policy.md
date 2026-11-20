@@ -19,7 +19,7 @@ Taxes are added where they apply (Section 4.3 of the Terms).
 - You can cancel a Pro subscription at any time in the Stripe customer portal linked from your Portal account.
 - Cancellation takes effect **at the end of the current paid period**, for monthly and yearly plans alike. You keep access until then and are not charged again.
 - A **yearly** subscription that you cancel runs to the end of the paid year and then does not renew. Cancelling does not end it early and does not refund the months left.
-- The extra-deployment charge ends with the Pro subscription it belongs to. [OWNER: when the extra deployment slots themselves are removed from an organization whose subscription has ended.]
+- The extra-deployment charge ends with the Pro subscription it belongs to. The extra deployments stop working when the subscription ends, because the license ends with it; they are billed as part of the subscription, so the cancellation rules above apply to them too.
 - An Enterprise subscription ends as its order form says (Section 4.8 of the Terms).
 
 ## 3. When we refund

@@ -1,6 +1,6 @@
 // The one place the legal pages read the company's facts from. The Markdown documents in this folder use {{tokens}}
 // (see src/lib/remark-legal-tokens.mjs); the layout, the sitemap and scripts/check-legal.mjs read this too. A value that
-// is not known yet is a "[PLACEHOLDER: ...]" string: the built pages list them, and `reviewed: false` refuses any left.
+// is not known yet is a "[PLACEHOLDER: ...]" string: the built pages list them, and `reviewed: true` refuses any left.
 // Entity name: the owner's decision of 2026-11-19 (no comma; it must match the certificate of formation). The site
 // footer, the docs footer and the pages' Organization metadata read it from here too: change it here only.
 
@@ -41,7 +41,7 @@ export const legalConfig = {
   postalAddress,
   mailingAddress: `${postalAddress.street}, ${postalAddress.city}, ${postalAddress.region} ${postalAddress.postalCode}, ${postalAddress.countryName}`,
   effectiveDate: '2026-11-19',
-  lastUpdated: '2026-11-19',
-  // false while counsel has not signed the texts off: every page shows the draft banner. Flip it only then.
-  reviewed: false,
+  lastUpdated: '2026-11-20',
+  // false shows the draft banner and noindex on every legal page. The owner approved publication on 2026-11-20 (no counsel sign-off); true removes both.
+  reviewed: true,
 };
