@@ -180,6 +180,23 @@ module JoobQUI::ControlPlane::Records
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
     end
 
+    # The Terms a customer accepted (`TermsAcceptances.record`): once per organization, version and context.
+    table :terms_acceptances do
+      primary :id, UUID
+      column :organization_id, UUID
+      bigint :account_id, null: true
+      text :email, null: true, sql_type: :text
+      text :terms_version, sql_type: :text
+      text :context, sql_type: :text
+      timestamp :accepted_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
+      foreign_key :organization_id, references: :organizations, name: "terms_acceptances_organization_id_fkey"
+      foreign_key :account_id, references: :accounts, on_delete: :set_null, name: "terms_acceptances_account_id_fkey"
+      unique_constraint [:organization_id, :terms_version, :context], name: "terms_acceptances_organization_id_terms_version_context_key"
+      check_constraint "context IN ('signup','checkout')", name: "terms_acceptances_context_check"
+      check_constraint "length(terms_version) BETWEEN 1 AND 40", name: "terms_acceptances_terms_version_check"
+      check_constraint "email IS NULL OR length(email) BETWEEN 1 AND 254", name: "terms_acceptances_email_check"
+    end
+
     table :licensed_deployments do
       primary :id, UUID
       column :organization_id, UUID

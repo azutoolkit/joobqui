@@ -40,6 +40,8 @@ module ErrorCodesSpec
     "deployment_already_connected" => "src/services/bootstrap/joobq_connect.cr",
     "installation_key_required"    => "src/services/bootstrap/joobq_connect.cr",
     "installation_key_mismatch"    => "src/services/bootstrap/joobq_connect.cr",
+    # The licence portal's sign-up (the control plane answers `error.code` without a jq_code, like its other codes).
+    "terms_not_accepted" => "src/services/control_plane/password_login.cr",
   }
 
   # Api error classes whose constructor takes the message first and the code second (`Forbidden.new("msg", "code")`).

@@ -68,7 +68,9 @@ module JoobQUI::Licensing
     # are sold through Checkout; an add-on price is known so a subscription carrying one is recognised.
     # `hosted_domain` is the account's Stripe custom domain (`pay.example.com`): Checkout and the customer portal then
     # answer with that host instead of `checkout.stripe.com` / `billing.stripe.com`, and only it is accepted besides them.
-    def initialize(@http : BillingHTTP, prices : Hash(String, String), public_origin : String, @live : Bool = true, @hosted_domain : String? = nil)
+    # `terms_consent` asks Checkout for the Terms of Service checkbox (`consent_collection`): Stripe refuses to create the
+    # session until the Terms URL is set in its Dashboard (Settings > Public details), so it is a switch, off by default.
+    def initialize(@http : BillingHTTP, prices : Hash(String, String), public_origin : String, @live : Bool = true, @hosted_domain : String? = nil, @terms_consent : Bool = false)
       @origin = Licensing.origin(public_origin)
       prices.each do |key, price_id|
         Plan.parse(key)
@@ -111,24 +113,30 @@ module JoobQUI::Licensing
     def checkout(customer_id : String, organization_id : UUID, key : String, plan : Plan) : String
       price = price_for(plan)
       params = URI::Params{
-        "customer"                                          => stripe_id(customer_id, "cus_"),
-        "mode"                                              => "subscription",
-        "line_items[0][price]"                              => price,
-        "line_items[0][quantity]"                           => "1",
-        "payment_method_types[0]"                           => "card",
-        "automatic_tax[enabled]"                            => "true",
-        "billing_address_collection"                        => "required",
-        "customer_update[address]"                          => "auto",
-        "customer_update[name]"                             => "auto",
-        "tax_id_collection[enabled]"                        => "true",
-        "allow_promotion_codes"                             => "false",
-        "success_url"                                       => "#{@origin}/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
-        "cancel_url"                                        => "#{@origin}/ui/licensing",
-        "subscription_data[metadata][joobqui_organization]" => organization_id.to_s,
-        "subscription_data[metadata][joobqui_tier]"         => plan.tier.wire,
-        "subscription_data[metadata][joobqui_plan]"         => plan.key,
+        "customer"                                           => stripe_id(customer_id, "cus_"),
+        "mode"                                               => "subscription",
+        "line_items[0][price]"                               => price,
+        "line_items[0][quantity]"                            => "1",
+        "payment_method_types[0]"                            => "card",
+        "automatic_tax[enabled]"                             => "true",
+        "billing_address_collection"                         => "required",
+        "customer_update[address]"                           => "auto",
+        "customer_update[name]"                              => "auto",
+        "tax_id_collection[enabled]"                         => "true",
+        "allow_promotion_codes"                              => "false",
+        "success_url"                                        => "#{@origin}/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
+        "cancel_url"                                         => "#{@origin}/ui/licensing",
+        "subscription_data[metadata][joobqui_organization]"  => organization_id.to_s,
+        "subscription_data[metadata][joobqui_tier]"          => plan.tier.wire,
+        "subscription_data[metadata][joobqui_plan]"          => plan.key,
+        "subscription_data[metadata][joobqui_terms_version]" => ControlPlane::TERMS_VERSION,
+        "metadata[joobqui_terms_version]"                    => ControlPlane::TERMS_VERSION,
       }
-      result = @http.call("POST", "/v1/checkout/sessions", params, "joobqui-checkout:#{organization_id}:#{key}:#{plan.key}:#{price}")
+      params["consent_collection[terms_of_service]"] = "required" if @terms_consent
+      # The Terms version and the consent switch are in the key: a session made under other terms is another session, and
+      # Stripe refuses a key reused with other parameters.
+      idempotency = "joobqui-checkout:#{organization_id}:#{key}:#{plan.key}:#{price}:#{ControlPlane::TERMS_VERSION}:#{@terms_consent ? "consent" : "notice"}"
+      result = @http.call("POST", "/v1/checkout/sessions", params, idempotency)
       hosted_url(result["url"].as_s, "checkout.stripe.com")
     end
 

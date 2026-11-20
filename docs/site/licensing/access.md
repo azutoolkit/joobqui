@@ -12,10 +12,10 @@ organization can use **Sign in with JoobQ** on a connected server and gets the s
 ## Sign up
 
 1. Open [app.joobq.io/ui/](https://app.joobq.io/ui/) and choose to sign up.
-2. Give your email, a user name (3 to 100 characters), a password (12 to 72 bytes) and your organization's name.
+2. Give your email, a user name (3 to 100 characters), a password (12 to 72 bytes) and your organization's name, and tick the box that says you agree, on behalf of your organization, to the Terms of Service (including automatic renewal) and acknowledge the Privacy Policy. Without it no account is made.
 3. Follow the verification link in the mail and enter the password you chose when you signed up. It is valid for 24 hours, and you cannot sign in before. (Someone who signed up with your address cannot be activated by your following the link: they chose a password you do not know. Ignore the mail, or use **Forgot password**, whose link also verifies the address.)
 
-The sign-up form links the [Terms of Service](https://www.joobq.io/terms) and the [Privacy Policy](https://www.joobq.io/privacy): creating an account means you agree to the Terms and acknowledge the Policy.
+The sign-up form links the [Terms of Service](https://www.joobq.io/terms) and the [Privacy Policy](https://www.joobq.io/privacy): the box you tick is your agreement to the Terms and your acknowledgement of the Policy. The portal keeps when you ticked it and which version of the Terms it was (the version is the Terms' effective date), with the email and account; it keeps no IP address.
 
 Signing up makes your account and a new organization with you as its admin. The organization has no licence yet:
 [buy one](./manage.md#buy-a-licence).

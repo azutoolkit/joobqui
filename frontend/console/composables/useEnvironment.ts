@@ -1,6 +1,7 @@
 import { consoleError } from '../utils/errors'
 import type { Environment, Identity } from '../types/console'
 import { ScopeGate } from '../utils/scope'
+import { signupBody } from '../utils/signup'
 import { demoIdentity } from '../utils/fixtures'
 export class IdentityError extends Error {
   constructor(public code: string, public details?: { challenge?: string; expires_in?: number }) { super(code) }
@@ -69,17 +70,12 @@ export function useEnvironment() {
   }
   function resetScope() { gate.reset(); environment.value = ''; environments.value = [] }
   // The control plane answers 202 {verification: "sent"}: no session until the mailed link is followed.
-  async function signup(email: string, username: string, password: string, organizationName: string) {
+  async function signup(email: string, username: string, password: string, organizationName: string, acceptTerms: boolean) {
     pending.value = true; error.value = ''; signupSent.value = ''; resetScope()
     try {
       await api<{ verification: string }>('/auth/signup', {
         method: 'POST',
-        body: JSON.stringify({
-          email: email.trim(),
-          username: username.trim(),
-          password,
-          organization_name: organizationName.trim(),
-        }),
+        body: JSON.stringify(signupBody(email, username, password, organizationName, acceptTerms)),
       })
       signupSent.value = email.trim()
     } catch (e) {
