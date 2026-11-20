@@ -11,7 +11,7 @@ Redis directly, no gateway. Each configuration runs two phases:
   paced    with the workers running, enqueue --rate jobs per second for --seconds seconds; the latency of each job is
            the time from just before its enqueue call to its `job.completed` event (p50, p99)
 
-Completions are read from JoobQ's event stream (`joobq:events`), which the gateway and the Crystal worker both write.
+Completions are read from JoobQ's event stream (`joobq:v1:events`), which the gateway and the Crystal worker both write.
 Everything runs on one machine, so the numbers are indicative: they show orders of magnitude and how the gateway scales
 with workers and instances, not what a production deployment does.
 
@@ -99,7 +99,7 @@ class Redis:
         raise RuntimeError(f"unexpected reply {line!r}")
 
     def last_event_id(self) -> str:
-        entries = self.command("XREVRANGE", "joobq:events", "+", "-", "COUNT", "1")
+        entries = self.command("XREVRANGE", "joobq:v1:events", "+", "-", "COUNT", "1")
         return entries[0][0] if entries else "0-0"
 
     def completions(self, after: str, queue: str) -> Tuple[Dict[str, int], str]:
@@ -107,7 +107,7 @@ class Redis:
         done: Dict[str, int] = {}
         cursor = after
         while True:
-            entries = self.command("XRANGE", "joobq:events", "(" + cursor, "+", "COUNT", "5000")
+            entries = self.command("XRANGE", "joobq:v1:events", "(" + cursor, "+", "COUNT", "5000")
             if not entries:
                 return done, cursor
             for entry_id, fields in entries:

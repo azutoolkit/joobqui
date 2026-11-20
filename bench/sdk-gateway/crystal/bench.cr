@@ -6,7 +6,7 @@
 #   bench worker               run BENCH_QUEUE with BENCH_CONCURRENCY fibers until SIGTERM/SIGINT
 #   bench produce COUNT RATE   enqueue COUNT jobs (RATE per second, 0: as fast as possible), print "jid enqueued_at_ms"
 #
-# The worker publishes JoobQ's lifecycle events to the `joobq:events` stream, where the harness reads `job.completed`,
+# The worker publishes JoobQ's lifecycle events to the `joobq:v1:events` stream, where the harness reads `job.completed`,
 # as it does for the gateway.
 require "joobq"
 

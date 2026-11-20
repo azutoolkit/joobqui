@@ -220,7 +220,7 @@ test.describe('real stack', () => {
     await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'completed', { timeout: 45_000 })
 
     // What the engine announced is small: no stream entry carries the 100 KB.
-    const recent = redis('xrevrange', 'joobq:events', '+', '-', 'count', '200')
+    const recent = redis('xrevrange', 'joobq:v1:events', '+', '-', 'count', '200')
     expect(recent).toContain('$truncated')
     expect(recent.length).toBeLessThan(60_000) // untrimmed it would hold the 100 KB payload twice (signal and step output)
     // What it stored is whole.
@@ -275,16 +275,16 @@ test.describe('real stack', () => {
 
     await card.getByRole('button', { name: 'Pause' }).click()
     await expect(card.getByText('Paused', { exact: true })).toBeVisible()
-    await expect.poll(async () => redis('EXISTS', 'joobq:queue:wf_activities:paused')).toContain('1')
+    await expect.poll(async () => redis('EXISTS', 'joobq:v1:paused:wf_activities')).toContain('1')
 
     await card.getByRole('button', { name: 'Resume' }).click()
-    await expect.poll(async () => redis('EXISTS', 'joobq:queue:wf_activities:paused')).toContain('0')
+    await expect.poll(async () => redis('EXISTS', 'joobq:v1:paused:wf_activities')).toContain('0')
   })
 
   test('dead letters: bulk re-drive puts the jobs back on their queue exactly once', async ({ page, request }) => {
     const jids = ['dead-1', 'dead-2', 'dead-3']
     for (const jid of jids) {
-      redis('ZADD', 'joobq:dead_letter', String(Date.now()), JSON.stringify({ jid, queue: 'wf_activities_dead', error: { message: 'boom' }, max_retries: 3, status: 'dead', retries: 0 }))
+      redis('ZADD', 'joobq:v1:dead_letter', String(Date.now()), JSON.stringify({ jid, queue: 'wf_activities_dead', error: { message: 'boom' }, max_retries: 3, status: 'dead', retries: 0 }))
     }
     await signIn(page)
     await open(page, '/dlq')
@@ -292,10 +292,10 @@ test.describe('real stack', () => {
     await page.getByRole('button', { name: 'Re-drive' }).click()
     await expect(page.getByText(/3 re-driven/)).toBeVisible()
 
-    expect(Number(redis('LLEN', 'wf_activities_dead').trim())).toBe(3)
+    expect(Number(redis('LLEN', 'joobq:v1:queue:wf_activities_dead').trim())).toBe(3)
     const left = (await api(request, '/dlq')).items.filter((e: any) => jids.includes(e.jid))
     expect(left).toHaveLength(0)
-    redis('DEL', 'wf_activities_dead')
+    redis('DEL', 'joobq:v1:queue:wf_activities_dead')
   })
 
   test('the old front doors lead to shared sign-in and never offer local signup', async ({ page }) => {
