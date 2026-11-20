@@ -230,6 +230,24 @@ describe "The live stream and the licence" do
       client.close
     end
   end
+
+  it "does the same for the stream's trailing-slash spelling, which the router also serves" do
+    settings = TM.settings(TM.key).not_nil!
+    verifier = TM::SwitchedVerifier.new(settings, http: TM::NoPortal.new, pro_public_keys: TM::RING)
+    probe = TM::Probe.new
+    app = Azu::App.new
+    app.router.get("/api/v1/stream", probe)
+    client = Azu::Testing::Client.new(app, [TM::L::LicensedGate.new(settings, verifier)] of HTTP::Handler)
+    begin
+      client.get("/api/v1/stream/").status_code.should eq(200)
+      licence = probe.licence.not_nil!
+      licence.call.should be_true # a valid trial key keeps its stream
+      verifier.open = false
+      licence.call.should be_false
+    ensure
+      client.close
+    end
+  end
 end
 
 describe "Trial mode in the setup page" do

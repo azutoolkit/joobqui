@@ -5,7 +5,8 @@ module JoobQUI::Api
   #
   # One fiber writes the socket (events, text pongs and pings go through the client's queue and this fiber), so frames
   # never interleave. Every `ping_every` it asks whether the caller's session still holds, whether the licence still
-  # lets the console run (the gate's check, left on the call) and whether the peer is still there (nothing heard for three intervals drops it). Azu's own heartbeat and idle timeout are off for this channel:
+  # lets the console run (the gate's check, left on the call) and whether the peer is still there (nothing heard for
+  # three intervals drops it). Azu's own heartbeat and idle timeout are off for this channel:
   # their period is one setting for the process, and this one belongs to the upgrader that opened the socket.
   class StreamChannel < Azu::Channel
     def self.ping_interval : Time::Span?
@@ -81,7 +82,7 @@ module JoobQUI::Api
     private def pump(session : Stream::Session) : Nil
       ping_every = session.ping_every
       next_check = Time.instant + ping_every
-      ended = nil
+      ended : String? = nil
       loop do
         select
         when entry = @client.queue.receive?
