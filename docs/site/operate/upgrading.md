@@ -48,21 +48,46 @@ process stopped first, see [Moving to JoobQ 0.7](#moving-to-joobq-0-7).
 
 This release runs on JoobQ 0.8.0 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
 jobs were under the bare queue name before). A 0.8 process does not read the old keys: until they are migrated the
-console shows no waiting jobs, dead letters or counters. Like the 0.7 move, it needs every old process stopped; back up
-and migrate PostgreSQL as in [Order](#order) too.
+console shows no waiting jobs, dead letters or counters, and the server and every `--worker` log an error at start that
+names the task below. Like the 0.7 move, it needs every old process stopped; back up PostgreSQL and `/data` as in
+[Order](#order) too.
 
 1. Stop every process on the Redis: the server instances, every `--worker` and every JoobQ Pro `Worker`.
-2. Migrate the keys once, with the same Redis settings the server uses, by calling `JoobQ.migrate_keyspace!(queues: [...])`.
-   Name every queue whose list holds jobs: the queues on the console's **Queues** page, your SDK queues, and the
-   engine's (`wf_activities`, `wf_activities~<set>`, `wf_activities:<task queue>`, and the same under each
-   namespace). Only the queues you name have their list renamed; every `joobq:` key moves anyway. Run it a second time:
-   it must report `renamed: 0` and `merged: 0`. The details are in JoobQ's own upgrade note, "Upgrade the keyspace from
-   0.6" in its `docs/how-to/recover-and-migrate.md`.
-3. Start the new server, then the new workers.
+2. Look at what would move. It changes nothing:
+
+   ```sh
+   ./joobqui keyspace:migrate --dry-run
+   ```
+
+   In Compose, with the services stopped (the task needs only PostgreSQL and Redis, which keep running):
+   `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --dry-run`.
+   It lists the `joobq:` keys it would rename, the queues the configuration names, and the lists it found that may be
+   queues: every Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*`, which includes your SDK queues and the
+   engine's `wf_activities`, `wf_activities~<set>` and `wf_activities:<task queue>`. It also names any process that is
+   still running.
+3. Migrate. A list is moved as a queue only if the configuration names it, you name it with `--queue NAME` (repeat the
+   flag), or you pass `--all-found`; a list nobody named is reported and left, because a Redis shared with another
+   application may hold lists that are not queues. If the dry run lists only your queues, take them all:
+
+   ```sh
+   ./joobqui keyspace:migrate --all-found
+   ```
+
+   The task refuses while another process has a live heartbeat and exits 1. Run it a second time: it prints
+   `Nothing to migrate.` The move is recorded in the audit log as `keyspace.migrate`, by `cli:<user>`.
+4. Start the new server, then the new workers.
 
 What does not move: the gateway's own keys (`joobqui:*`, including open SDK leases and their in-flight copies) and the
 `joobq:unique:*` locks of SDK jobs. A job written by this release carries the stored format version `"v": 1`; one stored
 before it has none and is read as before.
+
+A lease that a gateway older than 0.7 claimed left its copy in JoobQ's shared processing list, and this release no longer
+settles those. Move through 0.7 first, or wait until no SDK lease is open (`ZCARD joobqui:sdk:leases` answers `0`)
+before you stop the old server.
+
+To look for queue names yourself: `redis-cli --scan --type list | grep -vE '^(joobq|joobqui|joobq_pro):'`. If you embed
+JoobQ in your own Crystal application instead of running this server, the move is JoobQ's
+`JoobQ.migrate_keyspace!(queues: [...])`, described in JoobQ's "Upgrade the keyspace from 0.6".
 
 ## Moving to JoobQ 0.7
 

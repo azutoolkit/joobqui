@@ -17,10 +17,9 @@ module JoobQUI
                                                        the account made with it gets ROLE (default viewer)
         license:status                                 inspect the active self-hosted license tier, seat usage and expiration
         license:refresh                                check in with the JoobQ licence portal now and keep the renewed licence
-        keyspace:migrate [--queue NAME]... [--all-found] [--dry-run]
-                                                       move a Redis from before JoobQ 0.8 to its joobq:v1: keys. Stop every process first.
+        keyspace:migrate [--queue NAME]... [--all-found] [--dry-run]   move a Redis from before JoobQ 0.8 to its joobq:v1: keys; stop every process first.
                                                        --dry-run lists what would move and changes nothing. A list is moved as a queue only
-                                                       if it is a queue the configuration names, is named with --queue, or --all-found is given
+                                                       if the configuration names it, --queue names it, or --all-found is given
         sdk:openapi [OUTPUT_PATH]                      export the Polyglot SDK Gateway OpenAPI 3.1 spec (default openapi/joobq-sdk.openapi.json)
         sdk:generate [--lang LANG]                     render the 8 thin polyglot SDKs from Crinja templates (templates/sdks -> sdks/)
       TEXT

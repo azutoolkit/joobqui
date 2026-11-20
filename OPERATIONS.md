@@ -293,13 +293,22 @@ old keys reads as empty (no waiting job, no dead letter, no counter) until it is
 carry `"v": 1`, the stored job format.
 
 1. Stop every process on the Redis: the web instances (the SDK gateway), every `--worker`, every joobq-pro `Worker`.
-   Running 0.7 and 0.8 processes against one Redis is not supported.
-2. Run JoobQ's migration once, with the same Redis settings: `JoobQ.migrate_keyspace!(queues: [...])`. Name every
-   queue whose list holds jobs: the queues on the console's Queues page, SDK queues, and the engine's queues
-   (`wf_activities`, `wf_activities~<set>`, `wf_activities:<task queue>`, and the same under each namespace): only the
-   queues you name have their bare list renamed. It renames every unversioned `joobq:` key too, and reports `renamed: 0`
-   and `merged: 0` when run again. See JoobQ's "Upgrade the keyspace from 0.6" (`docs/how-to/recover-and-migrate.md`).
+   Running 0.7 and 0.8 processes against one Redis is not supported. A web or `--worker` process that starts on an
+   unmigrated Redis logs an error naming `keyspace:migrate` (`JoobQUI::KeyspaceCheck`).
+2. `./joobqui keyspace:migrate --dry-run` lists what would move and changes nothing. A list is moved as a queue only if
+   the configuration names it, `--queue NAME` names it (repeatable), or `--all-found` is given: the task finds every
+   Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*` (SDK queues, the engine's `wf_activities`,
+   `wf_activities~<set>`, `wf_activities:<task queue>`), and leaves one nobody named, since a shared Redis may hold
+   other applications' lists. `./joobqui keyspace:migrate --all-found` (or with `--queue`) calls
+   `JoobQ.migrate_keyspace!`, which renames the lists and every unversioned `joobq:` key, refuses while another process
+   has a live heartbeat (exit 1), and does nothing the second time (`Nothing to migrate.`). The move is audited as
+   `keyspace.migrate` by `cli:<user>`, with counts only. In Compose: `docker compose ... run --rm app ./joobqui
+   keyspace:migrate ...` with the app services stopped.
 3. Start the new server, then the workers.
+
+A lease claimed by a gateway older than 0.7 leaves its copy in JoobQ's shared processing list, which this release no
+longer settles: go through 0.7 first, or wait for `ZCARD joobqui:sdk:leases` to be 0. Embedding JoobQ in your own
+application instead? The call is `JoobQ.migrate_keyspace!(queues: [...])`.
 
 Not moved, because they are the gateway's own: `joobqui:*` (leases, in-flight copies `joobqui:sdk:processing:*`, batches,
 schedules) and the `joobq:unique:*` locks of SDK jobs.
