@@ -22,9 +22,5 @@ module JoobQUI::ControlPlane::Records
     def sso_allowed? : Bool
       @sso_allowed
     end
-
-    def financial_hold? : Bool
-      @financial_hold
-    end
   end
 end

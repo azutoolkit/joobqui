@@ -158,10 +158,6 @@ module JoobQUI::Licensing
       Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.state) || "unlicensed"
     end
 
-    def financial_hold(customer : String) : Nil
-      Records::BillingAccount.update(@db).set(financial_hold: true, verified_at: Records.database_time(@db)).where(customer_id: customer).commit
-    end
-
     def event_seen?(id : String) : Bool
       !Records::BillingEvent.on(@db).where(event_id: id).first.nil?
     end
