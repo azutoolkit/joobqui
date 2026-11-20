@@ -111,13 +111,13 @@ the release tag of your server (`sparse:` checks out only that folder), or as a 
 
 ```elixir
 # mix.exs, from git, pinned to your server's release tag
-{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.7.2"}
+{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.8.0"}
 
 # mix.exs, from a checkout of the repository
 {:joobq_ex, path: "../joobqui/sdks/elixir"}
 ```
 
-After the first Hex release the line is `{:joobq_ex, "~> 0.7.2"}`.
+After the first Hex release the line is `{:joobq_ex, "~> 0.8.0"}`.
 
 The SDK runs inside your application, under its supervision tree. Start an instance as a child of your supervisor; with
 `:queues` it is also a worker:

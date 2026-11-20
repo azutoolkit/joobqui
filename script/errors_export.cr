@@ -16,8 +16,8 @@
 # The registry is sorted by number, so JQ-8000 comes after JQ-999.
 #
 # `since` is the release of the library that first ships the code (read from lib/<shard>/shard.yml; a code already in the
-# registry keeps its `since`): JoobQ's codes 0.7.0 and 0.7.2, JoobQ Pro's 0.7.4. The family version is 0.7.2 (JoobQ and
-# Pro are tagged together; `script/bump 0.7.2` puts the server and the SDKs there before the first release).
+# registry keeps its `since`): JoobQ's codes 0.7.0 and 0.7.2, JoobQ Pro's 0.7.4. The family version is 0.8.0 (JoobQ and
+# Pro are tagged together; `script/bump 0.8.0` puts the server and the SDKs there before the release).
 #
 # The API's codes each carry the string `api_code` the error envelope carries; this script never touches them
 # (spec/api/error_codes_spec.cr fails when an API error code has no entry).

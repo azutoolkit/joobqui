@@ -7,7 +7,7 @@
     <RootNamespace>JoobQ</RootNamespace>
     <AssemblyName>JoobQ</AssemblyName>
     <PackageId>JoobQ</PackageId>
-    <Version>0.7.2</Version>
+    <Version>0.8.0</Version>
     <Authors>azutoolkit</Authors>
     <Description>JoobQ worker and producer SDK for the JoobQUI SDK gateway</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -7,7 +7,7 @@ Before 0.7.2 there were no tagged releases: see the Git history.
 Only the latest release is supported, and fixes (security fixes too) ship in new releases only: see
 [Supported versions](https://www.joobq.io/docs/operate/upgrading#supported-versions).
 
-## Unreleased
+## 0.8.0
 
 ### Added
 - The console's "Connect a self-hosted server" section shows the `docker run` command for the self-hosted image and links the quickstart.
@@ -16,6 +16,7 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 - The legal pages (Terms, Privacy, Refund, DPA, Subprocessors, Acceptable Use) are published without the draft banner.
 
 ### Changed
+- The server and the nine SDKs are versioned together (0.8.0); JoobQ, JoobQ Pro and JoobQUI share the number again.
 - **Breaking: the server moves to the `joobq:v1:` Redis keyspace of JoobQ 0.8.0 and JoobQ Pro 0.8.0 (`JoobQ::Keys`).** A queue's waiting list is `joobq:v1:queue:<name>` (it was the bare queue name), and the delayed set, dead letters, retry locks, processing lists, counters, pause and concurrency flags, worker registry and event stream are under `joobq:v1:` too. The job browser, the queue list, the counters and the SDK gateway read and write only those keys, so a Redis that holds only the old keys shows no waiting jobs, dead letters or counters until it is migrated. SDK jobs and batch callbacks are written to the v1 list with `"v": 1`. The gateway's own `joobqui:*` keys and the `joobq:unique:*` locks do not move. **Upgrade:** stop every process (server, `--worker`, Pro `Worker`), run `JoobQ.migrate_keyspace!(queues: [...])` once naming every queue and engine queue, then start: see [Upgrading](https://www.joobq.io/docs/operate/upgrading#moving-to-joobq-0-8).
 - The gateway no longer settles leases that a pre-0.7 gateway claimed into JoobQ's `processing` list (a temporary clean-up that was due after 0.7.0).
 - `POST /auth/signup` requires `accept_terms: true` (else `422 terms_not_accepted`, JQ-8003); the console's sign-up form has the Terms checkbox, and each acceptance is recorded with the Terms version (`terms_acceptances`).
