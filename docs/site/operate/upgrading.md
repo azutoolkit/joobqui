@@ -52,29 +52,42 @@ console shows no waiting jobs, dead letters or counters, and the server and ever
 names the task below. Like the 0.7 move, it needs every old process stopped; back up PostgreSQL and `/data` as in
 [Order](#order) too.
 
-1. Stop every process on the Redis: the server instances, every `--worker` and every JoobQ Pro `Worker`.
-2. Look at what would move. It changes nothing:
+1. Stop every process on the Redis: the server instances, every SDK worker, every `--worker` and every JoobQ Pro
+   `Worker`. The task checks only what Redis shows: a JoobQ worker with a heartbeat (`--worker`, a Pro `Worker`) and open
+   SDK task leases (`joobqui:sdk:leases`). The server and the SDK workers leave no heartbeat, so stopping them is up to you.
+2. Pull the new image, then look at what would move. A dry run moves and renames nothing:
 
    ```sh
    ./joobqui keyspace:migrate --dry-run
    ```
 
-   In Compose, with the services stopped (the task needs only PostgreSQL and Redis, which keep running):
-   `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --dry-run`.
+   In Compose, with the app services stopped (the task needs only PostgreSQL and Redis, which keep running), pull first so
+   the image knows the task (an older one answers `Unknown task`):
+
+   ```sh
+   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env pull app
+   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --dry-run
+   ```
+
    It lists the `joobq:` keys it would rename, the queues the configuration names, and the lists it found that may be
    queues: every Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*`, which includes your SDK queues and the
-   engine's `wf_activities`, `wf_activities~<set>` and `wf_activities:<task queue>`. It also names any process that is
-   still running.
+   engine's `wf_activities`, `wf_activities~<set>` and `wf_activities:<task queue>`. It also names JoobQ workers that are
+   still running and open SDK leases.
 3. Migrate. A list is moved as a queue only if the configuration names it, you name it with `--queue NAME` (repeat the
    flag), or you pass `--all-found`; a list nobody named is reported and left, because a Redis shared with another
-   application may hold lists that are not queues. If the dry run lists only your queues, take them all:
+   application may hold lists that are not queues (a live run with only such lists warns and exits 0). **After the dry run
+   lists only your own queues**, take them all:
 
    ```sh
    ./joobqui keyspace:migrate --all-found
    ```
 
-   The task refuses while another process has a live heartbeat and exits 1. Run it a second time: it prints
-   `Nothing to migrate.` The move is recorded in the audit log as `keyspace.migrate`, by `cli:<user>`.
+   On a Redis shared with another application, name your queues with `--queue` instead: `--all-found` would rename that
+   application's lists too. The task refuses (exit 1, nothing is written, the audit log included) while a JoobQ worker has
+   a live heartbeat or SDK leases are open; when the SDK workers are gone and their leases will never settle, add
+   `--ignore-leases`. If Redis fails half way the task says the keys are partly moved and exits 1: run it again, it is
+   idempotent. A finished move is recorded in the audit log as `keyspace.migrate` by `cli:<user>`. Run it a second time:
+   it prints `Nothing to migrate.`
 4. Start the new server, then the new workers.
 
 What does not move: the gateway's own keys (`joobqui:*`, including open SDK leases and their in-flight copies) and the

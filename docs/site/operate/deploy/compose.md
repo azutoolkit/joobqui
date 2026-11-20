@@ -67,14 +67,17 @@ Once setup is finished, set `JOOBQUI_SELF_HOSTED_REPLICAS` in `deploy/.env` and 
 
 A release on JoobQ 0.8 keeps its Redis keys under `joobq:v1:`. Changing the image tag and running `up -d` neither
 stops every old process first nor migrates the old keys. Instead stop `app` and any `worker` or `join-worker` service you
-started, keep `postgres` and `redis` running, and migrate with a one-shot container of the new image:
+started, and every SDK worker; keep `postgres` and `redis` running. Pull the new image (an older one does not know the
+task and answers `Unknown task`), and migrate with a one-shot container:
 
 ```sh
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env pull app
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --dry-run
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --all-found
 ```
 
-Then `up -d`. What the task does, and when to name queues instead of `--all-found`, is in
+Run the last command only after the dry run lists nothing but your own queues: on a Redis shared with another application,
+name your queues with `--queue NAME` instead of `--all-found`. Then `up -d`. What the task refuses, and its flags, are in
 [Moving to JoobQ 0.8](../upgrading.md#moving-to-joobq-0-8).
 
 ## Moving from an earlier Compose file

@@ -292,18 +292,22 @@ the SDK gateway and the SDK job writer call `JoobQ::Keys`; nothing here spells a
 old keys reads as empty (no waiting job, no dead letter, no counter) until it is migrated. Jobs the gateway writes
 carry `"v": 1`, the stored job format.
 
-1. Stop every process on the Redis: the web instances (the SDK gateway), every `--worker`, every joobq-pro `Worker`.
-   Running 0.7 and 0.8 processes against one Redis is not supported. A web or `--worker` process that starts on an
-   unmigrated Redis logs an error naming `keyspace:migrate` (`JoobQUI::KeyspaceCheck`).
-2. `./joobqui keyspace:migrate --dry-run` lists what would move and changes nothing. A list is moved as a queue only if
-   the configuration names it, `--queue NAME` names it (repeatable), or `--all-found` is given: the task finds every
-   Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*` (SDK queues, the engine's `wf_activities`,
-   `wf_activities~<set>`, `wf_activities:<task queue>`), and leaves one nobody named, since a shared Redis may hold
-   other applications' lists. `./joobqui keyspace:migrate --all-found` (or with `--queue`) calls
-   `JoobQ.migrate_keyspace!`, which renames the lists and every unversioned `joobq:` key, refuses while another process
-   has a live heartbeat (exit 1), and does nothing the second time (`Nothing to migrate.`). The move is audited as
-   `keyspace.migrate` by `cli:<user>`, with counts only. In Compose: `docker compose ... run --rm app ./joobqui
-   keyspace:migrate ...` with the app services stopped.
+1. Stop every process on the Redis: the web instances (the SDK gateway), the SDK workers, every `--worker`, every
+   joobq-pro `Worker`. Running 0.7 and 0.8 processes against one Redis is not supported. A web or `--worker` process
+   that starts on an unmigrated Redis logs an error naming `keyspace:migrate` (`JoobQUI::KeyspaceCheck`).
+2. `./joobqui keyspace:migrate --dry-run` lists what would move and moves and renames nothing. A list is moved as a queue
+   only if the configuration names it, `--queue NAME` names it (repeatable), or `--all-found` is given: the task finds
+   every Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*` (SDK queues, the engine's `wf_activities`,
+   `wf_activities~<set>`, `wf_activities:<task queue>`), and leaves one nobody named (a live run with only such lists
+   warns and exits 0), since a shared Redis may hold other applications' lists. Use `--all-found` only after the dry run
+   lists nothing but your queues, otherwise name them with `--queue`. The move calls `JoobQ.migrate_keyspace!`, which
+   renames the lists and every unversioned `joobq:` key and does nothing the second time (`Nothing to migrate.`).
+   The task refuses, before writing anything (audit log included), while a JoobQ worker has a heartbeat or
+   `joobqui:sdk:leases` is not empty (`--ignore-leases` when the SDK workers are gone). That is all it can see: the web
+   server and the SDK workers leave no heartbeat, so stopping them is yours to do. A Redis error half way exits 1 with
+   "partly moved" and an `interrupted` failure row; run it again, it is idempotent. The move is audited as
+   `keyspace.migrate` by `cli:<user>`, with counts only. In Compose: `docker compose pull app`, then
+   `docker compose ... run --rm app ./joobqui keyspace:migrate ...` with the app services stopped.
 3. Start the new server, then the workers.
 
 A lease claimed by a gateway older than 0.7 leaves its copy in JoobQ's shared processing list, which this release no
