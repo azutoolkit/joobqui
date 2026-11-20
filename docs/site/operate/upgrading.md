@@ -53,8 +53,13 @@ names the task below. Like the 0.7 move, it needs every old process stopped; bac
 [Order](#order) too.
 
 1. Stop every process on the Redis: the server instances, every SDK worker, every `--worker` and every JoobQ Pro
-   `Worker`. The task checks only what Redis shows: a JoobQ worker with a heartbeat (`--worker`, a Pro `Worker`) and open
-   SDK task leases (`joobqui:sdk:leases`). The server and the SDK workers leave no heartbeat, so stopping them is up to you.
+   `Worker`. **Drain or wait out the SDK leases before you stop the server**: stop the SDK workers first and let them
+   report what they hold to the old server, or wait until the leases pass their deadline (`ZCOUNT joobqui:sdk:leases
+   <now in ms> +inf` answers `0`), because only a running server settles a lease. The task sees only what Redis shows: a
+   JoobQ worker with a heartbeat (`--worker`) and SDK task leases that have not expired (`joobqui:sdk:leases`). The
+   server, the SDK workers and the Pro workers are not seen: stopping them is up to you. In Compose:
+   `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env stop app`, and for the services you started
+   `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile worker --profile join-worker stop worker join-worker`.
 2. Pull the new image, then look at what would move. A dry run moves and renames nothing:
 
    ```sh
@@ -72,22 +77,26 @@ names the task below. Like the 0.7 move, it needs every old process stopped; bac
    It lists the `joobq:` keys it would rename, the queues the configuration names, and the lists it found that may be
    queues: every Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*`, which includes your SDK queues and the
    engine's `wf_activities`, `wf_activities~<set>` and `wf_activities:<task queue>`. It also names JoobQ workers that are
-   still running and open SDK leases.
+   still running and SDK leases, open and expired apart.
 3. Migrate. A list is moved as a queue only if the configuration names it, you name it with `--queue NAME` (repeat the
-   flag), or you pass `--all-found`; a list nobody named is reported and left, because a Redis shared with another
-   application may hold lists that are not queues (a live run with only such lists warns and exits 0). **After the dry run
-   lists only your own queues**, take them all:
+   flag), or you pass `--all-found`. A list nobody named is never renamed, because a Redis shared with another
+   application may hold lists that are not queues. **After the dry run lists only your own queues**, take them all:
 
    ```sh
    ./joobqui keyspace:migrate --all-found
    ```
 
    On a Redis shared with another application, name your queues with `--queue` instead: `--all-found` would rename that
-   application's lists too. The task refuses (exit 1, nothing is written, the audit log included) while a JoobQ worker has
-   a live heartbeat or SDK leases are open; when the SDK workers are gone and their leases will never settle, add
-   `--ignore-leases`. If Redis fails half way the task says the keys are partly moved and exits 1: run it again, it is
-   idempotent. A finished move is recorded in the audit log as `keyspace.migrate` by `cli:<user>`. Run it a second time:
-   it prints `Nothing to migrate.`
+   application's lists too. With none of `--queue`, `--all-found` and `--leave-unnamed`, a run that finds lists nobody
+   named **moves nothing and exits 1**, so a script cannot start a stack whose SDK queues are invisible; `--leave-unnamed`
+   says you want them left where they are (it then moves the `joobq:` keys and the configured queues, warns, and exits 0).
+   With `--queue` given, lists you did not name are left with a warning and the exit is 0.
+
+   The task refuses (exit 1, nothing is written, the audit log included) while a JoobQ worker has a live heartbeat or an
+   SDK lease has not expired. Expired leases are fine and are reported: the new server's reaper requeues them onto the v1
+   list. When the SDK workers are gone and their leases will not expire soon, add `--ignore-leases`. If Redis fails half
+   way the task says some keys may be partly moved and exits 1: run it again, it is idempotent. A finished move is
+   recorded in the audit log as `keyspace.migrate` by `cli:<user>`. Run it a second time: it prints `Nothing to migrate.`
 4. Start the new server, then the new workers.
 
 What does not move: the gateway's own keys (`joobqui:*`, including open SDK leases and their in-flight copies) and the

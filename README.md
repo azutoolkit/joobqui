@@ -293,7 +293,7 @@ special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 l
 ./bin/joobqui-selfhosted accounts:erase EMAIL --yes                     # erase an account for good (--yes is required); refuses the last active admin
 ./bin/joobqui-selfhosted accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone), end its sessions and revoke its tokens
 ./bin/joobqui-selfhosted invites:create [DAYS] [--role ROLE]            # a one-use sign-up invite code, 1 to 365 days (default 7), for ROLE (default viewer)
-./bin/joobqui-selfhosted keyspace:migrate --dry-run                     # moves a Redis from before JoobQ 0.8 to joobq:v1: (stop the server, SDK workers and JoobQ workers first); then without --dry-run, with --all-found or --queue NAME (repeatable); --ignore-leases when SDK workers are gone
+./bin/joobqui-selfhosted keyspace:migrate --dry-run                     # moves a Redis from before JoobQ 0.8 to joobq:v1: (stop the server, SDK workers and JoobQ workers first); then without --dry-run, with --all-found or --queue NAME (repeatable), or --leave-unnamed to leave lists nobody named (without one of the three, such lists stop the run with exit 1); --ignore-leases when SDK workers are gone
 ```
 
 Any first argument shaped like `task:name` that is not one of these is refused with the usage and exit status 1; it does not start the server.

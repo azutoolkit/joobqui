@@ -84,7 +84,7 @@ JOOBQUI_DATA_DIR=tmp/data HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.outp
 ./bin/joobqui-selfhosted accounts:erase EMAIL --yes                    # erase an account for good (--yes required)
 ./bin/joobqui-selfhosted accounts:mfa:reset EMAIL                      # remove an account's two-factor authentication; ends its sessions and revokes its tokens
 ./bin/joobqui-selfhosted invites:create [DAYS] [--role ROLE]           # a one-use sign-up invite code, 1 to 365 days (default 7), role default viewer
-./bin/joobqui-selfhosted keyspace:migrate [--queue NAME]... [--all-found] [--dry-run]  # move a pre-0.8 Redis to joobq:v1: (stop every process first; --dry-run changes nothing; audited)
+./bin/joobqui-selfhosted keyspace:migrate [--queue NAME]... [--all-found] [--leave-unnamed] [--dry-run] [--ignore-leases]  # move a pre-0.8 Redis to joobq:v1: (stop the server, SDK workers and JoobQ workers first; --dry-run moves nothing; audited)
 # Any first argument shaped like task:name that is not one of these is refused (usage, exit 1) instead of starting the server
 
 # End to end run of the whole stack under a real browser (see frontend/docs/e2e.md)

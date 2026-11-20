@@ -20,12 +20,16 @@
 # pin a release (:vX.Y.Z) or a build (:sha-<12 characters>) with JOOBQUI_SELF_HOSTED_IMAGE in deploy/.env.
 #
 # Moving a running stack to a release on JoobQ 0.8 (the joobq:v1 Redis keyspace): do not just change the tag and run up -d.
-# Stop app (and worker, join-worker if started) and every SDK worker, keep postgres and redis up, pull the new image, then:
+# Stop the SDK workers (let their leases settle first), then app and the services you started, keep postgres and redis up,
+# pull the new image, then:
+#   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env stop app
+#   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile worker --profile join-worker stop worker join-worker
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env pull app
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --dry-run
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --all-found
 # Run the last one after the dry run lists only your own queues (on a Redis shared with another application use --queue NAME
-# instead: --all-found renames foreign lists too), then start the stack: docs/site/operate/upgrading.md, "Moving to JoobQ 0.8".
+# instead: --all-found renames foreign lists too; --leave-unnamed leaves them), then start the stack:
+# docs/site/operate/upgrading.md, "Moving to JoobQ 0.8".
 name: joobqui-selfhosted
 x-hardened: &hardened
   read_only: true
