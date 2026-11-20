@@ -17,6 +17,10 @@ module JoobQUI
                                                        the account made with it gets ROLE (default viewer)
         license:status                                 inspect the active self-hosted license tier, seat usage and expiration
         license:refresh                                check in with the JoobQ licence portal now and keep the renewed licence
+        keyspace:migrate [--queue NAME]... [--all-found] [--dry-run]
+                                                       move a Redis from before JoobQ 0.8 to its joobq:v1: keys. Stop every process first.
+                                                       --dry-run lists what would move and changes nothing. A list is moved as a queue only
+                                                       if it is a queue the configuration names, is named with --queue, or --all-found is given
         sdk:openapi [OUTPUT_PATH]                      export the Polyglot SDK Gateway OpenAPI 3.1 spec (default openapi/joobq-sdk.openapi.json)
         sdk:generate [--lang LANG]                     render the 8 thin polyglot SDKs from Crinja templates (templates/sdks -> sdks/)
       TEXT
@@ -43,6 +47,7 @@ module JoobQUI
       when "invites:create"     then create_invite(args, role, stdout, stderr)
       when "license:status"     then license_status(stdout, stderr)
       when "license:refresh"    then license_refresh(stdout, stderr)
+      when "keyspace:migrate"   then migrate_keyspace(args, stdout, stderr)
       when "sdk:openapi"        then export_sdk_openapi(args, stdout, stderr)
       when "sdk:generate"       then generate_sdks(args, stdout, stderr)
       else
@@ -221,6 +226,103 @@ module JoobQUI
       stdout.puts code
       stderr.puts "That code works once, for #{days} day#{"s" unless days == 1}, and makes a #{role.wire} account. Sign-up needs JOOBQUI_SIGNUP=invite to ask for it."
       0
+    end
+
+    private record KeyspaceOptions, queues : Array(String), dry_run : Bool, all_found : Bool
+
+    private def self.keyspace_options(args : Array(String)) : KeyspaceOptions?
+      queues = [] of String
+      dry_run = all_found = false
+      rest = args[1..]
+      index = 0
+      while index < rest.size
+        case arg = rest[index]
+        when "--dry-run"   then dry_run = true
+        when "--all-found" then all_found = true
+        when "--queue"     then queues << (rest[index += 1]? || return)
+        else
+          return unless arg.starts_with?("--queue=")
+          queues << arg.lchop("--queue=")
+        end
+        index += 1
+      end
+      return if queues.any?(&.empty?)
+
+      KeyspaceOptions.new(queues, dry_run, all_found)
+    end
+
+    # What the move would do, or did, and the lists it left because nobody named them.
+    private def self.keyspace_listing(names : Array(String), limit : Int32 = 50) : String
+      shown = names.first(limit).map { |name| "  #{name}" }.join('\n')
+      names.size > limit ? "#{shown}\n  ... and #{names.size - limit} more" : shown
+    end
+
+    private def self.migrate_keyspace(args : Array(String), stdout : IO, stderr : IO) : Int32
+      options = keyspace_options(args)
+      unless options
+        stderr.puts "keyspace:migrate takes --queue NAME (repeatable), --all-found and --dry-run.\n#{USAGE}"
+        return 1
+      end
+      if (owned = options.queues.find { |name| KeyspaceMigrate.owned?(name) })
+        stderr.puts "#{owned.inspect} is a key of JoobQ, JoobQ Pro or this console, not a queue."
+        return 1
+      end
+
+      store = JoobQ::RedisStore.instance
+      found = KeyspaceMigrate.found_lists(store.redis)
+      names = (JoobQ.queues.keys + options.queues + (options.all_found ? found : [] of String)).uniq!
+      moves = JoobQ::Keyspace.legacy_keys(store.redis, names)
+      left = found - names
+      if options.dry_run
+        keyspace_dry_run(store, moves, left, stdout)
+      else
+        keyspace_move(store, names, moves, left, stdout, stderr)
+      end
+    rescue ex
+      stderr.puts "Not migrated: #{ex.message || ex.class.name}."
+      1
+    end
+
+    private def self.keyspace_dry_run(store : JoobQ::RedisStore, moves : Array({String, String}), left : Array(String), stdout : IO) : Int32
+      stdout.puts "Dry run: nothing is changed."
+      if moves.empty?
+        stdout.puts "Nothing to migrate."
+      else
+        stdout.puts "Would move #{moves.size} key#{"s" unless moves.size == 1}:\n#{keyspace_listing(moves.map { |old, new| "#{old} -> #{new}" })}"
+      end
+      stdout.puts "Lists that are not named and would stay (add --queue NAME, or --all-found):\n#{keyspace_listing(left)}" unless left.empty?
+      live = KeyspaceMigrate.live_owners(store)
+      stdout.puts "Still running (a real run is refused until they stop): #{live.to_a.sort.join(", ")}" unless live.empty?
+      0
+    end
+
+    private def self.keyspace_move(store : JoobQ::RedisStore, names : Array(String), moves : Array({String, String}), left : Array(String),
+                                   stdout : IO, stderr : IO) : Int32
+      unless left.empty?
+        stderr.puts "Not moved, because they are not named (a queue of JoobQ 0.7, or another application's list): add --queue NAME, or --all-found.\n#{keyspace_listing(left)}"
+      end
+      if moves.empty?
+        stdout.puts "Nothing to migrate."
+        return 0
+      end
+
+      # The intent is recorded first, and nothing moves if it cannot be.
+      unless audit("keyspace.migrate", JoobQ::Keys::PREFIX, "#{moves.size} keys to move", outcome: "pending")
+        stderr.puts "Not migrated: the audit log could not be written."
+        return 1
+      end
+
+      report = JoobQ.migrate_keyspace!(queues: names, store: store)
+      audit("keyspace.migrate", JoobQ::Keys::PREFIX, "renamed #{report.renamed}, merged #{report.merged}, left #{report.skipped.size}", outcome: report.skipped.empty? ? "success" : "failure")
+      stdout.puts "Moved to #{JoobQ::Keys::PREFIX}: renamed #{report.renamed}, merged #{report.merged}, left #{report.skipped.size}."
+      return 0 if report.skipped.empty?
+
+      stderr.puts "Left where they are, because the new name holds another kind of key:\n#{keyspace_listing(report.skipped)}"
+      1
+    rescue ex : JoobQ::KeyspaceMigrationError
+      audit("keyspace.migrate", JoobQ::Keys::PREFIX, "refused: a process is running", outcome: "failure")
+      stderr.puts "Not migrated: #{ex.message}."
+      1
     end
 
     private def self.export_sdk_openapi(args : Array(String), stdout : IO, stderr : IO) : Int32

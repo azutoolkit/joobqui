@@ -94,4 +94,5 @@ require "./services/identity/runtime"
 # 6. HTTP Handlers, Web Endpoints & CLI
 require "./handlers/*"
 require "./endpoints/web/*"
+require "./cli/keyspace_migrate"
 require "./cli/self_hosted_cli"
