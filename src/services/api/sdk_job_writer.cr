@@ -97,7 +97,7 @@ module JoobQUI::Api
     private def write(pipe, delayed : Array(Tuple(Int64, String)), ready : Array(Tuple(String, String)),
                       announced : Array(String)) : Nil
       delayed.each { |at, raw| pipe.zadd(JoobQ::RedisStore::DELAYED_SET, at, raw) }
-      ready.each { |queue, raw| pipe.rpush(queue, raw) }
+      ready.each { |queue, raw| pipe.rpush(JoobQ::Keys.queue(queue), raw) }
       announced.each { |queue| @notifier.announce(pipe, queue) }
     end
 
@@ -141,6 +141,7 @@ module JoobQUI::Api
         "status"         => JSON::Any.new(req.effective_delay_ms(now) > 0 ? "scheduled" : "enqueued"),
         "retries"        => JSON::Any.new(req.max_retries.to_i64),
         "max_retries"    => JSON::Any.new(req.max_retries.to_i64),
+        "v"              => JSON::Any.new(JoobQ::Job::FORMAT_VERSION.to_i64), # the stored format JoobQ reads
         "enqueued_at"    => JSON::Any.new(now),
         "expires"        => JSON::Any.new(expires_at),
       }

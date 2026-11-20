@@ -126,7 +126,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
     dup.json["jid"].as_s.should eq(jid)
 
     # Verify ssn is encrypted at rest in Redis
-    raw_in_redis = JoobQ::RedisStore.instance.redis.lindex("default", 0).not_nil!
+    raw_in_redis = JoobQ::RedisStore.instance.redis.lindex(JoobQ::Keys.queue("default"), 0).not_nil!
     raw_in_redis.should_not contain("123-45-6789")
 
     # Operator pauses queue in /ui/: SDK worker poll must return 0 tasks!

@@ -85,7 +85,7 @@ describe "SDK gateway D1 correctness" do
     now = Time.utc.to_unix_ms
     enqueue_http(queue: "exp-q", job_type: "T", payload: {a: 1}, expires_ms: 5_000, timeout_ms: 1_234)
 
-    raw = ApiSpec.store.redis.lindex("exp-q", 0).not_nil!
+    raw = ApiSpec.store.redis.lindex(JoobQ::Keys.queue("exp-q"), 0).not_nil!
     doc = JSON.parse(raw)
     doc["expires"].as_i64.should be_close(now + 5_000, 2_000)
     doc["timeout_ms"].as_i64.should eq(1_234)

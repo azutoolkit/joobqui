@@ -209,7 +209,7 @@ describe "SDK workflows conducted by the engine" do
   it "drops an unreadable entry on a step list instead of holding its lease" do
     server = AccessSpec.server
     redis = ApiSpec.store.redis
-    redis.rpush("wf_activities:eng-q", %({"jid":"x","workflow_id":"nope","step_id":"s","kind":"activity"}))
+    redis.rpush(JoobQ::Keys.queue("wf_activities:eng-q"), %({"jid":"x","workflow_id":"nope","step_id":"s","kind":"activity"}))
     reply = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w", task_queues: ["eng-q"], max_tasks: 1},
       headers: EngineSpec::HEADERS, on: server)
     reply.status.should eq(200)

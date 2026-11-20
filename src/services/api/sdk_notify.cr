@@ -3,7 +3,7 @@ module JoobQUI::Api
   # as soon as there is work instead of looking at Redis on a timer.
   #
   # In this process a waiting poll holds a `Waiter`, woken directly. Every instance also listens on Redis pub/sub:
-  # `joobqui:sdk:notify:<queue>` (what another gateway instance announces) and JoobQ's `joobq:events:live`
+  # `joobqui:sdk:notify:<queue>` (what another gateway instance announces) and JoobQ's `Keys::EVENTS_LIVE`
   # (`job.enqueued`, what a JoobQ producer such as a Crystal service announces). A notification can be lost (the
   # listener reconnecting, a producer that publishes nothing), so a waiting poll also looks at Redis now and then
   # (`SdkGateway::FALLBACK_CHECK`): a lost notification delays a task, it never strands it.

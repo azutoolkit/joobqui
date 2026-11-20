@@ -72,8 +72,8 @@ describe "SDK leases and JoobQ's processing-list recovery" do
 
       # A starting 0.7 Crystal worker (or joobq-pro Worker) recovers the engine's queue and every list under it.
       ApiSpec.store.recover_orphaned_processing(JoobQPro::Workflows::QUEUE, include_self: true).should eq(0)
-      ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
-      ApiSpec.store.redis.llen("#{JoobQPro::Workflows::QUEUE}:lease-eng").should eq(0)
+      ApiSpec.store.redis.llen(JoobQ::Keys.queue(JoobQPro::Workflows::QUEUE)).should eq(0)
+      ApiSpec.store.redis.llen(JoobQ::Keys.queue("#{JoobQPro::Workflows::QUEUE}:lease-eng")).should eq(0)
       ApiSpec.store.redis.zcard(Gateway::LEASES).should eq(1)
 
       reply = ApiSpec.post("/api/v1/sdk/tasks/#{task["lease_token"].as_s}/complete", {worker_id: "w1", output: 1},

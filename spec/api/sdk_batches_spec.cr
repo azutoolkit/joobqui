@@ -44,7 +44,7 @@ module BatchSpec
   # The callback jobs waiting on the done queue, by kind.
   def self.callbacks : Hash(String, Array(JSON::Any))
     found = Hash(String, Array(JSON::Any)).new { |h, k| h[k] = [] of JSON::Any }
-    ApiSpec.store.redis.lrange(DONE, 0, -1).each do |raw|
+    ApiSpec.store.redis.lrange(JoobQ::Keys.queue(DONE), 0, -1).each do |raw|
       doc = JSON.parse(raw.to_s)
       found[doc["payload"]["batch"]["kind"].as_s] << doc
     end
@@ -58,7 +58,7 @@ module BatchSpec
   # The batch's record as it is in Redis (to see that a read changes nothing).
   def self.snapshot(id : String)
     key = JoobQUI::Api::SdkBatches.key(id)
-    {redis.hgetall(key), redis.hgetall(key + ":outcomes"), redis.llen(DONE)}
+    {redis.hgetall(key), redis.hgetall(key + ":outcomes"), redis.llen(JoobQ::Keys.queue(DONE))}
   end
 
   def self.status(server : JoobQUI::Api::Server, id : String) : JSON::Any
@@ -92,7 +92,7 @@ describe "SDK Pro batches" do
     ensure
       ProLicense.install
     end
-    ApiSpec.store.redis.llen(BatchSpec::QUEUE).should eq(0)
+    ApiSpec.store.redis.llen(JoobQ::Keys.queue(BatchSpec::QUEUE)).should eq(0)
   end
 
   it "refuses the whole batch for one bad member or callback, and a member with a unique_key" do
@@ -120,7 +120,7 @@ describe "SDK Pro batches" do
     end
     twins = BatchSpec.post("/api/v1/sdk/batches", {jobs: [BatchSpec.member(1, jid: "same"), BatchSpec.member(2, jid: "same")]}, server)
     twins.status.should eq(422)
-    ApiSpec.store.redis.llen(BatchSpec::QUEUE).should eq(0)
+    ApiSpec.store.redis.llen(JoobQ::Keys.queue(BatchSpec::QUEUE)).should eq(0)
     ApiSpec.get("/api/v1/sdk/batches/no-such-batch", headers: BatchSpec::HEADERS, on: server).status.should eq(404)
   end
 
@@ -198,9 +198,9 @@ describe "SDK Pro batches" do
     first.size.should eq(1)
     server.sdk_gateway.reap_expired_leases(Time.utc.to_unix_ms + 5_000).should eq(1)
     # the second member, still waiting, is past its `expires` (as if its lifetime had passed)
-    waiting = JSON.parse(BatchSpec.redis.lindex(BatchSpec::QUEUE, 0).not_nil!.to_s).as_h
+    waiting = JSON.parse(BatchSpec.redis.lindex(JoobQ::Keys.queue(BatchSpec::QUEUE), 0).not_nil!.to_s).as_h
     waiting["expires"] = JSON::Any.new(1_i64)
-    BatchSpec.redis.lset(BatchSpec::QUEUE, 0, waiting.to_json)
+    BatchSpec.redis.lset(JoobQ::Keys.queue(BatchSpec::QUEUE), 0, waiting.to_json)
     BatchSpec.poll(server).should be_empty # the second member expired: dead-lettered, not handed out
     status = BatchSpec.status(server, id)
     {status["status"].as_s, status["failed"].as_i}.should eq({"complete", 2})
@@ -303,7 +303,7 @@ describe "SDK Pro batches" do
 
   it "refuses a callback whose queue names another kind of Redis key, and never marks one it could not write" do
     server = AccessSpec.server
-    BatchSpec.redis.hset("batch-spec-hash", "x", "1")
+    BatchSpec.redis.hset(JoobQ::Keys.queue("batch-spec-hash"), "x", "1")
     body = {"jobs"        => JSON.parse([BatchSpec.member(1)].to_json),
             "on_complete" => JSON.parse({queue: "batch-spec-hash", job_type: "Done", payload: {} of String => String}.to_json)}
     BatchSpec.post("/api/v1/sdk/batches", body, server).status.should eq(422)
@@ -313,16 +313,16 @@ describe "SDK Pro batches" do
     id = created["batch_id"].as_s
     jid = created["jobs"][0]["jid"].as_s
     key = JoobQUI::Api::SdkBatches.key(id)
-    BatchSpec.redis.del(BatchSpec::DONE)
-    BatchSpec.redis.hset(BatchSpec::DONE, "x", "1")
+    BatchSpec.redis.del(JoobQ::Keys.queue(BatchSpec::DONE))
+    BatchSpec.redis.hset(JoobQ::Keys.queue(BatchSpec::DONE), "x", "1")
     server.sdk_gateway.batches.record(id, jid, "completed")
     BatchSpec.redis.hget(key, "fired:on_complete").should be_nil
     BatchSpec.status(server, id)["succeeded"].as_i.should eq(1)
-    BatchSpec.redis.del(BatchSpec::DONE)
+    BatchSpec.redis.del(JoobQ::Keys.queue(BatchSpec::DONE))
     server.sdk_gateway.batches.record(id, jid, "completed")
     BatchSpec.callbacks.transform_values(&.size).should eq({"on_complete" => 1})
   ensure
-    BatchSpec.redis.del("batch-spec-hash")
+    BatchSpec.redis.del(JoobQ::Keys.queue("batch-spec-hash"))
   end
 
   it "counts an outcome of a jid that is not a member nowhere" do

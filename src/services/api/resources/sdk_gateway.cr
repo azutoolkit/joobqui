@@ -4,7 +4,7 @@ module JoobQUI::Api::Resources
   # cancel, terminate, and concurrency resizing happen exclusively in `/ui/` and are enforced here).
   class SdkGateway
     LEASE_PREFIX = "joobqui:sdk:lease:"
-    # A leased task's in-flight copy (`<prefix><queue>`). Outside JoobQ's `joobq:processing:` lists on purpose: JoobQ
+    # A leased task's in-flight copy (`<prefix><queue>`). Outside JoobQ's `Keys.processing` lists on purpose: JoobQ
     # 0.6+ returns those to their queue when no live JoobQ owner holds them, which would run a leased task twice. An
     # expired lease is queued again by the gateway's sweeper alone, from the lease record.
     PROCESSING_PREFIX = "joobqui:sdk:processing:"
@@ -36,7 +36,8 @@ module JoobQUI::Api::Resources
     # and recording the lease cannot lose the job, unlike a separate LPOP + LPUSH) and, in the same call, records the
     # lease, its deadline and the active-lease counter. Returns `{raw, lease_json}` (`lease_json` empty for a
     # malformed task, which stays in processing for inspection), or nil when the queue is empty. The lease fields are
-    # derived here, once, and read back from the one stored lease.
+    # derived here, once, and read back from the one stored lease. KEYS[1] is the queue's list (`JoobQ::Keys.queue`),
+    # ARGV[6] the queue's name, which the lease records.
     CLAIM = <<-LUA
       local raw = redis.call('LMOVE', KEYS[1], KEYS[2], 'LEFT', 'LEFT')
       if not raw then return {} end
@@ -53,7 +54,7 @@ module JoobQUI::Api::Resources
         if wf and step then kind = 'activity' else kind = 'job' end
       end
       local id = doc.jid or wf or token
-      local name = doc.activity or doc.type or doc.job_type or KEYS[1]
+      local name = doc.activity or doc.type or doc.job_type or ARGV[6]
       local max_retries = doc.max_retries
       if max_retries == nil or max_retries == cjson.null then max_retries = 3 end
       local retries_left = doc.retries
@@ -64,7 +65,7 @@ module JoobQUI::Api::Resources
         if attempt < 1 then attempt = 1 end
         if attempt > 1000 then attempt = 1000 end
       end
-      local lease = { lease_token = token, worker_id = worker_id, kind = kind, id = id, queue = KEYS[1],
+      local lease = { lease_token = token, worker_id = worker_id, kind = kind, id = id, queue = ARGV[6],
         name = name, attempt = attempt, max_retries = max_retries, raw_job = raw, started_at = now,
         lease_until_ms = until_ms }
       if wf then lease.workflow_id = wf end
@@ -268,7 +269,7 @@ module JoobQUI::Api::Resources
           raise Invalid.new("a callback may not set unique_mode") unless cb.unique_mode == "while_locked"
           raise Invalid.new("a callback may not set delay_ms (it runs when the batch gets there)") unless cb.delay_ms == 0
           raise Invalid.new("a callback may not set run_at_ms (it runs when the batch gets there)") if cb.run_at_ms
-          queue_type = @redis.type(cb.queue)
+          queue_type = @redis.type(JoobQ::Keys.queue(cb.queue))
           raise Invalid.new("queue #{cb.queue} names a Redis key that is not a queue") unless queue_type.in?("none", "list")
         rescue ex : Invalid
           raise Invalid.new("#{kind}: #{ex.message}")
@@ -789,7 +790,7 @@ module JoobQUI::Api::Resources
 
       duration_sec = Math.max(0.001, (now - lease.started_at) / 1000.0)
       @redis.pipelined do |pipe|
-        pipe.hincrby("joobq:stats:processed", lease.queue, 1)
+        pipe.hincrby(JoobQ::Keys.stat("processed"), lease.queue, 1)
         pipe.hincrby(JoobQ::Latency::KEY, "#{lease.queue}|#{JoobQ::Latency.bucket(duration_sec)}", 1)
       end
       release_lease(lease)
@@ -827,7 +828,7 @@ module JoobQUI::Api::Resources
     private def settle_engine_step(lease : StoredLease, token : String, status : String, now : Int64, touch : Bool) : Views::SdkTaskOutcome
       duration_sec = Math.max(0.001, (now - lease.started_at) / 1000.0)
       @redis.pipelined do |pipe|
-        pipe.hincrby("joobq:stats:processed", lease.queue, 1)
+        pipe.hincrby(JoobQ::Keys.stat("processed"), lease.queue, 1)
         pipe.hincrby(JoobQ::Latency::KEY, "#{lease.queue}|#{JoobQ::Latency.bucket(duration_sec)}", 1)
       end
       release_lease(lease)
@@ -968,7 +969,7 @@ module JoobQUI::Api::Resources
       if remaining >= 0
         doc["retries"] = JSON::Any.new(remaining.to_i64)
         doc["status"] = JSON::Any.new("retrying")
-        @redis.rpush(lease.queue, JSON::Any.new(doc).to_json)
+        @redis.rpush(JoobQ::Keys.queue(lease.queue), JSON::Any.new(doc).to_json)
         @notifier.notify(lease.queue)
       else
         count_in_batch(doc, SdkBatches::DEAD) # a Redis error keeps the lease due: the next sweep counts it (once)
@@ -1012,7 +1013,7 @@ module JoobQUI::Api::Resources
         # The queue's configured rate (JoobQ `throttle_limit`): at most one claim per `period / limit`, cluster-wide.
         if throttle = queue_throttle(queue)
           # nothing to claim: do not spend a throttle slot on an empty queue (its jobs and its workflow steps alike)
-          next if @redis.llen(queue) == 0 && @redis.llen(engine_list) == 0
+          next if @redis.llen(JoobQ::Keys.queue(queue)) == 0 && @redis.llen(JoobQ::Keys.queue(engine_list)) == 0
           next unless throttle_slot_open?(queue, throttle)
 
           task = claim_one(worker_id, queue, lease_ttl_ms)
@@ -1063,8 +1064,8 @@ module JoobQUI::Api::Resources
       # The script always returns an array (never a Redis nil reply, which JoobQ::RedisPool#eval cannot cast): `[]`
       # for an empty queue, `[raw]` for a malformed task (left in processing), `[raw, lease_json]` for a claim.
       result = @redis.eval(CLAIM,
-        [queue, PROCESSING_PREFIX + queue, LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
-        [token, worker_id, now.to_s, until_ms.to_s, (lease_ttl_ms + LEASE_GRACE_MS).to_s])
+        [JoobQ::Keys.queue(queue), PROCESSING_PREFIX + queue, LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
+        [token, worker_id, now.to_s, until_ms.to_s, (lease_ttl_ms + LEASE_GRACE_MS).to_s, queue])
       return nil unless result.is_a?(Array)
       return nil if result.empty? # empty queue
       lease_json = result[1]?.try(&.to_s)
@@ -1120,7 +1121,7 @@ module JoobQUI::Api::Resources
       payload = if p = doc["payload"]?
                   unseal_payload(p, doc["encrypt_fields"]?.try(&.as_a?), lease.name)
                 else
-                  JSON::Any.new(doc.reject("jid", "queue", "type", "context", "status", "retries", "max_retries", "enqueued_at", "expires"))
+                  JSON::Any.new(doc.reject("jid", "queue", "type", "context", "status", "retries", "max_retries", "enqueued_at", "expires", "v"))
                 end
       context = doc["context"]?.try(&.as_h?) || {} of String => JSON::Any
       Views::SdkLeasedTask.new(lease.lease_token, lease.kind, lease.id, lease.queue, lease.name, lease.attempt, lease.max_retries,
@@ -1207,9 +1208,6 @@ module JoobQUI::Api::Resources
         pipe.del(LEASE_PREFIX + lease.lease_token)
         pipe.zrem(LEASES, lease.lease_token)
         pipe.lrem(PROCESSING_PREFIX + lease.queue, 1, lease.raw_job)
-        # TEMPORARY: settles leases that a gateway before 0.7.0 (joobqui 0.1.x on joobq 0.5) claimed into JoobQ's shared
-        # joobq:processing:<queue>. Remove in the first release after 0.7.0.
-        pipe.lrem("joobq:processing:#{lease.queue}", 1, lease.raw_job)
       end
       remaining = @redis.decr(ACTIVE_PREFIX + lease.queue)
       @redis.del(ACTIVE_PREFIX + lease.queue) if remaining < 0
