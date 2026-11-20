@@ -63,6 +63,13 @@ Every variable of `deploy/.env` is in the
 Once setup is finished, set `JOOBQUI_SELF_HOSTED_REPLICAS` in `deploy/.env` and run `up -d` again. The instances share
 `/data`; Caddy finds them through Docker's DNS and sends requests round robin. See [Scale the server](../scale/index.md).
 
+## Moving a running stack to JoobQ 0.8
+
+A release on JoobQ 0.8 keeps its Redis keys under `joobq:v1:`. Changing the image tag and running `up -d` neither
+stops every old process first nor migrates the old keys. Instead stop every service that runs JoobQ
+(`app`, and `worker` or `join-worker` if you started them), migrate the keys, then start them: see
+[Moving to JoobQ 0.8](../upgrading.md#moving-to-joobq-0-8).
+
 ## Moving from an earlier Compose file
 
 Earlier Compose files passed `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET` and `JOOBQUI_SDK_TOKEN` as Docker secrets

@@ -18,6 +18,10 @@
 #
 # The image: ghcr.io/azutoolkit/joobqui-selfhosted:latest follows the main branch (every green build). In production
 # pin a release (:vX.Y.Z) or a build (:sha-<12 characters>) with JOOBQUI_SELF_HOSTED_IMAGE in deploy/.env.
+#
+# Moving a running stack to a release on JoobQ 0.8 (the joobq:v1 Redis keyspace): do not just change the tag and run up -d.
+# Stop every service that runs JoobQ (app, worker, join-worker), migrate the keys with JoobQ.migrate_keyspace!, then start
+# them: docs/site/operate/upgrading.md, "Moving to JoobQ 0.8".
 name: joobqui-selfhosted
 x-hardened: &hardened
   read_only: true

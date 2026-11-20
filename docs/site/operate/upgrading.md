@@ -8,6 +8,7 @@
 | An SDK talks to a server of its own version or later | An older server drops the blueprint fields it does not know |
 | Upgrade every process before the first worker build promote or re-pin, and before a definition with scopes is registered | Older code cannot read `build_pinned` events or fold scope events |
 | Redis 6.2 or newer | The SDK gateway and JoobQ need it |
+| Stop every process before the first one on JoobQ 0.8 starts, and migrate the keyspace: see [Moving to JoobQ 0.8](#moving-to-joobq-0-8) | The keys moved to `joobq:v1:`: a 0.8 process does not read the old ones, and 0.7 and 0.8 processes must not share a Redis |
 | Stop every worker and server older than this release before the first process on JoobQ 0.7 starts: see [Moving to JoobQ 0.7](#moving-to-joobq-0-7) | An old worker registers no heartbeat, so a new process treats the jobs it is running as a dead process's, puts them back on the queue, and they run twice |
 
 ## Supported versions
@@ -42,6 +43,26 @@ process stopped first, see [Moving to JoobQ 0.7](#moving-to-joobq-0-7).
 3. Replace the server instances one by one; on SIGTERM each one hands its leader leases over.
 4. Upgrade the workers: an SDK talks to a server of its own version or later (an older server drops the blueprint
    fields it does not know), so they come after the server.
+
+## Moving to JoobQ 0.8
+
+This release runs on JoobQ 0.8.0 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
+jobs were under the bare queue name before). A 0.8 process does not read the old keys: until they are migrated the
+console shows no waiting jobs, dead letters or counters. Like the 0.7 move, it needs every old process stopped; back up
+and migrate PostgreSQL as in [Order](#order) too.
+
+1. Stop every process on the Redis: the server instances, every `--worker` and every JoobQ Pro `Worker`.
+2. Migrate the keys once, with the same Redis settings the server uses, by calling `JoobQ.migrate_keyspace!(queues: [...])`.
+   Name every queue whose list holds jobs: the queues on the console's **Queues** page, your SDK queues, and the
+   engine's (`wf_activities`, `wf_activities~<set>`, `wf_activities:<task queue>`, and the same under each
+   namespace). Only the queues you name have their list renamed; every `joobq:` key moves anyway. Run it a second time:
+   it must report `renamed: 0` and `merged: 0`. The details are in JoobQ's own upgrade note, "Upgrade the keyspace from
+   0.6" in its `docs/how-to/recover-and-migrate.md`.
+3. Start the new server, then the new workers.
+
+What does not move: the gateway's own keys (`joobqui:*`, including open SDK leases and their in-flight copies) and the
+`joobq:unique:*` locks of SDK jobs. A job written by this release carries the stored format version `"v": 1`; one stored
+before it has none and is read as before.
 
 ## Moving to JoobQ 0.7
 

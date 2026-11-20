@@ -278,7 +278,7 @@ writes SDK jobs onto their queues or the delayed set, with sealed fields, unique
 (`SdkBatches`, `src/services/api/sdk_batches.cr`), workflow starts, signals, updates and client reads (Pro), blueprints
 (`SdkBlueprints`, compiled into engine definitions), and leased tasks (poll, heartbeat, complete, fail, ack) with a
 sweeper that takes back expired leases and promotes delayed jobs. A leased task's in-flight copy is in
-`joobqui:sdk:processing:<queue>` (`SdkGateway::PROCESSING_PREFIX`), never in `joobq:processing:`, so JoobQ 0.7's recovery of
+`joobqui:sdk:processing:<queue>` (`SdkGateway::PROCESSING_PREFIX`), never in `joobq:v1:processing:`, so JoobQ's recovery of
 dead owners' lists never sees it (`spec/api/sdk_gateway_leases_spec.cr`). `GET /api/v1/sdk/openapi.json` (and `sdk:openapi`)
 describes only these routes.
 
