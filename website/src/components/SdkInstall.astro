@@ -18,17 +18,14 @@ const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id="sdks" class="section container-x" aria-labelledby="sdks-title">
-  <div class="max-w-3xl">
-    <p class="eyebrow">{sdkHeading.eyebrow}</p>
-    <Heading id="sdks-title" class:list={['h2', page && 'page-title', 'mt-4']}>
-      {title.text}<span class="text-accent">{title.period}</span>
-    </Heading>
-    <p class="copy lede mt-4 !text-base" set:html={inlineCode(sdkHeading.intro)} />
-  </div>
-
-  <div class="mt-8 grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+  <div class="grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
     <div class="min-w-0">
-      <p class="copy text-[0.8rem] leading-relaxed text-muted" set:html={inlineCode(sdkHeading.note)} />
+      <p class="eyebrow">{sdkHeading.eyebrow}</p>
+      <Heading id="sdks-title" class:list={['h2', page && 'page-title', 'mt-4']}>
+        {title.text}<span class="text-accent">{title.period}</span>
+      </Heading>
+      <p class="copy lede mt-4 !text-base" set:html={inlineCode(sdkHeading.intro)} />
+      <p class="copy mt-4 text-[0.8rem] leading-relaxed text-muted" set:html={inlineCode(sdkHeading.note)} />
       <a href={url('/docs/develop/')} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
         Install guide for every language <ArrowRight size={14} class="arrow" aria-hidden="true" />
       </a>
@@ -38,7 +35,7 @@ const Heading = page ? 'h1' : 'h2';
     </div>
   </div>
 
-  <ul class="lang-row mt-8" aria-label="Languages: show the install steps">
+  <ul class="lang-row mt-10" aria-label="Languages: show the install steps">
     {
       sdkGlyphs.map((g) => (
         <li>
