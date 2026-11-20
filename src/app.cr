@@ -32,6 +32,7 @@ if ARGV == ["migrate"]
 end
 
 exit JoobQUI::Cli.run(ARGV) if JoobQUI::Cli.task?(ARGV)
+JoobQUI::KeyspaceCheck.run # a Redis from before JoobQ 0.8 reads as empty: say so in the log
 
 license_settings = license_settings.not_nil!
 license_verifier = JoobQUI::Licensing::DeploymentVerifier.current || JoobQUI::Licensing::DeploymentVerifier.new(license_settings)
