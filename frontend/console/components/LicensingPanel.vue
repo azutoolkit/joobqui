@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EnrollmentToken, EnrollmentTokenInput, LicenseStatus, ProKey } from '../composables/useLicensing'
 import { BILLING_INTERVALS, TIER_OPTIONS, parseBilling, planPrice, type BillingInterval, type SoldTier } from '../utils/plan'
+import { QUICKSTART_URL, SELF_HOSTED_RUN } from '../../utils/links'
 const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; preferredBilling?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
 const emit = defineEmits<{ refresh: []; checkout: [choice: { tier: string; billing: string }]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: []; createToken: [input: EnrollmentTokenInput]; revokeToken: [id: string]; copyToken: [] }>()
 // Servers whose licence showed copy signals in the last day (more instances at once than the limit, several networks).
@@ -143,7 +144,10 @@ const proKeyTtl = computed(() => {
     </div>
     <div v-if="data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" data-testid="connect-howto">
       <h2 class="text-sm font-semibold">Connect a self-hosted server</h2>
-      <p class="console-muted mt-2 text-xs">Start the self-hosted image and open it in a browser (or run <code>joobqui-selfhosted connect</code>): it shows a short code. Open <NuxtLink to="/connect" class="link">Connect a server</NuxtLink> here as an organization admin and approve the code. The server fetches its licence itself: there is no key to copy. Connecting again from a server at the same address reconnects it. Only approve a code your own server shows you.</p>
+      <p class="console-muted mt-2 text-xs">Start the self-hosted image:</p>
+      <pre class="mt-2 overflow-x-auto rounded-lg bg-base-200/60 p-3 font-mono text-[11px] select-all" data-testid="connect-docker-command"><code>{{ SELF_HOSTED_RUN }}</code></pre>
+      <p class="console-muted mt-2 text-xs">New to JoobQ? The <a class="link" :href="QUICKSTART_URL" target="_blank" rel="noopener noreferrer">quickstart guide</a> takes you from purchase to your first job.</p>
+      <p class="console-muted mt-2 text-xs">Open it in a browser (or run <code>joobqui-selfhosted connect</code>): it shows a short code. Open <NuxtLink to="/connect" class="link">Connect a server</NuxtLink> here as an organization admin and approve the code. The server fetches its licence itself: there is no key to copy. Connecting again from a server at the same address reconnects it. Only approve a code your own server shows you.</p>
       <p v-if="data?.max_instances" class="console-muted mt-2 text-xs">Running more than {{ data.max_instances }} instances under one licence at the same time is flagged here and mailed to the admins, never refused.</p>
     </div>
     <div v-if="data?.eligible && canAdmin" class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-3" data-testid="enrollment-tokens">
