@@ -26,6 +26,18 @@ const Heading = page ? 'h1' : 'h2';
     <p class="copy lede mt-4 !text-base" set:html={inlineCode(sdkHeading.intro)} />
   </div>
 
+  <div class="mt-8 grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+    <div class="min-w-0">
+      <p class="copy text-[0.8rem] leading-relaxed text-muted" set:html={inlineCode(sdkHeading.note)} />
+      <a href={url('/docs/develop/')} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
+        Install guide for every language <ArrowRight size={14} class="arrow" aria-hidden="true" />
+      </a>
+    </div>
+    <div class="min-w-0">
+      <CodeTabs examples={sdkInstall} id="sdk" label="Install the SDK" />
+    </div>
+  </div>
+
   <ul class="lang-row mt-8" aria-label="Languages: show the install steps">
     {
       sdkGlyphs.map((g) => (
@@ -42,18 +54,6 @@ const Heading = page ? 'h1' : 'h2';
     }
   </ul>
   <p class="mt-2 text-[0.68rem] text-faint">Logos belong to their respective owners.</p>
-
-  <div class="mt-8 grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
-    <div class="min-w-0">
-      <p class="copy text-[0.8rem] leading-relaxed text-muted" set:html={inlineCode(sdkHeading.note)} />
-      <a href={url('/docs/develop/')} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
-        Install guide for every language <ArrowRight size={14} class="arrow" aria-hidden="true" />
-      </a>
-    </div>
-    <div class="min-w-0">
-      <CodeTabs examples={sdkInstall} id="sdk" label="Install the SDK" />
-    </div>
-  </div>
 
   <figure class="flow-card card mt-12 p-5 sm:p-7" aria-labelledby="sdk-flow-title">
     <div class="flex flex-wrap items-end justify-between gap-3">
