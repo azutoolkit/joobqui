@@ -1118,7 +1118,7 @@ module JoobQUI::ControlPlane
     if JoobQUI::Licensing::BillingConfiguration.configured?(env)
       settings = JoobQUI::Licensing::BillingConfiguration.from_env(env, identity.try(&.settings.issuer))
       ledger = JoobQUI::Licensing::Ledger.new(db, (env["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity, grace_days: settings.grace_days)
-      gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(settings.secret), settings.prices, settings.origin, settings.live?, settings.hosted_domain)
+      gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(settings.secret), settings.prices, settings.origin, settings.live?, settings.hosted_domain, settings.terms_consent?)
       ledger.notices = JoobQUI::Licensing::LicenceNotices.from_env(db, ledger.identity_runtime.settings.issuer, env)
       billing = JoobQUI::Licensing::Billing.new(ledger, gateway)
       signature = JoobQUI::Licensing::StripeSignature.new(settings.webhook_secret)

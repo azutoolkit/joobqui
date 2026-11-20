@@ -35,11 +35,13 @@ module PaidLicenseSpec
 
   class RecordingHTTP < L::BillingHTTP
     getter params = [] of URI::Params
+    getter keys = [] of String?
 
     def initialize(@value : JSON::Any); end
 
     def call(method : String, path : String, params : URI::Params, key : String? = nil) : JSON::Any
       @params << params
+      @keys << key
       @value
     end
   end
@@ -304,6 +306,38 @@ describe "Multi-tier Stripe pricing and checkout" do
     sent["allow_promotion_codes"].should eq("false")
     sent["success_url"].should eq("https://app.joobq.io/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}")
   end
+
+  describe "the Terms at Checkout (#124)" do
+    session = JSON.parse({url: "https://checkout.stripe.com/c/pay/cs_test"}.to_json)
+    prices = {"pro_monthly" => "price_promonthly1"}
+    plan = PL::L::Plan.parse("pro_monthly")
+
+    it "records the Terms version on the session and the subscription, and asks for no consent by default" do
+      recorder = PL::RecordingHTTP.new(session)
+      PL::L::StripeGateway.new(recorder, prices, "https://app.joobq.io", false).checkout("cus_test123", UUID.random, "key-1", plan)
+      sent = recorder.params.last
+      sent["metadata[joobqui_terms_version]"].should eq(PL::CP::TERMS_VERSION)
+      sent["subscription_data[metadata][joobqui_terms_version]"].should eq(PL::CP::TERMS_VERSION)
+      sent.has_key?("consent_collection[terms_of_service]").should be_false
+    end
+
+    it "requires the Terms checkbox on the session when the consent is turned on" do
+      recorder = PL::RecordingHTTP.new(session)
+      PL::L::StripeGateway.new(recorder, prices, "https://app.joobq.io", false, nil, true).checkout("cus_test123", UUID.random, "key-1", plan)
+      recorder.params.last["consent_collection[terms_of_service]"].should eq("required")
+    end
+
+    it "asks Stripe for a new session when the Terms version or the consent changes, not for the same one with other parameters" do
+      organization = UUID.random
+      recorder = PL::RecordingHTTP.new(session)
+      PL::L::StripeGateway.new(recorder, prices, "https://app.joobq.io", false).checkout("cus_test123", organization, "key-1", plan)
+      PL::L::StripeGateway.new(recorder, prices, "https://app.joobq.io", false).checkout("cus_test123", organization, "key-1", plan)
+      PL::L::StripeGateway.new(recorder, prices, "https://app.joobq.io", false, nil, true).checkout("cus_test123", organization, "key-1", plan)
+      recorder.keys[0].should eq(recorder.keys[1])
+      recorder.keys[0].should_not eq(recorder.keys[2])
+      recorder.keys[0].not_nil!.should contain(PL::CP::TERMS_VERSION)
+    end
+  end
 end
 
 describe "Control-plane billing configuration" do
@@ -316,6 +350,13 @@ describe "Control-plane billing configuration" do
     "JOOBQUI_STRIPE_LIVE_MODE"         => "false",
     "JOOBQUI_PUBLIC_ORIGIN"            => "https://app.joobq.io",
   }
+
+  it "reads the Terms consent switch: off by default, true or false, nothing else" do
+    PL::L::BillingConfiguration.from_env(base, issuer).terms_consent?.should be_false
+    PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_TERMS_CONSENT" => "false"}), issuer).terms_consent?.should be_false
+    PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_TERMS_CONSENT" => "true"}), issuer).terms_consent?.should be_true
+    expect_raises(ArgumentError, /JOOBQUI_STRIPE_TERMS_CONSENT must be true or false/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_TERMS_CONSENT" => "yes"}), issuer) }
+  end
 
   it "accepts a consistent test-mode configuration" do
     config = PL::L::BillingConfiguration.from_env(base, issuer)
