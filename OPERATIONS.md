@@ -496,6 +496,15 @@ is deleted its link is cleared and the row stays.
 - **The version** is `ControlPlane::TERMS_VERSION` (`src/services/control_plane/terms.cr`), the Terms' effective date; a website test
   fails when it differs from `legalConfig.effectiveDate`. Change both together, only for a change that needs a new acceptance.
   Re-acceptance of a new version is not built.
+- **`/auth/accounts` records no acceptance.** That route (open only with `JOOBQUI_SIGNUP_POLICY=open`) makes a person account with no
+  organization and no authority, so there is no organization to hold the row (`organization_id` is required). The acceptance of the
+  organization that buys is the `signup` row of whoever created it, and the `checkout` row.
+- **Checkout sessions open at a deploy.** The checkout idempotency key includes the Terms version and the consent switch, so a retry after
+  a change creates a new session while the old one stays payable for up to 24 hours; the old one has no Terms checkbox and records no
+  acceptance. Turn `JOOBQUI_STRIPE_TERMS_CONSENT` on in a quiet period.
+- **Retention and erasure.** Rows are kept for as long as the organization exists: the organization link has no `ON DELETE` and blocks a
+  purge, like `control_audit`. The email stays; erase it on a data-subject request with
+  `UPDATE terms_acceptances SET email = NULL WHERE email = '...'` (the proof of acceptance stays, only the address goes; the column allows NULL).
 - **Proof for one organization:** `SELECT terms_version, context, email, accepted_at FROM terms_acceptances WHERE organization_id = 'ORG' ORDER BY accepted_at;`
 
 ### Stripe

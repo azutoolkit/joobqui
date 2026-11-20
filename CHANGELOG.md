@@ -16,6 +16,8 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 - The legal pages (Terms, Privacy, Refund, DPA, Subprocessors, Acceptable Use) are published without the draft banner.
 
 ### Changed
+- `POST /auth/signup` requires `accept_terms: true` (else `422 terms_not_accepted`, JQ-8003); the console's sign-up form has the Terms checkbox, and each acceptance is recorded with the Terms version (`terms_acceptances`).
+- Checkout records the Terms version in its metadata and can require Stripe's Terms checkbox (`JOOBQUI_STRIPE_TERMS_CONSENT`, off by default); add `checkout.session.completed` to the Stripe webhook events.
 - Pro sells additional deployments without a product cap (a technical ceiling of 100 remains); they are still added by hand.
 - The setup page says why a public address was refused (it must be an https address) instead of a generic message.
 - The console's Pro and lapsed flags follow the licence while the server runs.
