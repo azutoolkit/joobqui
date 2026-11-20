@@ -8,7 +8,7 @@
 ## 1. Architecture Overview
 
 The **Control Plane** (`bin/joobqui-control-plane`, built from `src/control.cr` and `Dockerfile`) is a stateless Crystal + Azu web service backed by **PostgreSQL** (no Redis required). It provides:
-- **Customer Self-Service License Portal (`/ui/`)**: Organization sign-up (`POST /auth/signup`, closed with `403 sign_up_closed` unless `JOOBQUI_SIGNUP_POLICY=open`), Stripe checkout & billing portal (`Pro` monthly or yearly, `Enterprise` yearly), and connecting self-hosted servers: by device code (`/ui/connect`: an organization admin approves the short code the server shows; the server polls and collects its Smart License Key `jq_lic_<jwt>.<secret>`, and only then is the deployment registered or an active one at that origin reconnected) or by enrollment token (unattended installs). Customers never copy a key.
+- **Customer Self-Service License Portal (`/ui/`)**: Organization sign-up (`POST /auth/signup`, closed with `403 sign_up_closed` unless `JOOBQUI_SIGNUP_POLICY=open`; the body must carry `accept_terms: true` or the answer is `422 terms_not_accepted` and nothing is made: the acceptance is stored with the Terms version, see OPERATIONS.md "Terms acceptance"), Stripe checkout & billing portal (`Pro` monthly or yearly, `Enterprise` yearly), and connecting self-hosted servers: by device code (`/ui/connect`: an organization admin approves the short code the server shows; the server polls and collects its Smart License Key `jq_lic_<jwt>.<secret>`, and only then is the deployment registered or an active one at that origin reconnected) or by enrollment token (unattended installs). Customers never copy a key.
 - **Deployment Heartbeat & Auto-Renewal (`POST /v1/licensing/heartbeat`)**: Authenticates customer self-hosted deployments via Basic Auth (`deployment_id:secret`), records seat/version telemetry, and returns renewed RS256-signed Smart License Keys.
 - **Connecting self-hosted servers**: `POST /v1/licensing/device/authorize` `{origin, name, software_version, public_key}` (public; global ceiling, and 10/min and 20 pending per address when the client address header names the caller; answers `device_code`, `user_code`, `verification_uri(_complete)`, `expires_in` 600, `interval` 5), `POST /v1/licensing/device/lookup` `{user_code}` and `POST /v1/licensing/device/approve|deny` `{user_code}` (org admin in person, audited critical, throttled per account and address), `POST /v1/licensing/device/token` `{device_code}` (public; RFC 8628 answers, the licence once), `GET|POST /v1/licensing/enrollment-tokens`, `POST /v1/licensing/enrollment-tokens/:id/revoke` (org admin in person, audited critical; tokens are hash-only, 1-168 h, 1-10 uses, optional allowed origin), `POST /v1/licensing/enroll` `{token, origin, name, software_version, public_key}` (public, 10/min per address), and `POST /v1/licensing/self/disable` (Basic `deployment_id:secret`, plus the installation key's signature once registered; `joobqui-selfhosted disconnect --yes`). Only heartbeat and self-disable are signed; the secret alone still authenticates `/oauth/token` and `/oauth/introspect`. Tables: `licensed_device_requests`, `licensed_enrollment_tokens`, `licensed_checkin_nonces`. `POST /v1/licensing/deployments` and `/rotate` remain in the API but the portal UI no longer calls them.
 - **Platform Creator Console (`/ui/platform` & `/v1/platform/*`)**: Global visibility and manual license overrides across all customer organizations and connected self-hosted deployments.
@@ -288,7 +288,7 @@ https://portal.joobqui.com/billing/stripe/webhook
 ```
 
 Pin the endpoint to API version `2024-06-20` (`StripeHTTP::API_VERSION`) and subscribe to these 7 events
-(`checkout.session.completed` is not read: the subscription events carry the evidence):
+(the subscription events carry the evidence). Add `checkout.session.completed` as an eighth: it is read only to record the Terms acceptance Checkout reports (`JOOBQUI_STRIPE_TERMS_CONSENT`); without it that acceptance is not recorded and nothing else changes:
 - `customer.subscription.created`
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
@@ -296,6 +296,7 @@ Pin the endpoint to API version `2024-06-20` (`StripeHTTP::API_VERSION`) and sub
 - `invoice.payment_failed`
 - `charge.dispute.created`
 - `charge.refunded`
+- `checkout.session.completed` (the Terms acceptance only)
 
 ---
 

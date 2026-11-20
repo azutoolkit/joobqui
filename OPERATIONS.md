@@ -477,6 +477,27 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 5. **Check:** `joobqui-control-plane doctor` in the Shell prints `"identity":"configured"`, the issuer, and `billing`;
    `https://app.joobq.io/auth/capabilities` answers `"recovery":true`; the bootstrap admin can sign in.
 
+### Terms acceptance
+
+A customer's acceptance of the Terms of Service and the Privacy Policy is a row of `terms_acceptances` (control-plane
+database): the organization, the Terms version, the context, the time (`accepted_at`, the database's clock), and the email
+and account given then. No IP address is kept. One row per organization, version and context; a repeat writes nothing. Each
+row is audited (`control_audit`, action `terms.accept`, actor `account:<id>` or `stripe`; no address in it). If the account
+is deleted its link is cleared and the row stays.
+
+- **`signup`:** `POST /auth/signup` needs `accept_terms: true` (else `422 terms_not_accepted`, JQ-8003, nothing made). The row is
+  written in the transaction that creates the account.
+- **`checkout`:** with `JOOBQUI_STRIPE_TERMS_CONSENT=true` Checkout shows the Terms checkbox (`consent_collection[terms_of_service]=required`)
+  and the `checkout.session.completed` webhook records the acceptance Stripe reports (`consent.terms_of_service` is `accepted`), under the
+  version in the session's metadata (`joobqui_terms_version`, set on the session and the subscription either way). A session without
+  the checkbox records nothing. The webhook endpoint must send `checkout.session.completed`.
+- **Before turning it on:** set the Terms and Privacy URLs in the Stripe Dashboard (Settings > Public details), or Stripe refuses to create
+  any Checkout session. The parameter was not run against Stripe by the change that added it: do one test-mode purchase first.
+- **The version** is `ControlPlane::TERMS_VERSION` (`src/services/control_plane/terms.cr`), the Terms' effective date; a website test
+  fails when it differs from `legalConfig.effectiveDate`. Change both together, only for a change that needs a new acceptance.
+  Re-acceptance of a new version is not built.
+- **Proof for one organization:** `SELECT terms_version, context, email, accepted_at FROM terms_acceptances WHERE organization_id = 'ORG' ORDER BY accepted_at;`
+
 ### Stripe
 
 Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
@@ -489,7 +510,8 @@ In the Stripe dashboard:
   an operator adds them by hand (below).
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
-  `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
+  `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`, and `checkout.session.completed` (read only to record the
+  Terms acceptance, see "Terms acceptance" above).
 - **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices (the
   licence follows the plan the paid invoice covers, so a subscription switched to another plan, such as Enterprise, is not licensed
   for it until an invoice for that plan is paid; keep Enterprise out of the portal's switch list), no
