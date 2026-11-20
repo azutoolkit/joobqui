@@ -253,4 +253,4 @@ The owner approved publication on 2026-11-20 and asked for the draft status to b
 - **Extra deployments** (Refund Policy): they stop with the subscription because the license ends with it.
 - **Audit streaming**: described as available (the sender, `Siem::Runner`, ships).
 
-Still for counsel: liability cap, the 4.4 refund window, courts or arbitration, the international transfer wording, and whether the controller-to-controller position on GitHub and on SIEM destinations is right.
+Still for counsel: liability cap, the 4.4 refund window, the arbitration clause (AAA, Newark), the international transfer wording, and whether the controller-to-controller position on GitHub and on SIEM destinations is right.

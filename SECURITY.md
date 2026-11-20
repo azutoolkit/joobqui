@@ -71,13 +71,11 @@ response time open, and nothing else in the repository states one. -->
 
 ## Supported versions
 
-We fix security issues in the latest release. Please check a report against the latest release and the `master` branch
-before sending it.
-<!-- OWNER: confirm. Which older releases, if any, get security fixes and for how long is not decided yet: it is tracked
-in https://github.com/azutoolkit/joobqui/issues/79 (a supported-versions policy for SECURITY.md, the upgrading page and
-Terms Section 3.4). Do not copy it here: when #79 settles it, make this section point at the same text. -->
-The wider policy (how long older releases are supported, and how customers hear about a security fix) is being settled
-in [#79](https://github.com/azutoolkit/joobqui/issues/79) and will be linked from here.
+Only the latest release is supported and receives security fixes; fixes ship in new releases only. Please check a report
+against the latest release and the `master` branch before sending it. The same rule is in
+[Supported versions](https://www.joobq.io/docs/operate/upgrading#supported-versions) on the docs site and in Terms
+Section 3.4. Security fixes are announced with their release in the
+[Changelog](https://www.joobq.io/docs/operate/changelog).
 
 ## Contact file
 

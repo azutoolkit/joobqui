@@ -145,6 +145,7 @@ export default defineConfig({
               { text: 'Auditing', link: '/operate/auditing' },
               { text: 'Audit streaming (SIEM)', link: '/operate/audit-streaming' },
               { text: 'Upgrading', link: '/operate/upgrading' },
+              { text: 'Changelog', link: '/operate/changelog' },
             ],
           },
           {

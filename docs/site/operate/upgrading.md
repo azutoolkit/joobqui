@@ -10,6 +10,17 @@
 | Redis 6.2 or newer | The SDK gateway and JoobQ need it |
 | Stop every worker and server older than this release before the first process on JoobQ 0.7 starts: see [Moving to JoobQ 0.7](#moving-to-joobq-0-7) | An old worker registers no heartbeat, so a new process treats the jobs it is running as a dead process's, puts them back on the queue, and they run twice |
 
+## Supported versions
+
+Only the **latest release** is supported, and it is the only one that receives fixes, security fixes included. We publish
+fixes in new releases only: there are no patches for older ones, and Terms Section 3.4 asks you to apply updates in a
+reasonable time. The [Changelog](./changelog.md) lists every release; security fixes are announced with their release.
+
+- Pin a release tag (`vX.Y.Z`) in production and move to the newest one when it ships.
+- The server upgrades in place: its migrations run at start. Moving **back** to an older tag works only if that version
+  can run on the newer schema, otherwise restore the backup (see [Roll back](#roll-back)).
+- An SDK works with a server of its own version or later, so upgrade the server first.
+
 ## Image tags
 
 | Tag | What it is |

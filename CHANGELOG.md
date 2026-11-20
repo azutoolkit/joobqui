@@ -1,0 +1,38 @@
+# Changelog
+
+Releases of JoobQUI (the self-hosted server, the control plane that serves the portal, and the nine SDKs, which share one
+version). Newest first. The docs site shows this file at [Changelog](https://www.joobq.io/docs/operate/changelog).
+Before 0.7.2 there were no tagged releases: see the Git history.
+
+Only the latest release is supported, and fixes (security fixes too) ship in new releases only: see
+[Supported versions](https://www.joobq.io/docs/operate/upgrading#supported-versions).
+
+## Unreleased
+
+### Added
+- The console's "Connect a self-hosted server" section shows the `docker run` command for the self-hosted image and links the quickstart.
+- Portal mail carries the company's postal address in its footer (`JOOBQUI_MAIL_POSTAL_ADDRESS`).
+- Checkout and the billing portal follow a Stripe custom domain (`JOOBQUI_STRIPE_HOSTED_DOMAIN`, for example `pay.joobq.io`).
+- The legal pages (Terms, Privacy, Refund, DPA, Subprocessors, Acceptable Use) are published without the draft banner.
+
+### Changed
+- Pro sells additional deployments without a product cap (a technical ceiling of 100 remains); they are still added by hand.
+- The setup page says why a public address was refused (it must be an https address) instead of a generic message.
+- The console's Pro and lapsed flags follow the licence while the server runs.
+
+## 0.7.2 - 2026-11-18
+
+### Added
+- `/healthz` (liveness) and `/readyz` (Redis, PostgreSQL and migrations) on the self-hosted server, answered before the licence gate.
+- One registry of error codes, `JQ-xxx`, for JoobQ, JoobQ Pro, the console and API, and all nine SDKs; every API error carries `jq_code` and `docs_url`, and each code has a page at `/errors/JQ-xxx`.
+- 14-day Pro trial: the trial key alone runs a self-hosted server (paste it on the setup page; the console shows the days left), and a checkout mode switch (`JOOBQUI_CHECKOUT_MODE=closed|open`) with trial start, reminder and end mails.
+- Enterprise audit streaming to a SIEM (`JOOBQUI_SIEM_URL`, Settings, Audit streaming).
+- An Elixir SDK, the ninth; `X-JoobQ-SDK` version headers and a minimum SDK version (`JOOBQUI_SDK_MIN_VERSION`).
+- The Redis TLS server name is verified, with a clear message when it does not match.
+- A security and reliability brief, and a footer on both sites that links every legal page.
+
+### Changed
+- A server keeps its last Pro key through an unpaid lapse and a restart: new Pro work is refused after the grace period, work in flight and protections continue.
+- The server and the nine SDKs are versioned together (0.7.2).
+
+See [Upgrading](https://www.joobq.io/docs/operate/upgrading) before moving from an earlier build, in particular the JoobQ 0.7 note: stop every older worker first.
