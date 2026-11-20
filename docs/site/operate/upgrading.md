@@ -46,7 +46,7 @@ process stopped first, see [Moving to JoobQ 0.7](#moving-to-joobq-0-7).
 
 ## Moving to JoobQ 0.8
 
-This release runs on JoobQ 0.8.0 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
+This release runs on JoobQ 0.8.1 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
 jobs were under the bare queue name before). A 0.8 process does not read the old keys: until they are migrated the
 console shows no waiting jobs, dead letters or counters, and the server and every `--worker` log an error at start that
 names the task below. Like the 0.7 move, it needs every old process stopped; back up PostgreSQL and `/data` as in
@@ -54,8 +54,8 @@ names the task below. Like the 0.7 move, it needs every old process stopped; bac
 
 1. Stop every process on the Redis: the server instances, every SDK worker, every `--worker` and every JoobQ Pro
    `Worker`. **Drain or wait out the SDK leases before you stop the server**: stop the SDK workers first and let them
-   report what they hold to the old server, or wait until the leases pass their deadline (`ZCOUNT joobqui:sdk:leases
-   <now in ms> +inf` answers `0`), because only a running server settles a lease. The task sees only what Redis shows: a
+   report what they hold to the old server, or wait until the leases pass their deadline (`ZCOUNT joobqui:sdk:leases NOW_MS +inf`
+   answers `0`, with `NOW_MS` the current time in milliseconds), because only a running server settles a lease. The task sees only what Redis shows: a
    JoobQ worker with a heartbeat (`--worker`) and SDK task leases that have not expired (`joobqui:sdk:leases`). The
    server, the SDK workers and the Pro workers are not seen: stopping them is up to you. In Compose:
    `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env stop app`, and for the services you started

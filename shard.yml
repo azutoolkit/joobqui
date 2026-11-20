@@ -32,7 +32,8 @@ dependencies:
     version: "= 1.1.0"
   joobq:
     github: azutoolkit/joobq
-    version: "= 0.8.0"
+    # 0.8.1 fixes the keyspace migration deleting the waiting jobs of a queue named like a transient key (`events`, ...).
+    version: "= 0.8.1"
   joobq_pro:
     github: azutoolkit/joobq-pro
     # JoobQ Pro shares JoobQ's version number from 0.7.2 (the 0.6.0 library: a paid key is honoured for 7 days past
