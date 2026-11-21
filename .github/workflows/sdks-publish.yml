@@ -4,9 +4,10 @@ name: Publish SDKs
 # publish-sdks job calls this workflow), by hand (Actions > Publish SDKs > Run workflow)
 # or on a tag `sdk-vX.Y.Z` whose version is the SDKs' version (JoobQUI::VERSION, written into every package by
 # `joobqui-selfhosted sdk:generate`). Each registry has its own job, skipped when its credential is not configured, so
-# the registries can be set up one at a time. Hex (Elixir, `joobq_ex`) is the exception: `all` never includes it. It runs only when a
-# person names it (`registries: hex`), and then builds and validates the package only, unless `hex_publish` is ticked:
-# a Hex release cannot be taken back after an hour, so the first one is a deliberate act. Secrets and first-time steps: docs/control-plane/sdk-publishing.md.
+# the registries can be set up one at a time. Hex (Elixir, `joobq_ex`) is one of them: `all` and the master build include it, and
+# it builds and validates the package (`hex-check`) before `mix hex.publish`. Hex stages the release for a maintainer's approval on
+# hex.pm (as npm does): nothing is live until a person with two-factor authentication approves it.
+# Secrets and first-time steps: docs/control-plane/sdk-publishing.md.
 # Go and PHP (Packagist) are read from a public Git repository and its tags: their jobs copy sdks/go and sdks/php to
 # the root of such a repository and tag it vX.Y.Z.
 #
@@ -19,12 +20,8 @@ on:
   workflow_dispatch:
     inputs:
       registries:
-        description: "Registries to publish to (comma-separated: npm,pypi,crates,rubygems,nuget,maven,go,php,hex), or all (all never includes hex)"
+        description: "Registries to publish to (comma-separated: npm,pypi,crates,rubygems,nuget,maven,go,php,hex), or all"
         default: all
-      hex_publish:
-        description: "With registries naming hex: really publish joobq_ex to Hex (unticked: build and validate the package only)"
-        type: boolean
-        default: false
   push:
     tags: ["sdk-v*"]
   workflow_call: # from ci.yml, with `secrets: inherit`
@@ -32,9 +29,6 @@ on:
       registries:
         type: string
         default: all
-      hex_publish: # never set by ci.yml: Hex is published by hand only
-        type: boolean
-        default: false
 
 concurrency:
   group: sdks-publish
@@ -102,7 +96,6 @@ jobs:
           HAS_GO_SDK_DEPLOY_KEY: ${{ secrets.GO_SDK_DEPLOY_KEY != '' }}
           HAS_PHP_SDK_DEPLOY_KEY: ${{ secrets.PHP_SDK_DEPLOY_KEY != '' }}
           HAS_HEX_API_KEY: ${{ secrets.HEX_API_KEY != '' }}
-          HEX_PUBLISH: ${{ inputs.hex_publish }}
         run: |
           selected() { [ "$SELECTED" = all ] || printf ',%s,' "$SELECTED" | tr -d ' ' | grep -q ",$1,"; }
           # Does the registry already serve this version? Asked by URL (200 = yes). An answer that cannot be had counts
@@ -142,16 +135,7 @@ jobs:
           decide maven "$(has "$HAS_MAVEN_CENTRAL_USERNAME" "$HAS_MAVEN_CENTRAL_PASSWORD" "$HAS_MAVEN_GPG_PRIVATE_KEY" "$HAS_MAVEN_GPG_PASSPHRASE")"
           decide go "$(has "$HAS_GO_SDK_DEPLOY_KEY")"
           decide php "$(has "$HAS_PHP_SDK_DEPLOY_KEY")"
-          # Hex: only when named ("all" does not select it). Not ticked to publish: build and validate, no credential used.
-          hex=false
-          if printf ',%s,' "$SELECTED" | tr -d ' ' | grep -q ',hex,'; then
-            if [ "$HEX_PUBLISH" != true ]; then hex=true
-            elif published hex; then echo "::notice title=hex already has $VERSION::nothing to publish"
-            elif [ "$(has "$HAS_HEX_API_KEY")" = yes ]; then hex=true
-            else echo "::warning title=hex not published::HEX_API_KEY is not configured (docs/control-plane/sdk-publishing.md)"
-            fi
-          fi
-          echo "hex=$hex" >> "$GITHUB_OUTPUT"
+          decide hex "$(has "$HAS_HEX_API_KEY")"
 
   npm:
     needs: prepare
@@ -358,7 +342,7 @@ jobs:
 
   hex-check:
     # Hex (Elixir, `joobq_ex`): builds the package as Hex would receive it and checks its metadata and file list. No secret
-    # and no environment: it is safe to run on any commit of master, by hand with `registries: hex`.
+    # and no environment; the `hex` job below publishes only after it passes.
     needs: prepare
     if: needs.prepare.outputs.hex == 'true'
     runs-on: ubuntu-latest
@@ -379,7 +363,7 @@ jobs:
 
   hex:
     needs: [prepare, hex-check]
-    if: needs.prepare.outputs.hex == 'true' && inputs.hex_publish == true
+    if: needs.prepare.outputs.hex == 'true'
     runs-on: ubuntu-latest
     environment: sdk-publish # add required reviewers to this environment so a publish waits for approval
     defaults:
@@ -395,7 +379,7 @@ jobs:
       # Compile and build the docs before the key is in the environment: hex.publish then repeats finished work.
       # (sdks/elixir has no mix.lock yet, so dependencies are resolved fresh: a lock file is a follow-up.)
       - run: mix compile && mix docs
-      # Publishes the package and its docs. A Hex release can be reverted only within an hour (a new package: a day).
+      # Stages the package and its docs for approval on hex.pm. After approval a Hex release can be reverted only within an hour (a new package: a day).
       - name: mix hex.publish
         env:
           HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
