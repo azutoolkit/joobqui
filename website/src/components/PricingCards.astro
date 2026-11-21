@@ -155,10 +155,16 @@ const Heading = page ? 'h1' : 'h2';
             {strip.text}<span class="text-accent">{strip.period}</span>
           </h3>
         </div>
-        <a href={url(sovereignty.brief.href)} class="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
-          {sovereignty.brief.label}
-          <ArrowRight size={14} aria-hidden="true" />
-        </a>
+        <div class="flex flex-wrap gap-x-5 gap-y-1">
+          {
+            [sovereignty.onePager, sovereignty.brief].map((link) => (
+              <a href={url(link.href)} class="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
+                {link.label}
+                <ArrowRight size={14} aria-hidden="true" />
+              </a>
+            ))
+          }
+        </div>
       </div>
       <ul class="mt-6 grid gap-px overflow-hidden rounded-[0.875rem] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
         {
