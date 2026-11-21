@@ -44,9 +44,10 @@ JoobQUI::PayloadKeys.check!(worker: ARGV.includes?("--worker"))
 
 if ARGV.includes?("--worker")
   JoobQ.config.rest_api_enabled = false
-  JoobQUI::KeyspaceCheck.run                # a Redis from before JoobQ 0.8 reads as empty: say so in the log
-  JoobQUI::Schedules::Runner.default.start  # fires the configured schedules, skipping paused ones
-  JoobQUI::Licensing::ProKeyBinding.refresh # follows the key renewals the web process's licence check-in stores
+  JoobQUI::KeyspaceCheck.run                           # a Redis from before JoobQ 0.8 reads as empty: say so in the log
+  JoobQUI::Schedules::Runner.take_over_yaml_schedules! # JoobQ 0.8.2 would fire the YAML schedules too: one firer only
+  JoobQUI::Schedules::Runner.default.start             # fires the configured schedules, skipping paused ones
+  JoobQUI::Licensing::ProKeyBinding.refresh            # follows the key renewals the web process's licence check-in stores
   # Joined by token: follow the server's bundle (a new Pro key in place; other changes restart; a revoked token stops).
   JoobQUI::Bootstrap::Join.current.try { |join| JoobQUI::Shutdown.follow_join(join) }
   JoobQ.forge

@@ -11,6 +11,14 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Changed
 
+- JoobQ 0.8.2: the server pins it. JoobQ now fires the YAML `schedulers:` entries itself when a worker forges; the
+  `--worker` process turns that off (`Schedules::Runner.take_over_yaml_schedules!`) because its own runner fires them and
+  honours a pause. Do not set `JOOBQ_FIRE_YAML_SCHEDULERS=true` on a worker: every schedule would run twice (the worker
+  refuses to start if it is set). JoobQ 0.8.2 also tightens its cron validation for every process: a pattern with a bare
+  `N/M` field, an out-of-range value or `*/0` now fails the configuration load (they never ran); `*/N` is now accepted.
+  A custom process that forges JoobQ with this server's configuration file must set
+  `JoobQ.config.fire_yaml_schedulers = false` too, or its schedules run beside the worker's.
+
 - The SDK gateway refuses a named workflow namespace's engine queues (`<namespace>.wf_activities`, `...~<set>`, `...:<task queue>`) for jobs, schedules and polls, as it already did for `wf_activities` (#130). A queue of an SDK that happens to use such a name stops working: rename it.
 - The control plane deletes Pro usage reports (`pro_usage_reports`) older than 90 days, in batches of 500 by its maintenance sweep, so the table no longer grows without bound (#127); migration `20261121000001` adds the `reported_at` index the delete uses (a plain `CREATE INDEX`: check-ins that write a usage report wait while it builds). The Privacy Policy's retention section says so
 

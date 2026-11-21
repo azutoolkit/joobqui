@@ -46,7 +46,7 @@ process stopped first, see [Moving to JoobQ 0.7](#moving-to-joobq-0-7).
 
 ## Moving to JoobQ 0.8
 
-This release runs on JoobQ 0.8.1 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
+This release runs on JoobQ 0.8.2 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
 jobs were under the bare queue name before). A 0.8 process does not read the old keys: until they are migrated the
 console shows no waiting jobs, dead letters or counters, and the server and every `--worker` log an error at start that
 names the task below. Like the 0.7 move, it needs every old process stopped; back up PostgreSQL and `/data` as in

@@ -321,7 +321,7 @@ joobq:
           job: "TestJob"
 ```
 
-Worker processes (`joobqui-selfhosted --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
+Worker processes (`joobqui-selfhosted --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process runs the same runner and lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
 
 ### Single sign-on (OpenID Connect)
 

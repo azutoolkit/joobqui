@@ -1,11 +1,27 @@
 module JoobQUI::Schedules
-  # Fires the catalog's schedules in a worker process. JoobQ's own YAML schedules only log what they would enqueue, and
-  # its code-registered ones cannot be paused, so this is what makes a configured schedule actually enqueue its job,
-  # and the one place that honours a pause: a paused schedule's tick is skipped (not made up on resume).
+  # Fires the catalog's schedules in a worker process. JoobQ's code-registered schedules cannot be paused, and since
+  # JoobQ 0.8.2 its YAML ones fire in `JoobQ.forge` by themselves (a different claim, no pause), so this is the one place
+  # that honours a pause: a paused schedule's tick is skipped (not made up on resume). A worker therefore turns JoobQ's
+  # own YAML firing off (`take_over_yaml_schedules!`), or every configured schedule would enqueue its job twice.
   #
   # Every worker runs one; the first to claim a tick in Redis fires it, so adding workers never doubles a job.
   class Runner
     Log = ::Log.for("joobqui.schedules")
+
+    # The worker cannot start with a setup that would run every configured schedule twice.
+    class ConfigurationError < Exception
+    end
+
+    # Turns off JoobQ's own firing of the YAML `schedulers:` entries (JoobQ 0.8.2 `fire_yaml_schedulers`): this runner
+    # fires them. Call it after JoobQ's configuration is read (it is reset and read again at start) and before
+    # `JoobQ.forge`. JOOBQ_FIRE_YAML_SCHEDULERS=true beats the setting in JoobQ, so the worker refuses to start with it
+    # (the schedules would run twice, and JoobQ's own check of the entries could stop `forge`).
+    def self.take_over_yaml_schedules! : Nil
+      JoobQ.config.fire_yaml_schedulers = false
+      return unless JoobQ.config.fire_yaml_schedulers?
+
+      raise ConfigurationError.new("JOOBQ_FIRE_YAML_SCHEDULERS is on: JoobQ would fire the YAML schedules too, so every configured schedule would run twice. Unset it (a worker's schedules are fired by JoobQUI).")
+    end
 
     # How long a schedule that has no next run, or whose loop failed, waits before looking again.
     RETRY_AFTER = 30.seconds

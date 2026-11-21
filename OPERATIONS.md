@@ -287,7 +287,7 @@ Existing migrations: `add_role_to_accounts` (old accounts become operators, the 
 
 ## Upgrading to JoobQ 0.8 (the `joobq:v1` keyspace)
 
-This release moves to JoobQ 0.8.1 and joobq-pro 0.8.0. Every Redis key JoobQ owns is under `joobq:v1:`, named by
+This release moves to JoobQ 0.8.2 and joobq-pro 0.8.0. Every Redis key JoobQ owns is under `joobq:v1:`, named by
 `JoobQ::Keys` (a queue's waiting list is `joobq:v1:queue:<name>`; 0.7 and earlier used the bare queue name). The console,
 the SDK gateway and the SDK job writer call `JoobQ::Keys`; nothing here spells a JoobQ key. A Redis that holds only the
 old keys reads as empty (no waiting job, no dead letter, no counter) until it is migrated. Jobs the gateway writes

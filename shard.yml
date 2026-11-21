@@ -33,7 +33,9 @@ dependencies:
   joobq:
     github: azutoolkit/joobq
     # 0.8.1 fixes the keyspace migration deleting the waiting jobs of a queue named like a transient key (`events`, ...).
-    version: "= 0.8.1"
+    # 0.8.2 fires the YAML `schedulers:` itself by default (the worker turns that off: Schedules::Runner.take_over_yaml_schedules!),
+    # accepts `*/N` cron steps and deprecates `config.timeout`.
+    version: "= 0.8.2"
   joobq_pro:
     github: azutoolkit/joobq-pro
     # JoobQ Pro shares JoobQ's version number from 0.7.2 (the 0.6.0 library: a paid key is honoured for 7 days past
