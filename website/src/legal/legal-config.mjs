@@ -41,7 +41,7 @@ export const legalConfig = {
   postalAddress,
   mailingAddress: `${postalAddress.street}, ${postalAddress.city}, ${postalAddress.region} ${postalAddress.postalCode}, ${postalAddress.countryName}`,
   effectiveDate: '2026-11-19',
-  lastUpdated: '2026-11-20',
+  lastUpdated: '2026-11-21',
   // false shows the draft banner and noindex on every legal page. The owner approved publication on 2026-11-20 (no counsel sign-off); true removes both.
   reviewed: true,
 };
