@@ -160,9 +160,10 @@ test.describe('real stack', () => {
     await expect(page.getByRole('main').getByText('Completed', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
     for (const step of ['hello', 'settle', 'done']) await expect(stepStatus(page, step)).toHaveAttribute('data-status', 'completed')
 
-    // What the console derived from the live event stream must equal what the server says.
+    // What the console derived from the live event stream must equal what the server says. The run's own completion
+    // lands just after its last step's, so wait for it instead of reading the status once (joobqui#131).
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 15_000 }).toBe('completed')
     const detail = await api(request, `/workflows/${id}`)
-    expect(detail.status).toBe('completed')
     expect(detail.steps.map((s: any) => s.status)).toEqual(['completed', 'completed', 'completed'])
     const history = (await api(request, `/workflows/${id}/history`)).items
     await page.getByRole('tab', { name: /History/ }).click()
@@ -246,8 +247,8 @@ test.describe('real stack', () => {
     await expect(page.getByText('cancelling', { exact: true })).toHaveCount(0)
 
     await expect(page.getByRole('main').getByText('Timed Out', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 15_000 }).toBe('timed_out')
     const detail = await api(request, `/workflows/${id}`)
-    expect(detail.status).toBe('timed_out')
     expect(detail.cancel_trigger).toBe('timeout')
     const history = (await api(request, `/workflows/${id}/history`)).items.map((e: any) => e.type)
     expect(history).toContain('workflow_cancel_requested')
@@ -264,7 +265,7 @@ test.describe('real stack', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Terminate' }).click()
 
     await expect(page.getByRole('main').getByText('Terminated', { exact: true }).first()).toBeVisible()
-    expect((await api(request, `/workflows/${id}`)).status).toBe('terminated')
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 15_000 }).toBe('terminated')
   })
 
   test('queues: pausing from the console is stored for the workers, and resuming clears it', async ({ page, request }) => {
