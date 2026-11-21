@@ -7,6 +7,12 @@ Before 0.7.2 there were no tagged releases: see the Git history.
 Only the latest release is supported, and fixes (security fixes too) ship in new releases only: see
 [Supported versions](https://www.joobq.io/docs/operate/upgrading#supported-versions).
 
+## Unreleased
+
+### Changed
+
+- The SDK gateway refuses a named workflow namespace's engine queues (`<namespace>.wf_activities`, `...~<set>`, `...:<task queue>`) for jobs, schedules and polls, as it already did for `wf_activities` (#130). A queue of an SDK that happens to use such a name stops working: rename it.
+
 ## 0.8.0
 
 ### Added

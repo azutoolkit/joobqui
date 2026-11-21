@@ -206,6 +206,47 @@ describe "SDK workflows conducted by the engine" do
       headers: EngineSpec::HEADERS, on: server).status.should eq(422)
   end
 
+  it "keeps every named namespace's engine queues out of SDK queues, with the default names' answer" do
+    server = AccessSpec.server
+    default = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w", task_queues: ["wf_activities"], max_tasks: 1},
+      headers: EngineSpec::HEADERS, on: server)
+    default.status.should eq(422)
+    default.json["error"]["code"].as_s.should eq("invalid_request")
+    default_write = ApiSpec.post("/api/v1/sdk/jobs", {queue: "wf_activities", job_type: "T", payload: {a: 1}},
+      headers: EngineSpec::HEADERS, on: server)
+    default_write.status.should eq(422)
+    default_message = default.json["error"]["message"].as_s
+    default_message.should contain("is reserved for the workflow engine")
+
+    # `<ns>.wf_activities`, `<ns>.wf_activities~<set>` and `<ns>.wf_activities:<task queue>`
+    ["acme.wf_activities", "acme.wf_activities~b1", "acme.wf_activities:eng-q"].each do |queue|
+      polled = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w", task_queues: [queue], max_tasks: 1},
+        headers: EngineSpec::HEADERS, on: server)
+      polled.status.should eq(422)
+      polled.json["error"]["code"].as_s.should eq("invalid_request")
+      polled.json["error"]["message"].as_s.gsub(queue, "Q").should eq(default_message.gsub("wf_activities", "Q"))
+
+      written = ApiSpec.post("/api/v1/sdk/jobs", {queue: queue, job_type: "T", payload: {a: 1}},
+        headers: EngineSpec::HEADERS, on: server)
+      written.status.should eq(422)
+      written.json["error"]["message"].as_s.gsub(queue, "Q").should eq(default_write.json["error"]["message"].as_s.gsub("wf_activities", "Q"))
+    end
+  end
+
+  it "judges a queue name by the joobq-pro predicate, not by a bare prefix or substring" do
+    refused = ["wf_activities", "wf_activities~b", "wf_activities:q", "wf_activitiesX", "a.wf_activities", "a-b_0.wf_activities:q"]
+    refused.each do |queue|
+      expect_raises(JoobQUI::Api::Invalid, /reserved for the workflow engine/) do
+        JoobQUI::Api::Resources::SdkGateway.refuse_engine_queue!(queue)
+      end
+    end
+    # not the engine's: the name only contains `wf_activities` or is an ordinary queue
+    ["my_wf_activities", "wf-activities", "emails"].each do |queue|
+      JoobQPro::Workflows::Namespace.engine_queue?(queue).should be_false
+      JoobQUI::Api::Resources::SdkGateway.refuse_engine_queue!(queue).should be_nil
+    end
+  end
+
   it "drops an unreadable entry on a step list instead of holding its lease" do
     server = AccessSpec.server
     redis = ApiSpec.store.redis

@@ -422,18 +422,18 @@ module JoobQUI::Api::Resources
       SdkBlueprints.compile(blueprint, latest.try { |old| old.version + 1 } || 1, blueprint_hash)
     end
 
-    # A lease of a step the engine sent to a definition's task queue (`wf_activities:<queue>`), settled through
-    # `RemoteActivities` with the job as the engine queued it (the lease keeps it; nothing the worker sends replaces it).
+    # A lease of a step the engine sent to a definition's task queue (`wf_activities:<queue>`, or `<namespace>.` before
+    # it), settled through `RemoteActivities` with the job as the engine queued it (the lease keeps it; nothing the
+    # worker sends replaces it).
     private def engine_step?(lease : StoredLease) : Bool
-      lease.queue.starts_with?(ENGINE_LIST_PREFIX)
+      JoobQPro::Workflows::Namespace.engine_queue?(lease.queue)
     end
 
-    ENGINE_LIST_PREFIX = JoobQPro::Workflows::QUEUE + ":"
-
-    # The engine's activity lists (`wf_activities`, `wf_activities:<q>`, `wf_activities~<set>`) are not SDK queues: a
-    # job written there would be read as an engine step, and polling the shared one would take Crystal workers' steps.
+    # The engine's activity lists (`wf_activities`, `wf_activities:<q>`, `wf_activities~<set>`, and the same behind a
+    # named namespace's `<ns>.`) are not SDK queues: a job written there would be read as an engine step, and polling
+    # one would take Crystal workers' steps. The name is judged by joobq-pro's own predicate.
     def self.refuse_engine_queue!(queue : String) : Nil
-      return unless queue.starts_with?(JoobQPro::Workflows::QUEUE)
+      return unless JoobQPro::Workflows::Namespace.engine_queue?(queue)
       raise Invalid.new("Queue #{Api.clean(queue, 80).inspect} is reserved for the workflow engine")
     end
 
