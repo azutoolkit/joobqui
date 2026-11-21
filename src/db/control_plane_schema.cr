@@ -244,6 +244,7 @@ module JoobQUI::ControlPlane::Records
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
       check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
       index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
+      index [:reported_at], name: "pro_usage_reports_reported_at"
     end
 
     # The redirect connect's one-time codes: unused since the device-code connect, kept until a later migration drops it

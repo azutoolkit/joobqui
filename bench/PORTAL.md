@@ -42,7 +42,7 @@ deployments one instance supports, with headroom, from the heartbeat run.
   with an advisory lock. Per-process state that is **not** shared: the 30-second `AccountStanding` and `MfaGate` caches, so a
   role change or deactivation reaches another replica up to 30 s late (OPERATIONS.md). The heartbeat path uses neither.
 - `pro_usage_reports` gets a row per heartbeat that carries an `instance_id` (about 96 a day per deployment at a 15 minute
-  check-in) and `Maintenance#sweep` never deletes from it: it grows without bound. It needs a retention (filed as its own
-  issue) and the Privacy Policy's retention text must match it.
+  check-in); `Maintenance#sweep` deletes rows older than 90 days, 500 per sweep (#127), which keeps up with about 7,500
+  deployments at that rate. The Privacy Policy's retention text matches it.
 - The pool: `JOOBQUI_DB_POOL_SIZE=10` on the `starter` plan with one worker; raise it only together with the database plan's
   connection limit.

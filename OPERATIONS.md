@@ -178,6 +178,7 @@ If you only want to *add* the variable for the first time while it was falling b
 |---|---|---|
 | Audit events | `JOOBQUI_AUDIT_RETENTION_DAYS` (whole days, 1 or more; anything else is logged and 365 is used) | 365 days. Removed at start and then daily; the removal is itself recorded as `audit.purge`. |
 | Dead letters | `JOOBQUI_DLQ_RETENTION_DAYS` (whole days, 1 to 36500; unset or `0` keeps them for ever; anything else is logged and retention stays off) | kept for ever |
+| Pro usage reports (control plane, `pro_usage_reports`: one row per Pro check-in, with the instance id and source address) | none | 90 days. Removed oldest first, 500 rows per table per minute, by the control plane's maintenance sweep (`ControlPlane::Maintenance#sweep`, with the other expired control-plane rows); no audit row. Served by the `pro_usage_reports_reported_at` index. |
 | Retention task pacing | `JOOBQUI_RETENTION_BATCH` (1 to 5000), `JOOBQUI_RETENTION_INTERVAL_MINUTES` (1 to 1440) | 500, 60 |
 | Sessions | `JOOBQUI_SESSION_TTL_MINUTES` (5 to 1440, counted from sign-in; there is no idle timeout) | 60 |
 | Password-reset and email-confirmation links | none | 30 minutes and 24 hours; used once |

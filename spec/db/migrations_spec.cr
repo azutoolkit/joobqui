@@ -60,7 +60,8 @@ describe "CQL migrations" do
   it "builds the control-plane profile without self-hosted tables" do
     with_migration_database do |db|
       2.times { JoobQUI::ControlPlane::Migrations.run(db) }
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(26)
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(27)
+      db.query_one("SELECT to_regclass('pro_usage_reports_reported_at')::text", as: String?).should eq("pro_usage_reports_reported_at")
       db.query_one("SELECT to_regclass('tokens')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organization_memberships')::text", as: String?).should eq("organization_memberships")
     end
@@ -106,7 +107,7 @@ describe "CQL migrations" do
   it "rolls each profile down from a new migrator and reapplies it without changing model mappings" do
     profiles = {
       {JOOBQ_DB, "JoobQUI::Migrations::", 13},
-      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 26},
+      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 27},
     }
     profiles.each do |mapping, namespace, count|
       with_migration_database do |db|

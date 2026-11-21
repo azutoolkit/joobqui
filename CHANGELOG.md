@@ -12,6 +12,7 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 ### Changed
 
 - The SDK gateway refuses a named workflow namespace's engine queues (`<namespace>.wf_activities`, `...~<set>`, `...:<task queue>`) for jobs, schedules and polls, as it already did for `wf_activities` (#130). A queue of an SDK that happens to use such a name stops working: rename it.
+- The control plane deletes Pro usage reports (`pro_usage_reports`) older than 90 days, in batches of 500 by its maintenance sweep, so the table no longer grows without bound (#127); migration `20261121000001` adds the `reported_at` index the delete uses (a plain `CREATE INDEX`: check-ins that write a usage report wait while it builds). The Privacy Policy's retention section says so
 
 ## 0.8.0
 
