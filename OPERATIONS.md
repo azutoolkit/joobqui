@@ -311,7 +311,7 @@ carry `"v": 1`, the stored job format.
    list. That is all it can see: the web server, the SDK workers and the Pro workers are not seen (a Pro `Worker` with a
    delivery runtime does not start a JoobQ queue, so it leaves no heartbeat), and stopping them is yours to do. A Redis
    error half way exits 1 with "may be partly moved" and an `interrupted` failure row; run it again, it is idempotent.
-   The move is audited as `keyspace.migrate` by `cli:<user>`, with counts only. In Compose: `docker compose pull app`,
+   The move is audited as `keyspace.migrate` by `cli:<user>` (the `USER` or `LOGNAME` of the shell; `cli:unknown` in a container that sets neither, so pass `-e USER=<you>` to `docker compose run` to name yourself), with counts only. In Compose: `docker compose pull app`,
    then `docker compose ... run --rm app ./joobqui keyspace:migrate ...` with the app services stopped.
 3. Start the new server, then the workers.
 

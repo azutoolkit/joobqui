@@ -96,7 +96,7 @@ names the task below. Like the 0.7 move, it needs every old process stopped; bac
    SDK lease has not expired. Expired leases are fine and are reported: the new server's reaper requeues them onto the v1
    list. When the SDK workers are gone and their leases will not expire soon, add `--ignore-leases`. If Redis fails half
    way the task says some keys may be partly moved and exits 1: run it again, it is idempotent. A finished move is
-   recorded in the audit log as `keyspace.migrate` by `cli:<user>`. Run it a second time: it prints `Nothing to migrate.`
+   recorded in the audit log as `keyspace.migrate` by `cli:<user>` (`cli:unknown` in a container that sets neither `USER` nor `LOGNAME`: add `-e USER=<you>` to `docker compose run`). Run it a second time: it prints `Nothing to migrate.`
 4. Start the new server, then the new workers.
 
 What does not move: the gateway's own keys (`joobqui:*`, including open SDK leases and their in-flight copies) and the
