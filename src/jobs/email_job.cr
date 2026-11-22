@@ -32,7 +32,8 @@ struct EmailJob
       Log.warn { "Unknown email template: #{template}" }
     end
   rescue ex
-    Log.error { "EmailJob failed for #{email} (#{template}): #{ex.message}" }
+    # No address in the log: the template and the kind of failure are enough to find the job.
+    Log.error { "EmailJob failed (#{template}): #{ex.class.name}" }
     raise ex
   end
 end

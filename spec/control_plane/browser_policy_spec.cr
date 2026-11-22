@@ -65,6 +65,37 @@ describe "The portal's browser policy and error reporting" do
   end
 
   it "lets the console load the fonts its build inlines" do
-    JoobQUI::ControlPlane::CONTENT_SECURITY_POLICY.should contain("font-src 'self' data:")
+    JoobQUI::ControlPlane.content_security_policy.should contain("font-src 'self' data:")
+  end
+
+  describe "the script policy" do
+    it "allows no inline script and no eval" do
+      policy = JoobQUI::ControlPlane.content_security_policy("no-such-directory")
+      policy.should contain("script-src 'self';")
+      policy.split("; ").find!(&.starts_with?("script-src")).should_not contain("unsafe")
+    end
+
+    it "allows exactly the inline scripts of the build it serves, by hash" do
+      directory = File.tempname("console-build")
+      Dir.mkdir_p(File.join(directory, "access"))
+      begin
+        File.write(File.join(directory, "index.html"), <<-HTML)
+          <html><head><script type="importmap">{"imports":{"#entry":"/ui/_nuxt/a.js"}}</script>
+          <script type="module" src="/ui/_nuxt/a.js"></script>
+          <script>window.__NUXT__={}</script>
+          <script type="application/json" id="__NUXT_DATA__">[1]</script></head></html>
+          HTML
+        File.write(File.join(directory, "access", "index.html"), "<script>window.__NUXT__={}</script><script>other()</script>")
+        JoobQUI::ScriptPolicy.reset
+        sources = JoobQUI::ScriptPolicy.sources(directory).split(" ")
+        hash = ->(body : String) { "'sha256-#{Base64.strict_encode(Digest::SHA256.digest(body))}'" }
+        sources.first.should eq "'self'"
+        sources[1..].sort.should eq [hash.call(%({"imports":{"#entry":"/ui/_nuxt/a.js"}})), hash.call("window.__NUXT__={}"), hash.call("other()")].sort
+        JoobQUI::ControlPlane.content_security_policy(directory).should contain("script-src 'self' 'sha256-")
+      ensure
+        FileUtils.rm_rf(directory)
+        JoobQUI::ScriptPolicy.reset
+      end
+    end
   end
 end

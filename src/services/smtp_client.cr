@@ -14,6 +14,25 @@ module JoobQUI
       end
     end
 
+    # How long to wait before the second and the third try of `retrying`. Specs set it to nothing.
+    class_property retry_pauses : Array(Time::Span) = [2.seconds, 15.seconds]
+
+    # Runs a send and tries it again, after a pause, when the server's refusal is temporary (a 4xx answer or a network
+    # failure: `Error#retry?`). A send never fails once the server has accepted the message (see `run`), so a second
+    # try cannot deliver twice. A permanent refusal, and the last temporary one, are raised.
+    def self.retrying(pauses : Array(Time::Span) = retry_pauses, &)
+      attempt = 0
+      loop do
+        begin
+          return yield
+        rescue ex : Error
+          raise ex unless ex.retry? && attempt < pauses.size
+          sleep pauses[attempt]
+          attempt += 1
+        end
+      end
+    end
+
     enum Security
       StartTls # the usual submission port: plain greeting, then upgrade
       None     # for tests and local relays

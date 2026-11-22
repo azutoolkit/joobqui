@@ -11,10 +11,13 @@ module JoobQUI::ControlPlane
       return unless path
       JSON.parse(File.read(path)).as_a.each do |entry|
         org = UUID.new(entry["organization_id"].as_s)
+        # The portal never links a provider's identity to an existing account by email: the account's own password
+        # and second factor would survive the link. The key is accepted in the file and ignored.
+        STDERR.puts({time: Time.utc.to_rfc3339, level: "warn", event: "sso_link_by_email_ignored", organization_id: org.to_s}.to_json) if entry["link_by_email"]?.try(&.as_bool?) == true
         raise ArgumentError.new("Duplicate SSO organization") if @providers.has_key?(org)
         config = Sso::Config.new(entry["issuer"].as_s, entry["client_id"].as_s, File.read(entry["client_secret_file"].as_s).strip, @identity.settings.issuer,
           role_map: Sso::RoleMap.parse(entry["role_map"]?.try(&.as_s?)), auto_create: entry["auto_provision"]?.try(&.as_bool?) == true,
-          link_by_email: entry["link_by_email"]?.try(&.as_bool?) == true, name: entry["name"]?.try(&.as_s?) || "Single sign-on", callback_path: "/auth/oidc/callback").validate!
+          link_by_email: false, name: entry["name"]?.try(&.as_s?) || "Single sign-on", callback_path: "/auth/oidc/callback").validate!
         egress = Api::Notifications::Egress.new(allow_private: false)
         @providers[org] = Provider.new(config, Sso::Provider.new(config, egress), egress)
       end
@@ -88,10 +91,9 @@ module JoobQUI::ControlPlane
         unless account
           existing = Records::Account.on(c).where { CQL.raw("lower(email) = ?", external.email) }.first
           if existing
-            raise ApiFailure.new(403, "sso_link_required") unless config.link_by_email? && existing.email_verified && existing.active
-            # Linking cannot add membership to an existing shared account unless
-            # provisioning was explicitly enabled for this organization.
-            account = existing.id!
+            # An address that already has an account is never taken over by a provider: its owner signs in with
+            # the account's own credentials (see the note where the providers file is read).
+            raise ApiFailure.new(403, "sso_link_required")
           else
             raise ApiFailure.new(403, "sso_provisioning_disabled") unless config.auto_create?
             account = c.query_one("INSERT INTO accounts(email,username,password_hash,active,email_verified) VALUES($1,$2,$3,true,true) RETURNING id", external.email, external.name || external.email, Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s, as: Int64)

@@ -145,7 +145,7 @@ module JoobQUI::ControlPlane
         err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|platform:clear-override ORG|platform:pro-key-ttl ORG DAYS|platform:instance-limit ORG N|platform:extra-deployments ORG N|platform:revoke-pro DEPLOYMENT|platform:restore-pro DEPLOYMENT|billing:attach-customer ORG CUSTOMER_ID|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
-      config = Configuration.new
+      config = Configuration.new(serving: command == "serve")
       DB.open(config.database_url) do |db|
         raise ArgumentError.new("Run migrate first") unless %w[migrate doctor].includes?(command) || Migrations.ready?(db)
         identity = Identity::Settings.enabled? && !%w[migrate doctor].includes?(command) ? Identity::Runtime.new(db, Identity::Settings.new) : nil
@@ -494,9 +494,8 @@ module JoobQUI::ControlPlane
       end
       billing = ControlPlane.register_licensing(app, db, limits, identity)
       # The trial mails that are due by date (three days before the end, and at the end): looked for every hour.
-      if identity
-        JoobQUI::Licensing::TrialNotices.new(db, JoobQUI::Licensing::LicenceNotices.from_env(db, identity.settings.issuer, ENV)).start
-      end
+      trial_notices = identity.try { |runtime| JoobQUI::Licensing::TrialNotices.new(db, JoobQUI::Licensing::LicenceNotices.from_env(db, runtime.settings.issuer, ENV)) }
+      trial_notices.try(&.start)
       # Every minute: re-read the subscriptions whose Stripe evidence is older than 6 hours (a missed webhook).
       maintenance = Maintenance.new(db, -> { billing.try(&.reconcile_stale); nil })
       maintenance.start
@@ -506,6 +505,7 @@ module JoobQUI::ControlPlane
         app.start(handlers)
       ensure
         maintenance.stop
+        trial_notices.try(&.stop)
       end
     end
   end

@@ -135,11 +135,16 @@ docker run --rm \
 `bootstrap` creates your creator organization, provisions your administrator account with **`platform_admin = true`**, and grants an active `enterprise` license with `manual_override = true`:
 
 ```bash
+# The password comes from a file, never from the command line: a value typed there stays in the shell history and
+# shows in the process list. 12 to 72 bytes; delete the file afterwards.
+umask 077 && printf '%s' 'choose-a-long-password' > creator-password.txt
 docker run --rm \
   --env-file .env.control-plane \
-  -e JOOBQUI_BOOTSTRAP_PASSWORD="YourStrongCreatorPassword123!" \
+  -v "$PWD/creator-password.txt:/run/secrets/creator_password:ro" \
+  -e JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/creator_password \
   joobqui-control-plane:latest \
   bootstrap platform "JoobQUI Platform" creator@yourdomain.com creator
+rm creator-password.txt
 ```
 
 ---

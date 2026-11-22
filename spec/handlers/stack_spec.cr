@@ -154,3 +154,30 @@ describe "the request pipeline" do
     end
   end
 end
+
+describe "the consoles' script policy" do
+  it "allows no inline script and no eval on the self-hosted console and the setup page" do
+    [JoobQUI.content_security_policy("no-such-directory"),
+     JoobQUI::ScriptPolicy.apply(JoobQUI::Bootstrap::SetupServer::CONSOLE_POLICY, "no-such-directory")].each do |policy|
+      policy.should contain("script-src 'self';")
+      policy.split("; ").find!(&.starts_with?("script-src")).should_not contain("unsafe")
+    end
+    JoobQUI.content_security_policy("no-such-directory").should contain("connect-src 'self' ws: wss:")
+  end
+
+  it "adds the hash of each inline script of the build it serves, and of nothing else" do
+    directory = File.tempname("console-build")
+    Dir.mkdir_p(directory)
+    begin
+      File.write(File.join(directory, "index.html"),
+        %(<script type="importmap">{"imports":{}}</script><script src="/ui/_nuxt/a.js"></script><script>boot()</script><script type="application/json">[1]</script>))
+      JoobQUI::ScriptPolicy.reset
+      scripts = JoobQUI.content_security_policy(directory).split("; ").find!(&.starts_with?("script-src")).split(" ")
+      scripts.count(&.starts_with?("'sha256-")).should eq(2)
+      scripts.should contain("'sha256-#{Base64.strict_encode(Digest::SHA256.digest("boot()"))}'")
+    ensure
+      FileUtils.rm_rf(directory)
+      JoobQUI::ScriptPolicy.reset
+    end
+  end
+end

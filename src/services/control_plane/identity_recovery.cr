@@ -92,7 +92,7 @@ module JoobQUI::ControlPlane
     private def deliver(email : String, mail : RecoveryMail::Message) : Nil
       mailer = @mailer.not_nil!
       Api::Background.run("recovery mail") do
-        mailer.deliver(email, mail.subject, mail.html, mail.text)
+        JoobQUI::SmtpClient.retrying { mailer.deliver(email, mail.subject, mail.html, mail.text) }
       rescue JoobQUI::SmtpClient::Error
         # No addresses or tokens in logs.
         Log.warn { "identity_recovery_delivery_failed" }

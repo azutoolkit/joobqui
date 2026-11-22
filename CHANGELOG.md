@@ -11,6 +11,14 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Changed
 
+- The consoles' content security policy no longer allows inline scripts or `eval`: `script-src` is `'self'` plus the SHA-256 of each inline script of the build being served (the self-hosted console, the setup page and the portal). A console directory replaced while the server runs needs a restart for its new hashes.
+- The portal never links a single sign-on identity to an existing account by email: `link_by_email` in the providers file is ignored (a warning at start), and an address that already has an account answers `403 sso_link_required`. The self-hosted setting `JOOBQUI_OIDC_LINK_BY_EMAIL` is unchanged.
+- The portal sends a mail again, up to two more times, when the mail server's refusal is temporary; a permanent refusal is not retried.
+- The serving portal cancels a database statement that runs longer than 30 seconds (`statement_timeout` on its connections; a value in `DATABASE_URL` wins), and stops its trial sweeps at shutdown.
+- Logs: session ids are cut to 8 characters and the per-request session lines moved to debug; mail log lines carry no address.
+- Portal console: the sign-in form shows the organization field only when single sign-on is on, and the licence text says one licence per server with unlimited accounts.
+- Website: link previews (Open Graph and Twitter tags with an image), and a Changelog link in the footer. The privacy policy's storage table lists `nuxt-color-mode` and `joobqui.billing`.
+
 - Release images (`:vX.Y.Z`) are signed with cosign (keyless, by digest) and carry an SBOM and build provenance; the release run prints a vulnerability scan of both images. `release-image.yml` shows the `cosign verify` command.
 - Every workflow action is pinned to a commit, and Dependabot proposes updates to them and to the JavaScript packages weekly.
 - Portal operations: a nightly encrypted backup of the licence database that is restored and checked before it is kept (`portal-backup.yml`), and a 15-minute check of the portal and the website with a daily check of certificates and backup age (`portal-uptime.yml`). Both are described in `OPERATIONS.md`.

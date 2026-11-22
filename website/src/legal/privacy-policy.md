@@ -183,8 +183,8 @@ Every item below is set by our own addresses and is either strictly necessary to
 
 | Name | Where | Purpose | Duration |
 |---|---|---|---|
-| `joobqui.theme`, `joobqui.sidebar` (`localStorage`) | Portal console | Your light or dark theme and whether the side navigation is collapsed | Until you clear site data |
-| `joobqui.plan` (`localStorage`) | Portal console | The plan you picked on a pricing button, so checkout can preselect it | Until a checkout starts or your licence is active |
+| `joobqui.theme`, `nuxt-color-mode`, `joobqui.sidebar` (`localStorage`) | Portal console | Your light or dark theme and whether the side navigation is collapsed | Until you clear site data |
+| `joobqui.plan`, `joobqui.billing` (`localStorage`) | Portal console | The plan and the billing period (monthly or yearly) you picked on a pricing button, so checkout can preselect them | Until a checkout starts or your licence is active |
 | `joobqui.scope.team`, `joobqui.scope.service`, `joobqui.scope.worker` (`localStorage`) | Portal console | The filters you selected | Until you clear site data |
 | `joobqui.organization` (`sessionStorage`) | Portal console | The organization you are working in; the console sends it to the Portal as a request header | Until you sign out or close the tab |
 | `joobq-theme` (`localStorage`) | Website and legal pages | Your light or dark theme | Until you clear site data |

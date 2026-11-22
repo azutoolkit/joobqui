@@ -21,6 +21,9 @@ const { title, description = site.description, noindex = false } = Astro.props;
 const pageTitle = title ? `${title} · ${site.name}` : site.title;
 // No trailing slash (except the root): the sitemap and the legal pages' canonical URLs are /terms, not /terms/.
 const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site).toString();
+// The picture a link to any page shows in chats and feeds: public/og.png (scripts/og-image.mjs), as an absolute address.
+const socialImage = new URL(url('/og.png'), Astro.site).toString();
+const socialImageAlt = 'JoobQ: job queues and durable workflows, first-class in Crystal';
 // Who publishes the site, for search engines: only facts the legal pages state (no address, no profiles).
 const organization = {
   '@context': 'https://schema.org',
@@ -69,6 +72,15 @@ const organization = {
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:image" content={socialImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={socialImageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={socialImage} />
   </head>
   <body class="min-h-screen">
     <a

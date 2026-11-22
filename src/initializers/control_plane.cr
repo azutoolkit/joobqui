@@ -1,4 +1,11 @@
 module JoobQUI::ControlPlane
+  # No request of the serving portal waits on the database longer than this (milliseconds). A statement that runs
+  # past it (a lock nobody released, a query gone wrong) is cancelled by PostgreSQL and the request answers an error,
+  # instead of holding one of the pool's connections until the pool is empty. It is a startup parameter of every
+  # connection `serve` opens; `migrate` and the other commands set none, since their statements may take longer. The
+  # passes that set a shorter limit of their own (`SET LOCAL`) keep it, and a value in DATABASE_URL wins.
+  STATEMENT_TIMEOUT_MS = 30_000
+
   abstract class MetricsSource
     abstract def render : String
   end
@@ -30,7 +37,7 @@ module JoobQUI::ControlPlane
       raise ArgumentError.new("Invalid DATABASE_URL")
     end
 
-    def initialize(env = ENV)
+    def initialize(env = ENV, serving : Bool = false)
       @box = SecretBox.new(Configuration.secret(env, "JOOBQUI_ENCRYPTION_KEYS"))
       # With Authly a machine client with `metrics:read` scrapes /metrics; the static token stays an option (it is what
       # the Render blueprint generates and the runbook tells Prometheus to send), and is required without Authly.
@@ -49,6 +56,7 @@ module JoobQUI::ControlPlane
       params["initial_pool_size"] = "1"
       params["checkout_timeout"] = "5"
       params["connect_timeout"] = "5"
+      params["statement_timeout"] = STATEMENT_TIMEOUT_MS.to_s if serving && !params.has_key?("statement_timeout")
       uri.query = params.to_s
       @database_url = uri.to_s
       @port = (env["PORT"]? || "4000").to_i
