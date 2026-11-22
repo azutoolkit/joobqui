@@ -661,8 +661,9 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   `PATCH /v1/platform/organizations/:id/instance-limit`) on two check-ins in a row, the deployment is flagged on the
   organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. More
   than one network is shown as a weak signal and never mailed (one installation can use IPv4 and IPv6). The
-  check-in is never refused. `JOOBQUI_INSTANCE_LIMIT_ENFORCE=true` (off by default) withholds the Pro key from instances
-  above the limit, from the second check-in in a row that sees it, so a restart never trips it (the licence still renews): raise the limit of customers with many replicas before turning it on.
+  check-in is never refused. By default the Pro key is withheld from instances above the limit, from the second
+  check-in in a row that sees it, so a restart never trips it (the licence still renews): raise the limit of a customer
+  with many replicas (`platform:instance-limit ORG N`). `JOOBQUI_INSTANCE_LIMIT_ENFORCE=false` turns the withholding off and leaves the flag and the mail.
 - **Limit the public connect routes at the proxy too** (`/v1/licensing/device/authorize`, `/device/token`,
   `/v1/licensing/enroll`, per client address): nginx and Caddy examples are in
   [docs/control-plane/deployment.md](docs/control-plane/deployment.md#rate-limits-in-front-of-the-public-connect-routes).

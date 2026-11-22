@@ -103,7 +103,8 @@ module JoobQUI::Licensing
 
     # The soft limit of instances running under one licence at the same time (distinct instance ids that checked in
     # within the last hour): replicas and blue/green deploys fit under it; 0 is unlimited. Above it the portal flags
-    # and notifies; it refuses nothing unless the platform turns enforcement on (`JOOBQUI_INSTANCE_LIMIT_ENFORCE`).
+    # and notifies, and withholds the Pro key from the instances above it unless the platform turns enforcement off
+    # (`JOOBQUI_INSTANCE_LIMIT_ENFORCE=false`).
     def default_max_instances : Int32
       case self
       in Pro        then 2
