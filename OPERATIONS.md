@@ -494,7 +494,7 @@ static site is free.
 
 `render.yaml` sets the non-secret values: the custom domain `app.joobq.io`, `JOOBQUI_PUBLIC_ORIGIN` and
 `JOOBQUI_AUTH_ISSUER` (both `https://app.joobq.io`), `JOOBQUI_AUTH_MODE=authly`, `JOOBQUI_AUTH_KEY_ID=identity-v2`, the
-Secret File paths, `SMTP_PORT=587`, `JOOBQUI_SIGNUP_POLICY=closed`, `JOOBQUI_STRIPE_LIVE_MODE=false` and
+Secret File paths, `SMTP_PORT=587`, `JOOBQUI_SIGNUP_POLICY=closed`, `JOOBQUI_STRIPE_LIVE_MODE=true` and
 `JOOBQUI_BILLING_GRACE_DAYS=7`. The issuer is written into every licence key sold: set it before identity is switched
 on and never change it. Do these steps in order, **before** the Blueprint change reaches the service (with Authly on,
 `serve` stops at start until the key files and `JOOBQUI_SECRETS_KEY` exist; Render then keeps the previous version):
@@ -570,7 +570,7 @@ In the Stripe dashboard:
   Invoices, Charges and Disputes.
 - **Stripe Tax** on (Checkout sends `automatic_tax`, collects the billing address and tax ids).
 
-Test-mode prices (the Stripe test account; `render.yaml` sets them while `JOOBQUI_STRIPE_LIVE_MODE` is `false`):
+The prices `render.yaml` sets (the live Stripe account's, with `JOOBQUI_STRIPE_LIVE_MODE` `true`, since 2026-11-22):
 
 | Plan | Lookup key | Amount | Price id |
 |---|---|---|---|
