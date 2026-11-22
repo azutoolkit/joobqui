@@ -9,7 +9,8 @@ name: Publish SDKs
 # hex.pm (as npm does): nothing is live until a person with two-factor authentication approves it.
 # Secrets and first-time steps: docs/control-plane/sdk-publishing.md.
 # Go and PHP (Packagist) are read from a public Git repository and its tags: their jobs copy sdks/go and sdks/php to
-# the root of such a repository and tag it vX.Y.Z.
+# the root of such a repository and tag it vX.Y.Z. The `source` job copies all of sdks/, one folder per language, to
+# the public repository every manifest names for source and issues (azutoolkit/joobq-sdks).
 #
 # Registries never accept the same version twice: bump the version (JoobQUI::VERSION, then sdk:generate) before a new
 # release. A registry that already has this version is skipped with a notice, so a master build that did not change
@@ -307,6 +308,50 @@ jobs:
           git -c user.name="joobq-release" -c user.email="release@joobq.io" commit -q --allow-empty -m "JoobQ SDK $VERSION (joobqui $GITHUB_SHA)"
           git tag "v$VERSION"
           git push origin HEAD "v$VERSION"
+
+  source:
+    # The public home of the SDKs' source and issues (every manifest names it): sdks/ is private here, so each release
+    # copies it, one folder per language, to this repository and tags it. Java, .NET and Elixir install from it until
+    # their registries carry them. Skipped, with a notice, until the deploy key exists.
+    needs: prepare
+    # With a release (a registry that lacks this version), or when a person runs the workflow.
+    if: github.event_name == 'workflow_dispatch' || needs.prepare.outputs.npm == 'true' || needs.prepare.outputs.pypi == 'true' || needs.prepare.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-publish
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy sdks/ to the public repository and tag it
+        env:
+          DEPLOY_KEY: ${{ secrets.SDKS_DEPLOY_KEY }}
+          MIRROR: ${{ vars.SDKS_REPOSITORY || 'azutoolkit/joobq-sdks' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::notice::SDKS_DEPLOY_KEY is not set: the SDK source was not copied to $MIRROR"
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/sdk_mirror && chmod 600 ~/.ssh/sdk_mirror
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/sdk_mirror -o IdentitiesOnly=yes"
+          git clone "git@github.com:$MIRROR.git" mirror
+          cd mirror
+          git checkout -q -B main
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::notice::$MIRROR already has the tag v$VERSION: nothing to publish"
+            exit 0
+          fi
+          # Replace the whole tree, so a file removed from an SDK is removed from the repository.
+          git rm -r -q --ignore-unmatch . >/dev/null
+          cp -R "$GITHUB_WORKSPACE/sdks/." .
+          cp "$GITHUB_WORKSPACE/sdks/python/LICENSE" LICENSE
+          printf '%s\n' "# JoobQ SDKs" "" "The MIT worker and producer SDKs of [JoobQ](https://www.joobq.io), one folder per language." \
+            "Install and connect: https://www.joobq.io/docs/develop/" "" \
+            "This repository is generated at each release: open issues here, and do not send pull requests against its files." > README.md
+          git add -A
+          git -c user.name="joobq-release" -c user.email="release@joobq.io" commit -q --allow-empty -m "JoobQ SDKs $VERSION"
+          git tag "v$VERSION"
+          git push origin HEAD:main "v$VERSION"
 
   php:
     # Packagist reads composer.json from the root of a public repository and follows its tags (submit it once).

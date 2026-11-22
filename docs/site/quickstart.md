@@ -363,8 +363,8 @@ dotnet run
 ```
 
 ```sh [Elixir]
-# the program above, saved as worker.exs: its Mix.install line takes joobq_ex from the joobqui repository at a
-# release tag (sdks/elixir); after the first Hex release it becomes {:joobq_ex, "~> <version>"}
+# the program above, saved as worker.exs: its Mix.install line takes joobq_ex from the joobq-sdks repository at a
+# release tag; after the first Hex release it becomes {:joobq_ex, "~> <version>"}
 elixir worker.exs
 ```
 
