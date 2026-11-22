@@ -48,7 +48,7 @@ export const enterpriseReady = {
   },
   trial: {
     title: 'Try it in staging first',
-    body: 'A 14-day trial, once per organization, with JoobQ Pro and no card. No sales call: an admin starts it in the portal and the server connects itself.',
+    body: 'A 14-day trial, once per organization, with JoobQ Pro and no card. No sales call: an admin starts it in the portal and sets the trial key on the server.',
     primary: { label: 'Start the trial', href: controlPlaneUrl },
     secondary: { label: 'Talk to us', href: site.contactUrl },
   },
