@@ -139,6 +139,9 @@ module JoobQUI::Licensing
           unless Settings.dev_bypass? || verifier.eligible?
             raise Failure.new(402, "paid_license_required")
           end
+          # An open stream asks the same question every ping interval (a read of the cached entitlement, no portal call).
+          # The router ignores a trailing slash, so `/api/v1/stream/` reaches the channel too.
+          context.joobqui_licence = -> { Settings.dev_bypass? || verifier.eligible? } if path.rstrip('/') == "/api/v1/stream"
         end
 
         return call_next(context)

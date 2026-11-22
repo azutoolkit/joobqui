@@ -17,6 +17,7 @@ module JoobQUI::ControlPlane
         c.exec("DELETE FROM licensed_oauth_codes WHERE code_hash IN (SELECT code_hash FROM licensed_oauth_codes WHERE expires_at<now() ORDER BY expires_at LIMIT 500)")
         c.exec("DELETE FROM licensed_access_tokens WHERE token_hash IN (SELECT token_hash FROM licensed_access_tokens WHERE expires_at<now() ORDER BY expires_at LIMIT 500)")
         c.exec("DELETE FROM billing_events WHERE event_id IN (SELECT event_id FROM billing_events WHERE created_at<now()-interval '90 days' ORDER BY created_at LIMIT 500)")
+        c.exec("DELETE FROM pro_usage_reports WHERE id IN (SELECT id FROM pro_usage_reports WHERE reported_at<now()-interval '90 days' ORDER BY reported_at LIMIT 500)")
         c.exec("DELETE FROM control_browser_sessions WHERE token_hash IN (SELECT token_hash FROM control_browser_sessions WHERE expires_at < now() ORDER BY expires_at LIMIT 500)")
         c.exec("DELETE FROM control_sessions WHERE token_hash IN (SELECT token_hash FROM control_sessions WHERE expires_at < now() ORDER BY expires_at LIMIT 500)")
         c.exec("DELETE FROM idempotency_keys WHERE id IN (SELECT id FROM idempotency_keys WHERE expires_at < now() ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)")

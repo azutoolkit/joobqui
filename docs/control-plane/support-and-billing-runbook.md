@@ -42,11 +42,11 @@ A customer's own server reports its side with `./joobqui license:status` and `./
 | Item | Value |
 |---|---|
 | Address | `support@joobq.io` |
-| Response time, Pro | [DECISION NEEDED: owner] (the issue proposes email, 2 business days, if confirmed) |
-| Response time, Enterprise | [DECISION NEEDED: owner] (the issue proposes "as agreed" in the order form) |
+| Response time, Pro | Email, a reply within 2 business days (proposed in #76: the owner confirms before it is quoted to a customer) |
+| Response time, Enterprise | As agreed in the order form (proposed in #76: the owner confirms) |
 | Who answers, and who covers | [DECISION NEEDED: owner] |
 
-Do not quote a response time to a customer until the owner has filled the rows above.
+Do not quote a response time to a customer until the owner has confirmed the two rows above and filled the last one.
 
 ## 2. Extra deployments, Pro (manual)
 
@@ -214,13 +214,13 @@ articles here.
 | Server will not connect | `docs/site/troubleshooting/licence.md` ("Connecting the server does not finish", "409 deployment_limit_reached", "The Approve button is missing"); `docs/site/licensing/register.md` |
 | Licence shows unpaid | `docs/site/troubleshooting/licence.md` ("402 paid_license_required"); `docs/site/licensing/manage.md` ("Change or cancel") |
 | Payment failed | `docs/site/troubleshooting/licence.md` ("A renewal failed"); `docs/site/licensing/manage.md` |
-| Moving a deployment to a new address | `docs/site/operate/configuration.md` has one paragraph (disconnect, change the address, restart, connect again); same address on new hardware: `docs/site/licensing/manage.md` ("Replace a server"). MISSING: needs an article for a changed address |
+| Moving a deployment to a new address | `docs/site/operate/configuration.md` has one paragraph (disconnect, change the address, restart, connect again); changed address: `docs/site/licensing/manage.md` ("Move a server to a new address"); same address on new hardware: `docs/site/licensing/manage.md` ("Replace a server") |
 | Rotating keys | Server secrets: `docs/site/operate/secrets.md`; automation client secret: `docs/site/licensing/access.md`; licence credentials: `docs/site/licensing/register.md` ("Reconnect a running server") |
 | Upgrading | `docs/site/operate/upgrading.md` |
 | Console answers 402 | `docs/site/troubleshooting/licence.md` ("402 paid_license_required", "402 pro_required"); `docs/site/reference/errors.md` |
-| Adding a deployment | Connecting a server: `docs/site/licensing/manage.md` ("Connect a server"). MISSING: needs an article on asking for an extra deployment (`manage.md` says only "on request") |
+| Adding a deployment | Connecting a server: `docs/site/licensing/manage.md` ("Connect a server"); extra deployment: `docs/site/licensing/manage.md` ("Ask for an extra deployment") |
 | Cancelling | `docs/site/licensing/manage.md` ("Change or cancel") |
-| Invoices and tax ids | MISSING: needs an article |
+| Invoices and tax ids | `docs/site/licensing/manage.md` ("Invoices and tax IDs") |
 
 ## 6. Done when
 

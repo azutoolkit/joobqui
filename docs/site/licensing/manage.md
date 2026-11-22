@@ -49,6 +49,10 @@ A failed renewal, step by step:
 A server that cannot reach the portal follows the same last three rows
 ([When a key expires](/licensing/pro-keys#when-a-key-expires)).
 
+## Invoices and tax IDs
+
+Stripe handles invoices. It emails the invoice or receipt for every payment to the billing contact of the subscription. Checkout asks for a billing address and lets you enter a tax ID, and Stripe Tax adds the tax that applies. To change the address or the tax ID for future invoices, open **Upgrade or change plan**, which opens Stripe's billing portal. If the portal does not offer what you need, write to **support@joobq.io**.
+
 ## Read the server list
 
 **Connected self-hosted servers** has one row per registered server:
@@ -70,6 +74,24 @@ somewhere you do not know explains the rest: see [replace a server](#replace-a-s
 
 See [Register a server](./register.md). Registering needs an active licence and a free slot; without one the server
 is refused with `409 deployment_limit_reached`.
+
+## Ask for an extra deployment
+
+A Pro licence includes one server. Each extra one costs <!--price:pro.extraMonthly-->$75<!--/price--> a month, or <!--price:pro.extraYearly-->$750<!--/price--> a year on a yearly plan, and is added to your subscription by hand: nothing about it is self-serve.
+
+1. Write to **support@joobq.io** from the address of an organization administrator. Give the organization name and how many extra deployments you want.
+2. We add them and confirm by mail. The charge is part of your Pro subscription, so the usual [cancellation and renewal rules](#change-or-cancel) apply to it.
+3. Connect the additional server as usual ([Register a server](./register.md)). Until we confirm, it is refused with `409 deployment_limit_reached`.
+
+## Move a server to a new address
+
+The licence is issued for the server's public address, so the address cannot change while the server is connected:
+
+1. On the server's **Licence** card, choose **Disconnect**. The portal disables the server and frees its slot.
+2. In **Settings**, **Connections**, change the public address and restart the server.
+3. Connect it again ([Register a server](./register.md)). The new address is registered with the same licence.
+
+To keep the **same** address on new hardware, use [Replace a server](#replace-a-server) instead.
 
 ## Replace a server
 

@@ -15,8 +15,6 @@ module JoobQUI::ControlPlane::Records
     getter created_at : Time
     getter updated_at : Time
     getter platform_admin : Bool
-    getter terms_accepted_at : Time?
-    getter terms_version : String?
 
     def platform_admin? : Bool
       @platform_admin

@@ -53,13 +53,17 @@ a missing one is a warning, not a failure. A registry refuses a version it alrea
 | Hex (Elixir) | `HEX_API_KEY` | hex.pm > Dashboard > Keys, permission `API` (write); after the first release replace it with a key scoped to the package (`mix hex.user key generate --permission package:joobq_ex`). Never put it in a variable or a file |
 | Maven Central | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | central.sonatype.com: verify the namespace `io.joobq` (a DNS TXT record on joobq.io), then Account > Generate User Token (username and password). A GPG key for signing: `gpg --quick-gen-key`, publish its public key (`gpg --keyserver keys.openpgp.org --send-keys <id>`), and store `gpg --armor --export-secret-keys <id>` and its passphrase |
 
-## Hex (Elixir): by hand only
+## Hex (Elixir): staged, then approved on hex.pm
 
-`joobq_ex` (`sdks/elixir`) is published to Hex by Actions > Publish SDKs > Run workflow with `hex` in `registries`. `all`
-and the master build never select it: a Hex release can be reverted only within an hour, so the first one is a
-deliberate act. Without `hex_publish` the run only builds and validates the package (`mix hex.build`, `mix docs`) and uses
-no secret; with `hex_publish` ticked, and after `sdk-publish` approval (only when that environment has required reviewers: give it reviewers and limit its deployment branches to `master`, or a modified workflow on another branch could use the key), it runs `mix hex.publish --yes` with
-`HEX_API_KEY`. The first release is the lockstep version of the whole family, not an interim one.
+`joobq_ex` (`sdks/elixir`) goes out with the other registries: `all` and the master build include it, and so does a run
+that names it (`registries: hex`). The `hex-check` job builds the package and its docs first (`mix hex.build`, `mix docs`,
+no secret); the `hex` job then runs `mix hex.publish --yes` with `HEX_API_KEY` after `sdk-publish` approval (only when that environment has
+required reviewers: give it reviewers and limit its deployment branches to `master`, or a modified workflow on another branch
+could use the key). With the repository's key Hex does not publish at once: it stages the release and its docs for approval
+(the run prints `staged for approval at https://hex.pm/dashboard/staged-releases/...`, and the staging expires after seven days).
+A maintainer with two-factor authentication approves it on that page; only then is the version live. After approval a Hex release can
+be reverted only within an hour (a new package: a day), so look at the staged package before approving. A version that is only staged
+is not "published" to the workflow's check, so a later master build stages it again until it is approved.
 
 ## Go and PHP: a public repository each
 

@@ -159,10 +159,6 @@ module JoobQUI::Licensing
       Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.state) || "unlicensed"
     end
 
-    def financial_hold(customer : String) : Nil
-      Records::BillingAccount.update(@db).set(financial_hold: true, verified_at: Records.database_time(@db)).where(customer_id: customer).commit
-    end
-
     def event_seen?(id : String) : Bool
       !Records::BillingEvent.on(@db).where(event_id: id).first.nil?
     end
@@ -179,6 +175,15 @@ module JoobQUI::Licensing
             raise Failure.new(503, "billing_customer_mismatch") unless evidence.customer_id == row[0]
             update(evidence, c)
           end
+        end
+      end
+    end
+
+    def record_terms_acceptance(customer : String, version : String, email : String?) : Nil
+      @db.transaction do |tx|
+        c = tx.connection
+        if organization = c.query_one?("SELECT organization_id FROM billing_accounts WHERE customer_id=$1", customer, as: UUID)
+          ControlPlane::TermsAcceptances.record(c, organization, "checkout", email: email, version: version)
         end
       end
     end

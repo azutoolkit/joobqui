@@ -5,7 +5,7 @@ private def waiting(count : Int32, queue = "default") : Array(String)
 end
 
 # A claimed job: in JoobQ's shared (pre-0.6) list by default, or in an owner's list or the SDK gateway's.
-private def processing(queue = "default", list = "joobq:processing:#{queue}") : String
+private def processing(queue = "default", list = JoobQ::Keys.processing(queue)) : String
   job = ApiSpecJob.new(queue)
   ApiSpec.store.redis.lpush(list, job.to_json)
   job.jid.to_s
@@ -98,10 +98,10 @@ describe "job API" do
   end
 
   it "lists, counts and finds the jobs of every processing list: owners' (JoobQ 0.6+) and SDK leases" do
-    owned = processing("default", "joobq:processing:default:host-1:42")
+    owned = processing("default", JoobQ::Keys.processing("default", "host-1:42"))
     leased = processing("default", JoobQUI::Api::Resources::SdkGateway::PROCESSING_PREFIX + "default")
     shared = processing("default")
-    processing("default-2", "joobq:processing:default-2:host-1:42") # another queue whose name starts the same
+    processing("default-2", JoobQ::Keys.processing("default-2", "host-1:42")) # another queue whose name starts the same
 
     reply = ApiSpec.get("/api/v1/jobs?state=processing&queue=default")
     jids(reply).sort.should eq([owned, leased, shared].sort)
@@ -111,8 +111,8 @@ describe "job API" do
 
   it "gives a queue only its own lists when another known queue's name extends it (default and default:x)" do
     browser = JoobQUI::Api::JobBrowser.new(ApiSpec.store.redis, JoobQUI::Api::StaticQueues.new({"default" => 1, "default:x" => 1}), JoobQ::DeadLetterQueue.new(ApiSpec.store.redis))
-    mine = processing("default", "joobq:processing:default:host-1:42")
-    theirs = processing("default:x", "joobq:processing:default:x:host-1:42")
+    mine = processing("default", JoobQ::Keys.processing("default", "host-1:42"))
+    theirs = processing("default:x", JoobQ::Keys.processing("default:x", "host-1:42"))
     shared = processing("default:x")
 
     page = browser.page(JoobQUI::Api::JobState::Processing, "default", 0, 10)
@@ -124,7 +124,7 @@ describe "job API" do
   end
 
   it "reads the processing lists with one SCAN pass per request, whatever the number of queues" do
-    processing("default", "joobq:processing:default:host-1:42")
+    processing("default", JoobQ::Keys.processing("default", "host-1:42"))
     processing("mailers")
     before = scan_calls
     ApiSpec.get("/api/v1/jobs?state=processing")["total"].as_i.should eq(2)
@@ -166,7 +166,7 @@ describe "job API" do
     # Far more entries than the search may read, pushed after the target: the target is the next to run.
     target = waiting(1).first
     filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
-    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.rpush("default", slice) }
+    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), slice) }
 
     jids(ApiSpec.get("/api/v1/queues/default/jobs?limit=1")).should eq([target])
     ApiSpec.get("/api/v1/jobs/#{target}")["state"].as_s.should eq("waiting")
@@ -175,8 +175,8 @@ describe "job API" do
   it "stops searching at the cap, says so, and does not call a job it never reached missing" do
     filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
     target = %({"jid":"deep-1","queue":"default"})
-    ApiSpec.store.redis.rpush("default", target) # the tail: the last place a search from the head reaches
-    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.lpush("default", slice) }
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), target) # the tail: the last place a search from the head reaches
+    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.lpush(JoobQ::Keys.queue("default"), slice) }
 
     reply = ApiSpec.get("/api/v1/jobs/deep-1")
     reply.status.should eq(404)
@@ -191,7 +191,7 @@ describe "job API" do
 
   it "returns a payload as parsed JSON and shortens one over the size cap" do
     big = {jid: "big-1", queue: "default", status: "Enqueued", args: "x" * 40_000, note: "short"}.to_json
-    ApiSpec.store.redis.rpush("default", big)
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), big)
 
     item = ApiSpec.get("/api/v1/jobs/big-1")
     item["truncated"].as_bool.should be_true
@@ -209,7 +209,7 @@ describe "job API" do
     payload = {jid: "sec-1", queue: "default", status: "Enqueued", user: "ada",
                args: {"Password" => "hunter2", "nested" => [{"api-key" => "k1", "ok" => 1}], "auth" => {"Authorization" => "Bearer abc"}},
                cookie: "session=xyz"}
-    ApiSpec.store.redis.rpush("default", payload.to_json)
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), payload.to_json)
 
     shown = ApiSpec.get("/api/v1/jobs/sec-1")["job"]
     shown["user"].as_s.should eq("ada")
@@ -225,12 +225,12 @@ describe "job API" do
   it "masks key=value secrets in the text of errors, on every surface" do
     job = ApiSpecJob.new("default")
     ApiSpec.store.move_to_dead_letter(job, "default")
-    member = ApiSpec.store.redis.zrange("joobq:dead_letter", 0, -1).first.to_s
+    member = ApiSpec.store.redis.zrange(JoobQ::Keys::DEAD_LETTER, 0, -1).first.to_s
     parsed = JSON.parse(member).as_h.dup
     parsed["error"] = JSON.parse({message: %(login failed password=hunter2 for "api_key":"k-123"), backtrace: "at x token=tok9 y",
                                   system_context: {"env" => "SECRET_TOKEN=abc;HOME=/root"}}.to_json)
-    ApiSpec.store.redis.del("joobq:dead_letter")
-    ApiSpec.store.redis.zadd("joobq:dead_letter", Time.utc.to_unix_ms, JSON::Any.new(parsed).to_json)
+    ApiSpec.store.redis.del(JoobQ::Keys::DEAD_LETTER)
+    ApiSpec.store.redis.zadd(JoobQ::Keys::DEAD_LETTER, Time.utc.to_unix_ms, JSON::Any.new(parsed).to_json)
 
     [ApiSpec.get("/api/v1/dlq"), ApiSpec.get("/api/v1/jobs/#{job.jid}"), ApiSpec.get("/api/v1/export/dlq?format=json"),
      ApiSpec.get("/api/v1/export/dlq")].each do |reply|
@@ -285,8 +285,8 @@ describe "job API" do
   end
 
   it "skips stored values that are not jobs instead of failing the list" do
-    ApiSpec.store.redis.rpush("default", "not json")
-    ApiSpec.store.redis.rpush("default", %({"no":"jid"}))
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), "not json")
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), %({"no":"jid"}))
     id = waiting(1).first
 
     jids(ApiSpec.get("/api/v1/queues/default/jobs")).should eq([id])
@@ -296,8 +296,8 @@ describe "job API" do
     one = delayed
     two = retrying
     stay = delayed
-    ApiSpec.store.redis.set("joobq:retry_lock:#{two}", "1")
-    ApiSpec.store.redis.exists("joobq:retry_lock:#{two}").should eq(1)
+    ApiSpec.store.redis.set(JoobQ::Keys.retry_lock(two), "1")
+    ApiSpec.store.redis.exists(JoobQ::Keys.retry_lock(two)).should eq(1)
 
     reply = ApiSpec.post("/api/v1/jobs/retry", {state: "delayed", jids: [one, two, "nope"]})
     reply.status.should eq(200)
@@ -306,8 +306,8 @@ describe "job API" do
     reply["unsearched"].as_a.should be_empty
 
     ApiSpec.store.queue_size("default").should eq(2)
-    ApiSpec.store.set_size("joobq:delayed_jobs").should eq(1)
-    ApiSpec.store.redis.exists("joobq:retry_lock:#{two}").should eq(0)
+    ApiSpec.store.set_size(JoobQ::Keys::DELAYED_JOBS).should eq(1)
+    ApiSpec.store.redis.exists(JoobQ::Keys.retry_lock(two)).should eq(0)
     jids(ApiSpec.get("/api/v1/queues/default/jobs")).sort.should eq([one, two].sort)
     ApiSpec.get("/api/v1/jobs/#{two}")["status"].as_s.should eq("Enqueued")
     ApiSpec.get("/api/v1/jobs/#{stay}")["state"].as_s.should eq("delayed")
@@ -371,15 +371,17 @@ describe "job API" do
 
   it "will not push a job to a queue the console does not know, nor to a key that is not a list" do
     stray = %({"jid":"stray-1","queue":"somewhere:else","status":"Retrying"})
-    clash = %({"jid":"clash-1","queue":"joobq:delayed_jobs","status":"Retrying"})
-    [stray, clash].each { |member| ApiSpec.store.redis.zadd("joobq:delayed_jobs", Time.utc.to_unix_ms + 60_000, member) }
+    clash = %({"jid":"clash-1","queue":"#{JoobQ::Keys::DELAYED_JOBS}","status":"Retrying"})
+    broken = %({"jid":"broken-1","queue":"default","status":"Retrying"})
+    ApiSpec.store.redis.hset(JoobQ::Keys.queue("default"), "x", "1") # a known queue whose list is some other kind of key
+    [stray, clash, broken].each { |member| ApiSpec.store.redis.zadd(JoobQ::Keys::DELAYED_JOBS, Time.utc.to_unix_ms + 60_000, member) }
 
-    reply = ApiSpec.post("/api/v1/jobs/retry", {state: "retrying", jids: ["stray-1", "clash-1"]})
+    reply = ApiSpec.post("/api/v1/jobs/retry", {state: "retrying", jids: ["stray-1", "clash-1", "broken-1"]})
     reply.status.should eq(200)
     reply["succeeded"].as_i.should eq(0)
-    reply["unsupported"].as_a.map(&.as_s).sort.should eq(["clash-1", "stray-1"])
+    reply["unsupported"].as_a.map(&.as_s).sort.should eq(["broken-1", "clash-1", "stray-1"])
     ApiSpec.store.redis.exists("somewhere:else").should eq(0)
-    ApiSpec.store.set_size("joobq:delayed_jobs").should eq(2)
+    ApiSpec.store.set_size(JoobQ::Keys::DELAYED_JOBS).should eq(3)
   end
 
   it "pages retrying jobs by position in the delayed set, without rereading from the start" do
@@ -406,7 +408,7 @@ describe "job API" do
     held = processing
     waits = waiting(1).first
     ApiSpec.store.redis.pipelined do |pipe|
-      (JoobQUI::Api::JobBrowser::SEARCH_CAP + 5_000).times { |i| pipe.zadd("joobq:delayed_jobs", 1_000 + i, %({"jid":"later-#{i}","queue":"default"})) }
+      (JoobQUI::Api::JobBrowser::SEARCH_CAP + 5_000).times { |i| pipe.zadd(JoobQ::Keys::DELAYED_JOBS, 1_000 + i, %({"jid":"later-#{i}","queue":"default"})) }
     end
 
     ApiSpec.get("/api/v1/jobs/#{held}")["state"].as_s.should eq("processing")
@@ -432,7 +434,7 @@ describe "job API" do
 
     ApiSpec.post("/api/v1/jobs/delete", {state: "retrying", jids: [plain]})["succeeded"].as_i.should eq(1)
     ApiSpec.post("/api/v1/jobs/delete", {state: "delayed", jids: [again]})["succeeded"].as_i.should eq(1)
-    ApiSpec.store.set_size("joobq:delayed_jobs").should eq(0)
+    ApiSpec.store.set_size(JoobQ::Keys::DELAYED_JOBS).should eq(0)
   end
 
   it "validates bulk bodies" do
@@ -461,6 +463,6 @@ describe "job API" do
       reply.status.should eq(403)
       reply["error"]["code"].as_s.should eq("forbidden_role")
     end
-    ApiSpec.store.set_size("joobq:delayed_jobs").should eq(1)
+    ApiSpec.store.set_size(JoobQ::Keys::DELAYED_JOBS).should eq(1)
   end
 end

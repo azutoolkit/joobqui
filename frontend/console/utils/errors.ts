@@ -8,7 +8,7 @@ const messages: Record<string, string> = {
   invalid_recovery_token: 'This link expired or was used. Request a new link.',
   invalid_password: 'Use a password between 12 and 72 bytes.',
   invalid_email: 'Enter a valid email address.',
-  terms_not_accepted: 'Tick the box to agree to the Terms of Service before creating an account.',
+  terms_not_accepted: 'Accept the Terms of Service and the Privacy Policy to create an account.',
   invalid_signup_request: 'Check the form fields: a username of at least 3 characters and an organization name.',
   tier_not_self_serve: 'This plan is sold by our team. Contact sales.',
   checkout_not_open: 'Plans are not on sale yet. You can start the 14-day trial now.',

@@ -3,6 +3,7 @@ module JoobQUI::ControlPlane
   class PasswordLogin
     DUMMY                     = Crypto::Bcrypt::Password.create("dummy-account-never-authenticated").to_s
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
+    TERMS_REQUIRED            = JSON.parse(%({"message":"Accept the Terms of Service and the Privacy Policy to create an account."}))
 
     # Sign-up is open only with `JOOBQUI_SIGNUP_POLICY=open`, which `recovery` reads (it also mails the verification
     # link). Without Authly there is no `IdentityRecovery`, so sign-up is closed.
@@ -62,12 +63,12 @@ module JoobQUI::ControlPlane
       organization_name : String,
       organization_slug : String?,
       peer : String,
-      accept_terms : Bool = false,
+      *,
+      accept_terms : Bool,
     ) : Nil
       recovery = @recovery
       raise ApiFailure.new(403, "sign_up_closed") unless recovery && recovery.signup
-      # No account without the Terms: the acceptance is stored on the account with the version accepted.
-      raise ApiFailure.new(422, "terms_not_accepted") unless accept_terms
+      raise ApiFailure.new(422, "terms_not_accepted", TERMS_REQUIRED) unless accept_terms
       email = email.strip.downcase
       username = username.strip
       org_name = organization_name.strip
@@ -110,8 +111,8 @@ module JoobQUI::ControlPlane
         # Unverified until the mailed link is followed: login (`call`, `finish`) refuses it until then. No billing
         # row: the organization has no licence until Checkout (or a platform grant) gives it one.
         account_id = c.query_one(
-          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin, terms_accepted_at, terms_version) VALUES ($1, $2, $3, true, false, 'admin', false, now(), $4) RETURNING id",
-          email, username, password_hash, Terms::VERSION, as: Int64
+          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin) VALUES ($1, $2, $3, true, false, 'admin', false) RETURNING id",
+          email, username, password_hash, as: Int64
         )
 
         org_id = UUID.random
@@ -119,6 +120,7 @@ module JoobQUI::ControlPlane
         c.exec("INSERT INTO organization_memberships(organization_id, account_id, role, role_locked) VALUES ($1, $2, 'admin', true)", org_id, account_id)
 
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'account.signup', 'success')", org_id, "account:#{account_id}")
+        TermsAcceptances.record(c, org_id, "signup", account_id: account_id, email: email)
       end
 
       # The answer is the same for an address that has an account: its owner is told by mail, the caller is not.

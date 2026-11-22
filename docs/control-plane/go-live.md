@@ -116,7 +116,8 @@ Do it in test mode first, then repeat in live mode.
    `pro_yearly`, `enterprise_yearly`, `pro_extra_deployment_monthly` and `pro_extra_deployment_yearly`.
 2. Add a webhook endpoint `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, with the events
    `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
-   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
+   `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`, and `checkout.session.completed` (it records the
+   Terms acceptance; OPERATIONS.md, "Terms acceptance").
 3. Configure the customer portal: cancel at period end only; switching only between Pro monthly and Pro yearly; no
    quantity change; links to your terms and privacy pages.
 4. Create a restricted key: write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,

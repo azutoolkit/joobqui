@@ -4,8 +4,9 @@ module JoobQUI::Api
   # `Stream::Session` on the call. Azu runs the channel on the upgraded socket.
   #
   # One fiber writes the socket (events, text pongs and pings go through the client's queue and this fiber), so frames
-  # never interleave. Every `ping_every` it asks whether the caller's session still holds and whether the peer is still
-  # there (nothing heard for three intervals drops it). Azu's own heartbeat and idle timeout are off for this channel:
+  # never interleave. Every `ping_every` it asks whether the caller's session still holds, whether the licence still
+  # lets the console run (the gate's check, left on the call) and whether the peer is still there (nothing heard for
+  # three intervals drops it). Azu's own heartbeat and idle timeout are off for this channel:
   # their period is one setting for the process, and this one belongs to the upgrader that opened the socket.
   class StreamChannel < Azu::Channel
     def self.ping_interval : Time::Span?
@@ -81,7 +82,7 @@ module JoobQUI::Api
     private def pump(session : Stream::Session) : Nil
       ping_every = session.ping_every
       next_check = Time.instant + ping_every
-      ended = false
+      ended : String? = nil
       loop do
         select
         when entry = @client.queue.receive?
@@ -94,7 +95,11 @@ module JoobQUI::Api
 
         next_check = Time.instant + ping_every
         unless session.principal.alive?
-          ended = true
+          ended = "session ended"
+          break
+        end
+        unless session.licensed?
+          ended = "licence ended"
           break
         end
         if @client.silent_for > ping_every * 3
@@ -103,7 +108,7 @@ module JoobQUI::Api
         end
         socket.ping
       end
-      close(HTTP::WebSocket::CloseCode::PolicyViolation, "session ended") if ended
+      ended.try { |reason| close(HTTP::WebSocket::CloseCode::PolicyViolation, reason) }
     rescue IO::Error
       # the browser went away, or stopped reading
     ensure

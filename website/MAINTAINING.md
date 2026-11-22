@@ -163,9 +163,9 @@ through `LegalLayout.astro` (table of contents from the `##` headings, last-upda
 - The company's facts live in `src/legal/legal-config.mjs` (`legalConfig`): name, emails, address, governing state, dates. Write
   them in the Markdown as `{{companyName}}`, `{{privacyEmail}}` and so on (an unknown token fails the build). A value not known
   yet is a `[PLACEHOLDER: ...]` string.
-- `reviewed: false` (the default) shows the "Draft, pending legal review" banner and a `noindex` tag on every page. Flip it to
-  `true` only when counsel has signed the texts off: `pnpm check:legal` then fails while any `[PLACEHOLDER]` remains or the
-  banner is still shown.
+- `reviewed: false` shows the "Draft, pending legal review" banner and a `noindex` tag on every page; it is `true` since
+  2026-11-20 (owner's approval, see `LEGAL_REVIEW.md`). While it is `true`, `pnpm check:legal` fails if any `[PLACEHOLDER]`,
+  `[OWNER: ...]` or `[COUNSEL: ...]` blank remains or the banner is shown.
 - `pnpm build` runs `scripts/check-legal.mjs` after `astro build` (titles, canonical URLs, navigation, sitemap.xml, robots.txt,
   footer links, banner and placeholders). Run `pnpm check:legal` for the strict version.
 - The documents are templates written for counsel's review, not legal advice.

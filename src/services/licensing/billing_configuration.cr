@@ -14,6 +14,7 @@ module JoobQUI::Licensing
     getter? live : Bool
     getter grace_days : Int32
     getter hosted_domain : String?
+    getter? terms_consent : Bool
 
     def self.configured?(env = ENV) : Bool
       # An empty value (a Render `sync: false` variable not filled in yet) does not count.
@@ -75,7 +76,15 @@ module JoobQUI::Licensing
       end
       grace = (env["JOOBQUI_BILLING_GRACE_DAYS"]? || "7").to_i? || raise ArgumentError.new("JOOBQUI_BILLING_GRACE_DAYS must be 0 to 30")
       raise ArgumentError.new("JOOBQUI_BILLING_GRACE_DAYS must be 0 to 30") unless (0..30).includes?(grace)
-      new(secret, webhook, origin, prices, live, grace, hosted_domain(env))
+      new(secret, webhook, origin, prices, live, grace, hosted_domain(env), terms_consent(env))
+    end
+
+    # `JOOBQUI_STRIPE_TERMS_CONSENT=true` makes Checkout ask for the Terms checkbox. Turn it on only once the Terms and Privacy
+    # URLs are set in the Stripe Dashboard (Settings > Public details): Stripe refuses to create a session without them.
+    def self.terms_consent(env) : Bool
+      value = env["JOOBQUI_STRIPE_TERMS_CONSENT"]?.try(&.strip).presence || "false"
+      raise ArgumentError.new("JOOBQUI_STRIPE_TERMS_CONSENT must be true or false") unless %w[true false].includes?(value)
+      value == "true"
     end
 
     # The Stripe custom domain (`JOOBQUI_STRIPE_HOSTED_DOMAIN`, a bare host name), or nil when Stripe's own are used.
@@ -90,7 +99,7 @@ module JoobQUI::Licensing
       "JOOBQUI_STRIPE_#{key.upcase}_PRICE"
     end
 
-    def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days, @hosted_domain = nil)
+    def initialize(@secret, @webhook_secret, @origin, @prices, @live, @grace_days, @hosted_domain = nil, @terms_consent = false)
     end
 
     def inspect(io : IO) : Nil

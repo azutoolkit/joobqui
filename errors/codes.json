@@ -1146,6 +1146,16 @@
       "layer": "api",
       "since": "0.7.2",
       "api_code": "too_many_pending_requests"
+    },
+    {
+      "code": "JQ-8003",
+      "title": "Terms not accepted",
+      "summary": "POST /auth/signup on the licence portal came without accept_terms set to true, so no account was made: creating an account needs the customer's acceptance of the Terms of Service and the Privacy Policy, which is recorded with the Terms version.",
+      "fix": "Tick the box for the Terms of Service and the Privacy Policy on the sign-up form, or send accept_terms: true after the person read them.",
+      "url": "https://joobq.io/errors/JQ-8003",
+      "layer": "api",
+      "since": "0.7.2",
+      "api_code": "terms_not_accepted"
     }
   ]
 }

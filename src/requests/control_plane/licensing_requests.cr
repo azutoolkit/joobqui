@@ -8,7 +8,7 @@ module JoobQUI::ControlPlane
     getter password : String = ""
     getter organization_name : String = ""
     getter organization_slug : String? = nil
-    # The checkbox on the sign-up form: the caller accepts the Terms of Service in force (`Terms::VERSION`).
+    # Ticking the box for the Terms of Service and the Privacy Policy; missing or false is refused (`terms_not_accepted`).
     getter accept_terms : Bool = false
 
     def initialize(

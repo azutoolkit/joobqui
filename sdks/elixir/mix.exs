@@ -2,7 +2,7 @@
 defmodule JoobQ.MixProject do
   use Mix.Project
 
-  @version "0.7.2"
+  @version "0.8.0"
   @source_url "https://github.com/azutoolkit/joobqui/tree/master/sdks/elixir"
 
   def project do

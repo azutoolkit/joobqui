@@ -34,8 +34,8 @@ describe "the operator's destructive calls leave a named audit row" do
   end
 
   it "says what was cleared, deleted, retried, re-driven or purged, and how many, never the jids" do
-    ApiSpec.store.redis.rpush("default", %({"jid":"audit-1","queue":"default"}))
-    ApiSpec.store.redis.rpush("default", %({"jid":"audit-2","queue":"default"}))
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), %({"jid":"audit-1","queue":"default"}))
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("default"), %({"jid":"audit-2","queue":"default"}))
 
     AccessSpec.send("POST", "/api/v1/jobs/delete", {state: "waiting", queue: "default", jids: ["audit-1", "gone"]}, ApiSpec::HEADER).status.should eq(200)
     AccessSpec.send("POST", "/api/v1/dlq/redrive", {jids: ["x", "y"]}, ApiSpec::HEADER).status.should eq(200)

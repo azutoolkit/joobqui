@@ -77,8 +77,8 @@ restarting it: the finished step is not run again and the interrupted one comple
 ## Versions that must match
 
 Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run **joobq-pro 0.4.1 or
-later**. Queue names starting with `wf_activities`
-are the engine's and are refused for jobs, schedules and polls.
+later**. The engine's queue names (`wf_activities` and
+`<namespace>.wf_activities`, each with any `~<set>` or `:<task queue>` suffix) are refused for jobs, schedules and polls.
 
 ## Without a Pro key
 

@@ -33,7 +33,8 @@ module JoobQUI::Api
     Log = ::Log.for("joobqui.sdk_batches")
 
     # KEYS: the record, its outcomes, its members. ARGV: the jid ("" to only write due callbacks), its outcome, the
-    # batch id, this gateway's notifier id, the notification channel prefix. Counts a member's outcome once (HSETNX;
+    # batch id, this gateway's notifier id, the notification channel prefix, the prefix of a queue's list
+    # (`JoobQ::Keys.queue("")`: a callback's queue is stored by name). Counts a member's outcome once (HSETNX;
     # a jid that is not a member is ignored), then writes every callback that is due and not yet fired. Returns `{}`
     # for an unknown batch, else `{succeeded, failed, total, queue, ...}` with the queues it pushed a callback onto.
     RECORD = <<-LUA
@@ -66,14 +67,15 @@ module JoobQUI::Api
         if redis.call('HEXISTS', KEYS[1], 'fired:' .. kind) == 1 then return end
         local queue = redis.call('HGET', KEYS[1], 'cbq:' .. kind)
         if not queue then table.insert(out, '!' .. kind) return end
-        local qtype = redis.call('TYPE', queue)['ok']
+        local list = ARGV[6] .. queue
+        local qtype = redis.call('TYPE', list)['ok']
         if qtype ~= 'none' and qtype ~= 'list' then table.insert(out, '!' .. kind) return end
         local lifetime = tonumber(redis.call('HGET', KEYS[1], 'cbx:' .. kind)) or 0
         doc = put(doc, 'batch', '{"id":' .. cjson.encode(ARGV[3]) .. ',"kind":"' .. kind .. '","total":' .. num(total) ..
           ',"succeeded":' .. num(s) .. ',"failed":' .. num(f) .. '}')
         doc = put(doc, 'enqueued_at', num(now))
         doc = put(doc, 'expires', num(now + lifetime))
-        redis.call('RPUSH', queue, doc)
+        redis.call('RPUSH', list, doc)
         redis.call('HSET', KEYS[1], 'fired:' .. kind, num(now))
         redis.call('PUBLISH', ARGV[5] .. queue, ARGV[4])
         table.insert(out, queue)
@@ -148,7 +150,7 @@ module JoobQUI::Api
         return
       end
       key = SdkBatches.key(id)
-      reply = run([key, key + ":outcomes", key + ":members"], [jid, outcome, id, @notifier.id, SdkNotify::PREFIX])
+      reply = run([key, key + ":outcomes", key + ":members"], [jid, outcome, id, @notifier.id, SdkNotify::PREFIX, JoobQ::Keys.queue("")])
       if reply.empty?
         Log.warn { "An outcome of batch #{id} found no batch record (expired or never written); not counted" }
         return

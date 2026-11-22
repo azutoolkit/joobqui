@@ -30,7 +30,7 @@ describe JoobQUI::Api::Retention do
     dead = JoobQ::DeadLetterQueue.new(ApiSpec.store.redis)
     dead.count.should eq(4)
     dead.counts.should eq({"default" => 4_i64})
-    ApiSpec.store.redis.zrange("joobq:dead_letter", 0, -1).map(&.to_s).sort!.should eq(kept.sort)
+    ApiSpec.store.redis.zrange(JoobQ::Keys::DEAD_LETTER, 0, -1).map(&.to_s).sort!.should eq(kept.sort)
   end
 
   it "records one audit event with the count, and none when nothing was due" do

@@ -42,7 +42,7 @@ module JoobQUI::Api
   # live workers say they serve. The console process often does not load the queue configuration,
   # and workers elsewhere may serve queues it has never heard of.
   class ObservedQueues < QueueCatalog
-    STATS = "joobq:stats:processed"
+    STATS = JoobQ::Keys.stat("processed")
 
     def initialize(@inner : QueueCatalog, @redis : ::Redis::PooledClient, @workers : -> Array(JoobQ::WorkerInfo))
     end

@@ -12,9 +12,9 @@ You need:
 
 - A Stripe **test-mode** account with the five prices below, and a **restricted test key** (`rk_test_...`) with write on
   Customers, Checkout Sessions and Customer portal, and read on Subscriptions, Invoices, Charges and Disputes.
-- A **webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, with the seven events
+- A **webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, with the eight events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
-  `invoice.payment_failed`, `charge.refunded` and `charge.dispute.created`; keep its signing secret (`whsec_...`).
+  `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created` and `checkout.session.completed` (the Terms acceptance); keep its signing secret (`whsec_...`).
 - The portal running (Render service `joobqui-control-plane`) with Authly, mail and these variables set (`render.yaml`
   already holds the five price ids):
 

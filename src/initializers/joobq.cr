@@ -35,15 +35,19 @@ JoobQUI::Licensing::ProKeyBinding.apply!
 # The Pro metrics middleware records per-queue latency percentiles while a Pro licence is present; without one (yet),
 # jobs pass straight through and Core keeps running (see JoobQUI::Pro::LicensedMetrics).
 JoobQ.config.middlewares << JoobQUI::Pro::LicensedMetrics.new
-JoobQUI::Pro.start_metrics
+# A one-off task (keyspace:migrate, accounts:create ...) starts no collector, percentile or alert loops: it ends in seconds,
+# and a migration must not have a metrics loop running beside it.
+JoobQUI::Pro.start_metrics unless JoobQUI::Cli.task?(ARGV)
 # Keys for the jobs' `encrypted_property` arguments (JOOBQUI_PAYLOAD_KEYS). After the configuration is loaded, which resets
 # it, and before the workers start, so a missing or malformed key stops here with a clear line instead of in JoobQ.
 JoobQUI::PayloadKeys.check!(worker: ARGV.includes?("--worker"))
 
 if ARGV.includes?("--worker")
   JoobQ.config.rest_api_enabled = false
-  JoobQUI::Schedules::Runner.default.start  # fires the configured schedules, skipping paused ones
-  JoobQUI::Licensing::ProKeyBinding.refresh # follows the key renewals the web process's licence check-in stores
+  JoobQUI::KeyspaceCheck.run                           # a Redis from before JoobQ 0.8 reads as empty: say so in the log
+  JoobQUI::Schedules::Runner.take_over_yaml_schedules! # JoobQ 0.8.2 would fire the YAML schedules too: one firer only
+  JoobQUI::Schedules::Runner.default.start             # fires the configured schedules, skipping paused ones
+  JoobQUI::Licensing::ProKeyBinding.refresh            # follows the key renewals the web process's licence check-in stores
   # Joined by token: follow the server's bundle (a new Pro key in place; other changes restart; a revoked token stops).
   JoobQUI::Bootstrap::Join.current.try { |join| JoobQUI::Shutdown.follow_join(join) }
   JoobQ.forge

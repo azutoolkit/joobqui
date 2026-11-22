@@ -48,10 +48,10 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 
 | Keys | Holds |
 |---|---|
-| one list per queue, named by the bare queue name (`default`, `email`, ...), `joobq:delayed_jobs`, `joobq:processing*`, `joobq:retry_lock:*` | queued, delayed and running jobs (JoobQ). Since JoobQ 0.7 a running job is in its process's own list, `joobq:processing:<queue>:<owner>`, and `joobq:processing-owners` holds the live owners' heartbeats; the shared `joobq:processing:<queue>` is only left over from older workers |
-| `joobq:queue:<name>:config`, `joobq:queue:<name>:paused` | a queue's settings and whether it is paused (not its jobs) |
-| `joobq:dead_letter`, `joobq:dead_letter:counts` | dead letters and their per-queue counts |
-| `joobq:stats:*`, `joobq:events*`, `joobq:workers`, `joobq:worker:*`, `joobq:recent_errors`, `joobq:error_*` | counters, the event stream, the worker registry |
+| `joobq:v1:queue:<name>` (one list per queue), `joobq:v1:delayed_jobs`, `joobq:v1:processing:*`, `joobq:v1:retry_lock:*` | queued, delayed and running jobs (JoobQ; `JoobQ::Keys` names every key, 0.7 and earlier kept a queue's list under the bare queue name). A running job is in its process's own list, `joobq:v1:processing:<queue>:<owner>`, and `joobq:v1:processing-owners` holds the live owners' heartbeats; the shared `joobq:v1:processing:<queue>` is only left over from older workers |
+| `joobq:v1:config:<name>`, `joobq:v1:paused:<name>` | a queue's settings and whether it is paused (not its jobs) |
+| `joobq:v1:dead_letter`, `joobq:v1:dead_letter:counts` | dead letters and their per-queue counts |
+| `joobq:v1:stats:*`, `joobq:v1:events*`, `joobq:v1:workers`, `joobq:v1:worker:*`, `joobq:v1:recent_errors`, `joobq:v1:error_*` | counters, the event stream, the worker registry |
 | `joobq_pro:wf:*` | workflows: definitions, history, indexes, timers, search-attribute registry and indexes, workflow schedules and the scheduler lease (`joobq_pro:wf:sched:leader`) |
 | `joobqui:workflow_retention` | when the last workflow pruning pass ran, how many runs it removed, the total, and with an archive how many runs were archived and how many the last pass left in place |
 | `joobq_pro:wf:builds:*`, `joobq_pro:wf:builds:pinned:<set>` | worker build ids: registered builds and compatibility sets, retired builds, each workflow's default build, live workers per set, and the open runs pinned to each set |
@@ -65,7 +65,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
 | `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine definition each version was compiled into |
-| `joobqui:sdk:processing:<queue>`, `joobqui:sdk:processing:wf_activities:<task queue>` | the in-flight copy of every task an SDK worker holds, of a job and of an engine step. Outside `joobq:processing:` on purpose: JoobQ's recovery never sees them, the gateway's sweeper recovers them from the lease record |
+| `joobqui:sdk:processing:<queue>`, `joobqui:sdk:processing:wf_activities:<task queue>` | the in-flight copy of every task an SDK worker holds, of a job and of an engine step. Outside `joobq:v1:processing:` on purpose: JoobQ's recovery never sees them, the gateway's sweeper recovers them from the lease record |
 | `joobqui:sdk:lease:<token>`, `joobqui:sdk:leases`, `joobqui:sdk:active:<queue>` | SDK task leases: one record per lease (kept 10 minutes past its deadline, so the sweeper can still read it), the open leases by deadline (the sweeper queues a task again once its lease has passed), the number of active leases per queue (the desired concurrency is checked against it) |
 | `joobqui:sdk:batch:<id>`, `joobqui:sdk:batch:<id>:members`, `joobqui:sdk:batch:<id>:outcomes` | Pro batches (`POST /api/v1/sdk/batches`): the record (counts, each callback's job document and whether it fired, `created_at`, `finished_at`), the member jids, each counted member's outcome (`completed` or `dead`). Kept at least 30 days after the creation and after the last outcome, longer when a member is due later; the only copy of the callbacks that have not fired |
 | `joobqui:sdk:wf_context:<run id>` | the request context an SDK workflow run was started with, which every step of the run (and of its continued and child runs) sees (90 days) |
@@ -178,6 +178,7 @@ If you only want to *add* the variable for the first time while it was falling b
 |---|---|---|
 | Audit events | `JOOBQUI_AUDIT_RETENTION_DAYS` (whole days, 1 or more; anything else is logged and 365 is used) | 365 days. Removed at start and then daily; the removal is itself recorded as `audit.purge`. |
 | Dead letters | `JOOBQUI_DLQ_RETENTION_DAYS` (whole days, 1 to 36500; unset or `0` keeps them for ever; anything else is logged and retention stays off) | kept for ever |
+| Pro usage reports (control plane, `pro_usage_reports`: one row per Pro check-in, with the instance id and source address) | none | 90 days. Removed oldest first, 500 rows per table per minute, by the control plane's maintenance sweep (`ControlPlane::Maintenance#sweep`, with the other expired control-plane rows); no audit row. Served by the `pro_usage_reports_reported_at` index. |
 | Retention task pacing | `JOOBQUI_RETENTION_BATCH` (1 to 5000), `JOOBQUI_RETENTION_INTERVAL_MINUTES` (1 to 1440) | 500, 60 |
 | Sessions | `JOOBQUI_SESSION_TTL_MINUTES` (5 to 1440, counted from sign-in; there is no idle timeout) | 60 |
 | Password-reset and email-confirmation links | none | 30 minutes and 24 hours; used once |
@@ -283,6 +284,44 @@ end
 Migrations implement `up` and `down` using CQL's table and alteration APIs. Rollback drops the affected columns or tables and their data; use a disposable database when testing `down` and reapplying `up`. CQL manages transactional DDL and migrations that explicitly disable it. See the [CQL migration guide](https://github.com/azutoolkit/cql/blob/master/docs/how-to/migrations/create-migration.md) and [CQL examples](https://github.com/azutoolkit/cql/tree/master/examples/migrations).
 
 Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
+
+## Upgrading to JoobQ 0.8 (the `joobq:v1` keyspace)
+
+This release moves to JoobQ 0.8.2 and joobq-pro 0.8.0. Every Redis key JoobQ owns is under `joobq:v1:`, named by
+`JoobQ::Keys` (a queue's waiting list is `joobq:v1:queue:<name>`; 0.7 and earlier used the bare queue name). The console,
+the SDK gateway and the SDK job writer call `JoobQ::Keys`; nothing here spells a JoobQ key. A Redis that holds only the
+old keys reads as empty (no waiting job, no dead letter, no counter) until it is migrated. Jobs the gateway writes
+carry `"v": 1`, the stored job format.
+
+1. Stop every process on the Redis: the web instances (the SDK gateway), the SDK workers, every `--worker`, every
+   joobq-pro `Worker`. Running 0.7 and 0.8 processes against one Redis is not supported. Drain or wait out the SDK
+   leases before you stop the server: only a running server's sweeper settles a lease (`ZCOUNT joobqui:sdk:leases <now ms>
+   +inf` is 0 when none is open). A web or `--worker` process that starts on an unmigrated Redis logs an error naming
+   `keyspace:migrate` (`JoobQUI::KeyspaceCheck`).
+2. `./joobqui keyspace:migrate --dry-run` lists what would move and moves and renames nothing. A list is moved as a queue
+   only if the configuration names it, `--queue NAME` names it (repeatable), or `--all-found` is given: the task finds
+   every Redis list outside `joobq:*`, `joobqui:*` and `joobq_pro:*` (SDK queues, the engine's `wf_activities`,
+   `wf_activities~<set>`, `wf_activities:<task queue>`) and never renames one nobody named, since a shared Redis may hold
+   other applications' lists. With none of `--queue`, `--all-found` and `--leave-unnamed`, a run that finds such lists
+   moves nothing and exits 1; `--leave-unnamed` leaves them (warns, exit 0); with `--queue` given the others are left
+   with a warning and exit 0. Use `--all-found` only after the dry run lists nothing but your queues, otherwise name them
+   with `--queue`. The move calls `JoobQ.migrate_keyspace!`, which renames the lists and every unversioned `joobq:` key
+   and does nothing the second time (`Nothing to migrate.`). The task refuses, before writing anything (audit log
+   included), while a JoobQ worker has a heartbeat or an SDK lease in `joobqui:sdk:leases` has not expired (`--ignore-leases`
+   when the SDK workers are gone); expired leases are reported and fine, the new server's reaper requeues them onto the v1
+   list. That is all it can see: the web server, the SDK workers and the Pro workers are not seen (a Pro `Worker` with a
+   delivery runtime does not start a JoobQ queue, so it leaves no heartbeat), and stopping them is yours to do. A Redis
+   error half way exits 1 with "may be partly moved" and an `interrupted` failure row; run it again, it is idempotent.
+   The move is audited as `keyspace.migrate` by `cli:<user>` (the `USER` or `LOGNAME` of the shell; `cli:unknown` in a container that sets neither, so pass `-e USER=<you>` to `docker compose run` to name yourself), with counts only. In Compose: `docker compose pull app`,
+   then `docker compose ... run --rm app ./joobqui keyspace:migrate ...` with the app services stopped.
+3. Start the new server, then the workers.
+
+A lease claimed by a gateway older than 0.7 leaves its copy in JoobQ's shared processing list, which this release no
+longer settles: go through 0.7 first, or wait for `ZCARD joobqui:sdk:leases` to be 0. Embedding JoobQ in your own
+application instead? The call is `JoobQ.migrate_keyspace!(queues: [...])`.
+
+Not moved, because they are the gateway's own: `joobqui:*` (leases, in-flight copies `joobqui:sdk:processing:*`, batches,
+schedules) and the `joobq:unique:*` locks of SDK jobs.
 
 ## Upgrading to JoobQ 0.7
 
@@ -477,6 +516,36 @@ on and never change it. Do these steps in order, **before** the Blueprint change
 5. **Check:** `joobqui-control-plane doctor` in the Shell prints `"identity":"configured"`, the issuer, and `billing`;
    `https://app.joobq.io/auth/capabilities` answers `"recovery":true`; the bootstrap admin can sign in.
 
+### Terms acceptance
+
+A customer's acceptance of the Terms of Service and the Privacy Policy is a row of `terms_acceptances` (control-plane
+database): the organization, the Terms version, the context, the time (`accepted_at`, the database's clock), and the email
+and account given then. No IP address is kept. One row per organization, version and context; a repeat writes nothing. Each
+row is audited (`control_audit`, action `terms.accept`, actor `account:<id>` or `stripe`; no address in it). If the account
+is deleted its link is cleared and the row stays.
+
+- **`signup`:** `POST /auth/signup` needs `accept_terms: true` (else `422 terms_not_accepted`, JQ-8003, nothing made). The row is
+  written in the transaction that creates the account.
+- **`checkout`:** with `JOOBQUI_STRIPE_TERMS_CONSENT=true` Checkout shows the Terms checkbox (`consent_collection[terms_of_service]=required`)
+  and the `checkout.session.completed` webhook records the acceptance Stripe reports (`consent.terms_of_service` is `accepted`), under the
+  version in the session's metadata (`joobqui_terms_version`, set on the session and the subscription either way). A session without
+  the checkbox records nothing. The webhook endpoint must send `checkout.session.completed`.
+- **Before turning it on:** set the Terms and Privacy URLs in the Stripe Dashboard (Settings > Public details), or Stripe refuses to create
+  any Checkout session. The parameter was not run against Stripe by the change that added it: do one test-mode purchase first.
+- **The version** is `ControlPlane::TERMS_VERSION` (`src/services/control_plane/terms.cr`), the Terms' effective date; a website test
+  fails when it differs from `legalConfig.effectiveDate`. Change both together, only for a change that needs a new acceptance.
+  Re-acceptance of a new version is not built.
+- **`/auth/accounts` records no acceptance.** That route (open only with `JOOBQUI_SIGNUP_POLICY=open`) makes a person account with no
+  organization and no authority, so there is no organization to hold the row (`organization_id` is required). The acceptance of the
+  organization that buys is the `signup` row of whoever created it, and the `checkout` row.
+- **Checkout sessions open at a deploy.** The checkout idempotency key includes the Terms version and the consent switch, so a retry after
+  a change creates a new session while the old one stays payable for up to 24 hours; the old one has no Terms checkbox and records no
+  acceptance. Turn `JOOBQUI_STRIPE_TERMS_CONSENT` on in a quiet period.
+- **Retention and erasure.** Rows are kept for as long as the organization exists: the organization link has no `ON DELETE` and blocks a
+  purge, like `control_audit`. The email stays; erase it on a data-subject request with
+  `UPDATE terms_acceptances SET email = NULL WHERE email = '...'` (the proof of acceptance stays, only the address goes; the column allows NULL).
+- **Proof for one organization:** `SELECT terms_version, context, email, accepted_at FROM terms_acceptances WHERE organization_id = 'ORG' ORDER BY accepted_at;`
+
 ### Stripe
 
 Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
@@ -489,7 +558,8 @@ In the Stripe dashboard:
   an operator adds them by hand (below).
 - **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
-  `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
+  `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`, and `checkout.session.completed` (read only to record the
+  Terms acceptance, see "Terms acceptance" above).
 - **Customer portal:** cancellation at period end only; plan switching only between the Pro monthly and Pro yearly prices (the
   licence follows the plan the paid invoice covers, so a subscription switched to another plan, such as Enterprise, is not licensed
   for it until an invoice for that plan is paid; keep Enterprise out of the portal's switch list), no

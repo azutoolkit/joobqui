@@ -88,7 +88,7 @@ describe "SDK gateway wake-ups" do
     sleep 40.milliseconds
     started = Time.instant
     # Straight into Redis: nothing announces it.
-    ApiSpec.store.redis.rpush("tp-lost", {jid: "lost-1", queue: "tp-lost", type: "T", payload: {} of String => String, retries: 0, max_retries: 0}.to_json)
+    ApiSpec.store.redis.rpush(JoobQ::Keys.queue("tp-lost"), {jid: "lost-1", queue: "tp-lost", type: "T", payload: {} of String => String, retries: 0, max_retries: 0}.to_json)
     done.receive.should eq(1)
     waited = Time.instant - started
     waited.should be < 1.5.seconds # the fallback check runs every second
@@ -196,7 +196,7 @@ describe "SDK gateway batched calls" do
     jobs.map { |j| j["status"].as_s }.should eq(["enqueued", "enqueued", "scheduled", "enqueued", "deduplicated"])
     jobs[4]["jid"].as_s.should eq(jobs[3]["jid"].as_s)
 
-    stored = ApiSpec.store.redis.lrange("tp-batch", 0, -1).map(&.to_s)
+    stored = ApiSpec.store.redis.lrange(JoobQ::Keys.queue("tp-batch"), 0, -1).map(&.to_s)
     stored.size.should eq(3)
     stored[0].should_not contain("4111111111111111")
     ApiSpec.store.redis.zcard(JoobQ::RedisStore::DELAYED_SET).should eq(1)
@@ -217,6 +217,6 @@ describe "SDK gateway batched calls" do
     ]})
     reply.status.should eq(422)
     reply.json["error"]["message"].as_s.should contain("jobs[1]")
-    ApiSpec.store.redis.llen("tp-batch-bad").should eq(0)
+    ApiSpec.store.redis.llen(JoobQ::Keys.queue("tp-batch-bad")).should eq(0)
   end
 end

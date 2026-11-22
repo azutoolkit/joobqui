@@ -274,7 +274,7 @@ end`,
   },
 ];
 
-/** The language tiles: plain monograms drawn for the page (no logos). `id` is the install tab's id. */
+/** The language tiles: each language's logo (languages.ts `icon`). `id` is the install tab's id. */
 export const sdkGlyphs = languages;
 
 // The data flow under the tabs, as docs/site/evaluate/architecture.md draws it: SDK workers reach only the gateway

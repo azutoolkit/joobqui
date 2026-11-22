@@ -23,8 +23,6 @@ module JoobQUI::ControlPlane::Records
       boolean :mfa_enabled, default: false
       boolean :email_verified, default: true
       boolean :platform_admin, default: false
-      timestamp :terms_accepted_at, null: true, sql_type: :timestamptz
-      text :terms_version, null: true
     end
 
     table :organization_memberships do
@@ -182,6 +180,23 @@ module JoobQUI::ControlPlane::Records
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
     end
 
+    # The Terms a customer accepted (`TermsAcceptances.record`): once per organization, version and context.
+    table :terms_acceptances do
+      primary :id, UUID
+      column :organization_id, UUID
+      bigint :account_id, null: true
+      text :email, null: true, sql_type: :text
+      text :terms_version, sql_type: :text
+      text :context, sql_type: :text
+      timestamp :accepted_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
+      foreign_key :organization_id, references: :organizations, name: "terms_acceptances_organization_id_fkey"
+      foreign_key :account_id, references: :accounts, on_delete: :set_null, name: "terms_acceptances_account_id_fkey"
+      unique_constraint [:organization_id, :terms_version, :context], name: "terms_acceptances_organization_id_terms_version_context_key"
+      check_constraint "context IN ('signup','checkout')", name: "terms_acceptances_context_check"
+      check_constraint "length(terms_version) BETWEEN 1 AND 40", name: "terms_acceptances_terms_version_check"
+      check_constraint "email IS NULL OR length(email) BETWEEN 1 AND 254", name: "terms_acceptances_email_check"
+    end
+
     table :licensed_deployments do
       primary :id, UUID
       column :organization_id, UUID
@@ -229,6 +244,7 @@ module JoobQUI::ControlPlane::Records
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
       check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
       index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
+      index [:reported_at], name: "pro_usage_reports_reported_at"
     end
 
     # The redirect connect's one-time codes: unused since the device-code connect, kept until a later migration drops it

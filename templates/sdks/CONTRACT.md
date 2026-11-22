@@ -178,8 +178,8 @@ and sends each step to the SDK workers of that queue as its own task:
   retries (as in Crystal);
 - the run's output is the engine's (each step's output by name);
 - one attempt of a step may run up to 24 hours (a dead worker is noticed sooner, by its lease); a run's steps go to
-  its blueprint's `task_queue`; queue names starting with `wf_activities` are the engine's and are refused for jobs,
-  schedules and polls.
+  its blueprint's `task_queue`; the engine's queue names are refused for jobs,
+  schedules and polls: `wf_activities` and `<namespace>.wf_activities`, each with any `~<set>` or `:<task queue>` suffix.
 
 Options the engine enforces:
 

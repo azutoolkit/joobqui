@@ -293,6 +293,7 @@ special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 l
 ./bin/joobqui-selfhosted accounts:erase EMAIL --yes                     # erase an account for good (--yes is required); refuses the last active admin
 ./bin/joobqui-selfhosted accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone), end its sessions and revoke its tokens
 ./bin/joobqui-selfhosted invites:create [DAYS] [--role ROLE]            # a one-use sign-up invite code, 1 to 365 days (default 7), for ROLE (default viewer)
+./bin/joobqui-selfhosted keyspace:migrate --dry-run                     # moves a Redis from before JoobQ 0.8 to joobq:v1: (stop the server, SDK workers and JoobQ workers first); then without --dry-run, with --all-found or --queue NAME (repeatable), or --leave-unnamed to leave lists nobody named (without one of the three, such lists stop the run with exit 1); --ignore-leases when SDK workers are gone
 ```
 
 Any first argument shaped like `task:name` that is not one of these is refused with the usage and exit status 1; it does not start the server.
@@ -320,7 +321,7 @@ joobq:
           job: "TestJob"
 ```
 
-Worker processes (`joobqui-selfhosted --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
+Worker processes (`joobqui-selfhosted --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process runs the same runner and lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
 
 ### Single sign-on (OpenID Connect)
 
@@ -534,6 +535,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE` | none | Control plane only: the price of an extra Pro deployment, so a subscription carrying that item stays licensed. Each needs the Pro price of the same billing interval. Granted by hand with `platform:extra-deployments ORG N` (N 0 to 100, Pro, no commercial cap) |
 | `JOOBQUI_STRIPE_LIVE_MODE` | `true` | Control plane only: must match the Stripe key's mode (`sk_`/`rk_live_` or `_test_`), or the control plane refuses to start |
 | `JOOBQUI_STRIPE_HOSTED_DOMAIN` | none | Control plane only: the Stripe custom domain for Checkout and the customer portal (`pay.example.com`, a bare host name). Set it when the account has one: a checkout address on any host but `checkout.stripe.com`/`billing.stripe.com` and this one is refused (`503 billing_redirect_invalid`) |
+| `JOOBQUI_STRIPE_TERMS_CONSENT` | `false` | Control plane only: `true` makes Checkout ask for the Terms of Service checkbox (`consent_collection[terms_of_service]=required`). Stripe refuses to create a session until the Terms and Privacy URLs are set in its Dashboard (Settings > Public details): set them first. Every session records the Terms version in its metadata either way |
 | `JOOBQUI_BILLING_GRACE_DAYS` | `7` | Control plane only, 0 to 30: days a failed renewal keeps the licence active, counted from the unpaid period's start |
 | `JOOBQUI_ACCOUNT_PASSWORD` | | The password for `accounts:create` (it asks for one when this is unset) |
 | `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the rate limits (the control plane's sign-up, login and recovery limits too). Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header. A header holding a list is believed only for `X-Forwarded-For` (see `JOOBQUI_TRUSTED_PROXIES`) |

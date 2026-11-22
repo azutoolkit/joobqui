@@ -63,6 +63,26 @@ Every variable of `deploy/.env` is in the
 Once setup is finished, set `JOOBQUI_SELF_HOSTED_REPLICAS` in `deploy/.env` and run `up -d` again. The instances share
 `/data`; Caddy finds them through Docker's DNS and sends requests round robin. See [Scale the server](../scale/index.md).
 
+## Moving a running stack to JoobQ 0.8
+
+A release on JoobQ 0.8 keeps its Redis keys under `joobq:v1:`. Changing the image tag and running `up -d` neither
+stops every old process first nor migrates the old keys. Instead stop the SDK workers (let them report to the old server,
+or wait for their leases to expire), then the Compose services, keep `postgres` and `redis` running, pull the new image (an
+older one does not know the task and answers `Unknown task`), and migrate with a one-shot container:
+
+```sh
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env stop app
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile worker --profile join-worker stop worker join-worker
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env pull app
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --dry-run
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --all-found
+```
+
+Run the last command only after the dry run lists nothing but your own queues: on a Redis shared with another application,
+name your queues with `--queue NAME` instead of `--all-found`. Without `--queue`, `--all-found` or `--leave-unnamed` the
+task stops (exit 1) when it finds lists nobody named. Then `up -d`. What the task refuses, and its flags, are in
+[Moving to JoobQ 0.8](../upgrading.md#moving-to-joobq-0-8).
+
 ## Moving from an earlier Compose file
 
 Earlier Compose files passed `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET` and `JOOBQUI_SDK_TOKEN` as Docker secrets

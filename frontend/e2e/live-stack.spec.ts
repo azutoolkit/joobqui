@@ -160,9 +160,10 @@ test.describe('real stack', () => {
     await expect(page.getByRole('main').getByText('Completed', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
     for (const step of ['hello', 'settle', 'done']) await expect(stepStatus(page, step)).toHaveAttribute('data-status', 'completed')
 
-    // What the console derived from the live event stream must equal what the server says.
+    // What the console derived from the live event stream must equal what the server says. The run's own completion
+    // lands just after its last step's, so wait for it instead of reading the status once (joobqui#131).
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 15_000 }).toBe('completed')
     const detail = await api(request, `/workflows/${id}`)
-    expect(detail.status).toBe('completed')
     expect(detail.steps.map((s: any) => s.status)).toEqual(['completed', 'completed', 'completed'])
     const history = (await api(request, `/workflows/${id}/history`)).items
     await page.getByRole('tab', { name: /History/ }).click()
@@ -220,7 +221,7 @@ test.describe('real stack', () => {
     await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'completed', { timeout: 45_000 })
 
     // What the engine announced is small: no stream entry carries the 100 KB.
-    const recent = redis('xrevrange', 'joobq:events', '+', '-', 'count', '200')
+    const recent = redis('xrevrange', 'joobq:v1:events', '+', '-', 'count', '200')
     expect(recent).toContain('$truncated')
     expect(recent.length).toBeLessThan(60_000) // untrimmed it would hold the 100 KB payload twice (signal and step output)
     // What it stored is whole.
@@ -246,8 +247,8 @@ test.describe('real stack', () => {
     await expect(page.getByText('cancelling', { exact: true })).toHaveCount(0)
 
     await expect(page.getByRole('main').getByText('Timed Out', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 15_000 }).toBe('timed_out')
     const detail = await api(request, `/workflows/${id}`)
-    expect(detail.status).toBe('timed_out')
     expect(detail.cancel_trigger).toBe('timeout')
     const history = (await api(request, `/workflows/${id}/history`)).items.map((e: any) => e.type)
     expect(history).toContain('workflow_cancel_requested')
@@ -264,7 +265,7 @@ test.describe('real stack', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Terminate' }).click()
 
     await expect(page.getByRole('main').getByText('Terminated', { exact: true }).first()).toBeVisible()
-    expect((await api(request, `/workflows/${id}`)).status).toBe('terminated')
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 15_000 }).toBe('terminated')
   })
 
   test('queues: pausing from the console is stored for the workers, and resuming clears it', async ({ page, request }) => {
@@ -275,16 +276,16 @@ test.describe('real stack', () => {
 
     await card.getByRole('button', { name: 'Pause' }).click()
     await expect(card.getByText('Paused', { exact: true })).toBeVisible()
-    await expect.poll(async () => redis('EXISTS', 'joobq:queue:wf_activities:paused')).toContain('1')
+    await expect.poll(async () => redis('EXISTS', 'joobq:v1:paused:wf_activities')).toContain('1')
 
     await card.getByRole('button', { name: 'Resume' }).click()
-    await expect.poll(async () => redis('EXISTS', 'joobq:queue:wf_activities:paused')).toContain('0')
+    await expect.poll(async () => redis('EXISTS', 'joobq:v1:paused:wf_activities')).toContain('0')
   })
 
   test('dead letters: bulk re-drive puts the jobs back on their queue exactly once', async ({ page, request }) => {
     const jids = ['dead-1', 'dead-2', 'dead-3']
     for (const jid of jids) {
-      redis('ZADD', 'joobq:dead_letter', String(Date.now()), JSON.stringify({ jid, queue: 'wf_activities_dead', error: { message: 'boom' }, max_retries: 3, status: 'dead', retries: 0 }))
+      redis('ZADD', 'joobq:v1:dead_letter', String(Date.now()), JSON.stringify({ jid, queue: 'wf_activities_dead', error: { message: 'boom' }, max_retries: 3, status: 'dead', retries: 0 }))
     }
     await signIn(page)
     await open(page, '/dlq')
@@ -292,10 +293,10 @@ test.describe('real stack', () => {
     await page.getByRole('button', { name: 'Re-drive' }).click()
     await expect(page.getByText(/3 re-driven/)).toBeVisible()
 
-    expect(Number(redis('LLEN', 'wf_activities_dead').trim())).toBe(3)
+    expect(Number(redis('LLEN', 'joobq:v1:queue:wf_activities_dead').trim())).toBe(3)
     const left = (await api(request, '/dlq')).items.filter((e: any) => jids.includes(e.jid))
     expect(left).toHaveLength(0)
-    redis('DEL', 'wf_activities_dead')
+    redis('DEL', 'joobq:v1:queue:wf_activities_dead')
   })
 
   test('the old front doors lead to shared sign-in and never offer local signup', async ({ page }) => {

@@ -61,7 +61,7 @@ the overview with the real worker, and then, from the console, against the real 
 - a failing run undoes its earlier steps (compensations in reverse order) and can be re-driven (one re-drive per run, id `<id>-redrive`);
 - `ledger-close` (a demo run that outlasts its 2 s limit): the console says "timing out" (not "cancelling") until the run ends `timed_out`;
 - terminating a run that waits for a signal;
-- pausing and resuming a queue from the console, checked in Redis (`joobq:queue:<name>:paused`);
+- pausing and resuming a queue from the console, checked in Redis (`joobq:v1:paused:<name>`);
 - bulk re-drive of dead-lettered jobs puts each back on its queue exactly once;
 - a page left open is sent to sign-in when its session is signed out elsewhere (the server closes its live connection);
 - signing out ends the session, and a copied cookie stops working.

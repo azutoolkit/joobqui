@@ -343,7 +343,7 @@ describe "payload encryption" do
     it "does not run a job whose encrypted property was written in plain text, unless that is allowed" do
       with_keys(KEY_A) do
         plain = -> { %({"jid":"#{UUID.random}","queue":"default","status":"Enqueued","retries":0,"max_retries":0,"order_id":9,"card_token":"planted-plain-token"}) }
-        ApiSpec.store.redis.lpush("default", plain.call)
+        ApiSpec.store.redis.lpush(JoobQ::Keys.queue("default"), plain.call)
 
         queue = JoobQ::Queue(SealedSpecJob).new("default", 1)
         worker = JoobQ::Worker(SealedSpecJob).new(1, Channel(Nil).new, queue)
@@ -358,7 +358,7 @@ describe "payload encryption" do
 
         JoobQUI::PayloadKeys.apply({"JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS" => "true"})
         begin
-          ApiSpec.store.redis.lpush("default", plain.call)
+          ApiSpec.store.redis.lpush(JoobQ::Keys.queue("default"), plain.call)
           worker = JoobQ::Worker(SealedSpecJob).new(2, Channel(Nil).new, queue)
           begin
             worker.run
@@ -432,7 +432,7 @@ describe "payload encryption" do
         csv.body.should_not contain("jqe1")
         csv.body.should_not contain("card-1111-secret")
 
-        raw = ApiSpec.store.redis.zrange("joobq:dead_letter", 0, -1).first.to_s
+        raw = ApiSpec.store.redis.zrange(JoobQ::Keys::DEAD_LETTER, 0, -1).first.to_s
         JoobQUI::Api::Stream::Wire.data_of("job.dead", raw).should_not contain("jqe1")
         JoobQUI::Api::Stream::Wire.data_of("job.dead", raw).should contain("[encrypted]")
       end

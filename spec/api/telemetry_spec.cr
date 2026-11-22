@@ -20,8 +20,8 @@ describe JoobQUI::Api::Telemetry::Sampler do
   it "reads JoobQ's cumulative counters from Redis" do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     ApiSpec.reset
-    ApiSpec.store.redis.hset("joobq:stats:processed", "default", "42")
-    ApiSpec.store.redis.hset("joobq:stats:processed", "mailers", "oops")
+    ApiSpec.store.redis.hset(JoobQ::Keys.stat("processed"), "default", "42")
+    ApiSpec.store.redis.hset(JoobQ::Keys.stat("processed"), "mailers", "oops")
 
     JoobQUI::Api::Server.processed(ApiSpec.store.redis).should eq({"default" => 42_i64, "mailers" => 0_i64})
     ApiSpec.reset

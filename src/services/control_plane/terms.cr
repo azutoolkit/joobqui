@@ -1,8 +1,6 @@
 module JoobQUI::ControlPlane
-  # The Terms of Service a new account accepts at sign-up, named by their effective date. It is stored on the account
-  # (`accounts.terms_version`, `terms_accepted_at`). Change it together with `effectiveDate` in
-  # website/src/legal/legal-config.mjs: a spec keeps the two equal.
-  module Terms
-    VERSION = "2026-11-19"
-  end
+  # The version of the Terms of Service and Privacy Policy a customer accepts: the effective date the website prints on
+  # them (`legalConfig.effectiveDate`, website/src/legal/legal-config.mjs). `website/tests/terms-version.test.mjs` fails
+  # when the two differ: change both together, and only for a material change that needs a new acceptance.
+  TERMS_VERSION = "2026-11-19"
 end

@@ -423,6 +423,10 @@ module JoobQUI::Licensing
     # audit log do nothing.
     def record_billing(actor : Actor, action : String, detail : String) : Nil
     end
+
+    # The Terms acceptance Checkout reported for *customer*'s organization. Stores that keep no acceptances do nothing.
+    def record_terms_acceptance(customer : String, version : String, email : String?) : Nil
+    end
   end
 
   module DeploymentStore

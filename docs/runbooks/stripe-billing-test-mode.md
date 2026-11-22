@@ -26,9 +26,12 @@ Tick each box as you go. Stop at the first failure and use "If something fails" 
 - [ ] **Restricted key** (Developers > API keys > Create restricted key), `rk_test_...`: write on Customers, Checkout
       Sessions and Customer portal; read on Subscriptions, Invoices, Charges and Disputes.
 - [ ] **Webhook** (Developers > Webhooks) at `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`,
-      with these seven events: `customer.subscription.created`, `customer.subscription.updated`,
+      with these eight events: `customer.subscription.created`, `customer.subscription.updated`,
       `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`,
-      `charge.dispute.created`. Copy the signing secret (`whsec_...`).
+      `charge.dispute.created`, `checkout.session.completed` (the Terms acceptance). Copy the signing secret (`whsec_...`).
+- [ ] **Terms and Privacy URLs** (Settings > Public details): `https://www.joobq.io/terms` and `https://www.joobq.io/privacy`.
+      Only then set `JOOBQUI_STRIPE_TERMS_CONSENT=true`: Stripe refuses to create a Checkout session with the Terms
+      checkbox until both are set. With it on, Checkout shows the checkbox and the completed session records the acceptance.
 - [ ] **Customer portal:** cancel at period end only; plan switching only between Pro monthly and Pro yearly, no
       quantity change; links to `/terms` and `/privacy`.
 - [ ] **Stripe Tax** on (Checkout sends `automatic_tax`).

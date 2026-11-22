@@ -29,11 +29,22 @@ module TrialModeSpec
   class Probe
     include Azu::Routable
     getter calls = 0
+    getter licence : (-> Bool)?
 
     def call(context : ::HTTP::Server::Context)
       @calls += 1
+      @licence = context.joobqui_licence
       context.response.content_type = "application/json"
       context.response << "{}"
+    end
+  end
+
+  # A verifier whose eligibility the spec flips, as a lapse of the licence would.
+  class SwitchedVerifier < L::DeploymentVerifier
+    property open = true
+
+    def eligible?(now : Time = Time.utc) : Bool
+      @open
     end
   end
 
@@ -193,6 +204,50 @@ end
 private def connections
   {redis: {"host" => ENV["REDIS_HOST"]? || "localhost", "port" => (ENV["REDIS_PORT"]? || "6379").to_i},
    database_url: ENV["DATABASE_URL"]? || "postgres://localhost/joobqui_spec", public_url: "https://q.example"}
+end
+
+describe "The live stream and the licence" do
+  it "leaves the stream the gate's own eligibility check, so an open stream ends when the licence does" do
+    settings = TM.settings(TM.key).not_nil!
+    verifier = TM::SwitchedVerifier.new(settings, http: TM::NoPortal.new, pro_public_keys: TM::RING)
+    probe = TM::Probe.new
+    app = Azu::App.new
+    app.router.get("/api/v1/stream", probe)
+    app.router.get("/api/v1/settings", probe)
+    client = Azu::Testing::Client.new(app, [TM::L::LicensedGate.new(settings, verifier)] of HTTP::Handler)
+    begin
+      client.get("/api/v1/stream").status_code.should eq(200)
+      licence = probe.licence.not_nil!
+      licence.call.should be_true
+
+      verifier.open = false
+
+      licence.call.should be_false
+      client.get("/api/v1/stream").status_code.should eq(402) # no new stream either
+      client.get("/api/v1/settings").status_code.should eq(200)
+      probe.licence.should be_nil # a route the gate does not guard carries no licence check
+    ensure
+      client.close
+    end
+  end
+
+  it "does the same for the stream's trailing-slash spelling, which the router also serves" do
+    settings = TM.settings(TM.key).not_nil!
+    verifier = TM::SwitchedVerifier.new(settings, http: TM::NoPortal.new, pro_public_keys: TM::RING)
+    probe = TM::Probe.new
+    app = Azu::App.new
+    app.router.get("/api/v1/stream", probe)
+    client = Azu::Testing::Client.new(app, [TM::L::LicensedGate.new(settings, verifier)] of HTTP::Handler)
+    begin
+      client.get("/api/v1/stream/").status_code.should eq(200)
+      licence = probe.licence.not_nil!
+      licence.call.should be_true # a valid trial key keeps its stream
+      verifier.open = false
+      licence.call.should be_false
+    ensure
+      client.close
+    end
+  end
 end
 
 describe "Trial mode in the setup page" do

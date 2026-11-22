@@ -11,8 +11,10 @@ export interface Language {
   /** The install tab's id (sdks.ts). */
   id: string;
   label: string;
-  /** A plain monogram drawn for the page (no logos). */
+  /** A plain monogram, kept for the small chips that have no room for a logo. */
   mark: string;
+  /** The language's logo: public/lang-icons/<icon>.svg (Devicon's original-colour set; logos belong to their owners). */
+  icon: string;
   /** Runs on the JoobQ shards, without the gateway. */
   native?: boolean;
   /** Shown with a "new" tag. */
@@ -22,16 +24,16 @@ export interface Language {
 }
 
 export const languages: Language[] = [
-  { id: 'crystal', label: 'Crystal', mark: 'Cr', native: true, workflows: true },
-  { id: 'python', label: 'Python', mark: 'Py', workflows: true },
-  { id: 'typescript', label: 'TypeScript', mark: 'TS', workflows: true },
-  { id: 'ruby', label: 'Ruby', mark: 'Rb', workflows: true },
-  { id: 'go', label: 'Go', mark: 'Go', workflows: true },
-  { id: 'rust', label: 'Rust', mark: 'Rs', workflows: true },
-  { id: 'java', label: 'Java', mark: 'Jv', workflows: true },
-  { id: 'php', label: 'PHP', mark: 'Php', workflows: true },
-  { id: 'dotnet', label: '.NET', mark: '.N', workflows: true },
-  { id: 'elixir', label: 'Elixir', mark: 'Ex', isNew: true, workflows: true },
+  { id: 'crystal', label: 'Crystal', mark: 'Cr', icon: 'crystal', native: true, workflows: true },
+  { id: 'python', label: 'Python', mark: 'Py', icon: 'python', workflows: true },
+  { id: 'typescript', label: 'TypeScript', mark: 'TS', icon: 'typescript', workflows: true },
+  { id: 'ruby', label: 'Ruby', mark: 'Rb', icon: 'ruby', workflows: true },
+  { id: 'go', label: 'Go', mark: 'Go', icon: 'go', workflows: true },
+  { id: 'rust', label: 'Rust', mark: 'Rs', icon: 'rust', workflows: true },
+  { id: 'java', label: 'Java', mark: 'Jv', icon: 'java', workflows: true },
+  { id: 'php', label: 'PHP', mark: 'Php', icon: 'php', workflows: true },
+  { id: 'dotnet', label: '.NET', mark: '.N', icon: 'dotnet', workflows: true },
+  { id: 'elixir', label: 'Elixir', mark: 'Ex', icon: 'elixir', isNew: true, workflows: true },
 ];
 
 export const sdkLanguages = languages.filter((language) => !language.native);

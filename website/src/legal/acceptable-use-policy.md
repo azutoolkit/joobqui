@@ -102,7 +102,7 @@ If you find a security vulnerability in the Portal, the license server, the Site
 - make a good-faith effort to avoid harm: do not access, change, copy or delete data that is not yours, do not degrade the service, do not use social engineering against our staff or customers, and stop and tell us as soon as you reach other people's data; and
 - send us no more personal data or secrets than are needed to show the problem.
 
-[PLACEHOLDER: owner and counsel to decide whether to commit to an acknowledgement and fix time, to publish a safe-harbor statement for good-faith research that follows this Section, whether to offer a bug bounty or credit, and whether to publish an encryption key or a security.txt file.] Testing your **own** JoobQUI deployment, on infrastructure you control and subject to the Terms, is not prohibited by Section 2.4: it is yours to test. Findings in the software itself are still welcome at the address above.
+We acknowledge a report within three business days, tell you within ten business days whether we accept it and how severe we judge it, and aim to fix confirmed issues within 90 days, sooner for critical ones. If you act in good faith and follow this Section, we treat your research as authorized, we do not start legal action over it, and we work with you on a fix. We do not run a bug bounty; we credit you in the advisory if you ask us to. The same contact is published in a security.txt file at https://www.joobq.io/.well-known/security.txt. Testing your **own** JoobQUI deployment, on infrastructure you control and subject to the Terms, is not prohibited by Section 2.4: it is yours to test. Findings in the software itself are still welcome at the address above.
 
 ---
 
