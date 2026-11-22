@@ -78,6 +78,8 @@ export function useEnvironment() {
           email: email.trim(),
           username: username.trim(),
           password,
+          // The form's checkbox is required: the server stores the acceptance with the Terms version.
+          accept_terms: true,
           organization_name: organizationName.trim(),
         }),
       })

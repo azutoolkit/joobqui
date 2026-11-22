@@ -62,9 +62,12 @@ module JoobQUI::ControlPlane
       organization_name : String,
       organization_slug : String?,
       peer : String,
+      accept_terms : Bool = false,
     ) : Nil
       recovery = @recovery
       raise ApiFailure.new(403, "sign_up_closed") unless recovery && recovery.signup
+      # No account without the Terms: the acceptance is stored on the account with the version accepted.
+      raise ApiFailure.new(422, "terms_not_accepted") unless accept_terms
       email = email.strip.downcase
       username = username.strip
       org_name = organization_name.strip
@@ -107,8 +110,8 @@ module JoobQUI::ControlPlane
         # Unverified until the mailed link is followed: login (`call`, `finish`) refuses it until then. No billing
         # row: the organization has no licence until Checkout (or a platform grant) gives it one.
         account_id = c.query_one(
-          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin) VALUES ($1, $2, $3, true, false, 'admin', false) RETURNING id",
-          email, username, password_hash, as: Int64
+          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin, terms_accepted_at, terms_version) VALUES ($1, $2, $3, true, false, 'admin', false, now(), $4) RETURNING id",
+          email, username, password_hash, Terms::VERSION, as: Int64
         )
 
         org_id = UUID.random

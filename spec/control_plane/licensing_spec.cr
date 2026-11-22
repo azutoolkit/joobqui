@@ -1022,7 +1022,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       email = "closed-cust-#{UUID.random}@example.test"
       [closed, closed_with_recovery].each do |login|
         expect_raises(PL::CP::ApiFailure, "sign_up_closed") do
-          login.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1")
+          login.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1", accept_terms: true)
         end
       end
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
@@ -1032,7 +1032,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       PL::CP.register_api(app)
       app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(closed) }
       client = Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
-      response = client.post("/auth/signup", body: {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "Closed Company"}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      response = client.post("/auth/signup", body: {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "Closed Company", accept_terms: true}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
       response.status_code.should eq(403)
       JSON.parse(response.body)["error"]["code"].as_s.should eq("sign_up_closed")
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
@@ -1043,7 +1043,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       address = "JoobQ LLC, PO Box 100, Jersey City, NJ 07302"
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open", "JOOBQUI_MAIL_POSTAL_ADDRESS" => address}, mailer: mailer)
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
-      login.signup("postal-#{UUID.random}@example.test", "postaluser", "StrongSecretPassw0rd!", "Postal Company", nil, "127.0.0.1")
+      login.signup("postal-#{UUID.random}@example.test", "postaluser", "StrongSecretPassw0rd!", "Postal Company", nil, "127.0.0.1", accept_terms: true)
       mailer.sent.size.should eq(1)
       mailer.sent.first[2].should contain(address)
     end
@@ -1054,14 +1054,26 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       new_email = "new-cust-#{UUID.random}@example.test"
       new_password = "StrongSecretPassw0rd!"
-      expect_raises(PL::CP::ApiFailure, "invalid_password") { login.signup(new_email, "custuser", "Short1!", "My New Company", nil, "127.0.0.1") }
+      expect_raises(PL::CP::ApiFailure, "invalid_password") { login.signup(new_email, "custuser", "Short1!", "My New Company", nil, "127.0.0.1", accept_terms: true) }
 
       app = Azu::App.new
       PL::CP.register_api(app)
       app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(login) }
       client = Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
-      response = client.post("/auth/signup", body: {email: new_email, username: "custuser", password: new_password, organization_name: "My New Company"}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      # No account without the Terms: the box unticked (or a caller that never sends it) makes nothing.
+      form = HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"}
+      refused = client.post("/auth/signup", body: {email: new_email, username: "custuser", password: new_password, organization_name: "My New Company"}.to_json, headers: form)
+      refused.status_code.should eq(422)
+      JSON.parse(refused.body)["error"]["code"].as_s.should eq("terms_not_accepted")
+      db.query_one("SELECT count(*) FROM accounts WHERE email=$1", new_email, as: Int64).should eq(0)
+
+      response = client.post("/auth/signup", body: {email: new_email, username: "custuser", password: new_password, organization_name: "My New Company", accept_terms: true}.to_json, headers: form)
       response.status_code.should eq(202)
+      # The acceptance is on the account: when, and which Terms (their effective date, as the website prints it).
+      accepted_at, version = db.query_one("SELECT terms_accepted_at, terms_version FROM accounts WHERE email=$1", new_email, as: {Time?, String?})
+      accepted_at.not_nil!.should be_close(Time.utc, 1.minute)
+      version.should eq(PL::CP::Terms::VERSION)
+      File.read("website/src/legal/legal-config.mjs").should contain("effectiveDate: '#{PL::CP::Terms::VERSION}'")
       JSON.parse(response.body)["verification"].as_s.should eq("sent")
       response.headers["Set-Cookie"]?.to_s.should_not contain(JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE)
 
@@ -1091,7 +1103,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       # An address that already has an account answers as a new one does (nothing tells the caller), makes nothing, and the
       # owner is told by mail.
-      login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
+      login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1", accept_terms: true)
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", new_email, as: Int64).should eq(1)
       db.query_one("SELECT count(*) FROM organizations WHERE name=$1", "Another Company", as: Int64).should eq(0)
       mailer.sent.size.should eq(2)
@@ -1106,11 +1118,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       known, resent = Array.new(2) { "known-#{UUID.random}@example.test" }
-      {known, resent}.each { |address| login.signup(address, "knownuser", "StrongSecretPassw0rd!", "Known Company", nil, "127.0.0.2") }
+      {known, resent}.each { |address| login.signup(address, "knownuser", "StrongSecretPassw0rd!", "Known Company", nil, "127.0.0.2", accept_terms: true) }
       timed = ->(work : ->) { started = Time.instant; work.call; Time.instant - started }
       {
-        "sign-up, new address"      => -> { login.signup("new-#{UUID.random}@example.test", "newuser", "StrongSecretPassw0rd!", "New Company", nil, "127.0.0.3") },
-        "sign-up, existing address" => -> { login.signup(known, "again", "StrongSecretPassw0rd!", "Again Company", nil, "127.0.0.4") },
+        "sign-up, new address"      => -> { login.signup("new-#{UUID.random}@example.test", "newuser", "StrongSecretPassw0rd!", "New Company", nil, "127.0.0.3", accept_terms: true) },
+        "sign-up, existing address" => -> { login.signup(known, "again", "StrongSecretPassw0rd!", "Again Company", nil, "127.0.0.4", accept_terms: true) },
         "resend, existing address"  => -> { recovery.request_link(resent, "reset") },
         "resend, unknown address"   => -> { recovery.request_link("nobody-#{UUID.random}@example.test", "reset") },
       }.each do |name, work|
@@ -1125,7 +1137,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
       login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       unverified = "unverified-#{UUID.random}@example.test"
-      login.signup(unverified, "unverifieduser", "StrongSecretPassw0rd!", "Unverified Company", nil, "127.0.0.1")
+      login.signup(unverified, "unverifieduser", "StrongSecretPassw0rd!", "Unverified Company", nil, "127.0.0.1", accept_terms: true)
       db.query_one("SELECT email_verified FROM accounts WHERE email=$1", unverified, as: Bool).should be_false
 
       recovery.request_link(unverified, "reset")

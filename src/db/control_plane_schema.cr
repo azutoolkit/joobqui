@@ -23,6 +23,8 @@ module JoobQUI::ControlPlane::Records
       boolean :mfa_enabled, default: false
       boolean :email_verified, default: true
       boolean :platform_admin, default: false
+      timestamp :terms_accepted_at, null: true, sql_type: :timestamptz
+      text :terms_version, null: true
     end
 
     table :organization_memberships do
