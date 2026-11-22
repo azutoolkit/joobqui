@@ -272,10 +272,38 @@ interval up to its maximum), so these limits do not fail a connect that is being
      JOOBQUI_STRIPE_PRO_YEARLY_PRICE="price_..." \
      JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE="price_..."
    ```
-3. Deploy using `Dockerfile`:
+3. Deploy using `Dockerfile`. The `fly.toml` at the repository root belongs to the self-hosted server (another app,
+   `Dockerfile.selfhosted`, its own environment and processes), and `fly deploy` reads it by default: give the control
+   plane a configuration of its own and name it, or the deploy builds and configures the wrong product.
    ```bash
-   fly deploy --app joobqui-control-plane --dockerfile Dockerfile --build-secret github_token="$GITHUB_TOKEN"
+   cat > fly.control-plane.toml <<'TOML'
+   app = 'joobqui-control-plane'
+   primary_region = 'ewr'
+   kill_signal = 'SIGTERM'
+
+   [build]
+     dockerfile = 'Dockerfile'
+
+   [deploy]
+     release_command = 'migrate' # the image's entry point is joobqui-control-plane
+
+   [env]
+     PORT = '8080'
+     JOOBQUI_CLIENT_IP_HEADER = 'Fly-Client-IP'
+
+   [http_service]
+     internal_port = 8080
+     force_https = true
+
+     [[http_service.checks]]
+       method = 'GET'
+       path = '/health/ready'
+       interval = '15s'
+       timeout = '5s'
+   TOML
+   fly deploy --config fly.control-plane.toml --build-secret github_token="$GITHUB_TOKEN"
    ```
+   This file is an example, not a deployment that is run: the hosted portal is on Render (`render.yaml`).
 
 ---
 

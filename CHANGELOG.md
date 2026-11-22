@@ -11,6 +11,12 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Changed
 
+- Release images (`:vX.Y.Z`) are signed with cosign (keyless, by digest) and carry an SBOM and build provenance; the release run prints a vulnerability scan of both images. `release-image.yml` shows the `cosign verify` command.
+- Every workflow action is pinned to a commit, and Dependabot proposes updates to them and to the JavaScript packages weekly.
+- Portal operations: a nightly encrypted backup of the licence database that is restored and checked before it is kept (`portal-backup.yml`), and a 15-minute check of the portal and the website with a daily check of certificates and backup age (`portal-uptime.yml`). Both are described in `OPERATIONS.md`.
+- The hosted portal's sign-up is open (`JOOBQUI_SIGNUP_POLICY: open` in `render.yaml`).
+- The control plane's Fly.io instructions use a configuration file of their own: the repository's `fly.toml` is the self-hosted server's.
+
 - The 14-day trial is a licence, not a key: **Start 14-day trial** licenses the organization for one server until the trial ends, and that server connects (Sign in with JoobQ) and checks in like a paid one. Its Pro key is bound to it, lasts a day, is renewed at each check-in and never outlives the trial. The portal no longer hands out a trial key to paste; a key issued before this keeps working until it expires. `POST /v1/licensing/pro-token` answers `token: null`, and the licensing status carries `trial_until` and `trial_used`. Checkout is open during a trial, and a paid subscription ends it. An organization that already has a licence gets `409 subscription_already_active` instead of a trial.
 - A trial Pro key that names a server is refused on any other server.
 - An invoice settled in full from the customer's credit balance (no card charge) now counts as paid, so a credit note or a plan change no longer locks a paying customer out. An invoice for nothing still licenses nothing.
