@@ -59,18 +59,21 @@ module JoobQUI::Licensing
       )
     end
 
-    # A trial token: fixed 14-day lifetime, anywhere. Issued at most once per organisation (the caller enforces
-    # the once-only guard).
-    def mint_trial(subject : String, tier : String = "trial", servers : Int32 = 1, now : Time = Time.utc) : String
+    # A trial token, bound to one server of the trial (`deployment`) and ending at `expires_at`: the portal renews it
+    # at each check-in, a day at a time, until the trial ends. No grace follows it. Without `deployment` and
+    # `expires_at` it is the key issued before trials were connected (14 days, any server): the portal no longer
+    # issues one, and specs use it for servers that still hold such a key.
+    def mint_trial(subject : String, tier : String = "trial", servers : Int32 = 1, now : Time = Time.utc, deployment : String? = nil, expires_at : Time? = nil) : String
       ProToken.mint(
         subject: subject,
         type: ProToken::Type::Trial,
         tier: tier,
         servers: servers,
         issued_at: now,
-        expires_at: now + ProToken::TRIAL_LIFETIME,
+        expires_at: expires_at || now + ProToken::TRIAL_LIFETIME,
         signing_key: @key.seed,
         kid: @key.kid,
+        deployment: deployment,
       )
     end
   end

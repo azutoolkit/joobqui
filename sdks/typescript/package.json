@@ -7,10 +7,10 @@
   "homepage": "https://www.joobq.io/docs/develop/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/azutoolkit/joobqui.git",
+    "url": "git+https://github.com/azutoolkit/joobq-sdks.git",
     "directory": "sdks/typescript"
   },
-  "bugs": "https://github.com/azutoolkit/joobqui/issues",
+  "bugs": "https://github.com/azutoolkit/joobq-sdks/issues",
   "keywords": ["joobq", "jobs", "queue", "workflows", "background-jobs"],
   "type": "module",
   "main": "./dist/index.js",

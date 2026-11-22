@@ -1,9 +1,10 @@
 # SDKs: install and connect
 
 Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other nine languages use a
-thin SDK (source in the joobqui repository, `sdks/<language>/`). Python, TypeScript, Ruby, Go, Rust and PHP install from
-their package registries; Java and .NET are **not on Maven Central or NuGet yet**: copy the SDK into your project
-and reference it by path. Elixir is **not on Hex yet**: take it from the repository as a git dependency pinned to your
+thin SDK, MIT, with its source in the public repository [azutoolkit/joobq-sdks](https://github.com/azutoolkit/joobq-sdks) (one folder per
+language; report SDK issues there). Python, TypeScript, Ruby, Go, Rust and PHP install from
+their package registries; Java and .NET are **not on Maven Central or NuGet yet**: copy the SDK from that repository
+into your project. Elixir is **not on Hex yet**: take it from that repository as a git dependency pinned to your
 server's release tag.
 
 | Language | Needs | Install | Use |
@@ -14,10 +15,10 @@ server's release tag.
 | [Ruby](#ruby) | Ruby 3.0 or newer | `gem install joobq`, or `gem "joobq"` in a Gemfile (RubyGems) | `require "joobq"` |
 | [Go](#go) | Go 1.22 or newer | `go get github.com/azutoolkit/joobq-sdk-go` | `import joobq "github.com/azutoolkit/joobq-sdk-go"` |
 | [Rust](#rust) | Rust, 2021 edition | `cargo add joobq` (crates.io) | `use joobq::{JoobQClient, ...}` |
-| [Java](#java) | Java 17 or newer | not on Maven Central yet: copy `sdks/java/src` | compile it with your sources |
+| [Java](#java) | Java 17 or newer | not on Maven Central yet: copy `java/src` from joobq-sdks | compile it with your sources |
 | [PHP](#php) | PHP 8.1 or newer | `composer require azutoolkit/joobq` (Packagist) | `require 'vendor/autoload.php'` |
-| [.NET](#net) | .NET 8 or newer | not on NuGet yet: copy `sdks/dotnet/JoobQClient.cs` | put it in the project folder |
-| [Elixir](#elixir) | Elixir 1.16 or newer | not on Hex yet: a git dependency on `sdks/elixir` | `{JoobQ, opts}` in your supervision tree, `use JoobQ.Worker` |
+| [.NET](#net) | .NET 8 or newer | not on NuGet yet: copy `dotnet/JoobQClient.cs` from joobq-sdks | put it in the project folder |
+| [Elixir](#elixir) | Elixir 1.16 or newer | not on Hex yet: a git dependency on joobq-sdks | `{JoobQ, opts}` in your supervision tree, `use JoobQ.Worker` |
 
 ## Install, by language
 
@@ -81,8 +82,8 @@ cargo add joobq
 
 ### Java
 
-Java 17 or newer; JDK only (`java.net.http`). **Not on Maven Central yet**: copy the source folder `sdks/java/src` (the
-class is `io.joobq.JoobQClient`) from the joobqui repository into your project and compile it with your sources.
+Java 17 or newer; JDK only (`java.net.http`). **Not on Maven Central yet**: copy the source folder `java/src` (the
+class is `io.joobq.JoobQClient`) from [joobq-sdks](https://github.com/azutoolkit/joobq-sdks) into your project and compile it with your sources.
 
 ### PHP
 
@@ -99,22 +100,22 @@ require __DIR__ . '/vendor/autoload.php';
 
 ### .NET
 
-.NET 8 or newer; nothing outside the base class library. **Not on NuGet yet**: copy `sdks/dotnet/JoobQClient.cs`
-(namespace `JoobQ`) into your project folder, where the compiler picks it up with your own files.
+.NET 8 or newer; nothing outside the base class library. **Not on NuGet yet**: copy `dotnet/JoobQClient.cs`
+(namespace `JoobQ`) from [joobq-sdks](https://github.com/azutoolkit/joobq-sdks) into your project folder, where the compiler picks it up with your own files.
 
 ### Elixir
 
 Elixir 1.16 or newer; it brings `finch`, `jason` and `telemetry`. The package is `joobq_ex` and the module `JoobQ`. It is
 **not on Hex yet**, and no package of that name on Hex comes from this project until its first release: do not install
-it from Hex before then. Take it from the joobqui repository, as a git dependency on its `sdks/elixir` folder pinned to
+it from Hex before then. Take it from the joobq-sdks repository, as a git dependency on its `elixir` folder pinned to
 the release tag of your server (`sparse:` checks out only that folder), or as a path dependency on a checkout:
 
 ```elixir
 # mix.exs, from git, pinned to your server's release tag
-{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.8.0"}
+{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.8.0"}
 
 # mix.exs, from a checkout of the repository
-{:joobq_ex, path: "../joobqui/sdks/elixir"}
+{:joobq_ex, path: "../joobq-sdks/elixir"}
 ```
 
 After the first Hex release the line is `{:joobq_ex, "~> 0.8.0"}`.
@@ -133,7 +134,7 @@ children = [
 ```
 
 Its options, calls and telemetry events are in the SDK's
-[README](https://github.com/azutoolkit/joobqui/blob/master/sdks/elixir/README.md).
+[README](https://github.com/azutoolkit/joobq-sdks/blob/main/elixir/README.md).
 
 Every SDK version matches the JoobQUI server it was generated with, and an SDK talks to a server of its own version or
 later: install the SDK that matches your server, or an older one.

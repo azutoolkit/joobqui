@@ -164,15 +164,76 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       error.code.should eq("invalid_pro_key_type")
     end
 
-    it "issues a 14-day trial once per organization, refusing a second trial" do
+    it "starts a 14-day trial once per organization: a licence for one server, whose Pro key is bound to it and renewed a day at a time" do
       org = state.organizations.create("pro-trial-#{UUID.random}", "Trial org")
+      admin = ControlPlaneSpec.account(db, "trial-admin")
+      state.organizations.grant(org.id, admin, PI::T::Role::Admin)
       ledger, ring = PI.issuing_ledger(db)
-      first = ledger.issue_account_pro_token(org.id, "trial", "account:1")
-      first[:type].should eq("trial")
-      claims = PI::L::ProToken.verify?(first[:token], ring).not_nil!
-      claims.type.trial?.should be_true
-      ((claims.expires_at - Time.utc).total_days).round.should eq(14)
-      expect_raises(PI::L::Failure) { ledger.issue_account_pro_token(org.id, "trial", "account:1") }
+      ledger.eligible?(org.id).should be_false
+
+      started = ledger.issue_account_pro_token(org.id, "trial", "account:#{admin}")
+      started[:token].should be_nil # no key to copy: an unbound key ran anywhere, for as long as the host clock said
+      started[:type].should eq("trial")
+      ((started[:expires_at] - Time.utc).total_days).round.should eq(14)
+      ledger.trial?(org.id).should be_true
+      # Licensed like a paid organization, with nothing for Stripe to verify.
+      db.exec("UPDATE billing_accounts SET verified_at=now()-interval '1 hour' WHERE organization_id=$1", org.id)
+      ledger.eligible?(org.id).should be_true
+      db.query_one("SELECT state, tier, max_deployments, manual_override, subscription_id FROM billing_accounts WHERE organization_id=$1", org.id, as: {String, String, Int32, Bool, String?}).should eq({"active", "pro", 1, false, nil})
+
+      # The server connects and checks in like a paid one. Its Pro key is a trial key that names it and lasts a day.
+      actor = PI::L::Actor.new(org.id, admin, "admin")
+      deployment, secret, _ = ledger.register(actor, "https://trial-#{UUID.random}.example", "trial")
+      checked = ledger.heartbeat(deployment_id: deployment.id, secret: secret, origin: deployment.origin, active_users: 0, version: "1")
+      {checked.status, checked.tier}.should eq({"active", "pro"})
+      key = PI::L::ProToken.verify?(checked.pro_license_key, ring).not_nil!
+      key.type.trial?.should be_true
+      key.deployment.should eq(deployment.id.to_s)
+      (key.expires_at - Time.utc).should be <= PI::L::Ledger::TRIAL_KEY_TTL + 1.minute
+      (key.expires_at - Time.utc).should be > 23.hours
+
+      # One server, one trial.
+      expect_raises(PI::L::Failure, "deployment_limit_reached") { ledger.register(actor, "https://second-#{UUID.random}.example", "second") }
+      expect_raises(PI::L::Failure, "pro_trial_already_used") { ledger.issue_account_pro_token(org.id, "trial", "account:#{admin}") }
+
+      # On its last day the key ends with the trial, not a day later.
+      db.exec("UPDATE billing_accounts SET trial_until=now()+interval '2 hours', paid_until=now()+interval '2 hours' WHERE organization_id=$1", org.id)
+      last = PI::L::ProToken.verify?(ledger.heartbeat(deployment_id: deployment.id, secret: secret, origin: deployment.origin, active_users: 0, version: "1").pro_license_key, ring).not_nil!
+      (last.expires_at - Time.utc).should be <= 2.hours + 1.minute
+
+      # Over: the portal's clock decides, the check-in is refused and nothing renews the key.
+      db.exec("UPDATE billing_accounts SET trial_until=now()-interval '1 minute', paid_until=now()-interval '1 minute' WHERE organization_id=$1", org.id)
+      expect_raises(PI::L::Failure, "subscription_unpaid") { ledger.heartbeat(deployment_id: deployment.id, secret: secret, origin: deployment.origin, active_users: 0, version: "1") }
+      {ledger.trial?(org.id), ledger.eligible?(org.id)}.should eq({false, false})
+      expect_raises(PI::L::Failure, "pro_trial_already_used") { ledger.issue_account_pro_token(org.id, "trial", "account:#{admin}") }
+    end
+
+    it "gives no trial to an organization that already has a licence, and leaves that licence alone" do
+      org = state.organizations.create("pro-trial-paid-#{UUID.random}", "Paid org")
+      PI.activate(db, org.id, Time.utc + 30.days, nil)
+      ledger, _ = PI.issuing_ledger(db)
+      expect_raises(PI::L::Failure, "subscription_already_active") { ledger.issue_account_pro_token(org.id, "trial", "account:1") }
+      db.query_one("SELECT trial_until, pro_trial_issued_at FROM billing_accounts WHERE organization_id=$1", org.id, as: {Time?, Time?}).should eq({nil, nil})
+      ledger.trial?(org.id).should be_false
+    end
+
+    it "ends a trial by a paid subscription, never by an unpaid one" do
+      org = state.organizations.create("pro-trial-buy-#{UUID.random}", "Buying org")
+      ledger, _ = PI.issuing_ledger(db)
+      ledger.issue_account_pro_token(org.id, "trial", "account:1")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      sub = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(org.id, customer)
+
+      # Checkout was opened and not finished (Stripe reports an incomplete subscription): the trial goes on.
+      ledger.update(PI::L::Subscription.new(customer, sub, "incomplete", Time.utc + 30.days, false, "pro"))
+      {ledger.trial?(org.id), ledger.eligible?(org.id)}.should eq({true, true})
+
+      # Paid: the subscription is the licence now, and the trial is over.
+      ledger.update(PI::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro"))
+      ledger.trial?(org.id).should be_false
+      db.query_one("SELECT state, subscription_id, trial_until FROM billing_accounts WHERE organization_id=$1", org.id, as: {String, String?, Time?}).should eq({"active", sub, nil})
+      ledger.eligible?(org.id).should be_true
     end
   end
 
@@ -258,12 +319,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger, _ring = PI.issuing_ledger(db)
       ledger.notices = notices
       started = Time.utc(2027, 3, 1, 9, 0, 0)
-      key = ledger.issue_account_pro_token(org, "trial", "account:1", started)[:token]
+      ledger.issue_account_pro_token(org, "trial", "account:1", started)[:token].should be_nil
       mailer.sent.map(&.[0]).should eq([email]) # admins only
       mailer.sent.first[1].should eq("Your 14-day JoobQ Pro trial has started")
       mailer.sent.first[2].should contain("2027-03-15")
       mailer.sent.first[2].should contain("https://portal.example/ui/licensing")
-      mailer.sent.none? { |sent| sent[2].includes?(key) }.should be_true
+      mailer.sent.first[2].should contain("Sign in with JoobQ") # connect a server: there is no key to paste
+      mailer.sent.first[2].should_not contain("JOOBQ_PRO_LICENSE")
       mailer.sent.clear
 
       sweeper = PI::L::TrialNotices.new(db, notices)

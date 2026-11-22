@@ -70,6 +70,19 @@ describe JoobQUI::Licensing::ProKeyBinding do
     choose(fx, nil, {"JOOBQ_PRO_LICENSE" => trial}).should eq(trial)
   end
 
+  it "holds a trial key that names a deployment to that deployment" do
+    fx = PKB::Fixture.new
+    mint = ->(deployment : String) do
+      PKB::L::ProToken.mint(subject: fx.org.to_s, type: PKB::L::ProToken::Type::Trial, tier: "trial", servers: 1,
+        issued_at: Time.utc, expires_at: Time.utc + 1.day, signing_key: fx.pro_seed, kid: "bind", deployment: deployment)
+    end
+    own = mint.call(fx.dep.to_s)
+    choose(fx, own).should eq(own)                        # the key the portal hands a trial server at its check-in
+    choose(fx, mint.call(UUID.random.to_s)).should be_nil # another server's trial key, copied here
+    claims = PKB::L::ProToken.verify?(mint.call(UUID.random.to_s), fx.ring).not_nil!
+    PKB::L::ProKeyBinding.refusal(claims, fx.settings).should eq("it was issued to another deployment")
+  end
+
   it "refuses a key issued to another organization or another deployment, expired or not" do
     fx = PKB::Fixture.new
     {

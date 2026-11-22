@@ -22,10 +22,10 @@ export const sdkHeading = {
   eyebrow: `${languageCount.TotalWord} languages`,
   title: 'Workers in the language your service is written in',
   intro: `Crystal jobs and workflows run natively on the JoobQ shards. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.`,
-  note: `Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io, Packagist). Java and .NET are not on Maven Central or NuGet yet: copy \`sdks/<language>\` from the joobqui repository and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
+  note: `Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io, Packagist). Java and .NET are not on Maven Central or NuGet yet: copy the SDK folder from the public repository github.com/azutoolkit/joobq-sdks and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
 };
 
-/** Where the tabs of the SDKs that are not on a registry yet (Java, PHP, .NET) expect the copied SDK. */
+/** Where the tabs of the SDKs that are not on a registry yet (Java, .NET) expect the copied SDK. */
 const vendor = 'vendor/joobq-sdk';
 // The names the docs and examples/quickstart read: JOOBQ_GATEWAY_URL and JOOBQ_SDK_TOKEN (docs/site/develop/index.md
 // "Connect"). The server's own setting is JOOBQUI_SDK_TOKEN; the worker's variable holds the same value.
@@ -178,7 +178,7 @@ let client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQ_SD
         filename: 'terminal',
         lang: 'bash',
         code: `mkdir -p ${vendor}/java
-cp -r joobqui/sdks/java/src ${vendor}/java/
+cp -r joobq-sdks/java/src ${vendor}/java/
 javac -d out $(find ${vendor}/java/src/main/java -name '*.java') App.java
 ${gateway}
 java -cp out App`,
@@ -229,7 +229,7 @@ $client = new JoobQClient(getenv('JOOBQ_GATEWAY_URL'), getenv('JOOBQ_SDK_TOKEN')
         lang: 'bash',
         code: `# SDK-style projects compile every .cs file under the project folder
 mkdir -p ${vendor}/dotnet
-cp joobqui/sdks/dotnet/JoobQClient.cs ${vendor}/dotnet/
+cp joobq-sdks/dotnet/JoobQClient.cs ${vendor}/dotnet/
 ${gateway}
 dotnet run`,
       },
@@ -248,14 +248,14 @@ var client = new JoobQClient(
     id: 'elixir',
     label: 'Elixir',
     badge: 'New · via JoobQUI gateway',
-    caption: `The package \`joobq_ex\` (Elixir 1.16 or newer; on \`finch\`, \`jason\` and \`telemetry\`). Not on Hex yet: it installs from the joobqui repository as a git dependency, pinned to your server’s release tag.`,
+    caption: `The package \`joobq_ex\` (Elixir 1.16 or newer; on \`finch\`, \`jason\` and \`telemetry\`). Not on Hex yet: it installs from the public joobq-sdks repository as a git dependency, pinned to your server’s release tag.`,
     files: [
       {
         filename: 'mix.exs',
         lang: 'elixir',
         code: `defp deps do
   [
-    {:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v${site.versions.sdk}"}
+    {:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v${site.versions.sdk}"}
   ]
 end`,
       },

@@ -3,7 +3,7 @@ defmodule JoobQ.MixProject do
   use Mix.Project
 
   @version "0.8.0"
-  @source_url "https://github.com/azutoolkit/joobqui/tree/master/sdks/elixir"
+  @source_url "https://github.com/azutoolkit/joobq-sdks/tree/main/elixir"
 
   def project do
     [
@@ -43,7 +43,7 @@ defmodule JoobQ.MixProject do
       links: %{
         "Documentation" => "https://www.joobq.io/docs/develop/",
         "Source" => @source_url,
-        "Issues" => "https://github.com/azutoolkit/joobqui/issues"
+        "Issues" => "https://github.com/azutoolkit/joobq-sdks/issues"
       },
       files: ["lib", "mix.exs", ".formatter.exs", "README.md", "LICENSE"]
     ]

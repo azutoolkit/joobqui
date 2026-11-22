@@ -415,6 +415,11 @@ module JoobQUI::Licensing
     abstract def process_event(id : String, customer : String?, subscription : String?, &block : String -> Subscription) : Nil
     abstract def manual_override?(org : UUID) : Bool
 
+    # Whether the organization is on its trial (licensed with an end date and no subscription).
+    def trial?(org : UUID) : Bool
+      false
+    end
+
     def admin(actor : Actor) : Nil
       raise Failure.new(403, "admin_required") unless actor.role == "admin" && !actor.restricted
     end

@@ -220,6 +220,18 @@ module JoobQUI::Licensing
           # The failed renewal invoice may carry no charge at all (no payment method could be attempted).
           tier = tier_for_price(licensed["price"]["id"].as_s) || tier
           in_arrears = true
+        elsif licensed && settled_from_credit?(invoice)
+          # Paid without a charge: the customer's credit balance (a credit note, a proration from a plan change)
+          # covered the whole invoice. It is paid evidence for the period its lines cover, like a charged one. There is
+          # no charge to refund or dispute.
+          credited = (invoice["lines"]?.try(&.["data"].as_a?) || [] of JSON::Any).compact_map do |line|
+            next unless (line["period"]?.try { |period| period["end"]?.try(&.as_i64?) } || 0_i64) >= until_time.to_unix
+            line["price"]?.try(&.["id"]?.try(&.as_s?)).try { |id| id if valid_price?(id) }
+          end.first?
+          if credited && credited == licensed["price"]["id"].as_s
+            tier = tier_for_price(credited) || tier
+            eligible = state == "active" && value["livemode"].as_bool == @live
+          end
         end
       end
       # A renewal Stripe has not charged yet: the subscription is still active and its newest invoice is a draft or
@@ -238,6 +250,17 @@ module JoobQUI::Licensing
       raise ex
     rescue
       raise Failure.new(503, "billing_evidence_unavailable")
+    end
+
+    # An invoice with no charge that Stripe marks paid because credit covered it: it billed something (`total` above
+    # zero) and nothing was left to collect. An invoice for nothing (a 100% discount, a zero-price item) is not this:
+    # it licenses nothing.
+    private def settled_from_credit?(invoice : Hash(String, JSON::Any)) : Bool
+      invoice["paid"]?.try(&.as_bool?) == true &&
+        invoice["status"]?.try(&.as_s?) == "paid" &&
+        (invoice["total"]?.try(&.as_i64?) || 0_i64) > 0 &&
+        invoice["amount_due"]?.try(&.as_i64?) == 0_i64 &&
+        (invoice["amount_paid"]?.try(&.as_i64?) || 0_i64) == 0
     end
 
     def customer_for_charge(id : String) : String

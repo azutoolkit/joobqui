@@ -309,6 +309,44 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     end
 
     describe "notices and instance signals" do
+      it "mails the admins once when a renewal payment fails and once when the licence stops being active" do
+        org = state.organizations.create("dunning-#{UUID.random}", "Dunning")
+        email = "#{UUID.random}@example.test"
+        state.organizations.grant(org.id, ControlPlaneSpec.account(db, "dunning", email), CF::T::Role::Admin)
+        mailer = CF::Mailer.new
+        ledger = CF::L::Ledger.new(db)
+        ledger.notices = CF::L::LicenceNotices.new(db, mailer, "https://portal.example", async: false)
+        customer = "cus_#{UUID.random.to_s.delete('-')}"
+        sub = "sub_#{UUID.random.to_s.delete('-')}"
+        ledger.attach_customer(org.id, customer)
+        subjects = -> { mailer.sent.map(&.[1]) }
+
+        ledger.update(CF::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro"))
+        subjects.call.should be_empty # paying: nothing to say
+
+        # The renewal failed a day ago: the grace starts, and the admins hear about it once, with the date it ends.
+        since = Time.utc - 1.day
+        2.times { ledger.update(CF::L::Subscription.new(customer, sub, "past_due", since + 30.days, false, "pro", since)) }
+        subjects.call.should eq(["The payment for your JoobQ licence failed"])
+        mailer.sent.last[0].should eq(email)
+        mailer.sent.last[2].should contain("Licence active until: #{(since + 7.days).to_s("%Y-%m-%d")}")
+
+        # Paid after all: no mail, and a later failure is a new event.
+        ledger.update(CF::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro"))
+        subjects.call.size.should eq(1)
+
+        # Cancelled (or refunded, or the grace ran out): the licence is no longer active, said once.
+        2.times { ledger.update(CF::L::Subscription.new(customer, sub, "canceled", Time.utc - 1.minute, false, "pro")) }
+        subjects.call.should eq(["The payment for your JoobQ licence failed", "Your JoobQ licence is no longer active"])
+        mailer.sent.last[2].should contain("Open licensing and billing: https://portal.example/ui/licensing")
+
+        # A mail that cannot be sent never fails the billing update.
+        mailer.failing = true
+        ledger.update(CF::L::Subscription.new(customer, sub, "active", Time.utc + 30.days, true, "pro"))
+        ledger.update(CF::L::Subscription.new(customer, sub, "canceled", Time.utc - 1.minute, false, "pro"))
+        db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", org.id, as: String).should eq("unverified")
+      end
+
       it "mails every org admin when a server connects, reconnects, enrolls or a token is made, and a mail failure fails nothing" do
         org, actor, email = paid.call("notices")
         second = "#{UUID.random}@example.test"

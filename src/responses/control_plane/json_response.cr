@@ -174,6 +174,10 @@ module JoobQUI::ControlPlane
       # The Stripe custom domain (`JOOBQUI_STRIPE_HOSTED_DOMAIN`), null when Stripe's own hosts are used: the console
       # follows a Checkout or portal address on it, besides checkout.stripe.com and billing.stripe.com.
       getter billing_domain : String?
+      # When the organization's running trial ends; null when it is not on a trial.
+      getter trial_until : Time?
+      # Whether the organization's one trial was started already (running or over).
+      getter trial_used : Bool
 
       def initialize(
         @eligible : Bool,
@@ -194,6 +198,8 @@ module JoobQUI::ControlPlane
         @max_instances : Int32 = 0,
         @checkout_open : Bool = true,
         @billing_domain : String? = nil,
+        @trial_until : Time? = nil,
+        @trial_used : Bool = false,
       )
       end
     end
@@ -217,16 +223,18 @@ module JoobQUI::ControlPlane
       end
     end
 
-    # A freshly minted trial Pro key, shown once for the operator to set as JOOBQ_PRO_LICENSE.
+    # The trial that was just started: its end. `token` is always null: a trial is no longer a key to copy, the server
+    # connects to the organization and gets its Pro key at each check-in. (The field stays for callers that read it.)
     struct LicensingProToken
       include JSON::Serializable
 
-      getter token : String
+      @[JSON::Field(emit_null: true)]
+      getter token : String?
       getter type : String
       getter tier : String
       getter expires_at : Time
 
-      def initialize(@token : String, @type : String, @tier : String, @expires_at : Time)
+      def initialize(@token : String?, @type : String, @tier : String, @expires_at : Time)
       end
     end
 

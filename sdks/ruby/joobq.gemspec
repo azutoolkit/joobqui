@@ -9,8 +9,8 @@ Gem::Specification.new do |spec|
   spec.homepage = "https://www.joobq.io/docs/develop/"
   spec.metadata = {
     "homepage_uri" => "https://www.joobq.io/docs/develop/",
-    "source_code_uri" => "https://github.com/azutoolkit/joobqui/tree/master/sdks/ruby",
-    "bug_tracker_uri" => "https://github.com/azutoolkit/joobqui/issues",
+    "source_code_uri" => "https://github.com/azutoolkit/joobq-sdks/tree/main/ruby",
+    "bug_tracker_uri" => "https://github.com/azutoolkit/joobq-sdks/issues",
   }
   spec.required_ruby_version = ">= 3.2" # the worker uses Queue#pop(timeout:), added in Ruby 3.2
   spec.files = ["lib/joobq.rb", "README.md", "LICENSE"]

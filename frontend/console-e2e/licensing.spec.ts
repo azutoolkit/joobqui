@@ -111,18 +111,35 @@ test('unpaid organizations cannot authorize a self-hosted deployment', async ({ 
   await expect(page.getByText('This organization needs an active paid self-hosted license.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue to self-hosted console', exact: true })).toBeDisabled()
 })
-test('the Pro key card offers only the 14-day trial and asks the portal for a trial key', async ({ page }) => {
+test('the Pro key card starts the 14-day trial, shows no key to copy, and then how to connect a server', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/licensing', route => route.fulfill({ json: { eligible: true, status: 'active', deployments: [], pro_key_type: 'paid' } }))
-  let requested: unknown
-  await page.route('**/v1/licensing/pro-token', async route => { requested = route.request().postDataJSON(); await route.fulfill({ status: 201, json: { token: 'trial-token-test-only', type: 'trial', tier: 'pro', expires_at: new Date(Date.now() + 14 * 86400 * 1000).toISOString() } }) })
+  const ends = new Date(Date.now() + 14 * 86400 * 1000).toISOString()
+  let started = false, requested: unknown
+  await page.route('**/v1/licensing', route => route.fulfill({ json: started
+    ? { eligible: true, status: 'active', deployments: [], tier: 'pro', pro_key_type: 'trial', trial_until: ends, trial_used: true }
+    : { eligible: false, status: 'unlicensed', deployments: [], pro_key_type: 'none', trial_used: false } }))
+  await page.route('**/v1/licensing/pro-token', async route => { requested = route.request().postDataJSON(); started = true; await route.fulfill({ status: 201, json: { token: null, type: 'trial', tier: 'pro', expires_at: ends } }) })
   await page.goto(`${base}licensing`)
   const card = page.getByTestId('pro-key-card')
   await expect(card.getByRole('button', { name: 'Start 14-day trial', exact: true })).toBeVisible()
+  await expect(page.getByTestId('connect-howto')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /developer/i })).toHaveCount(0)
   await expect(card).not.toContainText(/developer/i)
   await card.getByRole('button', { name: 'Start 14-day trial', exact: true }).click()
-  await expect(page.getByTestId('pro-key-minted').getByRole('textbox')).toHaveValue('trial-token-test-only')
   expect(requested).toEqual({ type: 'trial' })
-  await expect(page.getByText('A 14-day trial Pro key was issued.')).toBeVisible()
+  await expect(page.getByTestId('trial-started')).toContainText('there is no key to copy')
+  await expect(page.getByTestId('pro-key-minted')).toHaveCount(0) // a trial is not a key any more
+  await expect(page.getByText('Your 14-day trial has started.')).toBeVisible()
+  await expect(page.getByTestId('trial-running')).toBeVisible()
+  await expect(page.getByTestId('connect-howto')).toBeVisible()
+  // Used once: the button is gone.
+  await expect(card.getByRole('button', { name: 'Start 14-day trial', exact: true })).toHaveCount(0)
+})
+
+test('an organization whose trial is over is told so and offered no second one', async ({ page }) => {
+  await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
+  await page.route('**/v1/licensing', route => route.fulfill({ json: { eligible: false, status: 'active', deployments: [], pro_key_type: 'none', trial_until: null, trial_used: true } }))
+  await page.goto(`${base}licensing`)
+  await expect(page.getByTestId('trial-used')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start 14-day trial', exact: true })).toHaveCount(0)
 })

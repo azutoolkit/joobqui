@@ -58,13 +58,18 @@ export interface LicenseStatus {
   pro_key_expires_at?: string | null
   /** Soft limit of instances per licence at the same time (0 = unlimited); above it a server is flagged, not refused. */
   max_instances?: number
+  /** When the organization's running trial ends; null or absent when it is not on a trial. */
+  trial_until?: string | null
+  /** The organization's one trial was started already (running or over). */
+  trial_used?: boolean
 }
 /** After Stripe Checkout returns (`?checkout=complete`), how often and how long the status is re-read. */
 export const CHECKOUT_POLL_MS = 2000
 export const CHECKOUT_POLL_LIMIT_MS = 60_000
-/** A Pro key minted on request: always the organization's one 14-day trial key (paid keys arrive through the licence check-in). */
+/** The trial that was just started. `token` is null: a trial is not a key to copy, the server connects to the organization
+ *  and gets its Pro key at each licence check-in (a portal from before that still answers with a key). */
 export interface ProKey {
-  token: string
+  token: string | null
   type: string
   tier: string
   expires_at: string
@@ -117,9 +122,11 @@ export function useLicensing() {
       const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
       try {
         const result = await scope.api<ProKey>('/v1/licensing/pro-token', { method: 'POST', body: JSON.stringify({ type: 'trial' }) })
-        if (generation === scope.generation()) { proKey.value = result; notice.value = 'A 14-day trial Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on this organization\'s deployments: it works only there.' }
+        if (generation === scope.generation()) { proKey.value = result; notice.value = result.token ? 'A 14-day trial Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on this organization\'s deployments: it works only there.' : 'Your 14-day trial has started. Connect one self-hosted server below: it runs JoobQ Pro until the trial ends.' }
       } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
       finally { if (generation === scope.generation()) pending.value = false }
+      // The organization is licensed now: read the status again so the page shows the trial and how to connect a server.
+      if (proKey.value && !proKey.value.token && generation === scope.generation()) { const started = notice.value; await refresh(); notice.value = started }
       return
     }
     const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
@@ -172,7 +179,7 @@ export function useLicensing() {
     }
   }
   async function copyProKey() {
-    if (proKey.value) {
+    if (proKey.value?.token) {
       await navigator.clipboard.writeText(proKey.value.token)
       notice.value = 'Pro key copied. Set it as JOOBQ_PRO_LICENSE on this organization\'s deployments.'
     }

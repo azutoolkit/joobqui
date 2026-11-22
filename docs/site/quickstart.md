@@ -54,10 +54,9 @@ You need three things:
 A self-hosted server needs a licence: until it has one, it serves only its setup page. That is why this guide buys the
 licence in step 2, before anything is installed.
 
-**Only trying JoobQ?** Skip step 2. Start the **14-day trial** on the portal's **Deployments & licensing** page, and
-in step 5 paste the trial key on the setup page instead of connecting. The server then runs for 14 days with JoobQ Pro,
-no card and no licence. See [Try a server on the trial key](/licensing/pro-keys#try-a-server-on-the-trial-key) for
-what the trial includes and how to continue afterwards.
+**Only trying JoobQ?** In step 2, choose **Start 14-day trial** on the portal's **Deployments & licensing** page instead
+of buying. The rest is the same: the server connects in step 5 and runs for 14 days with JoobQ Pro, no card. See
+[Run a server on the trial](/licensing/pro-keys#run-a-server-on-the-trial) for what the trial includes and how to continue afterwards.
 :::
 
 ## 1. Create your account
@@ -363,8 +362,8 @@ dotnet run
 ```
 
 ```sh [Elixir]
-# the program above, saved as worker.exs: its Mix.install line takes joobq_ex from the joobqui repository at a
-# release tag (sdks/elixir); after the first Hex release it becomes {:joobq_ex, "~> <version>"}
+# the program above, saved as worker.exs: its Mix.install line takes joobq_ex from the joobq-sdks repository at a
+# release tag; after the first Hex release it becomes {:joobq_ex, "~> <version>"}
 elixir worker.exs
 ```
 
@@ -426,7 +425,7 @@ No domain to hand? The same nine steps work on your own machine, with three diff
 
 | What you see | Where to look |
 |---|---|
-| The portal will not approve the server: the organization needs a paid licence | [Step 2](#_2-buy-your-licence). On a trial, do not connect: [paste the trial key on the setup page](/licensing/pro-keys#try-a-server-on-the-trial-key) |
+| The portal will not approve the server: the organization needs a paid licence | [Step 2](#_2-buy-your-licence), or [start the trial](/licensing/pro-keys#run-a-server-on-the-trial) there. A trial covers one server |
 | `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
 | The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
 | The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |

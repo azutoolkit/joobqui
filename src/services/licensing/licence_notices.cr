@@ -14,27 +14,34 @@ module JoobQUI::Licensing
     record Notice, kind : String, organization_id : UUID, facts : Array({String, String}), platform : Bool = false
 
     SUBJECTS = {
-      "connected"     => "A self-hosted server was connected to your JoobQ licence",
-      "reconnected"   => "A self-hosted server was reconnected to your JoobQ licence",
-      "enrolled"      => "A self-hosted server connected with an enrollment token",
-      "token_created" => "An enrollment token was created for your JoobQ licence",
-      "anomaly"       => "More instances than expected are running under a JoobQ licence",
-      "trial_started" => "Your 14-day JoobQ Pro trial has started",
-      "trial_ending"  => "Your JoobQ Pro trial ends in 3 days",
-      "trial_ended"   => "Your JoobQ Pro trial has ended",
+      "connected"      => "A self-hosted server was connected to your JoobQ licence",
+      "reconnected"    => "A self-hosted server was reconnected to your JoobQ licence",
+      "enrolled"       => "A self-hosted server connected with an enrollment token",
+      "token_created"  => "An enrollment token was created for your JoobQ licence",
+      "anomaly"        => "More instances than expected are running under a JoobQ licence",
+      "trial_started"  => "Your 14-day JoobQ Pro trial has started",
+      "trial_ending"   => "Your JoobQ Pro trial ends in 3 days",
+      "trial_ended"    => "Your JoobQ Pro trial has ended",
+      "payment_failed" => "The payment for your JoobQ licence failed",
+      "licence_lapsed" => "Your JoobQ licence is no longer active",
     }
 
     TRIAL_KINDS = {"trial_started", "trial_ending", "trial_ended"}
+    # About the subscription itself. Stripe mails the payer; these reach every admin of the organization, who are the
+    # ones whose console locks.
+    BILLING_KINDS = {"payment_failed", "licence_lapsed"}
 
     INTROS = {
-      "connected"     => "A self-hosted server was connected to {organization}. It can now check in under the organization's licence, and its users can sign in with JoobQ.",
-      "reconnected"   => "A self-hosted server was reconnected to {organization}. It received new credentials: the server that ran at this address before stops being licensed.",
-      "enrolled"      => "A self-hosted server connected itself to {organization} with an enrollment token.",
-      "token_created" => "An enrollment token was created for {organization}. Any server that has it can connect itself to the organization's licence until it expires or is used up.",
-      "anomaly"       => "The licence of a server of {organization} is used by more instances at the same time than its tier expects, or from more than one network. Replicas and blue/green deploys can explain it; a copy of the server's data volume can too.",
-      "trial_started" => "The 14-day JoobQ Pro trial of {organization} has started. Paste the trial key into a self-hosted server's setup page, or set it as JOOBQ_PRO_LICENSE: the server then runs the console, the SDK gateway and JoobQ Pro without connecting to JoobQ. The key was shown once when the trial was started.",
-      "trial_ending"  => "The JoobQ Pro trial of {organization} ends in 3 days. After that the console locks and new JoobQ Pro work (starting workflows, workflow schedules, batches) is refused; workers keep running plain jobs and runs in flight finish. Choose a plan and connect the server to keep everything; its data and settings stay.",
-      "trial_ended"   => "The JoobQ Pro trial of {organization} has ended. The console is locked and new JoobQ Pro work is refused; workers keep running plain jobs. Choose a plan and connect the server from its Settings page to open it again; its data and settings stay.",
+      "connected"      => "A self-hosted server was connected to {organization}. It can now check in under the organization's licence, and its users can sign in with JoobQ.",
+      "reconnected"    => "A self-hosted server was reconnected to {organization}. It received new credentials: the server that ran at this address before stops being licensed.",
+      "enrolled"       => "A self-hosted server connected itself to {organization} with an enrollment token.",
+      "token_created"  => "An enrollment token was created for {organization}. Any server that has it can connect itself to the organization's licence until it expires or is used up.",
+      "anomaly"        => "The licence of a server of {organization} is used by more instances at the same time than its tier expects, or from more than one network. Replicas and blue/green deploys can explain it; a copy of the server's data volume can too.",
+      "trial_started"  => "The 14-day JoobQ Pro trial of {organization} has started. Connect one self-hosted server to the organization (Sign in with JoobQ on the server's setup page, then approve it on the licensing page): it then runs the console, the SDK gateway and JoobQ Pro until the trial ends.",
+      "trial_ending"   => "The JoobQ Pro trial of {organization} ends in 3 days. After that the console locks and new JoobQ Pro work (starting workflows, workflow schedules, batches) is refused; workers keep running plain jobs and runs in flight finish. Choose a plan and connect the server to keep everything; its data and settings stay.",
+      "trial_ended"    => "The JoobQ Pro trial of {organization} has ended. The console is locked and new JoobQ Pro work is refused; workers keep running plain jobs. Choose a plan and connect the server from its Settings page to open it again; its data and settings stay.",
+      "payment_failed" => "The renewal payment for the JoobQ licence of {organization} failed. Nothing changes yet: the licence stays active until the date below while the payment is retried. Update the payment method on the licensing page to keep it.",
+      "licence_lapsed" => "The JoobQ licence of {organization} is no longer active: the subscription was cancelled, refunded, or its payment was not made in time. The console of its servers is locked and new JoobQ Pro work is refused once the Pro key runs out; workers keep running plain jobs, and data and settings stay. Choose a plan on the licensing page to open it again.",
     }
 
     getter mailer : JoobQUI::SmtpClient?
@@ -96,26 +103,33 @@ module JoobQUI::Licensing
       intro = INTROS[notice.kind].sub("{organization}", organization)
       link = "#{@portal}/ui/licensing"
       trial = TRIAL_KINDS.includes?(notice.kind)
+      billing = BILLING_KINDS.includes?(notice.kind)
+      eyebrow = trial ? "JoobQ Pro trial" : (billing ? "Billing" : "Self-hosted licence")
+      action = trial ? "See plans and licensing" : (billing ? "Open licensing and billing" : "Review connected servers")
       rows = notice.facts.join do |label, value|
         %(<tr><td style="padding:4px 12px 4px 0;font:400 13px/1.5 #{R::FONT};color:#{R::FAINT};white-space:nowrap">#{HTML.escape(label)}</td>) +
           %(<td style="padding:4px 0;font:400 13px/1.5 #{R::MONO};color:#{R::INK};word-break:break-all">#{HTML.escape(value)}</td></tr>)
       end
       card = <<-HTML
-         <p style="margin:0 0 10px;font:600 12px/1.4 #{R::FONT};letter-spacing:.08em;text-transform:uppercase;color:#{R::ACCENT}">#{trial ? "JoobQ Pro trial" : "Self-hosted licence"}</p>
+         <p style="margin:0 0 10px;font:600 12px/1.4 #{R::FONT};letter-spacing:.08em;text-transform:uppercase;color:#{R::ACCENT}">#{eyebrow}</p>
          <h1 style="margin:0 0 14px;font:700 22px/1.3 #{R::FONT};color:#{R::INK}">#{HTML.escape(subject)}</h1>
          <p style="margin:0 0 20px;font:400 15px/1.6 #{R::FONT};color:#{R::MUTED}">#{HTML.escape(intro)}</p>
          <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px">#{rows}</table>
-         #{R.button(link, trial ? "See plans and licensing" : "Review connected servers", 240)}
+         #{R.button(link, action, 240)}
         HTML
       note = if trial
-               HTML.escape("You get this mail because you are an admin of #{organization} on JoobQ. A trial is used once per organization.")
+               HTML.escape("You get this mail because you are an admin of #{organization} on JoobQ. A trial is used once per organization, and it sends three notices, each once: at its start, three days before its end and at its end. Reply to this mail to stop them.")
+             elsif billing
+               HTML.escape("You get this mail because you are an admin of #{organization} on JoobQ. It is a service notice about the organization's licence, sent once for this event.")
              else
                %(<strong style="color:#{R::INK}">Not you?</strong> #{HTML.escape("Disable the server on the licensing page (#{link}); it stops checking in at once. Then tell your team.")})
              end
       html = R.layout(subject, intro, card, note, @support, @postal)
       facts = notice.facts.join("\n") { |label, value| "#{label}: #{value}" }
       text = if trial
-               "#{subject}\n\n#{intro}\n\n#{facts}\n\nSee plans and licensing: #{link}\n"
+               "#{subject}\n\n#{intro}\n\n#{facts}\n\nSee plans and licensing: #{link}\n\nThe trial sends three notices, each once. Reply to this mail to stop them.\n"
+             elsif billing
+               "#{subject}\n\n#{intro}\n\n#{facts}\n\n#{action}: #{link}\n"
              else
                "#{subject}\n\n#{intro}\n\n#{facts}\n\nReview connected servers: #{link}\n\nNot you? Disable the server on the licensing page; it stops checking in at once.\n"
              end

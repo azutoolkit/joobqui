@@ -750,7 +750,6 @@
           }
         },
         "required": [
-          "token",
           "type",
           "tier",
           "expires_at"
@@ -866,6 +865,13 @@
           },
           "tier": {
             "type": "string"
+          },
+          "trial_until": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trial_used": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -882,7 +888,8 @@
           "billing_portal",
           "pro_key_type",
           "max_instances",
-          "checkout_open"
+          "checkout_open",
+          "trial_used"
         ],
         "type": "object"
       },
@@ -4157,7 +4164,7 @@
             ]
           }
         ],
-        "summary": "Mint the 14-day trial Pro key (once per organization) to set as JOOBQ_PRO_LICENSE",
+        "summary": "Start the organization's 14-day trial (once): it is then licensed for one server until the trial ends",
         "tags": [
           "ControlPlane"
         ],

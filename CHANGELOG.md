@@ -11,6 +11,13 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Changed
 
+- The 14-day trial is a licence, not a key: **Start 14-day trial** licenses the organization for one server until the trial ends, and that server connects (Sign in with JoobQ) and checks in like a paid one. Its Pro key is bound to it, lasts a day, is renewed at each check-in and never outlives the trial. The portal no longer hands out a trial key to paste; a key issued before this keeps working until it expires. `POST /v1/licensing/pro-token` answers `token: null`, and the licensing status carries `trial_until` and `trial_used`. Checkout is open during a trial, and a paid subscription ends it. An organization that already has a licence gets `409 subscription_already_active` instead of a trial.
+- A trial Pro key that names a server is refused on any other server.
+- An invoice settled in full from the customer's credit balance (no card charge) now counts as paid, so a credit note or a plan change no longer locks a paying customer out. An invoice for nothing still licenses nothing.
+- The portal mails an organization's admins once when a renewal payment fails (with the date the grace ends) and once when the licence stops being active. The trial mails say they are one-time notices.
+- SDK packages name the public repository `azutoolkit/joobq-sdks` for source and issues, and Java, .NET and Elixir install from it until their registries carry them. The publish workflow copies `sdks/` there at each release once its deploy key exists.
+- The portal process drops the build's `GITHUB_TOKEN` from its environment at start.
+
 - A self-hosted server keeps its 7-day offline grace across a restart: a process that starts while the portal is unreachable resumes the grace from the last licence the portal renewed (what is left of the 7 days, never a new week), instead of locking the console at its first failed check-in. Failed check-ins are logged with the hours of grace left.
 - Instance limits are enforced by default: the portal withholds the Pro key from instances above a licence's limit (Pro: 2 per deployment) from the second check-in in a row. The licence itself still renews. `JOOBQUI_INSTANCE_LIMIT_ENFORCE=false` leaves only the flag and the mail; `platform:instance-limit` raises a customer's limit.
 - Checkout sells one subscription per customer: it answers `409 subscription_exists` while Stripe holds a subscription that is not cancelled, hands back the session already open for the same plan and expires one open for another plan. Enterprise is never sold through Checkout, whatever prices are configured.

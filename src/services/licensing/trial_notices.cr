@@ -14,7 +14,8 @@ module JoobQUI::Licensing
 
     REMIND_BEFORE = 3.days
     FORGET_AFTER  = 7.days
-    NOT_PAID      = "NOT (state='active' AND paid_until IS NOT NULL AND paid_until > $1)"
+    # Paid: a subscription or a granted licence that is active. The trial's own licence is not.
+    NOT_PAID = "NOT ((subscription_id IS NOT NULL OR manual_override) AND state='active' AND paid_until IS NOT NULL AND paid_until > $1)"
 
     def initialize(@db : DB::Database, @notices : LicenceNotices?)
     end

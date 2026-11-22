@@ -28,8 +28,8 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://www.joobq.io/docs/develop/"
-Repository = "https://github.com/azutoolkit/joobqui"
-Issues = "https://github.com/azutoolkit/joobqui/issues"
+Repository = "https://github.com/azutoolkit/joobq-sdks"
+Issues = "https://github.com/azutoolkit/joobq-sdks/issues"
 
 [tool.setuptools]
 packages = ["joobq"]

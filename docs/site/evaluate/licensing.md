@@ -3,13 +3,13 @@
 A self-hosted deployment deals with two keys, and you copy neither. The server checks them itself: no request waits on the portal.
 
 The free offering is the open-source JoobQ Core library. The self-hosted console needs a paid deployment licence, and
-JoobQ can be tried with one 14-day trial key per organization: a new server [runs on that key alone](/licensing/pro-keys#try-a-server-on-the-trial-key),
-with JoobQ Pro, and needs no licence until the trial ends.
+JoobQ can be tried with one 14-day trial per organization: it [licenses one server](/licensing/pro-keys#run-a-server-on-the-trial),
+with JoobQ Pro and no card, until the trial ends.
 
 | Key | Where it comes from | What it unlocks | Without it |
 |---|---|---|---|
 | **Deployment licence** | **Sign in with JoobQ** on the server's setup page: the server fetches it from app.joobq.io and keeps it in its data volume | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
-| **JoobQ Pro key** (arrives with the licence check-in, or `JOOBQ_PRO_LICENSE`) | The portal: paid (with the deployment's licence) or trial (14 days, once per organization). A Pro key works only for the deployment and organization it was issued to | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
+| **JoobQ Pro key** (arrives with the licence check-in, or `JOOBQ_PRO_LICENSE`) | The portal: paid (with the deployment's licence) or trial (during the organization's 14-day trial, once). A Pro key works only for the deployment and organization it was issued to | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
 
 ## Which answer a request gets
 
@@ -96,7 +96,7 @@ check-in. See [Licence and Pro key](/operate/licence).
 JoobQ Core needs no key. Every JoobQ Pro entry point checks the key itself and raises `JoobQPro::LicenseError` without
 one: `Workflows::Client.new`, `Workflows::Worker.new`, `Workflows::Schedules.new`, `RateLimiter.reserve`, the unique-job
 and batch services, `JoobQ::Timeout.run`, the metrics and the alert manager. Pro reads the key from
-`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. The key is a paid
-key of a licensed deployment or your organization's 14-day trial key.
+`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. The key is the one the
+portal issued to this deployment: a paid key, or a trial key during the organization's 14-day trial.
 
 [Troubleshooting: 402 pro_required](/troubleshooting/licence#_402-pro-required)

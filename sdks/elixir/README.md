@@ -13,7 +13,7 @@ JoobQUI console of your self-hosted server.
 A worker, as a complete program:
 
 ```elixir
-Mix.install([{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.8.0"}])
+Mix.install([{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.8.0"}])
 
 defmodule WelcomeEmail do
   use JoobQ.Worker, queue: "default", job_type: "welcome.email"
@@ -57,7 +57,7 @@ instance's `:workflows` option).
 JoobQUI version 0.8.0; an SDK talks to a server of its own version or later.
 
 - Requirements: Elixir 1.16 or newer; depends on `finch`, `jason` and `telemetry`.
-- Install: from the repository until the first Hex release, `{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.8.0"}` in `mix.exs`; the Hex package `{:joobq_ex, "~> 0.8.0"}` follows the first release (the name is not published yet).
+- Install: from the repository until the first Hex release, `{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.8.0"}` in `mix.exs`; the Hex package `{:joobq_ex, "~> 0.8.0"}` follows the first release (the name is not published yet).
 - Use: the module `JoobQ`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).

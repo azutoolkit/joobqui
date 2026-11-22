@@ -65,6 +65,10 @@ module JoobQUI::Licensing
       if claims.type.paid?
         deployment = claims.deployment || return "it names no deployment"
         return "it was issued to another deployment" unless deployment == settings.client_id.to_s
+      elsif bound = claims.deployment
+        # A trial key the portal issued at a check-in names its server too. (One that names none is a key from before
+        # trials were connected: it runs on any server of its organization until it expires.)
+        return "it was issued to another deployment" unless bound == settings.client_id.to_s
       end
       nil
     end

@@ -65,6 +65,18 @@ A maintainer with two-factor authentication approves it on that page; only then 
 be reverted only within an hour (a new package: a day), so look at the staged package before approving. A version that is only staged
 is not "published" to the workflow's check, so a later master build stages it again until it is approved.
 
+## The public source repository
+
+This repository is private, so every SDK manifest names `azutoolkit/joobq-sdks` for its source and its issues, and
+the docs send Java, .NET and Elixir users there until Maven Central, NuGet and Hex carry those packages. The workflow's
+`source` job copies all of `sdks/` to it, one folder per language, on branch `main`, and tags `vX.Y.Z`; it runs with a
+release (a registry that lacks the version) or when a person runs the workflow, and does nothing without its key.
+
+Once: create the public repository `azutoolkit/joobq-sdks`, empty, with issues on; add a deploy key with write
+access as in steps 2 to 4 below, under the secret `SDKS_DEPLOY_KEY` (variable `SDKS_REPOSITORY` to use another
+repository); then run the workflow by hand once so the current version is there. Until then the links in the
+published packages and the Elixir git dependency in the docs do not resolve.
+
 ## Go and PHP: a public repository each
 
 Neither has a registry to upload to: the Go module proxy and Packagist read a **public** Git repository and its tags.

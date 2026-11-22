@@ -76,7 +76,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
     def call : Json(LicenseStatusView)
       header "Cache-Control", "no-store"
       if @verifier
-        trial = @settings.trial.try { |claims| TrialView.new(claims.expires_at.to_unix_ms, claims.expired?) }
+        trial = @verifier.try(&.trial_until).try { |ends| TrialView.new(ends.to_unix_ms, ends <= Time.utc) }
         Json.new(LicenseStatusView.new(shared_login: false, issuer: @settings.issuer, configured: true,
           joobq_sign_in: @settings.verified? && !@settings.trial?, trial: trial))
       else

@@ -51,10 +51,13 @@ module JoobQUI::ControlPlane
           )
         end
         billing_row = ledger.is_a?(JoobQUI::Licensing::Ledger) ? ledger.as(JoobQUI::Licensing::Ledger).db.query_one?(
-          "SELECT tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, pro_key_ttl_days, max_instances FROM billing_accounts WHERE organization_id=$1",
+          "SELECT tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, pro_key_ttl_days, max_instances, trial_until, pro_trial_issued_at IS NOT NULL FROM billing_accounts WHERE organization_id=$1",
           actor.organization_id,
-          as: {String, Int32, Int32, Bool, Bool, Time?, Int32?, Int32?}
+          as: {String, Int32, Int32, Bool, Bool, Time?, Int32?, Int32?, Time?, Bool}
         ) : nil
+        on_trial = ledger.trial?(actor.organization_id)
+        trial_until = billing_row && on_trial ? billing_row[8] : nil
+        trial_used = billing_row ? billing_row[9] : false
         tier = billing_row ? billing_row[0] : "pro"
         max_users = billing_row ? billing_row[1] : 0
         max_deployments = billing_row ? billing_row[2] : 1
@@ -70,7 +73,11 @@ module JoobQUI::ControlPlane
         pro_key_expires_at = nil.as(Time?)
         if active && ledger.is_a?(JoobQUI::Licensing::Ledger)
           led = ledger.as(JoobQUI::Licensing::Ledger)
-          if led.pro_issuer && (pu = paid_until)
+          if led.pro_issuer && (ends = trial_until)
+            # A trial's key is renewed a day at a time until the trial ends, with no grace after it.
+            pro_key_expires_at = ends
+            pro_key_type = "trial"
+          elsif led.pro_issuer && (pu = paid_until)
             effective_ttl = pro_key_ttl_days || led.pro_ttl_default
             now = Time.utc
             pro_key_expires_at = {now + effective_ttl.days, pu + led.grace_days.days}.min
@@ -98,6 +105,8 @@ module JoobQUI::ControlPlane
             pro_key_type: pro_key_type,
             pro_key_expires_at: pro_key_expires_at,
             max_instances: max_instances,
+            trial_until: trial_until,
+            trial_used: trial_used,
           )
         )
       when "checkout"
@@ -945,7 +954,7 @@ module JoobQUI::ControlPlane
     require_role :admin
     require_scopes "console:write"
     audit! critical: true
-    summary "Mint the 14-day trial Pro key (once per organization) to set as JOOBQ_PRO_LICENSE"
+    summary "Start the organization's 14-day trial (once): it is then licensed for one server until the trial ends"
 
     def initialize(@ledger : JoobQUI::Licensing::Ledger?)
     end
