@@ -21,13 +21,13 @@
     "check:pricing": "node scripts/check-pricing-layout.mjs"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "7.3.3",
+    "@astrojs/markdown-remark": "7.3.10",
     "@fontsource-variable/inter": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@lucide/astro": "1.68.0",
-    "@tailwindcss/vite": "4.3.4",
-    "astro": "7.3.3",
-    "tailwindcss": "4.3.4"
+    "@lucide/astro": "1.76.0",
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "7.4.13",
+    "tailwindcss": "4.3.5"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
