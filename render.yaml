@@ -32,7 +32,9 @@ services:
     # Applies pending migrations before the new version takes traffic; `serve` refuses an outdated schema.
     preDeployCommand: joobqui-control-plane migrate
     healthCheckPath: /health/ready
-    autoDeploy: true
+    # Deploy a master commit only after its GitHub checks (ci.yml) pass, so an untested change or migration never
+    # reaches the licence portal. A red CI therefore stops deploys: fix CI, or deploy by hand from the dashboard.
+    autoDeployTrigger: checksPass
     # The portal's final address. It is also the Authly issuer baked into every licence key: never change it once
     # keys are sold. DNS: a CNAME `app` -> joobqui-control-plane.onrender.com (OPERATIONS.md, "Deploying to Render").
     domains:

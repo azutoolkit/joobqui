@@ -821,10 +821,9 @@ Scrape `/metrics` from `[OWNER: metrics provider]` with the token Render generat
 schedule: by email, and as a push notification with the GitHub mobile app installed (GitHub > Settings >
 Notifications > Actions, "Only notify for failed workflows"). Start the workflow by hand once (Actions > Portal uptime >
 Run workflow) to see it pass, and check the notification arrives the first time it fails. Deploys are a second
-signal: Render mails a failed deploy to the workspace (`notifyOnFail`). The portal still deploys at each merge, at the
-same time as CI starts (the service's `autoDeployTrigger` is `commit`): switch it to "After CI checks pass" on the
-service's Render page once CI is green on master, and write the same in `render.yaml`. Do not switch it while CI is
-red, or nothing deploys.
+signal: Render mails a failed deploy to the workspace (`notifyOnFail`). The portal deploys a master commit only after
+its GitHub checks pass (`autoDeployTrigger: checksPass` in `render.yaml`), so a red CI stops deploys: fix CI, or
+deploy by hand from the service's Render page when a fix cannot wait.
 
 **Who answers.** Paged: `[OWNER: primary, secondary]`, by `[OWNER: email and phone, through which tool]`. Response target:
 `[OWNER: time to acknowledge]` and `[OWNER: time to first status page post]`, around the clock or `[OWNER: hours]`. Set the
