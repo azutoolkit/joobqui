@@ -153,7 +153,7 @@ module JoobQUI::ControlPlane
     "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
-    "font-src 'self'",
+    "font-src 'self' data:", # the build inlines small font files as data: addresses
     "connect-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",

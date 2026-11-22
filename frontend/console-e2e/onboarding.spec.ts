@@ -12,6 +12,8 @@ async function shell(page: Page, signedIn: () => boolean) {
 
 test('sign-up from a pricing button, check your email, verify, sign in, and find the plan preselected', async ({ page }) => {
   let signedIn = false, signup: unknown, verified: unknown, checkout: unknown
+  const violations: string[] = []
+  page.on('console', message => { if (/content security policy/i.test(message.text())) violations.push(message.text()) })
   await shell(page, () => signedIn)
   await page.route('**/auth/signup', async r => { signup = r.request().postDataJSON(); await r.fulfill({ status: 202, json: { verification: 'sent' } }) })
   await page.route('**/auth/email/verify', async r => { verified = r.request().postDataJSON(); await r.fulfill({ json: {} }) })
@@ -25,10 +27,14 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
   await page.getByLabel('Username').fill('ada_admin')
   await page.getByLabel('Work email').fill('ada@example.test')
   await page.getByLabel('Password', { exact: true }).fill('a-long-test-password')
+  // No account without the Terms: the button waits for the box.
+  await expect(page.getByRole('button', { name: 'Create account' })).toBeDisabled()
+  await page.getByTestId('accept-terms').check()
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
   await expect(page.getByText('ada@example.test')).toBeVisible()
-  expect(signup).toEqual({ email: 'ada@example.test', username: 'ada_admin', password: 'a-long-test-password', organization_name: 'Acme' })
+  expect(signup).toEqual({ email: 'ada@example.test', username: 'ada_admin', password: 'a-long-test-password', organization_name: 'Acme', accept_terms: true })
+  expect(violations).toEqual([]) // the portal's content security policy refused nothing on the way
   expect(signedIn).toBe(false)
 
   const token = 'a'.repeat(64)
@@ -57,7 +63,7 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
 test('the sign-up form carries the terms and privacy notice, and the sign-in form does not', async ({ page }) => {
   await shell(page, () => false)
   await page.goto(`${base}?signup=1`)
-  const notice = page.getByText('By creating an account you agree to the Terms of Service and acknowledge the Privacy Policy.')
+  const notice = page.getByText('I agree to the Terms of Service and acknowledge the Privacy Policy.')
   await expect(notice).toBeVisible()
   for (const [name, href] of [['Terms of Service', 'https://www.joobq.io/terms'], ['Privacy Policy', 'https://www.joobq.io/privacy']] as const) {
     const link = notice.getByRole('link', { name })
@@ -67,7 +73,7 @@ test('the sign-up form carries the terms and privacy notice, and the sign-in for
   }
   await page.getByRole('button', { name: 'Already have an organization? Sign in' }).click()
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
-  await expect(page.getByText('By creating an account')).toHaveCount(0)
+  await expect(page.getByText('I agree to the Terms of Service')).toHaveCount(0)
 })
 
 test('the sign-up form does not open from a pricing link while sign-up is closed', async ({ page }) => {
