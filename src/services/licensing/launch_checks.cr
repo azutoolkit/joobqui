@@ -23,11 +23,10 @@ module JoobQUI::Licensing
 
     # Stripe is configured with a live key (its value or its `_FILE`).
     def self.live_billing?(env) : Bool
-      key = env["JOOBQUI_STRIPE_SECRET_KEY"]?.try(&.strip.presence)
-      if key.nil? && (file = env["JOOBQUI_STRIPE_SECRET_KEY_FILE"]?.try(&.strip.presence))
-        key = (File.read(file).strip rescue nil)
-      end
-      !key.nil? && (key.starts_with?("sk_live_") || key.starts_with?("rk_live_"))
+      key = JoobQUI::ControlPlane::Configuration.secret(env, "JOOBQUI_STRIPE_SECRET_KEY")
+      key.starts_with?("sk_live_") || key.starts_with?("rk_live_")
+    rescue ArgumentError
+      false # not set, or unreadable: `BillingConfiguration` reports that
     end
   end
 end
