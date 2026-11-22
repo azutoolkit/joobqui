@@ -16,6 +16,7 @@ module JoobQUI::ControlPlane
     handlers = [
       Azu::Handler::RequestId.new,
       RequestLog.new,
+      ControlPlane.security_headers,
       ApiBoundary.new,
       AuthHandler.new(auth),
       RequestBodyLimiter.new,
