@@ -516,6 +516,46 @@ describe "Control-plane billing configuration" do
 end
 
 describe "Stripe paid evidence and webhook authenticity" do
+  it "takes an invoice the customer's credit balance paid in full as paid evidence, and one for nothing as none" do
+    credited = -> do
+      value = PL.subscription
+      invoice = value["latest_invoice"].as_h
+      invoice.delete("charge") # nothing was charged: credit covered it
+      invoice["amount_paid"] = JSON::Any.new(0_i64)
+      invoice["amount_due"] = JSON::Any.new(0_i64)
+      invoice["total"] = JSON::Any.new(2000_i64)
+      value
+    end
+    http = PL::HTTP.new(credited.call)
+    gateway = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", false)
+    evidence = gateway.subscription("sub_paid")
+    {evidence.eligible, evidence.tier, evidence.arrears_since}.should eq({true, "pro", nil})
+
+    # An invoice for nothing (a 100% discount) licenses nothing: only credit for a real amount counts.
+    http.value = credited.call
+    http.value["latest_invoice"].as_h["total"] = JSON::Any.new(0_i64)
+    gateway.subscription("sub_paid").eligible.should be_false
+    # Something is still owed, or Stripe does not call it paid.
+    http.value = credited.call
+    http.value["latest_invoice"].as_h["amount_due"] = JSON::Any.new(500_i64)
+    gateway.subscription("sub_paid").eligible.should be_false
+    http.value = credited.call
+    http.value["latest_invoice"].as_h["status"] = JSON::Any.new("open")
+    gateway.subscription("sub_paid").eligible.should be_false
+    http.value = credited.call
+    http.value["latest_invoice"].as_h["paid"] = JSON::Any.new(false)
+    gateway.subscription("sub_paid").eligible.should be_false
+    # The credit must cover the licensed plan for the current period, on an active subscription of this mode.
+    http.value = credited.call
+    http.value["latest_invoice"]["lines"]["data"][0]["period"].as_h["end"] = JSON::Any.new(1_i64)
+    gateway.subscription("sub_paid").eligible.should be_false
+    http.value = credited.call
+    http.value.as_h["status"] = JSON::Any.new("canceled")
+    gateway.subscription("sub_paid").eligible.should be_false
+    http.value = credited.call
+    PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", true).subscription("sub_paid").eligible.should be_false
+  end
+
   it "requires paid, undisputed, unrefunded card evidence for the configured price and period" do
     http = PL::HTTP.new(PL.subscription)
     gateway = PL::L::StripeGateway.new(http, {"pro_monthly" => "price_selfhost"}, "https://console.example", false)

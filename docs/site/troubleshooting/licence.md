@@ -99,7 +99,7 @@ calls also answer it when the key's licence does not cover batches (the message 
 1. `GET /api/v1/capabilities` (no sign-in needed): `features.pro` says whether this server has Pro on.
 2. Give the server a key: connected to the portal it arrives with the licence heartbeat (`./joobqui license:refresh` runs
    one). A key set by hand in `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE` is used only if it was issued to this
-   deployment's organization, in practice its 14-day trial key.
+   deployment.
 3. Restart the web process if it started before it had the key: it turns its Pro features on when it starts (a first
    start checks in for the key first).
 See [Licensing: Core and Pro](/evaluate/licensing).

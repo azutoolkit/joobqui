@@ -37,23 +37,7 @@ const restarting = ref(false)
 // A trial key stands in for the licence (trial mode): the connections come next, as after a connect.
 const trial = computed(() => status.value?.trial ?? null)
 const needsConnect = computed(() => !!status.value?.license_required && !status.value?.connected && !trial.value)
-const trialKey = ref('')
-const trialOpen = ref(false)
 const trialUntil = computed(() => (trial.value ? new Date(trial.value.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''))
-async function useTrialKey() {
-  busy.value = true
-  error.value = null
-  try {
-    status.value = await api().setup.trial(trialKey.value.trim())
-    trialKey.value = ''
-  }
-  catch (e) {
-    error.value = messageOf(e)
-  }
-  finally {
-    busy.value = false
-  }
-}
 const connect = computed(() => status.value?.connect ?? null)
 const connectPending = computed(() => connect.value?.status === 'pending')
 const connectOutcome = computed(() => {
@@ -253,17 +237,9 @@ async function waitForServer() {
             <p v-if="connectOutcome" class="text-sm text-danger" role="alert">{{ connectOutcome }}</p>
             <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
             <Button type="button" :disabled="busy || !status?.connect_available || !publicUrl.trim()" @click="startConnect">{{ connect ? 'Get a new code' : 'Sign in with JoobQ' }}</Button>
-            <p class="text-xs text-muted-foreground">You get a short code to approve on the JoobQ portal as an admin of an organization with a paid self-hosted licence. Only approve a code this page shows you. No licence key to copy: the server fetches it.</p>
+            <p class="text-xs text-muted-foreground">You get a short code to approve on the JoobQ portal as an admin of an organization with a self-hosted licence or a running trial. Only approve a code this page shows you. No licence key to copy: the server fetches it.</p>
 
-            <section class="grid gap-2 border-t pt-4" data-testid="trial-key">
-              <button v-if="!trialOpen" type="button" class="justify-self-start text-sm underline underline-offset-2" @click="trialOpen = true">Trying JoobQ? Use your 14-day trial key instead</button>
-              <template v-else>
-                <Label for="trial-key">Trial key</Label>
-                <textarea id="trial-key" v-model="trialKey" rows="3" autocomplete="off" spellcheck="false" placeholder="eyJ…" class="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
-                <p class="text-xs text-muted-foreground">Start the trial on Deployments &amp; licensing at app.joobq.io and paste the key here. The server then runs for 14 days without connecting to JoobQ; after that the console locks until you connect a paid licence, and your workers keep running.</p>
-                <Button type="button" variant="outline" :disabled="busy || !trialKey.trim()" @click="useTrialKey">Use trial key</Button>
-              </template>
-            </section>
+            <p class="border-t pt-4 text-xs text-muted-foreground" data-testid="trial-note">Trying JoobQ? Start the 14-day trial on Deployments &amp; licensing at app.joobq.io, then sign in above: the trial licenses this server like a paid plan until it ends. There is no key to paste.</p>
           </template>
         </div>
 

@@ -43,7 +43,7 @@ export const highlightedColumn: ComparisonColumn['key'] = 'console';
 
 export const comparisonNotes = [
   // pricing.ts: every licensed deployment's check-in returns a paid Pro key.
-  'Needs a JoobQ Pro key on the server. Every paid self-hosted licence includes one; a 14-day trial key is available once per organization.',
+  'Needs a JoobQ Pro key on the server. Every paid self-hosted licence includes one; the 14-day trial, once per organization, includes one too.',
   // src/services/licensing/contracts.cr: SSO in the Enterprise tier.
   'Single sign-on is in the Enterprise tier.',
   // docs/site/operate/licence.md, licensing client heartbeat.

@@ -97,24 +97,24 @@ only for the deployment and organization it was issued to**: a key from another 
 paid key, is ignored and the server logs a line.
 
 - **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
-  which in practice means your organization's trial key. You rarely need it: the paid key arrives by itself.
+  and to this deployment. You do not need it: the key arrives by itself with the check-in, on a paid licence and on a
+  trial alike.
 
 **A new deployment has Pro from its first start**: when the server has no Pro key yet, it checks in with the portal
 before it starts its Pro features (it waits up to 10 seconds; when the portal answers later the web process starts
 without Pro until it is restarted). If Pro is bought after the server started, restart the
-web process once. A trial key set by hand is
-read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
+web process once. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
 <Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Pro tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
 | Paid | the licensed deployment it was issued to | 8 days by default (it was 30), never past the paid period plus 7 days; renewed with each check-in. A key that is no longer renewed is honoured 7 more days after it expires, then refuses only new Pro work |
-| Trial | the deployments of the organization it was issued to; a server that was never connected can run on it alone | 14 days, once per organization, no grace |
+| Trial | the one deployment connected during the organization's 14-day trial | 1 day, never past the end of the trial; renewed with each check-in, no grace |
 
-The trial key comes from **Start 14-day trial** on the portal's **Deployments & licensing** page. There are no free or
-developer Pro keys: the free offering is the open-source JoobQ Core library. A new server can run on the trial key
-alone, without a licence: see [Try a server on the trial key](/licensing/pro-keys#try-a-server-on-the-trial-key). When
+The trial starts with **Start 14-day trial** on the portal's **Deployments & licensing** page and licenses one server,
+which connects like a paid one: see [Run a server on the trial](/licensing/pro-keys#run-a-server-on-the-trial). There are no free or
+developer Pro keys: the free offering is the open-source JoobQ Core library. When
 the deployment is disabled or its Pro entitlement is withdrawn, the server drops its Pro key and the next start comes
 up without Pro; an unpaid licence keeps the key until it runs out, as described above. Core keeps working throughout.
 

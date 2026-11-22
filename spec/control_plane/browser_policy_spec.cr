@@ -58,4 +58,13 @@ describe "The portal's browser policy and error reporting" do
     event["frames"].as_a.should_not be_empty
     line.to_s.should_not contain("secret")
   end
+
+  it "drops the build's GitHub token from the portal process before anything runs" do
+    entry = File.read("src/control.cr")
+    entry.index(%(ENV.delete("GITHUB_TOKEN"))).not_nil!.should be < entry.index("CLI.run").not_nil!
+  end
+
+  it "lets the console load the fonts its build inlines" do
+    JoobQUI::ControlPlane::CONTENT_SECURITY_POLICY.should contain("font-src 'self' data:")
+  end
 end

@@ -169,6 +169,7 @@ module JoobQUI::ControlPlane::Records
       # When this organisation's one-time Pro trial token was issued (NULL ⇒ not yet used).
       timestamp :pro_trial_issued_at, null: true, sql_type: :timestamptz
       # When the admins were mailed that the trial ends in three days, and that it ended (`Licensing::TrialNotices`).
+      timestamp :trial_until, null: true, sql_type: :timestamptz
       timestamp :pro_trial_reminded_at, null: true, sql_type: :timestamptz
       timestamp :pro_trial_ended_notified_at, null: true, sql_type: :timestamptz
       # Platform override of the tier's soft limit of instances per licence (0 = unlimited, NULL = tier default).

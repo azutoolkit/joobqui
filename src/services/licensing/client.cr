@@ -743,6 +743,15 @@ module JoobQUI::Licensing
       entitlement.tier
     end
 
+    # When this server's trial ends, nil when it is not on one: the trial key it was started on, or, for a server
+    # connected to an organization on its trial, the end of the licence (the Pro key the portal renews is of type trial).
+    def trial_until : Time?
+      if trial = @settings.trial
+        return trial.expires_at
+      end
+      active_pro_token.try(&.type.trial?) ? paid_until : nil
+    end
+
     def max_users : Int32
       entitlement.max_users
     end

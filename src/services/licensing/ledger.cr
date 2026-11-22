@@ -91,9 +91,19 @@ module JoobQUI::Licensing
 
     def eligible?(org : UUID) : Bool
       @db.query_one?(
-        "SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR verified_at>now()-interval '90 seconds')",
+        "SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR #{RUNNING_TRIAL} OR verified_at>now()-interval '90 seconds')",
         org, as: Bool
       ) == true
+    end
+
+    # A trial that is running: it has an end in the future and no subscription or grant has replaced it. Stripe has
+    # nothing to verify about it, so it counts as verified.
+    RUNNING_TRIAL = "(trial_until IS NOT NULL AND trial_until>now() AND subscription_id IS NULL AND manual_override=false)"
+    # A trial's Pro key lives a day and is renewed at each check-in: a host clock set back buys at most that day.
+    TRIAL_KEY_TTL = 1.day
+
+    def trial?(org : UUID) : Bool
+      @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND #{RUNNING_TRIAL}", org, as: Bool) == true
     end
 
     def update(evidence : Subscription) : Nil
@@ -101,9 +111,12 @@ module JoobQUI::Licensing
     end
 
     def update(evidence : Subscription, sql : DB::Connection) : Nil
-      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override,extra_deployments FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool, Int32}) || return
+      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override,extra_deployments,in_arrears FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool, Int32, Bool}) || return
       # Manual override protection: do not let Stripe overwrite manual grant
       return if row[4]
+      # A running trial ends by its date or by a paid subscription, never by an unpaid one: a Checkout that was started
+      # and not finished must not lock the server that is being tried.
+      return if !evidence.eligible && row[1].nil? && trial?(row[0])
 
       return unless row[1].nil? || row[1] == evidence.subscription_id || evidence.eligible
       state = evidence.eligible ? "active" : "unverified"
@@ -136,7 +149,7 @@ module JoobQUI::Licensing
       extras = Tier.parse(tier).sells_extra_deployments? ? row[5] : 0
 
       sql.exec(
-        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7::int + $10::int,sso_allowed=$8,in_arrears=$9,verified_at=now(),extra_deployments=$10 WHERE customer_id=$1",
+        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7::int + $10::int,sso_allowed=$8,in_arrears=$9,verified_at=now(),extra_deployments=$10,trial_until=NULL WHERE customer_id=$1",
         evidence.customer_id,
         evidence.subscription_id,
         state,
@@ -153,6 +166,21 @@ module JoobQUI::Licensing
         outcome = state == "active" && !evidence.eligible ? (evidence.arrears_since ? "grace" : "renewing") : state
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
       end
+      notify_billing(row[0], was_active: row[2] == "active" && row[1] == evidence.subscription_id, was_in_arrears: row[6], state: state, in_arrears: in_arrears, paid_until: paid_until)
+    end
+
+    # The two changes of a subscription its organization's admins must hear about, each mailed once because each is a
+    # change of the stored row: a renewal payment that failed (the grace period starts), and a licence that stopped
+    # being active (cancelled, refunded, disputed, or the grace ran out). Stripe's own mails reach only the payer.
+    private def notify_billing(org : UUID, *, was_active : Bool, was_in_arrears : Bool, state : String, in_arrears : Bool, paid_until : Time?) : Nil
+      day = paid_until.try(&.to_utc.to_s("%Y-%m-%d (UTC)")) || "now"
+      if in_arrears && !was_in_arrears
+        notices.try &.notify(LicenceNotices::Notice.new("payment_failed", org, [{"Licence active until", day}]))
+      elsif was_active && state != "active"
+        notices.try &.notify(LicenceNotices::Notice.new("licence_lapsed", org, [{"Time", Time.utc.to_s("%Y-%m-%d %H:%M UTC")}]))
+      end
+    rescue ex
+      Log.warn { "billing_notice_failed (#{ex.class.name})" }
     end
 
     def status(org : UUID) : String
@@ -452,9 +480,9 @@ module JoobQUI::Licensing
 
       # Check billing account state & subscription
       billing_row = @db.query_one?(
-        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days, max_instances, in_arrears FROM billing_accounts WHERE organization_id=$1",
+        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days, max_instances, in_arrears, #{RUNNING_TRIAL} FROM billing_accounts WHERE organization_id=$1",
         org_id,
-        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?, Int32?, Bool}
+        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?, Int32?, Bool, Bool}
       )
       raise Failure.new(402, "subscription_unpaid") if billing_row.nil?
 
@@ -503,7 +531,10 @@ module JoobQUI::Licensing
       pro_token = nil.as(String?)
       # Hard enforcement (a platform setting, off by default): an instance above the limit keeps its licence but gets no
       # Pro key. Off, it is only flagged and notified (replicas and blue/green deploys must keep working).
-      if !pro_revoked && !(over_limit && @enforce_instance_limit) && (issuer = @pro_issuer)
+      if !pro_revoked && !(over_limit && @enforce_instance_limit) && (issuer = @pro_issuer) && billing_row[10]
+        # A trial's key: bound to this server like a paid one, a day long, never past the trial's end, no grace.
+        pro_token = issuer.mint_trial(org_id.to_s, deployment: deployment_id.to_s, expires_at: {now + TRIAL_KEY_TTL, effective_paid_until}.min, now: now)
+      elsif !pro_revoked && !(over_limit && @enforce_instance_limit) && (issuer = @pro_issuer)
         pro_token = issuer.mint_paid(
           subject: org_id.to_s,
           deployment: deployment_id.to_s,
@@ -913,27 +944,30 @@ module JoobQUI::Licensing
     # Issues the trial Pro token for a signed-in account's organization, to set as `JOOBQ_PRO_LICENSE`: 14 days, once
     # per organisation (`pro_trial_issued_at`), bound to the organization (`sub`). There is no free developer key.
     # Audited. Raises when the portal has no signing key, or when the trial was already used.
-    def issue_account_pro_token(org_id : UUID, kind : String, actor : String, now : Time = Time.utc) : NamedTuple(token: String, type: String, tier: String, expires_at: Time)
-      issuer = @pro_issuer || raise Failure.new(503, "pro_signing_unavailable")
-      case kind
-      when "trial"
-        token = nil.as(String?)
-        @db.transaction do |tx|
-          c = tx.connection
-          c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74823))", org_id.to_s)
-          # Upsert the billing row if absent (an org that never paid can still start one trial), then claim it once.
-          c.exec("INSERT INTO billing_accounts(organization_id, customer_id) VALUES ($1,$2) ON CONFLICT(organization_id) DO NOTHING", org_id, Ledger.manual_customer(org_id))
-          used = c.query_one?("SELECT pro_trial_issued_at IS NOT NULL FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org_id, as: Bool)
-          raise Failure.new(409, "pro_trial_already_used") if used
-          c.exec("UPDATE billing_accounts SET pro_trial_issued_at=$2 WHERE organization_id=$1", org_id, now)
-          token = issuer.mint_trial(org_id.to_s, now: now)
-          c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'pro.key.trial', 'success')", org_id, actor)
-        end
-        notices.try &.notify(LicenceNotices::Notice.new("trial_started", org_id, [{"Trial ends", (now + ProToken::TRIAL_LIFETIME).to_utc.to_s("%Y-%m-%d (UTC)")}]))
-        {token: token.not_nil!, type: "trial", tier: "trial", expires_at: now + ProToken::TRIAL_LIFETIME}
-      else
-        raise Failure.new(422, "invalid_pro_key_type")
+    def issue_account_pro_token(org_id : UUID, kind : String, actor : String, now : Time = Time.utc) : NamedTuple(token: String?, type: String, tier: String, expires_at: Time)
+      raise Failure.new(503, "pro_signing_unavailable") unless @pro_issuer
+      raise Failure.new(422, "invalid_pro_key_type") unless kind == "trial"
+      ends = now + ProToken::TRIAL_LIFETIME
+      limits = Tier.limits_for("pro")
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74823))", org_id.to_s)
+        # Upsert the billing row if absent (an org that never paid can still start one trial), then claim it once.
+        c.exec("INSERT INTO billing_accounts(organization_id, customer_id) VALUES ($1,$2) ON CONFLICT(organization_id) DO NOTHING", org_id, Ledger.manual_customer(org_id))
+        used, licensed = c.query_one("SELECT pro_trial_issued_at IS NOT NULL, (state='active' AND paid_until IS NOT NULL AND paid_until>now()) FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org_id, as: {Bool, Bool})
+        raise Failure.new(409, "pro_trial_already_used") if used
+        # An organization that pays (or holds a granted licence) has nothing to try, and a trial must not replace it.
+        raise Failure.new(409, "subscription_already_active") if licensed
+        # The trial is a licence with an end date: Pro's limits, one server, no subscription. Servers connect and check
+        # in under it like under a paid licence, and get a Pro key bound to them (`heartbeat`).
+        c.exec(
+          "UPDATE billing_accounts SET pro_trial_issued_at=$2, trial_until=$3, paid_until=$3, state='active', tier='pro', max_users=$4, max_deployments=1, sso_allowed=false, in_arrears=false, verified_at=now() WHERE organization_id=$1",
+          org_id, now, ends, limits[:max_users])
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'pro.key.trial', 'success')", org_id, actor)
       end
+      notices.try &.notify(LicenceNotices::Notice.new("trial_started", org_id, [{"Trial ends", ends.to_utc.to_s("%Y-%m-%d (UTC)")}]))
+      # No key is handed out: an unbound key ran on any number of servers, for as long as the host clock said.
+      {token: nil, type: "trial", tier: "pro", expires_at: ends}
     end
 
     # Check-ins are 15 minutes apart: an instance that reported within this window is still running.

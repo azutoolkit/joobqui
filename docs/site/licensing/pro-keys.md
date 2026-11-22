@@ -10,12 +10,12 @@ key comes from and how long it lasts; what Pro adds is in [Licensing: Core and P
 
 | | Paid key | Trial key |
 |---|---|---|
-| How you get it | Automatically, with each check-in of a licensed server | **Start 14-day trial** on **Deployments & licensing** |
-| Who can get it | A server whose licence includes Pro | An admin, once per organization. It needs no paid licence, and a new server can run on it alone |
-| Where it works | The one server it was issued to | The servers of the organization it was issued to |
-| How long | 8 days, never past the paid period plus 7 days. Renewed at every check-in | 14 days |
+| How you get it | Automatically, with each check-in of a licensed server | Automatically, with each check-in of the server connected during the trial |
+| Who can get it | A server whose licence includes Pro | The one server of an organization on its 14-day trial. An admin starts the trial, once per organization, with no card |
+| Where it works | The one server it was issued to | The one server it was issued to |
+| How long | 8 days, never past the paid period plus 7 days. Renewed at every check-in | 1 day, never past the end of the trial. Renewed at every check-in |
 | After it expires | Honoured for 7 more days, then lapsed | Lapsed at once |
-| You handle it | Never | Once: you copy it to the server |
+| You handle it | Never | Never |
 
 There are no free or developer Pro keys. The free offering is the open-source JoobQ Core library.
 
@@ -42,32 +42,34 @@ sequenceDiagram
 
 ## Start the trial
 
-On **Deployments & licensing**, choose **Start 14-day trial**. The key is shown once, with its expiry: choose
-**Copy Pro key**. An organization gets one trial; a second is refused (`409 pro_trial_already_used`). The organization's
-admins get a mail when the trial starts, 3 days before it ends, and when it ends.
+On **Deployments & licensing**, choose **Start 14-day trial**. The organization is then licensed for one server, with
+JoobQ Pro, until the date the page shows. There is no key to copy. An organization gets one trial; a second is refused
+(`409 pro_trial_already_used`), and an organization that already has a licence has nothing to try
+(`409 subscription_already_active`). The organization's admins get a mail when the trial starts, 3 days before it ends,
+and when it ends.
 
-## Try a server on the trial key
+## Run a server on the trial
 
-A server that was never connected to a licence can run on the trial key alone. No card, no licence, and the server
-does not contact the portal.
+A trial server is connected like a paid one, and that is all there is to do:
 
 1. Install the server as the [Quickstart](/quickstart) describes, skipping the purchase.
-2. On the setup page, after the setup code, choose **Trying JoobQ? Use your 14-day trial key instead** and paste the
-   key. Or set it before the first start as `JOOBQ_PRO_LICENSE`, or in a file named by `JOOBQ_PRO_LICENSE_FILE`.
+2. On the setup page choose **Sign in with JoobQ** and approve the code on the portal, as in
+   [Register a server](/licensing/register).
 3. Finish the setup page as usual.
 
-What the trial server has, and what it does not:
+What the trial gives, and what it does not:
 
-| | On the trial key |
+| | During the trial |
 |---|---|
 | Console, SDK gateway, jobs, workers | Yes |
 | JoobQ Pro: workflows, batches, rate limits | Yes |
-| Accounts | Local accounts only: no **Sign in with JoobQ**, no single sign-on |
-| How long | Until the key expires, 14 days after the trial started. The console shows the days left |
+| Servers | One. A second server is refused (`409 deployment_limit_reached`) |
+| Accounts | Local accounts and **Sign in with JoobQ**; no single sign-on |
+| How long | 14 days from the start of the trial. The console shows the days left |
 
-Only a genuine trial key starts a server this way: the setup page refuses a paid key or a key it cannot verify
-(`422 invalid_trial_key`) and a trial key that has already expired (`422 trial_key_expired`). A server that already has
-a licence keeps using it.
+The server checks in every 15 minutes like any licensed server. Its Pro key lasts a day and is renewed at each
+check-in, so a trial server that cannot reach the portal for more than a day loses JoobQ Pro until it can; the console
+keeps its usual [7 days offline](/operate/licence).
 
 **When the trial ends** nothing needs a restart, and nothing is deleted:
 
@@ -77,16 +79,13 @@ a licence keeps using it.
   jobs keep working, and starting a new workflow run answers `402 pro_required` with the date the key expired. A trial
   key has no grace.
 
-**To continue,** buy a plan on the portal, then connect the server under **Settings → Licence**, the same way a server
-is [registered](/licensing/register). Your data, accounts and settings stay; the licence replaces the trial key when
-the server restarts.
+**To continue,** buy a plan on the portal's **Deployments & licensing** page, before or after the trial ends. The
+server is already connected: it picks the paid licence up at its next check-in. Your data, accounts and settings stay.
 
-## Use the trial key on a licensed server
-
-A server that already has a licence without JoobQ Pro can use the trial key for Pro alone:
-
-1. Set the key as `JOOBQ_PRO_LICENSE`, or put it in a file named by `JOOBQ_PRO_LICENSE_FILE`.
-2. Restart the server: a key set by hand is read when the process starts.
+::: details A trial key from before 23 November 2026
+Until then a trial was a key you pasted on the setup page or set as `JOOBQ_PRO_LICENSE`. A key issued that way keeps
+working, on a server that never connects, until its 14 days are over. The portal no longer issues one.
+:::
 
 ## Check it worked
 
@@ -99,7 +98,7 @@ answers `"pro": true` under `features`, with no sign-in. The console's workflow 
 ## When a key expires
 
 A key that is not renewed runs out by itself. That happens to a server whose licence is unpaid, to a server that
-cannot reach the portal for longer than its key lasts, and to a trial key at the end of its 14 days. The server keeps
+cannot reach the portal for longer than its key lasts, and to a trial server's key when the trial ends. The server keeps
 the last key it has, for itself and its workers.
 
 | The key | When | What works |

@@ -50,7 +50,8 @@ module JoobQUI::Licensing
       plan = Plan.for(Tier.parse(tier), billing_interval)
       raise Failure.new(422, "tier_not_self_serve") unless @gateway.plans.includes?(plan)
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
-      raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
+      # A running trial is licensed too, and buying a plan is how it continues.
+      raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id) && !@ledger.trial?(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
       # One subscription per customer. A subscription that is not cancelled (unpaid beyond the grace, refunded, paused)
       # is settled or cancelled in the Stripe portal, not replaced: a second one would be billed beside it.

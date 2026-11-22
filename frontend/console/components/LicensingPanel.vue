@@ -115,7 +115,7 @@ const proKeyTtl = computed(() => {
         </fieldset>
         <div class="flex flex-wrap gap-3 pt-1">
           <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
-          <p v-else-if="data?.checkout_open === false" class="console-muted text-xs" data-testid="checkout-closed">Plans are not on sale yet. Start the 14-day trial below to run a server now; we will mail you when plans open.</p>
+          <p v-else-if="data?.checkout_open === false" class="console-muted text-xs" data-testid="checkout-closed">Plans are not on sale yet. Start the 14-day trial below to run a server now.</p>
           <p v-else class="console-muted text-xs">Online purchase is not available here. <a class="link" :href="salesUrl">Contact sales</a>.</p>
           <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
         </div>
@@ -133,10 +133,15 @@ const proKeyTtl = computed(() => {
         <div><dt class="console-muted">Next-renewal expiry</dt><dd class="font-mono">{{ data.pro_key_expires_at ? new Date(data.pro_key_expires_at).toLocaleString() : '—' }}</dd></div>
       </dl>
       <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Each connected server receives a fresh Pro key with its licence check-in.</p>
-      <div v-if="canAdmin" class="flex flex-wrap gap-2 pt-1">
+      <p v-if="data.trial_until" class="text-xs" data-testid="trial-running">Trial: one server runs JoobQ Pro until {{ new Date(data.trial_until).toLocaleString() }}. Buy a plan above before then to keep it running.</p>
+      <div v-if="canAdmin && !data.trial_used && !data.eligible" class="flex flex-wrap gap-2 pt-1">
         <button class="btn btn-outline btn-xs" type="button" :disabled="pending" @click="emit('mintProKey')">Start 14-day trial</button>
       </div>
-      <div v-if="proKey" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="pro-key-minted">
+      <p v-else-if="data.trial_used && !data.trial_until && !data.eligible" class="console-muted text-[11px]" data-testid="trial-used">This organization's 14-day trial was used.</p>
+      <div v-if="proKey && !proKey.token" class="rounded-lg border border-success/30 bg-base-200/60 p-3" data-testid="trial-started">
+        <p class="text-[11px] font-medium">Your trial runs until {{ new Date(proKey.expires_at).toLocaleString() }}. Connect one self-hosted server below: there is no key to copy.</p>
+      </div>
+      <div v-if="proKey?.token" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="pro-key-minted">
         <p class="text-[11px] font-medium">Your {{ proKey.type }} Pro key (`JOOBQ_PRO_LICENSE`) · shown once · expires {{ new Date(proKey.expires_at).toLocaleString() }}</p>
         <input class="input input-sm w-full font-mono text-[11px]" type="text" :value="proKey.token" readonly autocomplete="off" />
         <button class="btn btn-primary btn-xs" type="button" @click="emit('copyProKey')">Copy Pro key</button>
