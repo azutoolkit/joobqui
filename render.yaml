@@ -135,6 +135,8 @@ services:
         value: price_1UZctbDYoUbEa0Xr6BT66K0l
       - key: JOOBQUI_STRIPE_PRO_YEARLY_PRICE
         value: price_1UZctbDYoUbEa0XrUQtpaaQU
+      # Enterprise is never sold through Checkout (order form and invoice): this price only lets the portal recognise
+      # a subscription made for the customer in Stripe.
       - key: JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE
         value: price_1UZd8ODYoUbEa0XrPswjLnRS
       - key: JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE

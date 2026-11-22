@@ -52,9 +52,30 @@ module JoobQUI::Licensing
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
       raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))
-      url = @gateway.checkout(customer, actor.organization_id, @ledger.subscription_id(actor.organization_id) || "initial", plan)
+      # One subscription per customer. A subscription that is not cancelled (unpaid beyond the grace, refunded, paused)
+      # is settled or cancelled in the Stripe portal, not replaced: a second one would be billed beside it.
+      raise Failure.new(409, "subscription_exists") if @gateway.open_subscription?(customer)
+      if url = resume_or_clear(customer, plan)
+        audit(actor, "billing.checkout", plan.key)
+        return url
+      end
+      url = @gateway.checkout(customer, actor.organization_id, "#{@ledger.subscription_id(actor.organization_id) || "initial"}:#{key}", plan)
       audit(actor, "billing.checkout", plan.key)
       url
+    end
+
+    # One payable Checkout session per customer: a session already open for this plan is handed back (a second tab, a
+    # second click), and one for another plan (monthly opened, then yearly) is expired, so two cannot both be paid.
+    private def resume_or_clear(customer : String, plan : Plan) : String?
+      resumed = nil.as(String?)
+      @gateway.open_checkouts(customer).each do |open|
+        if resumed.nil? && open.plan == plan.key && (url = open.url)
+          resumed = url
+        else
+          @gateway.expire_checkout(open.id)
+        end
+      end
+      resumed
     end
 
     # Enterprise is sold yearly only; every other tier defaults to monthly.

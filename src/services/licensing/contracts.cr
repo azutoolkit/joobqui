@@ -27,6 +27,12 @@ module JoobQUI::Licensing
       to_s.downcase
     end
 
+    # Sold through Checkout by card. Enterprise is sold by order form and invoice (`self_serve` in
+    # catalog/pricing.json): its Stripe price licenses a subscription made for the customer, never a Checkout session.
+    def self_serve? : Bool
+      pro?
+    end
+
     def to_s : String
       super.downcase
     end
@@ -437,6 +443,10 @@ module JoobQUI::Licensing
     include AuthorizationStore
   end
 
+  # A Checkout session that can still be paid: the plan it sells (nil for one made before plans were recorded) and
+  # its address.
+  record OpenCheckout, id : String, plan : String?, url : String?
+
   abstract class BillingGateway
     abstract def customer(organization_id : UUID) : String
     abstract def checkout(customer_id : String, organization_id : UUID, key : String, plan : Plan) : String
@@ -444,9 +454,22 @@ module JoobQUI::Licensing
     abstract def subscription(id : String) : Subscription
     abstract def customer_for_charge(id : String) : String
 
-    # The base plans sold through Checkout (those with a price).
+    # Whether the customer has a subscription that is not cancelled, paid or not. A second one would be billed beside it.
+    def open_subscription?(customer_id : String) : Bool
+      false
+    end
+
+    # The customer's Checkout sessions that can still be paid.
+    def open_checkouts(customer_id : String) : Array(OpenCheckout)
+      [] of OpenCheckout
+    end
+
+    def expire_checkout(id : String) : Nil
+    end
+
+    # The base plans sold through Checkout (those with a price, of a self-serve tier).
     def plans : Array(Plan)
-      Plan::BASE.values
+      Plan::BASE.values.select(&.tier.self_serve?)
     end
 
     def tiers : Array(String)
