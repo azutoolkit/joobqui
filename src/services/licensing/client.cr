@@ -459,6 +459,10 @@ module JoobQUI::Licensing
     # while Core keeps running. (Governs the licence entitlement's offline grace; the in-process Pro token carries
     # its own `exp`, re-checked offline by joobq-pro.)
     GRACE_WINDOW = 7.days
+    # How far ahead of this host's clock a renewed licence may be dated and still count as a past check-in.
+    CLOCK_SKEW = 5.minutes
+
+    LOG = ::Log.for("joobqui.license")
 
     class_property current : DeploymentVerifier?
     # Telemetry the next renewal reports to the portal (advisory; surfaced on the platform admin pages). Other
@@ -473,6 +477,9 @@ module JoobQUI::Licensing
     # When the last check-in succeeded, on the monotonic clock: the grace window is measured with it, so turning the
     # host's wall clock back cannot stretch the window (`Time.utc` would).
     @last_successful_check_in : Time::Instant?
+    # How old the last check-in already was when this process learnt of it. Zero for a check-in this process made; the
+    # age of the renewed licence a restart found in Redis (its portal-signed `iat` is the time of that check-in).
+    @check_in_age : Time::Span = Time::Span.zero
     # The claims of the Pro token currently distributed (nil when the deployment has no Pro entitlement).
     @active_pro_token : ProToken::Claims?
     @entitlement : Entitlement
@@ -651,9 +658,25 @@ module JoobQUI::Licensing
         return nil
       end
       apply_token!(parsed, "redis")
+      resume_grace!(parsed)
       parsed
     rescue
       nil
+    end
+
+    # A restart must not end the offline grace: the renewed licence in Redis is the portal's signed record of the last
+    # check-in (it is issued at each one), so the grace window resumes from its `iat` instead of starting empty. It is
+    # never longer than it would have been without the restart. A licence issued in the future (the wall clock was set
+    # back) resumes nothing: with no trustworthy age the server waits for a real check-in.
+    private def resume_grace!(token : SmartToken, now : Time = Time.utc) : Nil
+      age = now - token.claims.issued_at
+      return if age < -CLOCK_SKEW || age > GRACE_WINDOW
+      @lock.synchronize do
+        next if @last_successful_check_in
+        @last_successful_check_in = @clock.call
+        @check_in_age = age.negative? ? Time::Span.zero : age
+        @last_successful_heartbeat = token.claims.issued_at
+      end
     end
 
     def apply_token!(token : SmartToken, source : String = @source) : Entitlement
@@ -785,6 +808,7 @@ module JoobQUI::Licensing
       @lock.synchronize do
         @last_successful_heartbeat = Time.utc
         @last_successful_check_in = @clock.call
+        @check_in_age = Time::Span.zero
         @entitlement = updated
         @active_token = verified
         @source = "redis"
@@ -826,15 +850,18 @@ module JoobQUI::Licensing
     private def handle_unreachable!(failure : Failure) : Entitlement
       now = Time.utc
       ent = entitlement
-      last_check_in = @lock.synchronize { @last_successful_check_in }
+      last_check_in, age_then = @lock.synchronize { {@last_successful_check_in, @check_in_age} }
       # Grace applies only after at least one successful check-in. With no prior heartbeat there is NO grace: a
       # deployment must reach the portal at least once before it may keep running through an outage. Otherwise a
       # merely-valid token could run offline forever. Measured on the monotonic clock, so a wall clock set back does
       # not lengthen it.
-      within_grace = last_check_in ? (@clock.call - last_check_in) <= GRACE_WINDOW : false
-      if within_grace && ent.eligible && (pu = ent.paid_until) && pu > now
+      offline = last_check_in ? (@clock.call - last_check_in) + age_then : nil
+      if offline && offline <= GRACE_WINDOW && ent.eligible && (pu = ent.paid_until) && pu > now
+        left = GRACE_WINDOW - offline
+        LOG.warn { "Licence check-in failed (#{failure.code}); the portal was last reached #{offline.total_hours.to_i} h ago. The console keeps working for #{left.total_hours.to_i} h more without it." }
         return ent
       end
+      LOG.error { "Licence check-in failed (#{failure.code}) and the offline grace of #{GRACE_WINDOW.total_days.to_i} days is used up or never started: the console is locked until the portal is reached. Workers keep running." }
       # Fail closed: downgrade the in-memory entitlement so the licensed gate refuses until the portal is reachable.
       @lock.synchronize do
         @entitlement = Entitlement.new(
@@ -889,8 +916,11 @@ module JoobQUI::Licensing
         while @running.get
           begin
             heartbeat!
-          rescue
-            # Logged or handled via grace window on next check
+          rescue ex : Failure
+            # An unreachable portal is logged where the grace is decided; a refusal is logged here.
+            LOG.warn { "The portal refused the licence check-in (#{ex.code})." } if ex.http_status.in?(401, 402, 403)
+          rescue ex
+            LOG.warn { "Licence check-in failed (#{ex.class.name})." }
           end
           sleep interval
         end
