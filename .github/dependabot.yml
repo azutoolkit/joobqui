@@ -1,0 +1,21 @@
+# Weekly update pull requests. Workflow actions are pinned to a commit (the comment after each names the tag), and
+# this is what moves those pins. JavaScript packages are grouped per directory so one pull request carries a
+# directory's minor and patch updates; a major version comes alone. Nothing here merges by itself: website.yml,
+# docs.yml and ci.yml must pass on the pull request's merge commit, and the website deploys only what builds.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directories: [/frontend, /website, /docs]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

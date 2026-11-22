@@ -4,6 +4,13 @@ name: Release images
 # licensed self-hosted image to ghcr.io/<repository>-selfhosted. Both were built and verified by ci.yml when the tagged
 # commit was pushed to master, so this job only rebuilds them (every layer comes from ci.yml's BuildKit cache when it
 # is still there) and pushes. It used to be the tail of control-plane.yml, which ran the whole suite again on the tag.
+#
+# Each image is pushed with an SBOM and build provenance attached (BuildKit attestations), then signed by digest with
+# cosign, keyless: the signature names this workflow and the tag, and is recorded in Sigstore's public log. Verify with
+#   cosign verify ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z \
+#     --certificate-identity-regexp '^https://github.com/azutoolkit/joobqui/\.github/workflows/release-image\.yml@refs/tags/v' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+# A vulnerability scan of each image is printed in the run (it reports and does not block the release yet).
 
 on:
   push:
@@ -25,10 +32,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # the cosign keyless signature (an OIDC token for this run, no stored key)
     env:
       JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: The tagged commit is on master (only reviewed, CI-checked code is published)
@@ -47,22 +55,26 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
         run: echo "repository=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push the control-plane image
-        uses: docker/build-push-action@v6
+        id: control
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true
           tags: ghcr.io/${{ steps.names.outputs.repository }}:${{ github.ref_name }}
           secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=joobqui
+          sbom: true
+          provenance: mode=max
       - name: Build and push the licensed self-hosted image
-        uses: docker/build-push-action@v6
+        id: selfhosted
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: Dockerfile.selfhosted
@@ -70,3 +82,35 @@ jobs:
           tags: ghcr.io/${{ steps.names.outputs.repository }}-selfhosted:${{ github.ref_name }}
           secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=selfhosted
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Sign both images by digest
+        env:
+          CONTROL: ghcr.io/${{ steps.names.outputs.repository }}@${{ steps.control.outputs.digest }}
+          SELFHOSTED: ghcr.io/${{ steps.names.outputs.repository }}-selfhosted@${{ steps.selfhosted.outputs.digest }}
+        run: cosign sign --yes "$CONTROL" "$SELFHOSTED"
+      # Reports only: a finding does not fail the release. Make it blocking (exit-code: 1) once the first reports
+      # have been read and the accepted findings listed in a .trivyignore.
+      - name: Scan the self-hosted image for known vulnerabilities
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ghcr.io/${{ steps.names.outputs.repository }}-selfhosted@${{ steps.selfhosted.outputs.digest }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Scan the control-plane image for known vulnerabilities
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ghcr.io/${{ steps.names.outputs.repository }}@${{ steps.control.outputs.digest }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"

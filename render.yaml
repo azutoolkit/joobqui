@@ -103,9 +103,11 @@ services:
       - key: JOOBQUI_CLIENT_IP_HEADER
         sync: false
 
-      # Customer self-service sign-up: `closed` until SMTP and Stripe are configured and tested, then `open`.
+      # Customer self-service sign-up. Open since 2026-11-22 (mail and live Stripe are configured); `closed` answers
+      # 403 to sign-up and leaves the pricing page's buttons on a sign-in form. A Blueprint sync writes this value
+      # onto the service, so change it here, not in the dashboard.
       - key: JOOBQUI_SIGNUP_POLICY
-        value: closed
+        value: open
 
       # Mail (verification and password-reset links), from a provider such as Postmark, SES or Resend. STARTTLS.
       - key: SMTP_PORT

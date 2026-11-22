@@ -790,16 +790,16 @@ section is a measured number.
 
 | Alert | Signal today | Fires when |
 |---|---|---|
-| Portal down | External uptime check on `https://app.joobq.io/health/ready` (expect `200` and `"ready"`) | `[OWNER: N failed checks in a row, every M minutes, from at least two regions]` |
-| Website down | External uptime check on `https://joobq.io` (follow the redirect to `https://www.joobq.io`) | `[OWNER: same rule or looser]` |
+| Portal down | `.github/workflows/portal-uptime.yml` asks `https://app.joobq.io/health/ready` (expects `200` and `"ready"`) every 15 minutes; an external uptime check when one exists | The workflow: three failed tries 30 seconds apart. It checks from one place and GitHub can start it late, so it is a stopgap. An external monitor: `[OWNER: N failed checks in a row, every M minutes, from at least two regions]` |
+| Website down | The same workflow asks `https://joobq.io` (following the redirect to `https://www.joobq.io`) | The same rule |
 | Readiness failing / database unreachable | `/health/ready` answers `503` while `/health/live` answers `200`; `joobqui_control_ready` is `0`; Render marks the health check failed | `[OWNER: duration]`. Redis: not applicable, the portal has none |
 | 5xx rate | Log lines `"event":"http_request"` with `"level":"error"` (status 500 to 599) in the portal's stdout; Render's HTTP request log and metrics by status | `[OWNER: rate or count per window]`, computed in the log store (no counter exists) |
 | Stripe webhook deliveries failing | Stripe dashboard, the webhook endpoint `https://app.joobq.io/billing/stripe/webhook`: failed deliveries. Portal side: Render's request log for `POST /billing/stripe/webhook` with a status other than 2xx (`503` when Stripe is not configured or did not answer; Stripe then sends the event again), and `control_audit` rows `action = 'billing.verification'`, `outcome = 'unavailable'` | Any failed delivery `[OWNER: or N in a window]`. `[OWNER: confirm the Stripe account notifies the on-call address about a failing endpoint]` |
 | Maintenance re-read not running | No log line on success (`Billing#reconcile_stale` returns a count nobody logs). Failures: `{"level":"warn","event":"billing_reconcile_unavailable"}` (for one subscription, Stripe did not answer, or its evidence named another customer) and, on stderr, `{"event":"maintenance_failed","error_type":…}`. The one positive check is a query (below) | The staleness query returns more than 0 for `[OWNER: duration]`, or `maintenance_failed` appears |
 | Check-in error rate | No counter or per-code log. Render's request log for `POST /v1/licensing/heartbeat` by status (`401 signature_*`, `402`, `429`, `5xx`); and the query on `licensed_deployments.last_heartbeat_at` (below) | `[OWNER: share of non-2xx check-ins]`, or the count of silent deployments jumps for many organizations at once (one silent server is a customer's own outage) |
-| Certificate expiry | Nothing in this repository (Render issues and renews the certificates) | The external check sees fewer than `[OWNER: days]` left on `app.joobq.io`, `joobq.io`, `www.joobq.io` |
+| Certificate expiry | The same workflow, once a day (Render issues and renews the certificates) | Fewer than 15 days left on `app.joobq.io`, `joobq.io` or `www.joobq.io` |
 | Signing key or secret file missing at start | `serve` stops with the `configuration_error` line above (also `Missing JOOBQUI_SECRETS_KEY`), or with `{"event":"licensing_configuration_error","code":…}` on stderr (a licensing or billing setting it refuses); Render keeps the previous version and marks the deploy failed. On a live Stripe key the start also stops (`Not ready to take payments on a live Stripe key: …`) without a usable Pro signing key, `SMTP_HOST`, `SMTP_FROM` or `JOOBQUI_MAIL_POSTAL_ADDRESS`. On a test key or without billing the Pro key does not stop the start: `{"level":"error","event":"Pro signing key unusable (unreadable_pro_signing_key); Pro tokens will not be issued"}` (`pro_signing_key_required` when the variable is unset, `invalid_pro_signing_key` for a bad PEM) | Any deploy failure (`[OWNER: confirm Render's deploy-failure notification goes to the on-call address]`); any line containing `Pro tokens will not be issued` |
-| Backup failed or too old | Nothing in this repository (see "Backups and recovery for the portal") | `[OWNER: no successful backup for longer than the schedule plus margin]` |
+| Backup failed or too old | `portal-backup.yml` fails; `portal-uptime.yml` checks the newest successful run once a day (see "Backups and recovery for the portal") | The backup run fails, or the newest successful one is older than 36 hours |
 
 The two queries (run read-only against the portal database, on a schedule `[OWNER: where they run]`):
 
@@ -816,6 +816,15 @@ SELECT count(*) FILTER (WHERE last_heartbeat_at < now() - interval '45 minutes')
 **Logs that outlive a restart.** Render keeps the service's logs for `[OWNER: retention on the current plan]`. Stream them
 to `[OWNER: log provider]` (Render's log streams) and keep them `[OWNER: days]`; the alerts on log lines above run there.
 Scrape `/metrics` from `[OWNER: metrics provider]` with the token Render generated.
+
+**How the workflow's alerts arrive.** A failed scheduled run notifies the GitHub user who last changed the workflow's
+schedule: by email, and as a push notification with the GitHub mobile app installed (GitHub > Settings >
+Notifications > Actions, "Only notify for failed workflows"). Start the workflow by hand once (Actions > Portal uptime >
+Run workflow) to see it pass, and check the notification arrives the first time it fails. Deploys are a second
+signal: Render mails a failed deploy to the workspace (`notifyOnFail`). The portal still deploys at each merge, at the
+same time as CI starts (the service's `autoDeployTrigger` is `commit`): switch it to "After CI checks pass" on the
+service's Render page once CI is green on master, and write the same in `render.yaml`. Do not switch it while CI is
+red, or nothing deploys.
 
 **Who answers.** Paged: `[OWNER: primary, secondary]`, by `[OWNER: email and phone, through which tool]`. Response target:
 `[OWNER: time to acknowledge]` and `[OWNER: time to first status page post]`, around the clock or `[OWNER: hours]`. Set the
@@ -975,8 +984,9 @@ Everything below needs an account the code cannot reach. Fill the blanks once; t
 
 ## Backups and recovery for the portal
 
-The portal database (`joobqui-control-db`: Render PostgreSQL 17, plan `basic-256mb`, region `oregon`, `ipAllowList: []`
-so nothing outside Render's private network reaches it) holds every organization, member, deployment, licence and
+The portal database (`joobqui-control-db`: Render PostgreSQL 17, plan `basic-256mb`, 15 GB disk with autoscaling, region
+`oregon`, no high availability and no read replica, as Render's API reported on 2026-11-22; `ipAllowList: []` in
+`render.yaml`, so nothing outside Render's private network reaches it) holds every organization, member, deployment, licence and
 billing record. Without it no server renews its licence: consoles lock as described above. Self-hosted backups are
 "Backup and restore"; the generic control-plane commands are in `docs/control-plane/control-plane-operations.md`.
 
@@ -987,10 +997,25 @@ the service's `DATABASE_URL` must then point at it. It comes from `fromDatabase:
 so a value set by hand in the dashboard is put back at the next Blueprint sync: change the `fromDatabase` name in
 `render.yaml`, or keep the override and pause Blueprint syncs until that change is merged.
 
-**A second copy outside Render**, encrypted, every `[OWNER: schedule]`, kept `[OWNER: retention]` at `[OWNER: storage in a
-different provider and account]`. The database takes no outside connections, so the dump must run inside Render's
-network (`[OWNER: a Render cron job in oregon, or a fixed address added to ipAllowList]`), with a `pg_dump` of major
-version 17 or newer:
+**A second copy outside Render**: `.github/workflows/portal-backup.yml`, every night at 07:17 UTC. It dumps the
+database, restores the dump into an empty scratch database on the runner and runs `script/portal-restore-check` on it
+(so every backup has been restored once; the run's summary shows the row counts and the newest rows), encrypts the dump
+with [age](https://age-encryption.org) to a public key, and keeps the encrypted file as an artifact of the run for 90
+days. The private key is not on GitHub. It does nothing until both exist:
+
+- variable `PORTAL_BACKUP_AGE_RECIPIENT`: the public key. `age-keygen -o portal-backup-key.txt` prints it; the file is
+  the only thing that reads a backup, so it goes with the keys in the table below (two places, offline).
+- secret `PORTAL_DATABASE_URL`: the database's external URL from Render, with `?sslmode=require`.
+
+The database takes no outside connections today, and GitHub's runners have no fixed address: the workflow needs an
+entry in the database's access control on Render (and the same entry in `ipAllowList` in `render.yaml`, or the next
+Blueprint sync removes it). That opens the database's port to the internet behind its password and TLS. If that is
+not acceptable, run the same three commands from a Render cron job in `oregon` instead and upload the encrypted file
+to storage in another account. Artifacts of a private repository are readable by its collaborators (encrypted here)
+and are deleted after 90 days: for a longer history, copy them elsewhere.
+
+To read a backup: download the artifact of a run, `age -d -i portal-backup-key.txt -o portal.dump portal-<time>.dump.age`,
+then the restore below. By hand, the dump is:
 
 ```bash
 umask 077
@@ -998,8 +1023,8 @@ pg_dump --format=custom --file=portal-$(date -u +%Y%m%dT%H%MZ).dump "$DATABASE_U
 # encrypt to a public key so the job holds nothing that decrypts it, then upload and delete the plain file
 ```
 
-The job's own exit status and the age of the newest object in storage are the "backup failed or too old" signal
-(nothing else checks them today).
+A failed run of the workflow is the "backup failed" signal, and `.github/workflows/portal-uptime.yml` fails once a day
+when the newest successful run is older than 36 hours.
 
 **Keys and secrets the database cannot be read without.** Keep each in two places outside Render and outside the
 repository, `[OWNER: place 1]` and `[OWNER: place 2]`, and note the date each copy was last checked against Render's value
