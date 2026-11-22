@@ -39,13 +39,13 @@ module JoobQUI::Licensing
 
     getter mailer : JoobQUI::SmtpClient?
 
-    def initialize(@db : DB::Database, @mailer : JoobQUI::SmtpClient?, @portal : String, @support : String = "noreply@joobqui.example", @async : Bool = true, @postal : String? = nil)
+    def initialize(@db : DB::Database, @mailer : JoobQUI::SmtpClient?, @portal : String, @support : String = JoobQUI::ControlPlane::RecoveryMail::SUPPORT, @async : Bool = true, @postal : String? = nil)
     end
 
     # From `SMTP_*`, like the account mails; nil when no SMTP host is configured (notices are then not sent).
     def self.from_env(db : DB::Database, portal : String, env = ENV) : LicenceNotices?
       host = env["SMTP_HOST"]?.try(&.strip.presence) || return nil
-      support = env["SMTP_FROM"]? || "noreply@joobqui.example"
+      support = env["SMTP_FROM"]?.try(&.strip.presence) || JoobQUI::ControlPlane::RecoveryMail::SUPPORT
       mailer = JoobQUI::SmtpClient.new(host, (env["SMTP_PORT"]? || "587").to_i, JoobQUI::Identity::Settings.secret(env, "SMTP_USERNAME"),
         JoobQUI::Identity::Settings.secret(env, "SMTP_PASSWORD"), support, "JoobQ")
       new(db, mailer, portal, support, postal: R.postal_address(env))
