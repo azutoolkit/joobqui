@@ -125,19 +125,21 @@ services:
       - key: JOOBQUI_MAIL_POSTAL_ADDRESS
         sync: false
 
-      # Stripe (OPERATIONS.md, "Stripe"). Test mode first: an sk_test_/rk_test_ key with LIVE_MODE=false; `serve`
-      # refuses a key whose mode disagrees. Pro monthly and yearly, Enterprise yearly and the two extra-deployment prices
+      # Stripe (OPERATIONS.md, "Stripe"). Live since 2026-11-22: an sk_live_/rk_live_ key with LIVE_MODE=true; `serve`
+      # refuses a key whose mode disagrees, so this value and the key in the dashboard change together. (A Blueprint
+      # sync writes this value onto the service: with "false" here and a live key there, the portal cannot start.) Pro monthly and yearly, Enterprise yearly and the two extra-deployment prices
       # are Stripe price ids and must all differ; an add-on needs the Pro price of its interval. Billing stays off until
       # the secret key and prices are both filled in; with only one of them `serve` refuses to start.
       - key: JOOBQUI_STRIPE_LIVE_MODE
-        value: "false"
+        value: "true"
       - key: JOOBQUI_BILLING_GRACE_DAYS
         value: "7"
       - key: JOOBQUI_STRIPE_SECRET_KEY
         sync: false
       - key: JOOBQUI_STRIPE_WEBHOOK_SECRET
         sync: false
-      # Test-mode price ids (Stripe test account); replace all five with the live ones when going live (OPERATIONS.md).
+      # The live Stripe account's price ids (owner, 2026-11-22). Their amounts must equal catalog/pricing.json: the
+      # portal checks the ids' format only.
       - key: JOOBQUI_STRIPE_PRO_MONTHLY_PRICE
         value: price_1UZctbDYoUbEa0Xr6BT66K0l
       - key: JOOBQUI_STRIPE_PRO_YEARLY_PRICE
