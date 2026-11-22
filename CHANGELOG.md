@@ -11,6 +11,12 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Changed
 
+- A self-hosted server keeps its 7-day offline grace across a restart: a process that starts while the portal is unreachable resumes the grace from the last licence the portal renewed (what is left of the 7 days, never a new week), instead of locking the console at its first failed check-in. Failed check-ins are logged with the hours of grace left.
+- Instance limits are enforced by default: the portal withholds the Pro key from instances above a licence's limit (Pro: 2 per deployment) from the second check-in in a row. The licence itself still renews. `JOOBQUI_INSTANCE_LIMIT_ENFORCE=false` leaves only the flag and the mail; `platform:instance-limit` raises a customer's limit.
+- Checkout sells one subscription per customer: it answers `409 subscription_exists` while Stripe holds a subscription that is not cancelled, hands back the session already open for the same plan and expires one open for another plan. Enterprise is never sold through Checkout, whatever prices are configured.
+- The portal sends security headers on every answer (a content security policy, `X-Frame-Options: DENY`, `nosniff`, a referrer policy, HSTS in production) and logs an unexpected failure with its request id and exception class. The website sends `X-Frame-Options`, `frame-ancestors` and HSTS.
+- With a live Stripe key the portal refuses to start without a usable Pro signing key, `SMTP_HOST`, `SMTP_FROM` and `JOOBQUI_MAIL_POSTAL_ADDRESS`. Portal mail no longer falls back to a placeholder sender.
+
 - JoobQ 0.8.2: the server pins it. JoobQ now fires the YAML `schedulers:` entries itself when a worker forges; the
   `--worker` process turns that off (`Schedules::Runner.take_over_yaml_schedules!`) because its own runner fires them and
   honours a pause. Do not set `JOOBQ_FIRE_YAML_SCHEDULERS=true` on a worker: every schedule would run twice (the worker
