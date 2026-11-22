@@ -12,6 +12,8 @@ async function shell(page: Page, signedIn: () => boolean) {
 
 test('sign-up from a pricing button, check your email, verify, sign in, and find the plan preselected', async ({ page }) => {
   let signedIn = false, signup: unknown, verified: unknown, checkout: unknown
+  const violations: string[] = []
+  page.on('console', message => { if (/content security policy/i.test(message.text())) violations.push(message.text()) })
   await shell(page, () => signedIn)
   await page.route('**/auth/signup', async r => { signup = r.request().postDataJSON(); await r.fulfill({ status: 202, json: { verification: 'sent' } }) })
   await page.route('**/auth/email/verify', async r => { verified = r.request().postDataJSON(); await r.fulfill({ json: {} }) })
@@ -31,6 +33,7 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
   await expect(page.getByText('ada@example.test')).toBeVisible()
   expect(signup).toEqual({ email: 'ada@example.test', username: 'ada_admin', password: 'a-long-test-password', organization_name: 'Acme', accept_terms: true })
+  expect(violations).toEqual([]) // the portal's content security policy refused nothing on the way
   expect(signedIn).toBe(false)
 
   const token = 'a'.repeat(64)

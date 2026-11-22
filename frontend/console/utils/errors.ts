@@ -30,6 +30,7 @@ const messages: Record<string, string> = {
   billing_unavailable: 'Stripe is temporarily unavailable. No license has been granted. Try again shortly.',
   billing_redirect_invalid: 'The payment page address was not recognised, so nothing was opened. No license has been granted. Contact support.',
   paid_license_required: 'Your organization needs an active paid self-hosted subscription.',
+  subscription_exists: 'This organization already has a Stripe subscription that is not cancelled. Open Manage Stripe subscription to pay or cancel it before buying a new plan.',
   subscription_already_active: 'Your subscription is already active. Use Manage Stripe subscription.',
   deployment_limit_reached: 'This subscription has reached its deployment limit. Revoke an old deployment before registering another.',
   deployment_already_registered: 'That deployment origin is already registered.',

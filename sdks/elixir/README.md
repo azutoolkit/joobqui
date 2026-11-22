@@ -1,5 +1,53 @@
 # JoobQ SDK for Elixir
 
+**Background jobs and workflows for Elixir, on queues that workers in eight other languages share.**
+Define a job, run a worker inside your own application, enqueue from any service, and inspect every job in the
+JoobQUI console of your self-hosted server.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Quickstart](https://www.joobq.io/docs/quickstart.html) · [Documentation](https://www.joobq.io/docs/develop/) · [The console](https://www.joobq.io/console) · [joobq.io](https://www.joobq.io)
+
+## 30-second example
+
+A worker, as a complete program:
+
+```elixir
+Mix.install([{:joobq_ex, git: "https://github.com/azutoolkit/joobqui.git", sparse: "sdks/elixir", tag: "v0.8.0"}])
+
+defmodule WelcomeEmail do
+  use JoobQ.Worker, queue: "default", job_type: "welcome.email"
+
+  @impl JoobQ.Worker
+  def perform(%JoobQ.Job{payload: %{"to" => to}}) do
+    IO.puts("Welcome email sent to #{to}")
+    {:ok, %{"sent_to" => to}}
+  end
+end
+
+worker = [
+  url: System.fetch_env!("JOOBQ_GATEWAY_URL"),
+  token: System.fetch_env!("JOOBQ_SDK_TOKEN"),
+  worker_id: "welcome-worker-1",
+  queues: ["default"],
+  workers: [WelcomeEmail]
+]
+
+{:ok, _supervisor} = Supervisor.start_link([{JoobQ, worker}], strategy: :one_for_one)
+Process.sleep(:infinity)
+```
+
+Enqueue the job from anywhere in your application, or from a service written in another language:
+
+```elixir
+WelcomeEmail.enqueue(%{"to" => "ada@example.com"})
+```
+
+Both read the server's origin and its SDK token from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`. No server yet? The
+[Quickstart](https://www.joobq.io/docs/quickstart.html) starts one with Docker Compose.
+
+## What the SDK does
+
 A client for the JoobQ SDK gateway of a self-hosted JoobQUI server: enqueue jobs now, later or at a given time, with
 deadlines, idempotency keys and fields the gateway seals, one at a time (`JoobQ.enqueue/4`, `enqueue_async/4`) or up
 to 500 in one call (`enqueue_many/2`), and run them in the application with `use JoobQ.Worker` and the instance's
@@ -13,6 +61,12 @@ JoobQUI version 0.8.0; an SDK talks to a server of its own version or later.
 - Use: the module `JoobQ`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
+
+## One queue, nine languages
+
+A job enqueued from one language can be run by a worker in another. The other SDKs:
+[Python](https://pypi.org/project/joobq/) · [TypeScript](https://www.npmjs.com/package/joobq) · [Ruby](https://rubygems.org/gems/joobq) · [Go](https://pkg.go.dev/github.com/azutoolkit/joobq-sdk-go) · [Rust](https://crates.io/crates/joobq) · [Java](https://central.sonatype.com/artifact/io.joobq/joobq) · [PHP](https://packagist.org/packages/azutoolkit/joobq) · [.NET](https://www.nuget.org/packages/JoobQ).
+Crystal applications use the JoobQ shards directly and share the same queues.
 
 ## Workers
 

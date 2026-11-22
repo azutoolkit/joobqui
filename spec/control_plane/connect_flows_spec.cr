@@ -395,7 +395,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         CF::L::Ledger.networks([] of String).should eq(0)
       end
 
-      it "withholds the Pro key from an instance above the limit only when the platform enforces it" do
+      it "withholds the Pro key from an instance above the limit, unless the platform turns enforcement off" do
         org, actor, _ = organization.call("enforce", 1, "pro")
         seed = Random::Secure.random_bytes(32)
         issuer = CF::L::ProIssuer.new(CF::L::ProSigningKey::Key.new(seed, "spec"))
@@ -411,11 +411,12 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         third.pro_license_key.should be_nil
         # Installations already running keep theirs.
         ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-0").pro_license_key.should_not be_nil
-        # Off (the default), nothing is withheld.
+        # Turned off, nothing is withheld.
         ledger.enforce_instance_limit = false
         ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-2").pro_license_key.should_not be_nil
         CF::L::Ledger.new(db, env: {"JOOBQUI_INSTANCE_LIMIT_ENFORCE" => "true"}).enforce_instance_limit.should be_true
-        CF::L::Ledger.new(db, env: {} of String => String).enforce_instance_limit.should be_false
+        CF::L::Ledger.new(db, env: {} of String => String).enforce_instance_limit.should be_true # the default: a licence is not shared
+        CF::L::Ledger.new(db, env: {"JOOBQUI_INSTANCE_LIMIT_ENFORCE" => "false"}).enforce_instance_limit.should be_false
         org.should_not be_nil
       end
     end

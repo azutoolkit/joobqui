@@ -88,7 +88,8 @@ services:
         value: /etc/secrets/authly_public_keys.json
       # The JoobQ Pro signing key (Ed25519, PKCS#8 PEM), a Secret File too: every licensed server gets its Pro key signed
       # with it at each check-in. Its public half is compiled into the self-hosted image and joobq-pro under this id.
-      # Without the file the portal starts, issues no Pro key and says so in its log.
+      # Without the file a portal on a test key starts, issues no Pro key and says so in its log; on a live Stripe key
+      # `serve` refuses to start.
       - key: JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE
         value: /etc/secrets/pro_signing_key.pem
       - key: JOOBQ_PRO_LICENSE_SIGNING_KID
@@ -115,7 +116,13 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      # The sender, and the address every mail names for support: a mailbox someone reads (support@joobq.io).
       - key: SMTP_FROM
+        sync: false
+      # The postal address in the footer of every mail, as the website prints it (website/src/legal/legal-config.mjs).
+      # With a live Stripe key `serve` refuses to start without SMTP_HOST, SMTP_FROM, this address and the Pro signing
+      # key (Licensing::LaunchChecks).
+      - key: JOOBQUI_MAIL_POSTAL_ADDRESS
         sync: false
 
       # Stripe (OPERATIONS.md, "Stripe"). Test mode first: an sk_test_/rk_test_ key with LIVE_MODE=false; `serve`
@@ -135,6 +142,8 @@ services:
         value: price_1UZctbDYoUbEa0Xr6BT66K0l
       - key: JOOBQUI_STRIPE_PRO_YEARLY_PRICE
         value: price_1UZctbDYoUbEa0XrUQtpaaQU
+      # Enterprise is never sold through Checkout (order form and invoice): this price only lets the portal recognise
+      # a subscription made for the customer in Stripe.
       - key: JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE
         value: price_1UZd8ODYoUbEa0XrPswjLnRS
       - key: JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE
@@ -192,3 +201,13 @@ services:
       - path: /*
         name: Referrer-Policy
         value: strict-origin-when-cross-origin
+      # The site is never shown inside another site's frame, and browsers keep to HTTPS.
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Content-Security-Policy
+        value: frame-ancestors 'none'
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000

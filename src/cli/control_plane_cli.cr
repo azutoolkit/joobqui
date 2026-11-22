@@ -84,6 +84,7 @@ require "../services/licensing/ledger"
 require "../services/licensing/stripe"
 require "../services/licensing/billing"
 require "../services/licensing/billing_configuration"
+require "../services/licensing/launch_checks"
 require "../services/licensing/checkout_mode"
 require "../services/licensing/trial_notices"
 
@@ -454,6 +455,8 @@ module JoobQUI::ControlPlane
 
     private def self.serve(db : DB::Database, config : Configuration, identity : Identity::Runtime?) : Nil
       raise ArgumentError.new("Schema is not current; run migrate before serve") unless Migrations.ready?(db)
+      refusals = JoobQUI::Licensing::LaunchChecks.refusals(ENV)
+      raise ArgumentError.new("Not ready to take payments on a live Stripe key: #{refusals.join("; ")}") unless refusals.empty?
       formatter = Log::Formatter.new do |entry, io|
         io << {time: entry.timestamp.to_rfc3339, level: entry.severity.to_s.downcase, event: entry.message}.to_json
       end

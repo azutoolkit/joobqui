@@ -64,8 +64,26 @@ module PaidLicenseSpec
       customer_id
     end
 
+    property open_subscription = false
+    property open = [] of PL::L::OpenCheckout
+    getter expired = [] of String
+    getter created = [] of String
+
+    def open_subscription?(customer_id : String) : Bool
+      open_subscription
+    end
+
+    def open_checkouts(customer_id : String) : Array(PL::L::OpenCheckout)
+      open
+    end
+
+    def expire_checkout(id : String) : Nil
+      @expired << id
+    end
+
     def checkout(customer_id : String, organization_id : UUID, key : String, plan : PL::L::Plan) : String
       @last_plan = plan
+      @created << key
       "https://checkout.stripe.com/c/pay/test"
     end
 
@@ -275,6 +293,39 @@ describe "Multi-tier Stripe pricing and checkout" do
     expect_raises(PL::L::Failure, "invalid_license_plan") { PL::L::StripeGateway.new(http, {"team" => "price_team1"}, "https://console.example", false) }
   end
 
+  it "does not sell Enterprise through Checkout even with its price configured, and still licenses a subscription on it" do
+    prices = {"pro_monthly" => "price_promonthly1", "enterprise_yearly" => "price_entyearly1"}
+    gateway = PL::L::StripeGateway.new(PL::HTTP.new(PL.subscription), prices, "https://console.example", false)
+    gateway.plans.map(&.key).should eq(%w[pro_monthly]) # the catalog's "self_serve": false
+    gateway.tiers.should eq(%w[pro])
+    gateway.valid_price?("price_entyearly1").should be_true # a subscription made for the customer on an order form
+    PL::L::Tier::Enterprise.self_serve?.should be_false
+    PL::L::Tier::Pro.self_serve?.should be_true
+  end
+
+  it "reads a customer's open subscriptions and open Checkout sessions from Stripe, and expires a session" do
+    subs = ->(statuses : Array(String), more : Bool) { JSON.parse({has_more: more, data: statuses.map { |status| {status: status} }}.to_json) }
+    prices = {"pro_monthly" => "price_promonthly1"}
+    open = ->(value : JSON::Any) { PL::L::StripeGateway.new(PL::HTTP.new(value), prices, "https://app.joobq.io", false).open_subscription?("cus_test123") }
+    open.call(subs.call(%w[canceled incomplete incomplete_expired], false)).should be_false
+    %w[active past_due unpaid trialing paused].each { |status| open.call(subs.call(["canceled", status], false)).should be_true }
+    open.call(subs.call([] of String, true)).should be_true
+
+    sessions = JSON.parse({data: [
+      {id: "cs_test_a1", url: "https://checkout.stripe.com/c/pay/a", metadata: {joobqui_plan: "pro_monthly"}},
+      {id: "cs_test_b1", url: "https://evil.example/pay", metadata: {} of String => String},
+    ]}.to_json)
+    http = PL::HTTP.new(sessions)
+    gateway = PL::L::StripeGateway.new(http, prices, "https://app.joobq.io", false)
+    gateway.open_checkouts("cus_test123").should eq([
+      PL::L::OpenCheckout.new("cs_test_a1", "pro_monthly", "https://checkout.stripe.com/c/pay/a"),
+      PL::L::OpenCheckout.new("cs_test_b1", nil, nil), # an address that is not Stripe's is never handed back
+    ])
+    gateway.expire_checkout("cs_test_a1")
+    http.calls.last.should eq({"POST", "/v1/checkout/sessions/cs_test_a1/expire", nil})
+    expect_raises(PL::L::Failure, "invalid_billing_reference") { gateway.expire_checkout("../customers/cus_1") }
+  end
+
   it "accepts a checkout or portal address on the Stripe custom domain only when it is configured" do
     prices = {"pro_monthly" => "price_promonthly1"}
     custom = JSON.parse({url: "https://pay.joobq.io/c/pay/cs_live_abc"}.to_json)
@@ -299,6 +350,7 @@ describe "Multi-tier Stripe pricing and checkout" do
     sent["line_items[0][price]"].should eq("price_proyearly1")
     sent["subscription_data[metadata][joobqui_tier]"].should eq("pro")
     sent["subscription_data[metadata][joobqui_plan]"].should eq("pro_yearly")
+    sent["metadata[joobqui_plan]"].should eq("pro_yearly") # how an open session is matched to the plan asked for
     sent["automatic_tax[enabled]"].should eq("true")
     sent["billing_address_collection"].should eq("required")
     sent["customer_update[address]"].should eq("auto")
@@ -1081,7 +1133,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       PL::CP.register_api(app)
       app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(closed) }
       client = Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
-      response = client.post("/auth/signup", body: {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "Closed Company"}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      response = client.post("/auth/signup", body: {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "Closed Company", accept_terms: true}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
       response.status_code.should eq(403)
       JSON.parse(response.body)["error"]["code"].as_s.should eq("sign_up_closed")
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
@@ -1290,6 +1342,35 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       cli_out = IO::Memory.new
       PL::CP::CLI.run(["platform:clear-override", fresh.id.to_s], stdout: cli_out).should eq(0)
       cli_out.to_s.should contain("No manual licence")
+    end
+
+    it "never lets one customer pay for two subscriptions" do
+      single = state.organizations.create("single-#{UUID.random}", "Single")
+      state.organizations.grant(single.id, account, PL::T::Role::Admin)
+      shop = PL::Gateway.new
+      shop.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      shop.eligible = false
+      sales = PL::L::Billing.new(ledger, shop)
+      buyer = actor.copy_with(organization_id: single.id)
+
+      # A subscription that is not cancelled (unpaid beyond the grace, refunded): settled in Stripe's portal, not replaced.
+      shop.open_subscription = true
+      expect_raises(PL::L::Failure, "subscription_exists") { sales.checkout(buyer, "key-second", "pro", "monthly") }
+      shop.created.should be_empty
+      shop.open_subscription = false
+
+      # Monthly is open in another tab and the customer now picks yearly: the monthly session is expired first.
+      shop.open = [PL::L::OpenCheckout.new("cs_test_monthly1", "pro_monthly", "https://checkout.stripe.com/c/pay/monthly")]
+      sales.checkout(buyer, "key-yearly", "pro", "yearly").should eq("https://checkout.stripe.com/c/pay/test")
+      shop.expired.should eq(["cs_test_monthly1"])
+      shop.created.should eq(["initial:key-yearly"]) # the caller's key: a later request is a new session, a retry is not
+
+      # The same plan again (a second click): the open session is handed back, nothing new is made.
+      shop.open = [PL::L::OpenCheckout.new("cs_test_yearly1", "pro_yearly", "https://checkout.stripe.com/c/pay/yearly"),
+                   PL::L::OpenCheckout.new("cs_test_old1", nil, "https://checkout.stripe.com/c/pay/old")]
+      sales.checkout(buyer, "key-yearly-again", "pro", "yearly").should eq("https://checkout.stripe.com/c/pay/yearly")
+      shop.created.size.should eq(1)
+      shop.expired.should eq(["cs_test_monthly1", "cs_test_old1"])
     end
 
     it "sells only the plans with a price through Checkout, by tier and billing interval" do

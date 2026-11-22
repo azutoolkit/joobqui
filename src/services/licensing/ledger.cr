@@ -27,12 +27,13 @@ module JoobQUI::Licensing
     getter pro_issuer : ProIssuer?
     getter pro_ttl_default : Int32
 
-    # Platform setting `JOOBQUI_INSTANCE_LIMIT_ENFORCE` (off by default): instances above a licence's limit get no Pro key.
+    # Platform setting `JOOBQUI_INSTANCE_LIMIT_ENFORCE` (on unless set to false): instances above a licence's limit get
+    # no Pro key. They keep their licence, so the console and Core go on working.
     property enforce_instance_limit : Bool
 
     def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil, @grace_days : Int32 = 7, pro_issuer : ProIssuer? = nil, env = ENV)
       raise Failure.new(503, "invalid_deployment_limit") unless (1..100).includes?(@max_deployments)
-      @enforce_instance_limit = %w[1 true yes on].includes?(env["JOOBQUI_INSTANCE_LIMIT_ENFORCE"]?.try(&.strip.downcase))
+      @enforce_instance_limit = !%w[0 false no off].includes?(env["JOOBQUI_INSTANCE_LIMIT_ENFORCE"]?.try(&.strip.downcase))
       raise Failure.new(503, "invalid_grace_period") unless (0..30).includes?(@grace_days)
       @identity_runtime = identity || JoobQUI::Identity::Runtime.default(@db)
       @pro_ttl_default = ProIssuer.default_ttl_days(env)

@@ -35,6 +35,12 @@ describe "catalog/pricing.json" do
     catalog_plans.map(&.key).sort.should eq(PricingPlan::KEYS.sort)
   end
 
+  it "marks the same tiers self-serve as the licensing code sells through Checkout" do
+    PRICING_CATALOG["tiers"].as_h.each do |name, spec|
+      PricingTier.parse(name).self_serve?.should eq(spec["self_serve"].as_bool)
+    end
+  end
+
   it "names each plan's tier, interval and add-on flag as plan.cr does" do
     catalog_plans.each do |listed|
       plan = PricingPlan.parse(listed.key)

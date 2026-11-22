@@ -12,7 +12,7 @@ module JoobQUI::ControlPlane
       @signup = env["JOOBQUI_SIGNUP_POLICY"]? == "open"
       raise ArgumentError.new("JOOBQUI_SIGNUP_POLICY must be closed or open") unless %w[closed open].includes?(env["JOOBQUI_SIGNUP_POLICY"]? || "closed")
       # The sender is also the address the mails name for support.
-      @support = env["SMTP_FROM"]? || "noreply@joobqui.example"
+      @support = env["SMTP_FROM"]?.try(&.strip.presence) || JoobQUI::ControlPlane::RecoveryMail::SUPPORT
       @postal = RecoveryMail.postal_address(env)
       if mailer
         @mailer = mailer

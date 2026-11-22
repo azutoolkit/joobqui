@@ -139,9 +139,11 @@ export const sovereignty = {
   title: 'Runs in your network, answers to your auditors',
   // The buyer's brief in the docs (docs/site/evaluate/security-and-reliability.md); the owner approved the link (2026-11-18, #119).
   brief: { label: 'Read the security and reliability brief', href: '/docs/evaluate/security-and-reliability.html' },
+  // The page an engineer forwards to whoever signs off (src/pages/enterprise-ready.astro).
+  onePager: { label: 'The one-page brief for your CTO', href: '/enterprise-ready' },
   items: [
     { title: 'Your network, your data', body: 'Jobs, workflow histories and payloads stay in your Redis; accounts and the audit trail in your PostgreSQL. Only the licence check-in leaves.' },
-    { title: 'Workers keep running', body: 'If a licence lapses, the console’s operations stop until you renew, but the SDK gateway keeps serving: workers go on running jobs and workflows.' },
+    { title: 'Workers keep running', body: 'If a licence lapses or a trial ends, the console’s operations stop until you renew, but the SDK gateway keeps serving plain jobs: Core stays free. Pro features (workflows, batches, rate limits) stop taking new work once the Pro key runs out: 7 days after a paid key expires, at once for a trial.' },
     { title: 'Keys you hold', body: 'Fields sealed with AES-256-GCM under `JOOBQUI_PAYLOAD_KEYS`; the console shows them as `[encrypted]`.' },
     { title: 'Least privilege', body: 'viewer, operator and admin on every route, OIDC single sign-on, TOTP two-factor, an audit row for every change.' },
   ],

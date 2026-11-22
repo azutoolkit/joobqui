@@ -63,6 +63,10 @@ module JoobQUI::ControlPlane
         security: "You can ignore this email. Nobody can reach your account without your password."),
     }
 
+    # The sender, and the address the mails name for support, when `SMTP_FROM` is not set (a portal that sells on a
+    # live Stripe key refuses to start without it: `Licensing::LaunchChecks`).
+    SUPPORT = "support@joobq.io"
+
     POSTAL_ADDRESS_ENV = "JOOBQUI_MAIL_POSTAL_ADDRESS"
     POSTAL_ADDRESS_MAX = 200
 

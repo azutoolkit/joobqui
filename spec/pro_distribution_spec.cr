@@ -29,10 +29,10 @@ module ProDistributionSpec
       @secret = "a" * 64
     end
 
-    def licence_token(exp : Time = Time.utc + 30.days) : String
+    def licence_token(exp : Time = Time.utc + 30.days, iat : Time = Time.utc) : String
       claims = L::EntitlementClaims.new(iss: "https://issuer.example", org: @org.to_s, cid: @dep.to_s,
         origin: "https://q.example", tier: "team", max_users: 25, max_deployments: 3, sso_allowed: true,
-        iat: Time.utc.to_unix, exp: exp.to_unix)
+        iat: iat.to_unix, exp: exp.to_unix)
       L::SmartToken.mint(claims, @secret, @rsa.to_pem)
     end
 
@@ -42,12 +42,20 @@ module ProDistributionSpec
         issued_at: Time.utc, expires_at: exp, signing_key: @pro_seed, kid: @pro_kid, deployment: type.paid? ? dep : nil)
     end
 
-    def settings : L::Settings
-      L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: licence_token), public_keys: @licence_keys)
+    def settings(connected_at : Time = Time.utc) : L::Settings
+      L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: licence_token(iat: connected_at)), public_keys: @licence_keys)
     end
 
-    def verifier(http : L::LicenseHTTP) : L::DeploymentVerifier
-      L::DeploymentVerifier.new(settings, http: http, public_keys: @licence_keys, pro_public_keys: @pro_ring)
+    def verifier(http : L::LicenseHTTP, clock : -> Time::Instant = -> { Time.instant }, connected_at : Time = Time.utc) : L::DeploymentVerifier
+      L::DeploymentVerifier.new(settings(connected_at), http: http, public_keys: @licence_keys, pro_public_keys: @pro_ring, clock: clock)
+    end
+
+    # What a restart finds: the licence the last check-in renewed, kept in Redis, and a portal that does not answer.
+    def restarted(renewed_at : Time, clock : -> Time::Instant = -> { Time.instant }) : L::DeploymentVerifier
+      renewed = L::SmartToken.signed_part(licence_token(iat: renewed_at))
+      JoobQ::RedisStore.instance.redis.set("#{L::DeploymentVerifier::REDIS_PREFIX}#{@dep}", renewed)
+      # The licence saved when the server connected is older than any renewal.
+      verifier(HeartbeatHTTP.new(licence_token, pro_token).tap { |http| http.failing = true }, clock, Time.utc - 30.days)
     end
   end
 
@@ -148,9 +156,46 @@ describe "Self-hosted Pro token distribution" do
     ent = verifier.heartbeat!(active_users: 0, version: "spec")
     ent.eligible.should be_true
 
-    # A fresh verifier that never checked in has no grace: unreachable fails closed.
-    cold = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token).tap { |h| h.failing = true })
+    # A deployment that never checked in (nothing renewed in Redis) has no grace: unreachable fails closed.
+    never = PD::Fixture.new
+    cold = never.verifier(PD::HeartbeatHTTP.new(never.licence_token, never.pro_token).tap { |h| h.failing = true })
     expect_raises(JoobQUI::Licensing::Failure) { cold.heartbeat!(active_users: 0, version: "spec") }
+    cold.eligible?.should be_false
+  end
+
+  it "keeps the grace across a restart: a process that starts while the portal is down runs on the last renewed licence" do
+    fx = PD::Fixture.new
+    before = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token))
+    before.heartbeat!(active_users: 0, version: "spec") # the check-in before the outage; it renews the licence in Redis
+
+    after = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token).tap { |h| h.failing = true })
+    after.heartbeat!(active_users: 0, version: "spec").eligible.should be_true
+    after.eligible?.should be_true
+    after.last_successful_heartbeat.should_not be_nil
+  end
+
+  it "resumes only what is left of the grace: the days before the restart count" do
+    fx = PD::Fixture.new
+    started = Time.instant
+    elapsed = Time::Span.zero
+    verifier = fx.restarted(Time.utc - 6.days, -> { started + elapsed })
+    verifier.heartbeat!(active_users: 0, version: "spec").eligible.should be_true # day 6 of 7
+
+    elapsed = 2.days # day 8: one restart did not buy another week
+    expect_raises(JoobQUI::Licensing::Failure) { verifier.heartbeat!(active_users: 0, version: "spec") }
+    verifier.eligible?.should be_false
+  end
+
+  it "gives a restart no grace when the last check-in is older than the window" do
+    fx = PD::Fixture.new
+    verifier = fx.restarted(Time.utc - 8.days)
+    expect_raises(JoobQUI::Licensing::Failure) { verifier.heartbeat!(active_users: 0, version: "spec") }
+  end
+
+  it "gives a restart no grace on a licence dated in the future (a host clock set back)" do
+    fx = PD::Fixture.new
+    verifier = fx.restarted(Time.utc + 1.hour)
+    expect_raises(JoobQUI::Licensing::Failure) { verifier.heartbeat!(active_users: 0, version: "spec") }
   end
 
   it "clears a previously distributed Pro token when the portal stops returning one (revocation takes effect)" do

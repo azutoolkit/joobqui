@@ -127,9 +127,46 @@ module JoobQUI::ControlPlane
       call_next(context)
     rescue ex : Azu::Response::Error
       self.class.render_azu_error(context, ex)
-    rescue
+    rescue ex
+      self.class.report(context, ex)
       self.class.respond(context, 503, "control_plane_unavailable")
     end
+
+    # One line per unexpected failure, so a 503 in the request log can be traced to its cause by request id. The
+    # exception's message is left out, as in the request log: it can quote a value from the request or a connection
+    # string. The class and where it was raised are enough to find it.
+    def self.report(context : HTTP::Server::Context, ex : Exception, io : IO = STDOUT) : Nil
+      # The innermost frames, without the binary's path. The first ones are the raise itself.
+      frames = (ex.backtrace? || [] of String).reject(&.includes?("CallStack")).first(12).map(&.sub(/\A\S+ in /, ""))
+      io.puts({time: Time.utc.to_rfc3339, level: "error", event: "unhandled_exception",
+               request_id: context.response.headers["X-Request-ID"]?, exception: ex.class.name, frames: frames}.to_json)
+    rescue
+      # Reporting must never replace the answer.
+    end
+  end
+
+  # The portal's browser policy: the console is same-origin only and is never framed (it approves device codes,
+  # manages billing and platform administration, all targets for clickjacking). Checkout and the billing portal are
+  # reached by navigation, which a content security policy does not restrict. HSTS in production only.
+  CONTENT_SECURITY_POLICY = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self' data:", # the build inlines small font files as data: addresses
+    "connect-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ")
+
+  def self.security_headers(env = ENV) : Azu::Handler::SecurityHeaders
+    Azu::Handler::SecurityHeaders.new(
+      frame_options: "DENY",
+      content_security_policy: CONTENT_SECURITY_POLICY,
+      hsts: env["CRYSTAL_ENV"]? == "production",
+      cross_origin_opener_policy: nil,
+      cross_origin_resource_policy: nil)
   end
 
   def self.handlers(readiness : JoobQPro::Tenancy::Readiness, token : String) : Array(HTTP::Handler)

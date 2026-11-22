@@ -82,7 +82,30 @@ module JoobQUI::Licensing
     end
 
     def plans : Array(Plan)
-      Plan::BASE.values.select { |plan| @prices.has_key?(plan.key) }
+      Plan::BASE.values.select { |plan| plan.tier.self_serve? && @prices.has_key?(plan.key) }
+    end
+
+    # Stripe's statuses of a subscription that still bills or may bill again. `incomplete` is left out: its first
+    # payment failed and Stripe expires it within a day.
+    OPEN_SUBSCRIPTION = %w[active past_due unpaid trialing paused]
+
+    def open_subscription?(customer_id : String) : Bool
+      list = @http.call("GET", "/v1/subscriptions", URI::Params{"customer" => stripe_id(customer_id, "cus_"), "limit" => "20"})
+      return true if list["has_more"]?.try(&.as_bool?) == true # more than a page of them: certainly not none
+      (list["data"]?.try(&.as_a?) || [] of JSON::Any).any? { |sub| OPEN_SUBSCRIPTION.includes?(sub["status"]?.try(&.as_s?)) }
+    end
+
+    def open_checkouts(customer_id : String) : Array(OpenCheckout)
+      list = @http.call("GET", "/v1/checkout/sessions", URI::Params{"customer" => stripe_id(customer_id, "cus_"), "status" => "open", "limit" => "20"})
+      (list["data"]?.try(&.as_a?) || [] of JSON::Any).compact_map do |session|
+        id = session["id"]?.try(&.as_s?) || next
+        url = session["url"]?.try(&.as_s?).try { |value| hosted_url(value, "checkout.stripe.com") rescue nil }
+        OpenCheckout.new(id, session["metadata"]?.try(&.["joobqui_plan"]?.try(&.as_s?)), url)
+      end
+    end
+
+    def expire_checkout(id : String) : Nil
+      @http.call("POST", "/v1/checkout/sessions/#{stripe_id(id, "cs_")}/expire", URI::Params.new)
     end
 
     def price_for(plan : Plan) : String
@@ -126,6 +149,7 @@ module JoobQUI::Licensing
         "allow_promotion_codes"                              => "false",
         "success_url"                                        => "#{@origin}/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
         "cancel_url"                                         => "#{@origin}/ui/licensing",
+        "metadata[joobqui_plan]"                             => plan.key,
         "subscription_data[metadata][joobqui_organization]"  => organization_id.to_s,
         "subscription_data[metadata][joobqui_tier]"          => plan.tier.wire,
         "subscription_data[metadata][joobqui_plan]"          => plan.key,

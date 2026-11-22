@@ -1,0 +1,156 @@
+---
+import { ArrowRight, Printer } from '@lucide/astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { enterpriseReady as brief } from '../data/enterprise-ready';
+import { url } from '../lib/url';
+import { inlineCode, withPeriod } from '../lib/text';
+
+const heading = withPeriod(brief.heading);
+const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(link));
+---
+
+<BaseLayout title={brief.title} description={brief.description}>
+  <article class="brief section" aria-labelledby="brief-title">
+    <div class="container-x">
+      <header class="mx-auto max-w-3xl text-center">
+        <p class="eyebrow eyebrow-ok">{brief.eyebrow}</p>
+        <h1 id="brief-title" class="h2 page-title mt-4">{heading.text}<span class="text-accent">{heading.period}</span></h1>
+        <p class="lede mt-4">{brief.intro}</p>
+        <button type="button" class="btn btn-secondary no-print mt-6" data-print>
+          <Printer size={15} aria-hidden="true" />
+          Print or save as PDF
+        </button>
+      </header>
+
+      <div class="mx-auto mt-12 grid max-w-5xl gap-4">
+        <section class="card p-6 sm:p-8" aria-labelledby="brief-cost">
+          <h2 id="brief-cost" class="text-xl font-semibold tracking-tight">{brief.cost.title}</h2>
+          <p class="mt-2 text-sm leading-relaxed text-muted">{brief.cost.body}</p>
+          <div class="mt-5 overflow-x-auto">
+            <table class="w-full min-w-[34rem] text-left text-sm">
+              <thead>
+                <tr class="label">
+                  <th scope="col" class="pb-2 pr-4 font-normal">Plan</th>
+                  <th scope="col" class="pb-2 pr-4 font-normal">Price</th>
+                  <th scope="col" class="pb-2 font-normal">Covers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  brief.cost.rows.map((row) => (
+                    <tr class="border-t border-line align-top">
+                      <th scope="row" class="py-3 pr-4 font-semibold text-ink">{row.plan}</th>
+                      <td class="py-3 pr-4 font-mono text-[0.82rem] text-ink">{row.price}</td>
+                      <td class="py-3 text-muted">{row.scope}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="mt-4 text-[0.82rem] text-faint">{brief.cost.note}</p>
+        </section>
+
+        <section class="card p-6 sm:p-8" aria-labelledby="brief-data">
+          <h2 id="brief-data" class="text-xl font-semibold tracking-tight">{brief.data.title}</h2>
+          <dl class="mt-5 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+            {
+              brief.data.items.map((item) => (
+                <div>
+                  <dt class="font-semibold text-ink">{item.title}</dt>
+                  <dd class="copy mt-1.5 text-sm leading-relaxed text-muted" set:html={inlineCode(item.body)} />
+                </div>
+              ))
+            }
+          </dl>
+        </section>
+
+        <section class="card p-6 sm:p-8" aria-labelledby="brief-licence">
+          <h2 id="brief-licence" class="text-xl font-semibold tracking-tight">{brief.licence.title}</h2>
+          <ul class="mt-4 grid gap-2.5 text-sm leading-relaxed text-muted">
+            {brief.licence.items.map((item) => <li class="term">{item}</li>)}
+          </ul>
+        </section>
+
+        <div class="grid gap-4 md:grid-cols-2">
+          <section class="card p-6 sm:p-8" aria-labelledby="brief-oss">
+            <h2 id="brief-oss" class="text-xl font-semibold tracking-tight">{brief.openSource.title}</h2>
+            <p class="mt-2 text-sm leading-relaxed text-muted">{brief.openSource.body}</p>
+            <a href={brief.openSource.link.href} class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
+              {brief.openSource.link.label}
+              <ArrowRight size={14} aria-hidden="true" />
+            </a>
+          </section>
+
+          <section class="card p-6 sm:p-8" aria-labelledby="brief-docs">
+            <h2 id="brief-docs" class="text-xl font-semibold tracking-tight">{brief.documents.title}</h2>
+            <ul class="mt-3 grid gap-1.5 text-sm">
+              {
+                brief.documents.links.map((link) => (
+                  <li>
+                    <a href={href(link.href)} class="font-medium text-accent hover:underline">{link.label}</a>
+                  </li>
+                ))
+              }
+            </ul>
+          </section>
+        </div>
+
+        <section class="trial card grid gap-6 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" aria-labelledby="brief-trial">
+          <div>
+            <h2 id="brief-trial" class="text-xl font-semibold tracking-tight">{brief.trial.title}</h2>
+            <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{brief.trial.body}</p>
+          </div>
+          <div class="no-print flex flex-wrap gap-2 md:flex-col">
+            <a href={href(brief.trial.primary.href)} class="btn btn-primary justify-center">
+              {brief.trial.primary.label}
+              <ArrowRight size={15} aria-hidden="true" />
+            </a>
+            <a href={href(brief.trial.secondary.href)} class="btn btn-secondary justify-center">{brief.trial.secondary.label}</a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </article>
+</BaseLayout>
+
+<script>
+  document.querySelector('[data-print]')?.addEventListener('click', () => window.print());
+</script>
+
+<style>
+  .trial {
+    background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 7%, var(--card-glass)), var(--card-glass) 55%);
+  }
+  .term {
+    position: relative;
+    padding-left: 1.1rem;
+  }
+  .term::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.6em;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background: var(--accent);
+  }
+  /* The page is the PDF: on paper, drop the site chrome and the buttons, and keep each card whole. */
+  @media print {
+    :global(header.glass-header),
+    :global(nav),
+    :global(footer),
+    .no-print {
+      display: none !important;
+    }
+    .brief {
+      padding-block: 0;
+    }
+    .brief :global(.card) {
+      break-inside: avoid;
+      box-shadow: none;
+      background: none;
+    }
+  }
+</style>
