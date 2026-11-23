@@ -22,6 +22,11 @@ module JoobQUI::ControlPlane
     include TenantSecurity
 
     abstract def change(principal : Principal, resource : String, action : String, id : String, body : JSON::Any) : String
+
+    # The open invitations of the caller's organization. A store without invitations has none.
+    def invitations(principal : Principal) : String
+      %({"items":[],"observed_at":#{Time.utc.to_rfc3339.to_json}})
+    end
   end
 
   # HTTP and database independent authorization and bounded input validation.
@@ -42,7 +47,10 @@ module JoobQUI::ControlPlane
         when "audit"    then @store.audit(principal, offset.to_i)
         when "settings" then @store.settings(principal)
         when "security" then @store.security(principal, offset.to_i)
-        else                 raise ApiFailure.new(404, "resource_not_found")
+        when "invitations"
+          raise ApiFailure.new(403, "admin_required") unless admin
+          @store.invitations(principal)
+        else raise ApiFailure.new(404, "resource_not_found")
         end
       else
         raise ApiFailure.new(403, "admin_required") unless admin
@@ -55,12 +63,13 @@ module JoobQUI::ControlPlane
 
     private def validate(resource, action, body)
       case {resource, action}
-      when {"access", "save"}     then ManagementAccessSaveRequest.from_payload(body)
-      when {"access", "remove"}   then ManagementRequest.validate_empty!(body)
-      when {"settings", "save"}   then ManagementSettingsSaveRequest.from_payload(body)
-      when {"security", "create"} then ManagementTokenCreateRequest.from_payload(body)
-      when {"security", "revoke"} then ManagementRequest.validate_empty!(body)
-      else                             raise ApiFailure.new(404, "resource_not_found")
+      when {"access", "save"}        then ManagementAccessSaveRequest.from_payload(body)
+      when {"access", "remove"}      then ManagementRequest.validate_empty!(body)
+      when {"settings", "save"}      then ManagementSettingsSaveRequest.from_payload(body)
+      when {"security", "create"}    then ManagementTokenCreateRequest.from_payload(body)
+      when {"security", "revoke"}    then ManagementRequest.validate_empty!(body)
+      when {"invitations", "revoke"} then ManagementRequest.validate_empty!(body)
+      else                                raise ApiFailure.new(404, "resource_not_found")
       end
     end
   end

@@ -61,6 +61,17 @@ module JoobQUI::ControlPlane
         button: "Sign in", button_width: 140,
         expiry: "Nothing was changed on your account.", bold: "Nothing was changed",
         security: "You can ignore this email. Nobody can reach your account without your password."),
+      # An admin invited this address to their organization. `{organization}` is the organization's name, a text its
+      # admins choose: it is cleaned and cut before it is set here, and the link leads only to this portal.
+      "invitation" => Copy.new(
+        subject: "You are invited to an organization on JoobQ",
+        preheader: "An administrator invited you to join their organization on JoobQ.",
+        eyebrow: "Invitation",
+        title: "Join an organization on JoobQ",
+        intro: "An administrator of the organization \"{organization}\" invited {email} to join it on the JoobQ portal. Sign in with this address (or create an account with it first), then accept the invitation.",
+        button: "View invitation", button_width: 180,
+        expiry: "This link expires in 7 days and can be used once. You join only if you accept it.", bold: "7 days",
+        security: "You can ignore this email. Nothing changes unless you accept, and only an account with this address can."),
     }
 
     # The sender, and the address the mails name for support, when `SMTP_FROM` is not set (a portal that sells on a
@@ -79,10 +90,19 @@ module JoobQUI::ControlPlane
       line.presence
     end
 
+    # A name someone else chose, made safe to print in a mail: no control or invisible characters, no address or
+    # link to click (dots, slashes, colons and at signs become spaces), at most 60 characters.
+    def self.plain_name(name : String) : String
+      cleaned = name.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/, " ").gsub(/[.\/:@<>"\\{}]+/, " ").squeeze(' ').strip
+      cleaned = cleaned[0, 60].strip if cleaned.size > 60
+      cleaned.presence || "an organization"
+    end
+
     # `purpose` is `verify`, `reset` or `exists`; `link` the single-use link; `email` the account's address; `support` the
     # address named in the footer; `postal` the postal address named under it (none when nil).
-    def self.render(purpose : String, link : String, email : String, support : String, postal : String? = nil) : Message
+    def self.render(purpose : String, link : String, email : String, support : String, postal : String? = nil, organization : String? = nil) : Message
       copy = COPY[purpose]? || raise ArgumentError.new("Unknown recovery mail purpose: #{purpose}")
+      copy = copy.copy_with(intro: copy.intro.sub("{organization}", RecoveryMail.plain_name(organization || "an organization")))
       Message.new(copy.subject, html(copy, link, email, support, postal), text(copy, link, email, support, postal))
     end
 

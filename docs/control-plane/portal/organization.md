@@ -9,14 +9,23 @@ The **Members** page lists the people in a portal organization and their role. A
 - **operator**: also reads the audit trail;
 - **admin**: also manages members, settings, access tokens, deployments and licensing.
 
-- **Add one or change a role**: enter the email of an existing, active portal account (the person signs up first),
-  pick the role and save. A wrong or unknown email answers `422 account_not_found`. A role takes effect on the member's
-  next request; a demoted member also loses its API tokens and browser sessions in the organization.
+- **Invite one**: enter an email and a role (`PUT /v1/tenant/access/:id`). An address that is not a member is mailed
+  a one-use link, valid 7 days; the answer is `{"invited": true}` whether or not the address has an account, and
+  nobody is added. The person joins with `POST /v1/invitations/accept` (the console's **Accept invitation**), signed
+  in to the active, verified account that owns the address; another account gets `403
+  invitation_for_another_account`, a used, revoked, replaced or expired link `404 invitation_not_found`. Open
+  invitations: `GET /v1/tenant/invitations`; revoke one: `DELETE /v1/tenant/invitations/:id`. An organization can
+  cause 50 invitation mails a day (`429 rate_limited`), and without `SMTP_HOST` inviting answers `503
+  invitations_unavailable`. The table keeps the link's token as a SHA-256 hash (`organization_invitations`).
+- **Change a role**: the same call with a member's email answers `{"invited": false}`. A role takes effect on the
+  member's next request; a demoted member also loses its API tokens and browser sessions in the organization.
+- **Operators** can still add an account without an invitation from the command line: `member-add ORG EMAIL USERNAME ROLE`.
 - **Remove one**: their API tokens are deleted and their browser sessions end. You cannot change your own membership
   (`409 self_membership_change`), so an organization always keeps an admin.
 
 These changes are critical: each is written to the audit trail with the member's account id and the roles
-(`access.add:<id>:<role>`, `access.role:<id>:<old>-><new>`, `access.remove:<id>`).
+(`access.role:<id>:<old>-><new>`, `access.remove:<id>`), and invitations by their id, never the address
+(`access.invite:<invitation>:<role>`, `access.invite_revoke:<invitation>`, `access.accept:<invitation>:<role>`).
 
 ::: info
 The people who use your self-hosted console are not portal members. Their accounts and roles (viewer, operator, admin)

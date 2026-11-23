@@ -80,20 +80,106 @@ module JoobQUI::ControlPlane
   end
 
   struct ManagementAccessSaveEndpoint
-    include Azu::Endpoint(ManagementAccessSaveRequest, Json(Views::EmptyObject))
+    include Azu::Endpoint(ManagementAccessSaveRequest, Json(Views::AccessChange))
     include ManagementEndpointAction
 
     put "/v1/tenant/access/:id"
     require_role :admin
     require_scopes "console:write"
     audit! critical: true
-    summary "Assign role to organization member"
+    summary "Change a member's role, or invite an address that is not a member"
+
+    def initialize(@service : TenantManagement?)
+    end
+
+    def call : Json(Views::AccessChange)
+      Json(Views::AccessChange).new(execute_management(@service, "access", "save"))
+    end
+  end
+
+  struct ManagementInvitationsReadEndpoint
+    include Azu::Endpoint(Azu::Request, Json(Views::InvitationList))
+    include ManagementEndpointAction
+
+    get "/v1/tenant/invitations"
+    require_role :admin
+    require_scopes "console:read"
+    summary "List the organization's open invitations"
+
+    def initialize(@service : TenantManagement?)
+    end
+
+    def call : Json(Views::InvitationList)
+      Json(Views::InvitationList).new(execute_management(@service, "invitations", "read"))
+    end
+  end
+
+  struct ManagementInvitationRevokeEndpoint
+    include Azu::Endpoint(ManagementRequest, Json(Views::EmptyObject))
+    include ManagementEndpointAction
+
+    delete "/v1/tenant/invitations/:id"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Revoke an open invitation"
 
     def initialize(@service : TenantManagement?)
     end
 
     def call : Json(Views::EmptyObject)
-      Json(Views::EmptyObject).new(execute_management(@service, "access", "save"))
+      Json(Views::EmptyObject).new(execute_management(@service, "invitations", "revoke"))
+    end
+  end
+
+  # The two calls of the person invited. Any signed-in account may make them: the invitation itself decides (its
+  # address must be the account's), and a link for someone else answers 403 without saying whose it is.
+  module InvitationEndpointAction
+    private def invited(invitations : Invitations?, limits : RateLimiter?, & : Invitations, Int64, String -> String) : JsonResponse
+      invitations = invitations.not_nil!
+      limits = limits.not_nil!
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "token_environment_restricted") if user.environment_id
+      raise ApiFailure.new(429, "rate_limited") unless limits.allow?("invitation:#{user.account_id}", 30, 300)
+      token = JSON.parse(@params.try(&.json) || context.request.body.try(&.gets_to_end) || "{}")["token"]?.try(&.as_s?) || raise ApiFailure.new(404, "invitation_not_found")
+      JsonResponse.new(yield invitations, user.account_id, token)
+    rescue JSON::ParseException
+      raise ApiFailure.new(422, "invalid_json")
+    end
+  end
+
+  struct InvitationPreviewEndpoint
+    include Azu::Endpoint(InvitationTokenRequest, Json(Views::InvitationPreview))
+    include InvitationEndpointAction
+
+    post "/v1/invitations/preview"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "Show what an invitation link is for"
+
+    def initialize(@invitations : Invitations?, @limits : RateLimiter?)
+    end
+
+    def call : Json(Views::InvitationPreview)
+      Json(Views::InvitationPreview).new(invited(@invitations, @limits) { |invitations, account, token| invitations.preview(account, token) })
+    end
+  end
+
+  struct InvitationAcceptEndpoint
+    include Azu::Endpoint(InvitationTokenRequest, Json(Views::InvitationAccepted))
+    include InvitationEndpointAction
+
+    post "/v1/invitations/accept"
+    require_role :viewer
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Accept an invitation to join an organization"
+
+    def initialize(@invitations : Invitations?, @limits : RateLimiter?)
+    end
+
+    def call : Json(Views::InvitationAccepted)
+      Json(Views::InvitationAccepted).new(invited(@invitations, @limits) { |invitations, account, token| invitations.accept(account, token) })
     end
   end
 
@@ -169,9 +255,15 @@ module JoobQUI::ControlPlane
     end
   end
 
-  def self.register_management(app : Azu::App, service : TenantManagement)
+  def self.register_management(app : Azu::App, service : TenantManagement, invitations : Invitations? = nil, limits : RateLimiter? = nil)
     configure_auth!(app)
     app.routes do
+      endpoint ManagementInvitationsReadEndpoint.new(service)
+      endpoint ManagementInvitationRevokeEndpoint.new(service)
+      if invitations && limits
+        endpoint InvitationPreviewEndpoint.new(invitations, limits)
+        endpoint InvitationAcceptEndpoint.new(invitations, limits)
+      end
       endpoint ManagementAccessReadEndpoint.new(service)
       endpoint ManagementAuditReadEndpoint.new(service)
       endpoint ManagementSettingsReadEndpoint.new(service)

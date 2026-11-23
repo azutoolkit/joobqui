@@ -9,6 +9,19 @@ module JoobQUI::ControlPlane
     end
   end
 
+  # The token of an invitation link.
+  struct InvitationTokenRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter token : String = ""
+
+    def initialize(@token : String = "")
+    end
+
+    validate token, size: 20..128, message: "invitation_not_found"
+  end
+
   struct ManagementAccessSaveRequest
     include Azu::Request
     include JSON::Serializable::Strict

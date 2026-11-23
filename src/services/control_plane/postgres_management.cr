@@ -2,7 +2,11 @@ module JoobQUI::ControlPlane
   class PostgresManagement < ManagementStore
     ROLE_RANK = {"viewer" => 0, "operator" => 1, "admin" => 2}
 
-    def initialize(@db : DB::Database); end
+    def initialize(@db : DB::Database, @invitations : Invitations? = nil); end
+
+    def invitations(principal : Principal) : String
+      (@invitations || raise ApiFailure.new(503, "invitations_unavailable")).pending(principal.organization_id)
+    end
 
     private def page(rows : Array(String), offset : Int32) : String
       {items: rows.first(25).map { |s| JSON.parse(s) }, next_offset: rows.size > 25 ? offset + 25 : nil, observed_at: Time.utc.to_rfc3339}.to_json
@@ -29,7 +33,9 @@ module JoobQUI::ControlPlane
     end
 
     def change(principal : Principal, resource : String, action : String, id : String, body : JSON::Any) : String
-      @db.transaction do |tx|
+      # The invitation to mail once the change is committed: address, organization name, token.
+      invitation : {String, String, String}? = nil
+      answer = @db.transaction do |tx|
         c = tx.connection
         # Serialize membership edits, last-admin checks and settings revisions.
         c.query_one("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", principal.organization_id, as: UUID)
@@ -40,7 +46,20 @@ module JoobQUI::ControlPlane
         case resource
         when "access"
           target = if action == "save"
-                     Records::Account.on(c).where { CQL.raw("lower(email) = ?", body["email"].as_s.strip.downcase) }.where(active: true, email_verified: true).first.try(&.id!) || raise ApiFailure.new(422, "account_not_found")
+                     email = body["email"].as_s.strip.downcase
+                     # A member's role is changed here and now. Anyone else is invited by mail and joins only by
+                     # accepting: the answer is the same whether or not the address has an account, so an admin
+                     # learns nothing about who is registered and adds nobody who did not agree.
+                     member = c.query_one?("SELECT a.id FROM accounts a JOIN organization_memberships m ON m.account_id=a.id AND m.organization_id=$1 WHERE lower(a.email)=$2", principal.organization_id, email, as: Int64)
+                     unless member
+                       invitations = @invitations || raise ApiFailure.new(503, "invitations_unavailable")
+                       invitation_id, token = invitations.issue(c, principal.organization_id, principal.account_id, email, body["role"].as_s)
+                       name = c.query_one("SELECT name FROM organizations WHERE id=$1", principal.organization_id, as: String)
+                       invitation = {email, name, token}
+                       Records::ControlAudit.insert(c).values(organization_id: principal.organization_id.to_s, actor: "account:#{principal.account_id}", action: "access.invite:#{invitation_id}:#{body["role"].as_s}", outcome: "success").commit
+                       next %({"invited":true})
+                     end
+                     member
                    else
                      id.to_i64
                    end
@@ -68,6 +87,10 @@ module JoobQUI::ControlPlane
                          else
                            "access.add:#{target}:#{new_role}"
                          end
+          result = %({"invited":false})
+        when "invitations"
+          (@invitations || raise ApiFailure.new(503, "invitations_unavailable")).revoke(c, principal.organization_id, UUID.new(id))
+          audit_action = "access.invite_revoke:#{UUID.new(id)}"
         when "settings"
           revision = body["revision"].as_i64
           changed = if action == "save"
@@ -93,6 +116,8 @@ module JoobQUI::ControlPlane
         Records::ControlAudit.insert(c).values(organization_id: principal.organization_id.to_s, actor: "account:#{principal.account_id}", action: audit_action || "#{resource}.#{action}", outcome: "success").commit
         result
       end.not_nil!
+      invitation.try { |mail| @invitations.try(&.deliver(mail[0], mail[1], mail[2])) }
+      answer
     rescue ArgumentError | OverflowError
       raise ApiFailure.new(422, "invalid_management_request")
     end

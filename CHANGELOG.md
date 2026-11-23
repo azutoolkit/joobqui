@@ -11,6 +11,8 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Changed
 
+- Portal members join by invitation. An admin enters an email and a role; an address that is not a member is mailed a one-use link (7 days), and the person becomes a member only by accepting it while signed in to the account that owns the address. `PUT /v1/tenant/access/:id` answers `{"invited": true|false}` and no longer `422 account_not_found`: the answer is the same whether or not the address has an account. New routes: `GET /v1/tenant/invitations`, `DELETE /v1/tenant/invitations/:id`, `POST /v1/invitations/preview`, `POST /v1/invitations/accept`. Changing a member's role is unchanged. Migration `20261123000001_organization_invitations`.
+
 - The consoles' content security policy no longer allows inline scripts or `eval`: `script-src` is `'self'` plus the SHA-256 of each inline script of the build being served (the self-hosted console, the setup page and the portal). A console directory replaced while the server runs needs a restart for its new hashes.
 - The portal never links a single sign-on identity to an existing account by email: `link_by_email` in the providers file is ignored (a warning at start), and an address that already has an account answers `403 sso_link_required`. The self-hosted setting `JOOBQUI_OIDC_LINK_BY_EMAIL` is unchanged.
 - The portal sends a mail again, up to two more times, when the mail server's refusal is temporary; a permanent refusal is not retried.

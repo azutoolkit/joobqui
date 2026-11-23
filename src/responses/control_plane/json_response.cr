@@ -460,6 +460,63 @@ module JoobQUI::ControlPlane
       end
     end
 
+    # The answer to an access change: `invited` is true when the address was not a member and an invitation was
+    # mailed (to whoever owns the address; the answer does not say whether an account uses it).
+    struct AccessChange
+      include JSON::Serializable
+
+      getter invited : Bool
+
+      def initialize(@invited : Bool)
+      end
+    end
+
+    struct InvitationItem
+      include JSON::Serializable
+
+      getter id : String
+      getter email : String
+      getter role : String
+      getter created_at : Time
+      getter expires_at : Time
+
+      def initialize(@id : String, @email : String, @role : String, @created_at : Time, @expires_at : Time)
+      end
+    end
+
+    struct InvitationList
+      include JSON::Serializable
+
+      getter items : Array(InvitationItem)
+      getter observed_at : Time
+
+      def initialize(@items : Array(InvitationItem), @observed_at : Time)
+      end
+    end
+
+    # What an invitation link is for, shown before it is accepted.
+    struct InvitationPreview
+      include JSON::Serializable
+
+      getter organization : String
+      getter role : String
+      getter expires_at : Time
+
+      def initialize(@organization : String, @role : String, @expires_at : Time)
+      end
+    end
+
+    struct InvitationAccepted
+      include JSON::Serializable
+
+      getter organization_id : String
+      getter organization : String
+      getter role : String
+
+      def initialize(@organization_id : String, @organization : String, @role : String)
+      end
+    end
+
     struct MemberPage
       include JSON::Serializable
 
