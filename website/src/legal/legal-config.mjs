@@ -20,7 +20,6 @@ export const legalConfig = {
   priceProYearly: pro.yearly,
   priceExtraMonthly: pro.extraMonthly,
   priceExtraYearly: pro.extraYearly,
-  priceEnterpriseYearly: enterprise.yearly,
   // Deployment limits, from the same catalog: Pro's own, the most extras Pro sells and the total, Enterprise's.
   deploymentsPro: pro.deployments,
   deploymentsEnterprise: enterprise.deployments,
@@ -41,7 +40,7 @@ export const legalConfig = {
   postalAddress,
   mailingAddress: `${postalAddress.street}, ${postalAddress.city}, ${postalAddress.region} ${postalAddress.postalCode}, ${postalAddress.countryName}`,
   effectiveDate: '2026-11-19',
-  lastUpdated: '2026-11-22',
+  lastUpdated: '2026-11-23',
   // false shows the draft banner and noindex on every legal page. The owner approved publication on 2026-11-20 (no counsel sign-off); true removes both.
   reviewed: true,
 };

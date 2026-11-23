@@ -10,7 +10,7 @@ This Refund Policy explains when **{{companyName}}** ("**JoobQ**", "**we**", "**
 |---|---|---|
 | **Pro** | {{priceProMonthly}} per month or {{priceProYearly}} per year, billed in advance through Stripe | Self-serve in the Portal |
 | **Pro extra deployments** | {{priceExtraMonthly}} per month or {{priceExtraYearly}} per year each, as many as you ask for, on the same billing period as the Pro subscription | Added by us on request |
-| **Enterprise** | From {{priceEnterpriseYearly}} per year, billed annually in advance | By an order form signed by both parties, and invoice |
+| **Enterprise** | By quote, billed annually in advance | By an order form signed by both parties, and invoice |
 
 Taxes are added where they apply (Section 4.3 of the Terms).
 

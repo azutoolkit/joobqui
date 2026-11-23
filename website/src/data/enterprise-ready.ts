@@ -22,7 +22,7 @@ export const enterpriseReady = {
     rows: [
       { plan: 'Pro', price: `${facts.pro.monthly} / month or ${facts.pro.yearly} / year`, scope: `${facts.pro.deploymentsLabel}, unlimited accounts and workers` },
       { plan: 'Each additional Pro deployment', price: `${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year`, scope: 'Staging counts as a deployment' },
-      { plan: 'Enterprise', price: `From ${facts.enterprise.yearly} / year, by invoice`, scope: `${facts.enterprise.deploymentsLabel}, single sign-on, audit streaming` },
+      { plan: 'Enterprise', price: 'Contact us for a quote', scope: `${facts.enterprise.deploymentsLabel}, single sign-on, audit streaming` },
     ],
     note: 'You also run the infrastructure it needs: the server, Redis and PostgreSQL, in your own network.',
   },

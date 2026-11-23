@@ -101,8 +101,8 @@ export const pricing: PricingTier[] = [
   {
     id: 'enterprise',
     name: 'Enterprise',
-    price: `From ${facts.enterprise.yearly}`,
-    period: '/ year, by invoice',
+    price: 'Contact us for a quote',
+    period: '',
     blurb: `${facts.enterprise.deploymentsLabel} and single sign-on, for organisations with many operators.`,
     features: [
       'Everything in Pro',

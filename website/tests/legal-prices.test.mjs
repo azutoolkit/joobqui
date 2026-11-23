@@ -15,9 +15,8 @@ test('the legal config offers the catalog prices as tokens', () => {
       priceProYearly: legalConfig.priceProYearly,
       priceExtraMonthly: legalConfig.priceExtraMonthly,
       priceExtraYearly: legalConfig.priceExtraYearly,
-      priceEnterpriseYearly: legalConfig.priceEnterpriseYearly,
     },
-    { priceProMonthly: pro.monthly, priceProYearly: pro.yearly, priceExtraMonthly: pro.extraMonthly, priceExtraYearly: pro.extraYearly, priceEnterpriseYearly: enterprise.yearly },
+    { priceProMonthly: pro.monthly, priceProYearly: pro.yearly, priceExtraMonthly: pro.extraMonthly, priceExtraYearly: pro.extraYearly },
   );
 });
 
@@ -25,7 +24,7 @@ test('the terms type no catalog price, they use the tokens', () => {
   for (const amount of [pro.monthly, pro.yearly, pro.extraMonthly, pro.extraYearly, enterprise.monthlyEquivalent, enterprise.yearly]) {
     assert.ok(!terms.includes(amount), `${amount} is typed in terms-of-service.md`);
   }
-  for (const token of ['priceProMonthly', 'priceProYearly', 'priceExtraMonthly', 'priceExtraYearly', 'priceEnterpriseYearly']) {
+  for (const token of ['priceProMonthly', 'priceProYearly', 'priceExtraMonthly', 'priceExtraYearly']) {
     assert.ok(terms.includes(`{{${token}}}`), `{{${token}}} is not used`);
   }
 });
@@ -58,7 +57,7 @@ test('the refund policy types no catalog price, it uses the tokens', () => {
     for (const amount of [pro.monthly, pro.yearly, pro.extraMonthly, pro.extraYearly, enterprise.monthlyEquivalent, enterprise.yearly]) {
       assert.ok(!text.includes(amount), `${amount} is typed in ${name}.md`);
     }
-    assert.ok(text.includes('{{priceEnterpriseYearly}}'), `${name}.md does not quote the Enterprise price by token`);
+    assert.ok(!text.includes('{{priceEnterpriseYearly}}'), `${name}.md quotes an Enterprise price: Enterprise is by quote`);
   }
 });
 
@@ -69,17 +68,21 @@ test('the legal config no longer offers an Enterprise monthly equivalent', () =>
   }
 });
 
-test("the Terms' Enterprise row and the pricing card agree: from the catalog's yearly price, by invoice", () => {
+test("the Terms' Enterprise row, the refund row and the pricing card agree: by quote, no amount", () => {
   const card = readFileSync(new URL('../src/data/pricing.ts', import.meta.url), 'utf8');
   const enterpriseCard = card.slice(card.indexOf("id: 'enterprise'"));
-  assert.ok(enterpriseCard.includes('price: `From ${facts.enterprise.yearly}`'), 'the Enterprise card does not say From + the catalog yearly price');
-  assert.match(enterpriseCard, /period: '\/ year, by invoice'/);
+  assert.ok(enterpriseCard.includes("price: 'Contact us for a quote'"), 'the Enterprise card does not say Contact us for a quote');
+  assert.ok(!enterpriseCard.slice(0, enterpriseCard.indexOf('features:')).includes('facts.enterprise.yearly'), 'the Enterprise card still quotes the yearly price');
+  assert.match(enterpriseCard, /period: ''/);
 
   const row = terms.split('\n').find((line) => line.startsWith('| **Enterprise** |'));
   assert.ok(row, 'the Terms have no Enterprise row');
   const price = row.split('|')[2].trim();
-  assert.equal(price, 'From {{priceEnterpriseYearly}} per year, by order form and invoice');
-  assert.equal(legalConfig.priceEnterpriseYearly, enterprise.yearly);
+  assert.equal(price, 'By quote, under an order form and invoice');
+  const refundRow = legal('refund-policy').split('\n').find((line) => line.startsWith('| **Enterprise** |'));
+  assert.ok(refundRow, 'the refund policy has no Enterprise row');
+  assert.equal(refundRow.split('|')[2].trim(), 'By quote, billed annually in advance');
+  assert.equal(legalConfig.priceEnterpriseYearly, undefined);
   assert.ok(!/\[OWNER:[^\]]*self-serve checkout/.test(terms), 'the Terms still leave the Enterprise ordering channel open');
   assert.ok(!/\[OWNER:[^\]]*self-serve checkout/.test(legal('refund-policy')), 'the refund policy still leaves the Enterprise ordering channel open');
 });
