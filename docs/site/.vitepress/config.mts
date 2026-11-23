@@ -129,6 +129,7 @@ export default defineConfig({
             items: [
               { text: 'More instances', link: '/operate/scale/' },
               { text: 'Capacity', link: '/operate/scale/capacity' },
+              { text: 'Benchmarks', link: '/operate/scale/benchmarks' },
             ],
           },
           {

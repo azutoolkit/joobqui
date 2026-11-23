@@ -79,9 +79,9 @@ A throttled or paused queue looks like slow workers. Check the **Queues** page b
 
 ## What to expect
 
-Measured with handlers that do nothing, on one shared 4-core machine (`bench/BASELINE.md` in the repository), one
-worker process ran 1,900 to 2,700 jobs per second. Real handlers set the
-rate long before the worker or the gateway does. See [Capacity](/operate/scale/capacity#measured-throughput).
+Measured with handlers that do nothing, on one shared 4-core machine, one worker process ran 1,900 to 2,700 jobs per
+second. Real handlers set the rate long before the worker or the gateway does. See
+[Benchmarks](/operate/scale/benchmarks) for the tables and [Capacity](/operate/scale/capacity#measured-throughput).
 
 ## Check it worked
 

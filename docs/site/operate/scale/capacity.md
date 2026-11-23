@@ -49,8 +49,9 @@ Dead letters and finished workflows are kept for ever by default. Set `JOOBQUI_D
 
 ## Measured throughput
 
-From `bench/BASELINE.md` in the repository: one machine with 4 cores running the server, Redis, PostgreSQL, the
-producers and the workers together, with handlers that do nothing. Treat them as orders of magnitude, not as promises.
+One machine with 4 cores running the server, Redis, PostgreSQL, the producers and the workers together, with handlers
+that do nothing. Treat them as orders of magnitude, not as promises. The full tables, the method and what was not
+measured are on [Benchmarks](./benchmarks.md).
 
 | What | Jobs per second |
 |---|---|
