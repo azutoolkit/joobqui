@@ -27,8 +27,10 @@ module JoobQUI::Bootstrap
     SUGGEST_REDIS_ENV    = "JOOBQUI_SETUP_SUGGEST_REDIS_URL"
     SUGGEST_DATABASE_ENV = "JOOBQUI_SETUP_SUGGEST_DATABASE_URL"
 
-    # The console's policy (the Nuxt build needs inline scripts), without framing.
-    CONSOLE_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+    # The console's policy, without framing. `script-src` is completed with the hashes of the build's inline
+    # scripts (ScriptPolicy).
+    CONSOLE_POLICY = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+                      "font-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'"]
 
     getter code : SetupCode
 
@@ -154,7 +156,7 @@ module JoobQUI::Bootstrap
         return error(response, 503, "setup_required", "This server is not set up yet: open it in a browser and follow the setup.")
       end
       if path == "/ui" || path.starts_with?("/ui/")
-        context.response.headers["Content-Security-Policy"] = CONSOLE_POLICY
+        context.response.headers["Content-Security-Policy"] = ScriptPolicy.apply(CONSOLE_POLICY, @ui_dir)
         return @ui.call(context)
       end
       response.status_code = 302

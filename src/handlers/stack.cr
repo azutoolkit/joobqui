@@ -38,21 +38,27 @@ module JoobQUI
     end
   end
 
+  # `script-src` is completed with the hashes of the served build's inline scripts (ScriptPolicy): no
+  # 'unsafe-inline' and no 'unsafe-eval'.
   CONTENT_SECURITY_POLICY = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self' ws: wss:",
     "frame-ancestors 'self'",
-  ].join("; ")
+  ]
+
+  def self.content_security_policy(ui_dir : String = default_ui_dir) : String
+    ScriptPolicy.apply(CONTENT_SECURITY_POLICY, ui_dir)
+  end
 
   # Azu's handler with this console's policy. HSTS is sent in production only, as before; the two cross-origin
   # policies Azu adds by default are left off so the response headers keep their contract.
   def self.security_headers : Azu::Handler::SecurityHeaders
     Azu::Handler::SecurityHeaders.new(
-      content_security_policy: CONTENT_SECURITY_POLICY,
+      content_security_policy: content_security_policy,
       hsts: ENV["CRYSTAL_ENV"]? == "production",
       cross_origin_opener_policy: nil,
       cross_origin_resource_policy: nil)

@@ -150,7 +150,7 @@ module JoobQUI::ControlPlane
   # reached by navigation, which a content security policy does not restrict. HSTS in production only.
   CONTENT_SECURITY_POLICY = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "script-src 'self'", # completed with the hashes of the build's inline scripts (ScriptPolicy)
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self' data:", # the build inlines small font files as data: addresses
@@ -158,18 +158,25 @@ module JoobQUI::ControlPlane
     "base-uri 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",
-  ].join("; ")
+  ]
 
-  def self.security_headers(env = ENV) : Azu::Handler::SecurityHeaders
+  # Where the image keeps the built console (the Dockerfile copies it there).
+  UI_DIR = "public/ui"
+
+  def self.content_security_policy(ui_dir : String = UI_DIR) : String
+    JoobQUI::ScriptPolicy.apply(CONTENT_SECURITY_POLICY, ui_dir)
+  end
+
+  def self.security_headers(env = ENV, ui_dir : String = UI_DIR) : Azu::Handler::SecurityHeaders
     Azu::Handler::SecurityHeaders.new(
       frame_options: "DENY",
-      content_security_policy: CONTENT_SECURITY_POLICY,
+      content_security_policy: content_security_policy(ui_dir),
       hsts: env["CRYSTAL_ENV"]? == "production",
       cross_origin_opener_policy: nil,
       cross_origin_resource_policy: nil)
   end
 
   def self.handlers(readiness : JoobQPro::Tenancy::Readiness, token : String) : Array(HTTP::Handler)
-    [Azu::Handler::RequestId.new, RequestLog.new, OperationsHandler.new(readiness, token), JoobQUI::Api::StaticUi.new("public/ui")] of HTTP::Handler
+    [Azu::Handler::RequestId.new, RequestLog.new, OperationsHandler.new(readiness, token), JoobQUI::Api::StaticUi.new(UI_DIR)] of HTTP::Handler
   end
 end

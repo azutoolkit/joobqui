@@ -61,7 +61,7 @@ const proKeyTtl = computed(() => {
     <div>
       <p class="text-[10px] uppercase tracking-wider text-primary">Self-Hosted License & Deployments</p>
       <h1 class="mt-2 text-2xl font-semibold">Deployments & licensing</h1>
-      <p class="console-muted mt-2 text-xs">Purchase or upgrade your seat-based license, and see the self-hosted servers connected to it.</p>
+      <p class="console-muted mt-2 text-xs">Purchase or upgrade your license (one per server, unlimited accounts), and see the self-hosted servers connected to it.</p>
     </div>
     <p v-if="error" class="alert alert-error text-xs" role="alert">{{ error }}<button class="link" @click="emit('refresh')">Retry</button></p>
     <p v-if="notice" role="status" class="rounded-lg border border-success/25 bg-success/10 p-3 text-xs text-success">{{ notice }}</p>
@@ -80,7 +80,7 @@ const proKeyTtl = computed(() => {
         <div class="flex items-center gap-2">
           <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ data?.eligible ? 'Paid license active' : 'Paid self-hosted license required' }}</span>
           <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'none' }} tier</span>
-          <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 5) === 0 ? 'Unlimited seats' : `Up to ${data?.max_users ?? 5} active users` }}</span>
+          <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 0) === 0 ? 'Unlimited accounts' : `Up to ${data?.max_users} active users` }}</span>
           <span class="badge badge-ghost badge-sm">Up to {{ data?.max_deployments ?? 1 }} deployments</span>
           <span v-if="data?.sso_allowed" class="badge badge-primary badge-outline badge-sm">SSO included</span>
         </div>

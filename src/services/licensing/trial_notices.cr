@@ -17,6 +17,8 @@ module JoobQUI::Licensing
     # Paid: a subscription or a granted licence that is active. The trial's own licence is not.
     NOT_PAID = "NOT ((subscription_id IS NOT NULL OR manual_override) AND state='active' AND paid_until IS NOT NULL AND paid_until > $1)"
 
+    @stop : ::Channel(Nil)? = nil
+
     def initialize(@db : DB::Database, @notices : LicenceNotices?)
     end
 
@@ -52,6 +54,7 @@ module JoobQUI::Licensing
     # again at the next turn.
     def start(interval : Time::Span = 1.hour) : Nil
       return unless @notices
+      stop = @stop = ::Channel(Nil).new(1)
       spawn(name: "joobqui-trial-notices") do
         loop do
           begin
@@ -59,9 +62,19 @@ module JoobQUI::Licensing
           rescue ex
             Log.warn { "trial_notices_failed (#{ex.class.name})" }
           end
-          sleep interval
+          select
+          when stop.receive?
+            break
+          when timeout(interval)
+          end
         end
       end
+    end
+
+    # Ends the sweeps (a sweep in progress finishes its turn). Called when the portal shuts down.
+    def stop : Nil
+      @stop.try(&.close)
+      @stop = nil
     end
   end
 end

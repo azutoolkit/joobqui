@@ -3,7 +3,8 @@
 // A built site is ready the moment it is served; `nuxt dev` compiles each page on first visit, which made the 5 second
 // waits of these tests depend on how slow the machine was.
 import { createServer } from 'node:http'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 
 const root = resolve(process.env.CONSOLE_E2E_ROOT ?? '.output/public')
@@ -16,9 +17,22 @@ const types = {
 // The portal's browser policy, read from the handler that sends it (src/handlers/control_plane/http.cr), so every
 // browser test runs under the policy production sends: a script, style or request the policy refuses fails here.
 const source = readFileSync(resolve(import.meta.dirname, '../../src/handlers/control_plane/http.cr'), 'utf8')
-const block = source.match(/CONTENT_SECURITY_POLICY = \[([\s\S]*?)\]\.join/)
+const block = source.match(/CONTENT_SECURITY_POLICY = \[([\s\S]*?)\n  \]/)
 if (!block) { console.error('No CONTENT_SECURITY_POLICY in src/handlers/control_plane/http.cr'); process.exit(1) }
-const policy = [...block[1].matchAll(/"([^"]+)"/g)].map(m => m[1]).join('; ')
+// `script-src` carries the hash of each inline script of this build, computed as the portal computes it at start
+// (JoobQUI::ScriptPolicy, src/handlers/script_policy.cr): no 'unsafe-inline', no 'unsafe-eval'.
+const htmlFiles = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
+  entry.isDirectory() ? htmlFiles(join(directory, entry.name)) : entry.name.endsWith('.html') ? [join(directory, entry.name)] : [])
+const hashes = new Set()
+for (const file of existsSync(root) ? htmlFiles(root) : []) {
+  for (const [, attributes, body] of readFileSync(file, 'utf8').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (!body.trim() || /\bsrc\s*=/i.test(attributes) || /\btype\s*=\s*["']?application\/(?:ld\+)?json/i.test(attributes)) continue
+    hashes.add(`'sha256-${createHash('sha256').update(body).digest('base64')}'`)
+  }
+}
+const scripts = ["'self'", ...[...hashes].sort()].join(' ')
+const policy = [...block[1].matchAll(/"([^"]+)"/g)].map(m => m[1])
+  .map(entry => entry.startsWith('script-src') ? `script-src ${scripts}` : entry).join('; ')
 const security = { 'Content-Security-Policy': policy, 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }
 if (!existsSync(join(root, '200.html'))) {
   console.error(`No built console in ${root}: run NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ pnpm generate first`)

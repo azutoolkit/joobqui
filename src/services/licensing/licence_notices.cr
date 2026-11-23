@@ -76,7 +76,7 @@ module JoobQUI::Licensing
       failures = 0
       recipients.uniq.each do |email|
         begin
-          mailer.deliver(email, subject, html, text)
+          JoobQUI::SmtpClient.retrying { mailer.deliver(email, subject, html, text) }
         rescue JoobQUI::SmtpClient::Error | IO::Error | Socket::Error
           failures += 1
         end

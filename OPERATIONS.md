@@ -1113,7 +1113,7 @@ fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_
 
 The self-hosted verification link asks for the password chosen at sign-up (a wrong one leaves the link usable), so an account made with someone else's address cannot be activated by that person following the link. Its owner uses **Forgot password** instead: a reset link also reaches an account still waiting for confirmation, confirms the address and replaces the squatter's password (an account an administrator switched off gets none). An administrator who activates a waiting account keeps the sign-up password: reset it first if the address may have been taken.
 
-Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. `SMTP_FROM` and `SMTP_FROM_NAME` default to `noreply@joobq.io` and `JoobQ`.
+Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. Without `SMTP_FROM`, a self-hosted server sends from the SMTP user name when that is an address, else from `noreply@` the mail server's host (never a JoobQ address); `SMTP_FROM_NAME` defaults to `JoobQ`. The portal is different: its sender defaults to `support@joobq.io`.
 
 ## Worker on Fly
 
@@ -1162,8 +1162,7 @@ Configure external providers in an operator-managed JSON file selected by `JOOBQ
     "client_secret_file": "/run/secrets/oidc_client_secret",
     "name": "Organization SSO",
     "role_map": "operations=operator,*=viewer",
-    "auto_provision": false,
-    "link_by_email": false
+    "auto_provision": false
   }
 ]
 ```

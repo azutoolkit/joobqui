@@ -256,3 +256,37 @@ describe JoobQUI::SmtpClient do
     error.retry?.should be_true
   end
 end
+
+describe "JoobQUI::SmtpClient.retrying" do
+  it "tries again after a temporary refusal and returns what the send returned" do
+    calls = 0
+    JoobQUI::SmtpClient.retrying([0.seconds, 0.seconds]) do
+      calls += 1
+      raise JoobQUI::SmtpClient::Error.new("451 try later", true) if calls < 3
+      :sent
+    end.should eq(:sent)
+    calls.should eq(3)
+  end
+
+  it "does not try again after a permanent refusal" do
+    calls = 0
+    expect_raises(JoobQUI::SmtpClient::Error, "550") do
+      JoobQUI::SmtpClient.retrying([0.seconds, 0.seconds]) do
+        calls += 1
+        raise JoobQUI::SmtpClient::Error.new("550 no such user", false)
+      end
+    end
+    calls.should eq(1)
+  end
+
+  it "gives up after the last pause and raises the refusal" do
+    calls = 0
+    expect_raises(JoobQUI::SmtpClient::Error, "451") do
+      JoobQUI::SmtpClient.retrying([0.seconds]) do
+        calls += 1
+        raise JoobQUI::SmtpClient::Error.new("451 try later", true)
+      end
+    end
+    calls.should eq(2)
+  end
+end

@@ -191,7 +191,7 @@ for Redis and PostgreSQL, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_
 keeps everything encrypted on the volume and restarts into the console. Everything else is set on the console's Settings
 page; an environment variable still wins over a saved value. The image runs `./joobqui-selfhosted` (also `./joobqui`) as
 UID 10001 in `/app`, sets `TZ=UTC` and `CRYSTAL_ENV=production`, listens on `PORT` (4000), and its health check
-(`/joobq/health/check`) passes in setup mode too.
+(`/joobq/health/check`) passes in setup mode too. For an orchestrator, `GET /healthz` says the process is up and `GET /readyz` says Redis, PostgreSQL and the migrations are ready; both are public.
 
 ```bash
 # Build (azutoolkit/joobq-pro is private: the token is a BuildKit secret, never stored in the image)
@@ -299,7 +299,7 @@ special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 l
 Any first argument shaped like `task:name` that is not one of these is refused with the usage and exit status 1; it does not start the server.
 
 **Redirects.** `GET /` redirects (302) to `/ui/` and `GET /accounts/new` to `/ui/signup`. A signed-out visitor of any other path
-outside the public ones (`/`, `/accounts/new`, `/joobq/health/check*`, `/metrics`, `/api/v1/*`, `/ui/*`) is sent to `/ui/login?redirect_to=<path>`. (`/metrics` and `/api/v1` answer `401` themselves.)
+outside the public ones (`/`, `/accounts/new`, `/joobq/health/check*`, `/healthz`, `/readyz`, `/metrics`, `/api/v1/*`, `/ui/*`) is sent to `/ui/login?redirect_to=<path>`. (`/metrics` and `/api/v1` answer `401` themselves.)
 
 `script/e2e` runs the whole stack under a real browser ([`frontend/docs/e2e.md`](frontend/docs/e2e.md)); `frontend/README.md` covers
 the console's own development and mock mode.
@@ -436,18 +436,18 @@ crystal tool format
 
 ### Contributing
 
-We welcome contributions! Please follow these steps:
+This repository is private and its code is proprietary, so it takes no outside pull requests. Customers report a
+problem or ask for a change at support@joobq.io; the SDKs are MIT and public at
+[azutoolkit/joobq-sdks](https://github.com/azutoolkit/joobq-sdks), where issues are open.
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Write tests for your changes
-4. Ensure all tests pass (the four spec runs above, with their environment)
-5. Format your code (`crystal tool format`)
-6. Commit your changes (`git commit -am 'Add amazing feature'`)
-7. Push to the branch (`git push origin feature/amazing-feature`)
-8. Open a Pull Request
+For people with access, a change:
 
-Please ensure your PR:
+1. Starts from a branch of `master`
+2. Has tests, and passes the four spec runs above (with their environment)
+3. Is formatted (`crystal tool format`)
+4. Goes in as a pull request; the portal deploys only after CI passes on `master`
+
+A pull request:
 
 - Includes tests for new functionality
 - Updates documentation as needed (`frontend/docs/api-contract.md` for a changed route; `.env.example`, this file and `CLAUDE.md` for a new variable)
@@ -616,7 +616,7 @@ For high-traffic deployments:
 JoobQUI itself can be monitored through:
 
 - `GET /metrics` for Prometheus (see above)
-- Health check endpoint: `GET /joobq/health/check` (served by the JoobQ library, public)
+- Health check endpoints, all public: `GET /joobq/health/check` (served by the JoobQ library), `GET /healthz` (the process answers) and `GET /readyz` (Redis, PostgreSQL and migrations are ready)
 - The `X-Request-Id` header, echoed on every `/api/v1` response and included in its error bodies
 - The audit log (Audit page, `GET /api/v1/audit`)
 - Application logs on standard output

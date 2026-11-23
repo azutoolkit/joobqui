@@ -111,12 +111,12 @@ module JoobQUI
     private def deliver_campaign(operation : String, email : String, kind : String, subject : String, summary : String, & : -> String) : Hash(String, String | Bool)
       execute_operation(operation) do
         unless configured?
-          Log.warn { "SMTP not configured, skipping #{kind} email to #{email}" }
+          Log.warn { "SMTP not configured, skipping #{kind} email" }
           return success_response("Email skipped (SMTP not configured)")
         end
 
         send_email(to: email, subject: subject, html_body: yield)
-        Log.info { "#{summary} sent to #{email}" }
+        Log.info { "#{summary} sent" }
         success_response("#{summary} sent to #{email}")
       end
     end

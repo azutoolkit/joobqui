@@ -20,11 +20,13 @@ Session.configure do |c|
   c.secret = ENV["SESSION_SECRET"]
   c.session_key = "joobqui.session"
   c.store = Session::CookieStore(JoobQUI::UserSession).new
-  c.on_started = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session started - #{sid}" } }
+  # A session id is never logged whole (the first 8 characters tell two sessions apart), and the per-request lines
+  # are debug: at info they filled the log with one line for every request.
+  c.on_started = ->(sid : String, _data : Session::Base) { JoobQUI.log.debug { "Session started - #{sid[0, 8]}" } }
   c.on_deleted = ->(sid : String, data : Session::Base) {
-    JoobQUI.log.info { "Session Revoke - #{sid}" }
+    JoobQUI.log.info { "Session Revoke - #{sid[0, 8]}" }
     JoobQUI::SessionRevocations.revoke(sid, data.expires_at) if data.authenticated? # a blank session has nothing to revoke
   }
-  c.on_loaded = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session loaded - #{sid}" } }
-  c.on_client = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session client - #{sid}" } }
+  c.on_loaded = ->(sid : String, _data : Session::Base) { JoobQUI.log.debug { "Session loaded - #{sid[0, 8]}" } }
+  c.on_client = ->(sid : String, _data : Session::Base) { JoobQUI.log.debug { "Session client - #{sid[0, 8]}" } }
 end

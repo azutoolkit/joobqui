@@ -14,7 +14,7 @@ useHead({ title: 'License overview · JoobQUI' })
       <div>
         <p class="text-[10px] uppercase tracking-wider text-primary">License & Deployment Portal</p>
         <h1 class="mt-2 text-2xl font-semibold">Organization license overview</h1>
-        <p class="console-muted mt-1 text-xs">Manage your seat-based self-hosted license, connected deployments, and organization administrators.</p>
+        <p class="console-muted mt-1 text-xs">Manage your self-hosted license, connected deployments, and organization administrators.</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <NuxtLink to="/licensing" class="btn btn-primary btn-sm">Manage licenses & deployments <ArrowRight class="size-3.5" /></NuxtLink>
