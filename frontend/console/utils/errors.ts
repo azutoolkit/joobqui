@@ -20,7 +20,9 @@ const messages: Record<string, string> = {
   settings_changed: 'This record changed. Refresh and retry your changes.',
   self_membership_change: 'Your own membership is protected. Ask another administrator to change it.',
   member_not_found: 'This membership no longer exists. Refresh the page.',
-  account_not_found: 'No active SaaS account has that email. Ask the deployment operator to provision it first.',
+  invitations_unavailable: 'Invitations cannot be sent: the portal has no mail server configured.',
+  invitation_not_found: 'This invitation is no longer valid: it was used, revoked or has expired. Ask the administrator for a new one.',
+  invitation_for_another_account: 'This invitation is for another email address. Sign in with the address it was sent to, then open the link again.',
   token_not_found: 'The token was already revoked or is outside this organization.',
   invalid_management_request: 'Check the form fields and try again.',
 

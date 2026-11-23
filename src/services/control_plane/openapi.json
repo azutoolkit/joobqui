@@ -195,6 +195,17 @@
         ],
         "type": "object"
       },
+      "JoobQUI.ControlPlane.Views.AccessChange": {
+        "properties": {
+          "invited": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invited"
+        ],
+        "type": "object"
+      },
       "JoobQUI.ControlPlane.Views.AuditItem": {
         "properties": {
           "action": {
@@ -415,6 +426,93 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.InvitationAccepted": {
+        "properties": {
+          "organization": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id",
+          "organization",
+          "role"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.InvitationItem": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "created_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.InvitationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.InvitationItem"
+            },
+            "type": "array"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.InvitationPreview": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization",
+          "role",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -2889,6 +2987,154 @@
         "x-required-role": "viewer"
       }
     },
+    "/v1/invitations/accept": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.InvitationAcceptEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "token": {
+                    "maxLength": 128,
+                    "minLength": 20,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "token": {
+                    "maxLength": 128,
+                    "minLength": 20,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.InvitationAccepted"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Accept an invitation to join an organization",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/invitations/preview": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.InvitationPreviewEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "token": {
+                    "maxLength": 128,
+                    "minLength": 20,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "token": {
+                    "maxLength": 128,
+                    "minLength": 20,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.InvitationPreview"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Show what an invitation link is for",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
     "/v1/licensing": {
       "get": {
         "operationId": "JoobQUI.ControlPlane.LicensingSubscriptionEndpoint",
@@ -5033,7 +5279,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.AccessChange"
                 }
               }
             },
@@ -5063,7 +5309,7 @@
             ]
           }
         ],
-        "summary": "Assign role to organization member",
+        "summary": "Change a member's role, or invite an address that is not a member",
         "tags": [
           "ControlPlane"
         ],
@@ -5110,6 +5356,103 @@
           "console:read"
         ],
         "x-required-role": "operator"
+      }
+    },
+    "/v1/tenant/invitations": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ManagementInvitationsReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.InvitationList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List the organization's open invitations",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/invitations/{id}": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.ManagementInvitationRevokeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke an open invitation",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
       }
     },
     "/v1/tenant/security": {

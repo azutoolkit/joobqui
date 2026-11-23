@@ -101,6 +101,7 @@ require "../services/control_plane/identity_federation"
 require "../services/control_plane/recovery_mail"
 require "../services/control_plane/identity_recovery"
 require "../services/control_plane/management"
+require "../services/control_plane/invitations"
 require "../services/control_plane/postgres_management"
 require "../services/control_plane/maintenance"
 
@@ -473,7 +474,9 @@ module JoobQUI::ControlPlane
       directory = ConsoleDirectory.new(PostgresOrganizationsReader.new(db))
       sessions = PostgresBrowserSessions.new(db, identity)
       ControlPlane.register_api(app)
-      ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), limits))
+      # Members join by a mailed invitation; without Authly (no issuer to link to) or SMTP, inviting answers 503.
+      invitations = identity.try { |runtime| Invitations.from_env(db, runtime.settings.issuer, limits, ENV) }
+      ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db, invitations), limits), invitations, limits)
       ControlPlane.register_console(app, directory, sessions)
       mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
       recovery = identity ? IdentityRecovery.new(db, identity, limits) : nil

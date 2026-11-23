@@ -25,7 +25,10 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     limited_headers = ControlPlaneSpec.headers(auth.issue(org.id, admin, env.id))
     limits = ControlPlaneSpec::Limit.new
     app = Azu::App.new
-    MCP.register_management(app, MCP::TenantManagement.new(MCP::PostgresManagement.new(db), limits))
+    # An address that is not a member is invited by mail (spec/control_plane/invitations_spec.cr covers the invitation).
+    invitation_mailer = JoobQUI::SmtpClient.new("127.0.0.1", 1, "", "", "portal@example.test", "JoobQ", JoobQUI::SmtpClient::Security::None)
+    invitations = MCP::Invitations.new(db, invitation_mailer, "https://portal.example", limits)
+    MCP.register_management(app, MCP::TenantManagement.new(MCP::PostgresManagement.new(db, invitations), limits), invitations, limits)
     client = Azu::Testing::Client.new(app, MCP.api_handlers(MCP::PostgresReadiness.new(db), "m" * 32, auth))
     Spec.after_suite { client.close; db.close }
 
@@ -97,18 +100,21 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       rows.any? { |r| r["action"].as_s == "access.role:#{member}:viewer->operator" }.should be_true
     end
 
-    it "does not add an account whose address was never verified" do
+    it "adds no account by its address, verified or not: it is invited, with the same answer either way" do
       email = "unverified-#{UUID.random}@example.test"
       pending = ControlPlaneSpec.account(db, "pending", email)
       db.exec("UPDATE accounts SET email_verified=false WHERE id=$1", pending)
-      client.put("/v1/tenant/access/#{pending}", headers: headers, body: {email: email, role: "viewer"}.to_json).status_code.should eq(422)
-      state.organizations.membership(org.id, pending).should be_nil
+      first = client.put("/v1/tenant/access/#{pending}", headers: headers, body: {email: email, role: "viewer"}.to_json)
       db.exec("UPDATE accounts SET email_verified=true WHERE id=$1", pending)
-      client.put("/v1/tenant/access/#{pending}", headers: headers, body: {email: email, role: "viewer"}.to_json).status_code.should eq(200)
+      second = client.put("/v1/tenant/access/#{pending}", headers: headers, body: {email: email, role: "viewer"}.to_json)
+      [first, second].map { |answer| {answer.status_code, answer.body} }.uniq.should eq([{200, %({"invited":true})}])
+      state.organizations.membership(org.id, pending).should be_nil
     end
 
     it "stores and lists the role an admin gives a member, and ends its sessions when it is demoted" do
       member_row = ->(page : String) { JSON.parse(page)["items"].as_a.find! { |r| r["id"].as_s == member.to_s } }
+      # An earlier example removed the member; put it back as an accepted invitation would.
+      state.organizations.grant(org.id, member, MT::Role::Viewer)
       client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "operator"}.to_json).status_code.should eq(200)
       row = member_row.call(client.get("/v1/tenant/access", headers: headers).body)
       row["role"].as_s.should eq("operator")

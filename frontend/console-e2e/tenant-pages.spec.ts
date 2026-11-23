@@ -59,7 +59,15 @@ test('member roles are sent as chosen and shown as the server keeps them', async
     saves.push({ method: request.method(), path: new URL(request.url()).pathname, body })
     const known = members.find(m => m.email === body.email)
     if (known) Object.assign(known, { role: body.role, role_locked: true })
-    else members.push({ id: '9', email: body.email, name: 'New', role: body.role, role_locked: true, active: true })
+    else invitations.push({ id: 'inv-1', email: body.email, role: body.role, created_at: '2026-11-23T10:00:00Z', expires_at: '2026-11-30T10:00:00Z' })
+    await route.fulfill({ json: { invited: !known } })
+  })
+  const invitations: { id: string; email: string; role: string; created_at: string; expires_at: string }[] = []
+  const revoked: string[] = []
+  await page.route('**/v1/tenant/invitations', route => route.fulfill({ json: { items: invitations, observed_at: '2026-11-23T10:00:00Z' } }))
+  await page.route('**/v1/tenant/invitations/*', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').pop()!
+    revoked.push(`${route.request().method()} ${id}`); invitations.splice(0)
     await route.fulfill({ json: {} })
   })
   await page.goto(`${base}access`)
@@ -71,10 +79,48 @@ test('member roles are sent as chosen and shown as the server keeps them', async
   await expect(role).toHaveValue('operator')
   await page.reload()
   await expect(page.getByLabel('Role for ops@example.test')).toHaveValue('operator')
-  await page.getByLabel('Existing SaaS account email').fill('new@example.test')
+  // An address that is not a member is invited: nobody is added until they accept.
+  await page.getByLabel('Email to invite').fill('new@example.test')
   await page.getByLabel('Membership role').selectOption('operator')
-  await page.getByRole('button', { name: 'Add or update member' }).click()
-  await expect(page.getByLabel('Role for new@example.test')).toHaveValue('operator')
+  await page.getByRole('button', { name: 'Invite or update member' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Invitation sent' })).toBeVisible()
   expect(saves.at(-1)).toEqual({ method: 'PUT', path: '/v1/tenant/access/new', body: { email: 'new@example.test', role: 'operator' } })
+  await expect(page.getByLabel('Role for new@example.test')).toHaveCount(0)
+  const open = page.getByTestId('invitations')
+  await expect(open).toContainText('new@example.test')
+  await open.getByRole('button', { name: 'Revoke invitation for new@example.test' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Invitation revoked' })).toBeVisible()
+  expect(revoked).toEqual(['DELETE inv-1'])
+  await expect(open).toHaveCount(0)
   await expect(page.locator('[data-testid="member-role"]')).toHaveText('admin')
+})
+test('an invitation link shows what it is for and joins only when accepted', async ({ page }) => {
+  await setup(page, 'viewer', [])
+  const calls: string[] = []
+  await page.route('**/v1/invitations/preview', async route => {
+    calls.push(`preview ${route.request().postDataJSON().token}`)
+    await route.fulfill({ json: { organization: 'Acme Queues', role: 'operator', expires_at: '2026-11-30T10:00:00Z' } })
+  })
+  await page.route('**/v1/invitations/accept', async route => {
+    calls.push(`accept ${route.request().postDataJSON().token}`)
+    await route.fulfill({ json: { organization_id: 'org-acme', organization: 'Acme Queues', role: 'operator' } })
+  })
+  await page.goto(`${base}?invitation=tok-en_1234567890abcdef`)
+  const card = page.getByTestId('invitation')
+  await expect(card).toContainText('You are invited to join Acme Queues')
+  await expect(card).toContainText('operator')
+  expect(calls).toEqual(['preview tok-en_1234567890abcdef']) // opening the link joins nothing
+  await card.getByRole('button', { name: 'Accept invitation' }).click()
+  await expect(card.getByRole('status')).toContainText('You joined Acme Queues as operator')
+  expect(calls.at(-1)).toBe('accept tok-en_1234567890abcdef')
+  await card.getByRole('button', { name: 'Close' }).click()
+  await expect(card).toHaveCount(0)
+  expect(new URL(page.url()).searchParams.has('invitation')).toBe(false)
+})
+
+test('an invitation for another address says to sign in with the invited one', async ({ page }) => {
+  await setup(page, 'viewer', [])
+  await page.route('**/v1/invitations/preview', route => route.fulfill({ status: 403, json: { error: { code: 'invitation_for_another_account' } } }))
+  await page.goto(`${base}?invitation=tok-en_1234567890abcdef`)
+  await expect(page.getByTestId('invitation').getByRole('alert')).toContainText('for another email address')
 })

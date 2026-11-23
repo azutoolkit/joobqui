@@ -46,8 +46,12 @@ An admin manages the people of the organization on the **Members** page.
 | Operator | Also read the audit trail |
 | Admin | Also buy and change the licence, connect and disable servers, create enrollment tokens, manage members and settings |
 
-- **Add someone or change a role**: enter the email of a person who has already signed up, pick the role and save.
-  An unknown email answers `422 account_not_found`.
+- **Invite someone**: enter their email, pick the role and choose **Invite or update member**. The portal mails them
+  a link that works once, for 7 days. They join only when they open it signed in with that address (they create an
+  account with it first if they have none) and choose **Accept invitation**. The page answers the same whether or not
+  the address has an account. Invitations not yet accepted are listed under **Open invitations**; **Revoke** ends a
+  link, and inviting the same address again replaces the earlier link. An organization can send 50 invitations a day.
+- **Change a member's role**: the same form with a member's email, or the role menu in the list. It takes effect at once.
 - **Remove someone**: their sessions end and their access tokens are deleted.
 - You cannot change your own membership, so an organization always keeps an admin.
 

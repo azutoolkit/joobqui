@@ -181,6 +181,26 @@ module JoobQUI::ControlPlane::Records
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
     end
 
+    # Invitations to join an organization (`Invitations`): the link's token as a hash, ended by acceptance,
+    # revocation or time.
+    table :organization_invitations do
+      primary :id, UUID
+      column :organization_id, UUID
+      text :email, sql_type: :text
+      text :role, sql_type: :text
+      text :token_hash, sql_type: :text
+      bigint :invited_by, null: true
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
+      timestamp :expires_at, sql_type: :timestamptz
+      timestamp :accepted_at, null: true, sql_type: :timestamptz
+      timestamp :revoked_at, null: true, sql_type: :timestamptz
+      foreign_key :organization_id, references: :organizations, on_delete: :cascade, name: "organization_invitations_organization_id_fkey"
+      foreign_key :invited_by, references: :accounts, on_delete: :set_null, name: "organization_invitations_invited_by_fkey"
+      unique_constraint [:token_hash], name: "organization_invitations_token_hash_key"
+      check_constraint "role IN ('viewer','operator','admin')", name: "organization_invitations_role_check"
+      check_constraint "length(email) BETWEEN 3 AND 254 AND email = lower(email)", name: "organization_invitations_email_check"
+    end
+
     # The Terms a customer accepted (`TermsAcceptances.record`): once per organization, version and context.
     table :terms_acceptances do
       primary :id, UUID
