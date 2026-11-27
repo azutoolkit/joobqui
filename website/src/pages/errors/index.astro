@@ -23,7 +23,7 @@ const groups = LAYERS.map((layer) => ({ layer, codes: errorCodes.filter((e) => e
         type="search"
         autocomplete="off"
         placeholder="JQ-801, sign-in, licence…"
-        class="mt-2 w-full rounded-lg border border-line bg-surface px-4 py-2.5 font-mono text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+        class="mt-2 w-full rounded-md border border-line bg-surface px-4 py-2.5 font-mono text-sm text-ink placeholder:text-faint focus:border-accent"
       />
     </label>
     <p id="error-none" class="mt-6 text-sm text-muted" hidden>No code matches.</p>
@@ -33,7 +33,7 @@ const groups = LAYERS.map((layer) => ({ layer, codes: errorCodes.filter((e) => e
         <div class="error-group mt-12">
           <h2 class="text-xl font-semibold tracking-tight">{layer.name}</h2>
           <p class="mt-1 text-sm text-muted">{layer.what}</p>
-          <ul class="mt-4 divide-y divide-line overflow-hidden rounded-[0.875rem] border border-line bg-surface">
+          <ul class="mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
             {codes.map((error) => (
               <li class="error-row" data-text={`${error.code} ${error.title} ${error.summary} ${error.apiCode ?? ''}`.toLowerCase()}>
                 <a href={url(`/errors/${error.code}`)} class="flex flex-col gap-1 px-4 py-3 hover:bg-surface-2 sm:flex-row sm:items-baseline sm:gap-4">

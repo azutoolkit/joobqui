@@ -10,6 +10,7 @@ pnpm build     # astro check + static build into dist/, then the docs site into 
 pnpm check:links  # after a build: every internal link and #anchor of dist/ resolves
 pnpm test      # node specs: pricing facts, grid, copy, legal prices (CI runs them, and `node --test script/*.test.mjs` from the root)
 pnpm check:pricing # after a build, needs Playwright: the cards of /pricing at 360-1440 px (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
+pnpm check:layout # after a build, needs Playwright: every page and six docs pages at 360-1280 px: no sideways scroll, nothing cut off at the right edge; not in CI
 pnpm preview   # serve dist/
 ```
 
@@ -141,6 +142,14 @@ all of them.
   `.kpi`, `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.link-mono`, `.table-hairline`, `.scroll-x`.
 - Motion: colour transitions of 150 ms and nothing else. Nothing pulses, pings, counts up or slides; a spinner turns
   only while something is loading or running. The same rule holds in the console (`../frontend/README.md`).
+  Under `prefers-reduced-motion: reduce` there is no transition and no animation at all, on the site and in the docs
+  theme (`global.css`, `docs/site/.vitepress/theme/style.css`); a guard test checks both blocks are there.
+- Focus: the global `:focus-visible` ring (2px accent) is the only focus style. Never add `focus:outline-none`; a field
+  may drop its own outline only when its wrapper draws the ring with `:focus-within` (the calculator's fields).
+- Narrow screens: no page scrolls sideways at 360 px, and nothing is cut off at the right edge. A grid that holds a
+  wide table needs `grid-cols-1` (a track that may shrink) and the table a scrolling wrapper; a long identifier in
+  running text needs `[overflow-wrap:anywhere]`. `pnpm check:layout` checks every page, the docs nav bar included
+  (its links sit behind the menu button below 1280 px, where they do not fit).
 - No icon tiles: a list of features is text cells in one bordered grid (`FeatureGrid.astro`), numbered in mono where
   the order means something. Icons stay only where they are a control (the menu, the copy state, print).
 - Code blocks use one Shiki theme, `vesper` (the components pass it), on `--code-bg`.

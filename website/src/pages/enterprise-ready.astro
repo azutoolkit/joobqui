@@ -22,7 +22,7 @@ const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(lin
         </button>
       </header>
 
-      <div class="mt-12 grid max-w-5xl gap-4">
+      <div class="mt-12 grid max-w-5xl grid-cols-1 gap-4">
         <section class="card p-6 sm:p-8" aria-labelledby="brief-cost">
           <h2 id="brief-cost" class="text-xl font-semibold tracking-tight">{brief.cost.title}</h2>
           <p class="mt-2 text-sm leading-relaxed text-muted">{brief.cost.body}</p>

@@ -218,7 +218,7 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
   font-size: 15px; font-weight: 500; line-height: 1.35;
   color: var(--vp-c-text-1); text-decoration: none;
 }
-.vp-doc .jq-journey a:hover { background: var(--vp-c-default-soft); color: var(--vp-c-brand-1); }
+.vp-doc .jq-journey a:hover { background: var(--vp-c-default-soft); color: var(--vp-c-text-1); }
 .jq-journey-n {
   flex: none; display: grid; place-items: center;
   width: 26px; height: 26px; border-radius: 4px;
@@ -371,7 +371,7 @@ a.jq-card:hover { border-color: var(--vp-c-border); }
   color: var(--vp-c-brand-1);
   text-decoration: none;
 }
-.jq-track-cta:hover { background: var(--vp-c-brand-soft); }
+.jq-track-cta:hover { background: var(--vp-c-brand-soft); color: var(--vp-c-text-1); }
 .VPHome .VPFeature .icon { background: none; border: 1px solid var(--jq-border); border-radius: 6px; color: var(--vp-c-text-2); }
 .VPHome .VPHero .name { letter-spacing: -0.03em; }
 .VPHome .VPHero .tagline { font-size: 18px; }
@@ -394,3 +394,34 @@ a.jq-card:hover { border-color: var(--vp-c-border); }
 .VPButton.medium, .VPButton.big { border-radius: 6px; }
 .VPHome .VPFeature { border-radius: var(--jq-radius); }
 .VPNavBarSearch .DocSearch-Button { border-radius: 6px; }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   Reduced motion, as on the website and in the console: no transition, no animation, no smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   The nav bar. Its eight links, the search field, the theme switch and the repository link need about 1250px. The
+   default theme shows them all from 768px up, and what does not fit is cut off at the right edge, out of reach.
+   Below 1280px the links go where they go on a phone: behind the menu button. From 1280px the links are set a little
+   closer and the search field drops its key hint, so the row fits with room to spare. */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .Layout .VPNavBar .VPNavBarMenu,
+  .Layout .VPNavBar .VPNavBarAppearance,
+  .Layout .VPNavBar .VPNavBarSocialLinks,
+  .Layout .VPNavBar .VPNavBarExtra { display: none; }
+  .Layout .VPNavBar .VPNavBarHamburger { display: flex; }
+  .Layout .VPNav .VPNavScreen { display: block; }
+}
+@media (min-width: 1280px) {
+  .Layout .VPNavBar .VPNavBarMenuLink { padding: 0 8px; }
+}
+@media (min-width: 1280px) and (max-width: 1439.98px) {
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Button-Keys { display: none; }
+}

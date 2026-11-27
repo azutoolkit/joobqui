@@ -49,3 +49,38 @@ test('the colour tokens are the ones of the system', () => {
     assert.match(css, new RegExp(`--${token}: ${value};`, 'i'), token);
   }
 });
+
+test('corners: 6px controls and 8px panels, nothing rounder', () => {
+  // The console replica copies the product's own radii (all 8px or less, checked below by value).
+  const classes = scan(/\brounded-(xl|2xl|3xl|\[)/);
+  assert.deepEqual(classes, []);
+  const larger = files.flatMap((file) =>
+    read(file)
+      .split('\n')
+      .flatMap((line, i) => {
+        const value = line.match(/border-radius:\s*([\d.]+)(rem|px)/);
+        if (!value) return [];
+        const px = Number(value[1]) * (value[2] === 'rem' ? 16 : 1);
+        return px > 8 && px < 999 ? [`${file}:${i + 1}: ${line.trim()}`] : [];
+      }),
+  );
+  assert.deepEqual(larger, []);
+});
+
+test('a focus ring is never removed without another one in its place', () => {
+  assert.deepEqual(scan(/focus(-visible)?:outline-none/), []);
+  // `outline: none` on a field is fine where the wrapper draws the ring instead (:focus-within).
+  const bare = files.filter((file) => /outline:\s*(none|0)\b/.test(read(file)) && !/:focus-within\s*\{[^}]*outline:/.test(read(file)));
+  assert.deepEqual(bare, []);
+});
+
+test('reduced motion: the site and the docs turn transitions and animations off', () => {
+  const docs = readFileSync(new URL('../../docs/site/.vitepress/theme/style.css', import.meta.url), 'utf8');
+  for (const [name, css] of [['global.css', read('styles/global.css')], ['docs theme', docs]]) {
+    const block = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    assert.ok(css.includes('@media (prefers-reduced-motion: reduce)'), `${name} has the block`);
+    assert.match(block, /transition-duration:\s*0\.01ms\s*!important/, name);
+    assert.match(block, /animation-duration:\s*0\.01ms\s*!important/, name);
+    assert.match(block, /scroll-behavior:\s*auto/, name);
+  }
+});

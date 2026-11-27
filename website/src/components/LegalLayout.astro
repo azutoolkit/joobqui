@@ -53,7 +53,7 @@ const toc = getHeadings().filter((heading) => heading.depth === 2);
       <aside class="print:hidden">
         <nav aria-label="Table of contents" class="lg:sticky lg:top-24">
           <details data-toc open>
-            <summary class="label cursor-pointer">On this page</summary>
+            <summary class="label cursor-pointer py-1">On this page</summary>
             <ol class="mt-3 space-y-1.5 text-sm">
               {
                 toc.map((heading) => (
@@ -144,7 +144,7 @@ const toc = getHeadings().filter((heading) => heading.depth === 2);
     padding: 1.25rem 1.5rem;
     border: 1px solid var(--line-strong);
     border-left: 3px solid var(--accent);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-panel);
     background: var(--card);
     color: var(--ink);
   }
