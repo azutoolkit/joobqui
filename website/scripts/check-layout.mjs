@@ -1,7 +1,8 @@
 // Checks every page of the built site (dist/, after `pnpm build`, which adds the docs under dist/docs) in a real browser
 // at 360, 768, 1024 and 1280 px: the page never scrolls sideways, and no link, button or field ends past the right edge
 // unless it sits in a container that scrolls (a wide table, a code block). The second rule is what catches a fixed nav
-// bar whose last links are cut off: a fixed bar does not make the page scroll.
+// bar whose last links are cut off: a fixed bar does not make the page scroll. At the widest width it also measures the
+// corners: nothing drawn is rounder than a panel's 8px, which is how a default of the docs theme (a pill button) shows.
 // `pnpm check:layout`; exits 1 on a failure. Needs Playwright (not a dependency of the site): without it the check is
 // skipped, unless REQUIRE_PLAYWRIGHT=1. LAYOUT_DIST points at another build, built for the domain root (no BASE_PATH).
 import { createServer } from 'node:http';
@@ -75,7 +76,21 @@ const measure = () => {
       cut.push(`${element.tagName.toLowerCase()} "${(element.innerText || element.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 30)}" ends at ${Math.round(box.right)}`);
     }
   }
-  return { width, scrollX: document.documentElement.scrollWidth - width, cut };
+  // Corners rounder than a panel's 8px. A circle (a switch's knob, a radio) is round by nature, and the docs' theme
+  // switch is a track: everything else is a control (6px) or a panel (8px).
+  const round = new Set();
+  for (const element of document.querySelectorAll('body *')) {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    if (box.width < 8 || box.height < 8 || style.display === 'none' || style.visibility === 'hidden') continue;
+    const radius = Math.max(parseFloat(style.borderTopLeftRadius) || 0, parseFloat(style.borderBottomRightRadius) || 0);
+    const drawn = style.borderTopWidth !== '0px' || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(style.backgroundColor);
+    const circle = Math.abs(box.width - box.height) < 2;
+    if (radius > 8.5 && drawn && !circle && !element.closest('.VPSwitch')) {
+      round.add(`${element.tagName.toLowerCase()}.${String(element.getAttribute('class') ?? '').trim().split(/\s+/).slice(0, 3).join('.')} has corners of ${style.borderTopLeftRadius}`);
+    }
+  }
+  return { width, scrollX: document.documentElement.scrollWidth - width, cut, round: [...round] };
 };
 
 const failures = [];
@@ -91,6 +106,7 @@ try {
       const found = await page.evaluate(measure);
       if (found.scrollX > 0) failures.push(`${path} at ${width}px scrolls sideways by ${found.scrollX}px`);
       for (const item of found.cut.slice(0, 3)) failures.push(`${path} at ${width}px: ${item}, past the ${found.width}px edge`);
+      if (width === WIDTHS.at(-1)) for (const item of found.round.slice(0, 3)) failures.push(`${path}: ${item}`);
     }
     await context.close();
   }
@@ -103,4 +119,4 @@ if (failures.length > 0) {
   console.error(`check-layout: ${failures.length} problem(s)\n  ${failures.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`check-layout: ${pages.length} pages at ${WIDTHS.join(', ')} px, no sideways scroll, nothing cut off at the right edge`);
+console.log(`check-layout: ${pages.length} pages at ${WIDTHS.join(', ')} px, no sideways scroll, nothing cut off at the right edge, no corner above 8px`);

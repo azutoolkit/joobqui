@@ -391,7 +391,8 @@ a.jq-card:hover { border-color: var(--vp-c-border); }
 
 /* ---------------------------------------------------------------------------------------------------------------------
    The default theme's own shapes, brought to the system's radii: 6px controls, 8px panels. */
-.VPButton.medium, .VPButton.big { border-radius: 6px; }
+/* .Layout in front: the default theme's own rule carries a scope attribute and would win otherwise (it draws pills). */
+.Layout .VPButton.medium, .Layout .VPButton.big { border-radius: 6px; }
 .VPHome .VPFeature { border-radius: var(--jq-radius); }
 .VPNavBarSearch .DocSearch-Button { border-radius: 6px; }
 
