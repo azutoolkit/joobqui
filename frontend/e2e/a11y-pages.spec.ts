@@ -123,6 +123,29 @@ for (const scheme of ['dark', 'light'] as const) {
       expect(await serious(page), 'revoke dialog').toEqual([])
     })
 
+    // What the console shows once: a new API token, and a join token with the command that uses it. The command is
+    // wider than the dialog and scrolls, so the keyboard has to be able to reach it.
+    test('the tokens shown once: a new API token and a worker join token', async ({ page }) => {
+      await ready(page, '/access')
+      await page.getByLabel('Name', { exact: true }).fill('ci-deploys')
+      await page.getByRole('button', { name: 'Create token' }).click()
+      await expect(page.getByRole('dialog').getByText(/^jq_/)).toBeVisible()
+      await themed(page)
+      expect(await serious(page), 'API token').toEqual([])
+      await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+
+      await ready(page, '/settings')
+      await page.getByRole('tab', { name: 'Workers' }).click()
+      const card = page.getByTestId('worker-join-card')
+      await card.getByLabel('Name').fill('edge-us-2')
+      await card.getByRole('button', { name: 'Create join token' }).click()
+      const command = page.getByRole('dialog').getByRole('region', { name: 'Command that starts the worker' })
+      await expect(command).toContainText('--worker')
+      expect(await serious(page), 'join token').toEqual([])
+      await command.focus()
+      await expect(command).toBeFocused()
+    })
+
     test('setup: the code, a wrong code, and the connections with a failed check', async ({ page }) => {
       await visit(page, '/setup')
       await expect(page.getByLabel('Setup code')).toBeVisible()

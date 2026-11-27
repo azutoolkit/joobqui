@@ -101,6 +101,10 @@ light is paper; both themes and the toggle stay.
   DaisyUI's own neutral button has no edge on a card and loses its outline on hover.
 - No page scrolls sideways at 360 px. A wide table sits in an `overflow-x-auto` wrapper, a row of badges wraps, and a
   field beside a button may shrink (`min-w-0 flex-1`). The e2e suites check every page of both products at that width.
+- A box that scrolls must be reachable with the keyboard. `ScrollRegion` (`components/common`) is the wrapper: while
+  its content overflows it takes focus and has a name, and while everything fits it adds no tab stop. The `Table`
+  primitive uses it; a command in a `<pre>` that may scroll carries `tabindex="0"`, `role="region"` and a label. The
+  suites run axe at 360 px too, where a block that fits a desktop becomes a scrolling one.
 - A secret the portal shows once (a Pro key, an enrollment token, a client secret, recovery codes) is a
   `.console-secret` block: the whole value, wrapped, with a copy button under it. A one-line field hides most of a key.
 - Orange (`primary`) is the brand: the primary action, the 2px edge of the current nav item, focus rings, checked

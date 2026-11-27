@@ -204,7 +204,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
       <button class="btn btn-primary btn-sm" :disabled="loading || !selectedOrg">Apply license override</button>
     </form>
 
-    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
+    <ScrollRegion label="Table, scrolls sideways" class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Customer organizations</caption>
         <thead><tr><th>Organization</th><th>Status</th><th>Tier</th><th>Max Users</th><th>Deployments</th><th>SSO</th><th>Override</th><th>Pro key TTL (days)</th></tr></thead>
@@ -227,9 +227,9 @@ useHead({ title: 'Platform creator · JoobQUI' })
           <tr v-if="!organizations.length"><td colspan="8" class="h-20 text-center text-xs console-muted">No customer organizations found.</td></tr>
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
 
-    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
+    <ScrollRegion label="Table, scrolls sideways" class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">All connected self-hosted deployments</caption>
         <thead><tr><th>Organization</th><th>Deployment</th><th>Status</th><th>Pro</th><th>Reported Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Action</span></th></tr></thead>
@@ -252,9 +252,9 @@ useHead({ title: 'Platform creator · JoobQUI' })
           <tr v-if="!deployments.length"><td colspan="8" class="h-20 text-center text-xs console-muted">No connected deployments across the platform.</td></tr>
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
 
-    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
+    <ScrollRegion label="Table, scrolls sideways" class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Pro usage &amp; anomalies <span class="console-muted font-normal">(advisory — never auto-blocking)</span></caption>
         <thead><tr><th>Organization</th><th>Instance</th><th>Instances / Servers</th><th>Workers</th><th>Pro features</th><th>Pro</th><th>Reported</th><th>Flags</th></tr></thead>
@@ -275,6 +275,6 @@ useHead({ title: 'Platform creator · JoobQUI' })
           <tr v-if="!proUsage.length"><td colspan="8" class="h-20 text-center text-xs console-muted">No Pro usage reported yet.</td></tr>
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   </section>
 </template>

@@ -45,7 +45,7 @@ useHead({ title: 'License overview · JoobQUI' })
       </div>
     </div>
 
-    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
+    <ScrollRegion label="Table, scrolls sideways" class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Connected self-hosted deployments</caption>
         <thead><tr><th>Deployment</th><th>Status</th><th>Active Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Open</span></th></tr></thead>
@@ -61,6 +61,6 @@ useHead({ title: 'License overview · JoobQUI' })
           <tr v-if="!(licensing.data.value?.deployments?.length)"><td colspan="6" class="h-24 text-center text-xs console-muted">No self-hosted deployments registered yet. Go to <NuxtLink to="/licensing" class="link">Deployments & licensing</NuxtLink> to register one.</td></tr>
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   </section>
 </template>

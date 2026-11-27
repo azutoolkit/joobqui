@@ -118,8 +118,9 @@ for (const theme of ['dark', 'light'] as const) {
 // On a phone (360 px wide) no screen scrolls sideways: a wide table scrolls inside its panel.
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
-test('no screen scrolls sideways at 360 px', async ({ browser }) => {
-  const wide: string[] = []
+test('at 360 px no screen scrolls sideways, and axe finds nothing serious there either', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const found: string[] = []
   for (const screen of screens) {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } })
     const page = await context.newPage()
@@ -127,10 +128,13 @@ test('no screen scrolls sideways at 360 px', async ({ browser }) => {
     await page.goto(`${base}${screen.path}`)
     await screen.ready(page)
     const overflow = await sideways(page)
-    if (overflow > 0) wide.push(`${screen.name}: ${overflow}px`)
+    if (overflow > 0) found.push(`${screen.name}: scrolls sideways by ${overflow}px`)
+    await settled(page)
+    // What is only true on a phone: a block that fits a desktop scrolls here, and then the keyboard must reach it.
+    for (const violation of await serious(page)) found.push(`${screen.name}: ${violation}`)
     await context.close()
   }
-  expect(wide).toEqual([])
+  expect(found).toEqual([])
 })
 
 // States no other spec opens: what the portal shows once, a checkout that is refused or on its way to Stripe, and the

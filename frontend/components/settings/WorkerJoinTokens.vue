@@ -132,7 +132,7 @@ const statusVariant = (s: WorkerJoinToken['status']) => (s === 'active' ? 'succe
         <DialogTitle>Start a worker with this token</DialogTitle>
         <DialogDescription>This is the only time the token is shown. Run the command where the worker should run (set JOOBQUI_SELF_HOSTED_IMAGE to your licensed image); the token can also be given in a file with JOOBQUI_JOIN_TOKEN_FILE.</DialogDescription>
       </DialogHeader>
-      <pre class="overflow-x-auto rounded-lg border bg-muted p-3 font-mono text-xs" data-testid="join-command">{{ command }}</pre>
+      <pre class="overflow-x-auto rounded-lg border bg-muted p-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" role="region" aria-label="Command that starts the worker" data-testid="join-command">{{ command }}</pre>
       <code class="block break-all rounded-lg border bg-muted p-3 font-mono text-xs" data-testid="new-join-token">{{ created?.secret }}</code>
       <DialogFooter>
         <Button variant="outline" @click="copy(created?.secret ?? '')"><Copy /> Copy token</Button>

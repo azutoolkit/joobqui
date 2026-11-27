@@ -124,6 +124,11 @@ for (const width of [360, 768]) {
       await page.waitForTimeout(600)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       if (overflow > 0) wide.push(`${route}: ${overflow}px`)
+      // What is only true on a phone: a block that fits a desktop scrolls here, and then the keyboard must reach it.
+      if (width === 360) {
+        const { violations } = await new AxeBuilder({ page }).withRules(['scrollable-region-focusable']).analyze()
+        for (const violation of violations) wide.push(`${route}: ${violation.id}: ${violation.nodes.map((n) => n.target.join(' ')).slice(0, 2).join(' | ')}`)
+      }
     }
     expect(wide).toEqual([])
     await ctx.close()

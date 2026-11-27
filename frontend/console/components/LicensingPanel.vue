@@ -158,7 +158,7 @@ const proKeyTtl = computed(() => {
     <div v-if="data?.eligible" class="rounded-lg border border-base-300 bg-base-100 p-5" data-testid="connect-howto">
       <h2 class="text-sm font-semibold">Connect a self-hosted server</h2>
       <p class="console-muted mt-2 text-xs">Start the self-hosted image:</p>
-      <pre class="mt-2 overflow-x-auto rounded-lg bg-base-200/60 p-3 font-mono text-[11px] select-all" data-testid="connect-docker-command"><code>{{ SELF_HOSTED_RUN }}</code></pre>
+      <pre class="mt-2 overflow-x-auto rounded-lg bg-base-200/60 p-3 font-mono text-[11px] select-all" tabindex="0" role="region" aria-label="Command that starts the self-hosted server" data-testid="connect-docker-command"><code>{{ SELF_HOSTED_RUN }}</code></pre>
       <p class="console-muted mt-2 text-xs">New to JoobQ? The <a class="link" :href="QUICKSTART_URL" target="_blank" rel="noopener noreferrer">quickstart guide</a> takes you from purchase to your first job.</p>
       <p class="console-muted mt-2 text-xs">Open it in a browser (or run <code>joobqui-selfhosted connect</code>): it shows a short code. Open <NuxtLink to="/connect" class="link">Connect a server</NuxtLink> here as an organization admin and approve the code. The server fetches its licence itself: there is no key to copy. Connecting again from a server at the same address reconnects it. Only approve a code your own server shows you.</p>
       <p v-if="data?.max_instances" class="console-muted mt-2 text-xs">Running more than {{ data.max_instances }} instances under one licence at the same time is flagged here and mailed to the admins, never refused.</p>
@@ -178,7 +178,7 @@ const proKeyTtl = computed(() => {
         <pre class="console-secret" data-testid="enrollment-token-value">{{ createdToken.token }}</pre>
         <button class="btn btn-primary btn-xs" type="button" @click="emit('copyToken')">Copy token</button>
       </div>
-      <div v-if="tokens.length" class="overflow-x-auto">
+      <ScrollRegion v-if="tokens.length" label="Enrollment tokens, scrolls sideways" class="overflow-x-auto">
         <table class="table table-sm">
           <thead><tr><th>Token</th><th>Address</th><th>Uses</th><th>Expires</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
@@ -192,9 +192,9 @@ const proKeyTtl = computed(() => {
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     </div>
-    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
+    <ScrollRegion label="Table, scrolls sideways" class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Connected self-hosted servers</caption>
         <thead><tr><th>Name / Origin</th><th>Status</th><th>Active Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Actions</span></th></tr></thead>
@@ -213,6 +213,6 @@ const proKeyTtl = computed(() => {
           <tr v-if="!data?.deployments.length"><td colspan="6" class="h-24 text-center text-xs console-muted">No servers connected yet.</td></tr>
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   </section>
 </template>
