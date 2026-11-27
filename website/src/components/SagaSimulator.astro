@@ -55,7 +55,7 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     data-role={sim.operator.role}
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="eyebrow eyebrow-pro">{sim.eyebrow}</p>
+      <p class="eyebrow">{sim.eyebrow}</p>
       <div class="seg-control" role="group" aria-label="Scenario">
         {
           sim.scenarios.map((s, i) => (
@@ -333,11 +333,6 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
   .sim-section {
     padding: 1.25rem;
   }
-  /* Dark glass in either theme: nearly opaque, so the light page does not wash it grey. */
-  .sim-section.card {
-    background: rgb(13 17 23 / 0.94);
-    box-shadow: var(--shadow-frame);
-  }
   @media (min-width: 640px) {
     .sim-section {
       padding: 1.5rem;
@@ -348,12 +343,12 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     flex-wrap: wrap;
     gap: 0.25rem;
     padding: 0.2rem;
-    border-radius: 0.6rem;
+    border-radius: var(--radius-control);
     border: 1px solid var(--line);
     background: var(--surface-2);
   }
   .seg-btn {
-    border-radius: 0.45rem;
+    border-radius: 0.25rem;
     padding: 0.3rem 0.65rem;
     font-size: 0.72rem;
     font-weight: 500;
@@ -367,10 +362,7 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
   }
   .seg-btn[aria-pressed='true'] {
     color: var(--ink);
-    background: var(--card);
-    box-shadow:
-      inset 0 0 0 1px var(--line-strong),
-      0 1px 0 rgb(255 255 255 / 0.04);
+    background: var(--raised);
   }
 
   .sim-graph {
@@ -386,13 +378,12 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     gap: 0.3rem;
     min-width: 0;
     padding: 0.6rem 0.65rem;
-    border-radius: 0.6rem;
+    border-radius: var(--radius-control);
     border: 1px solid var(--line);
     background: var(--card);
     transition:
-      border-color 0.3s,
-      box-shadow 0.3s,
-      background-color 0.3s;
+      border-color 0.15s,
+      background-color 0.15s;
   }
   .node[data-kind='compensation'] {
     border-style: dashed;
@@ -423,7 +414,6 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
   .node-dot {
     width: 0.5rem;
     height: 0.5rem;
-    border-radius: 9999px;
     background: var(--c);
     flex-shrink: 0;
   }
@@ -446,9 +436,8 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     color: var(--faint);
   }
   .node[data-state='running'] {
-    --c: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+    --c: var(--run);
+    border-color: var(--run);
   }
   .node[data-state='running'] .node-dot {
     animation: blink 0.9s ease-in-out infinite;
@@ -460,9 +449,7 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
   .node[data-state='waiting'],
   .node[data-state='compensating'] {
     --c: var(--warn);
-    border-color: color-mix(in srgb, var(--warn) 55%, transparent);
-    background: color-mix(in srgb, var(--warn) 7%, var(--card));
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 12%, transparent);
+    border-color: var(--warn);
   }
   .node[data-state='waiting'] .node-dot,
   .node[data-state='compensating'] .node-dot {
@@ -471,13 +458,11 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
   .node[data-state='failed'],
   .node[data-state='timed_out'] {
     --c: var(--err);
-    border-color: color-mix(in srgb, var(--err) 55%, transparent);
-    background: color-mix(in srgb, var(--err) 7%, var(--card));
+    border-color: var(--err);
   }
   .node[data-state='compensated'] {
     --c: var(--ok);
     border-color: color-mix(in srgb, var(--ok) 45%, transparent);
-    background: color-mix(in srgb, var(--ok) 6%, var(--card));
   }
   @keyframes blink {
     50% {
@@ -485,33 +470,19 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     }
   }
 
+  /* The one button that moves the run on: amber, the colour of the wait it ends. */
   .signal-btn {
     color: #1a1204;
-    background: linear-gradient(180deg, #fcd34d, var(--warn-solid));
-    border-color: color-mix(in srgb, var(--warn-solid) 70%, transparent);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.4),
-      0 0 0 0 color-mix(in srgb, var(--warn-solid) 55%, transparent);
-    animation: glow 1.6s ease-out infinite;
+    background: var(--warn);
+    border-color: var(--warn);
   }
   .signal-btn:hover {
-    background: #fcd34d;
-  }
-  @keyframes glow {
-    70% {
-      box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.4),
-        0 0 0 10px transparent;
-    }
-    100% {
-      box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.4),
-        0 0 0 0 transparent;
-    }
+    background: #fbbf24;
+    border-color: #fbbf24;
   }
 
   .sim-box {
-    border-radius: 0.6rem;
+    border-radius: var(--radius-control);
     border: 1px solid var(--line);
     background: var(--surface-2);
     padding: 0.7rem 0.8rem;

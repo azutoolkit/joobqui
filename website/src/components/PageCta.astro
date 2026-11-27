@@ -1,5 +1,4 @@
 ---
-import { ArrowRight } from '@lucide/astro';
 import { site } from '../data/site.config';
 import { nextPage, type SitePage } from '../data/pages';
 import { url } from '../lib/url';
@@ -11,20 +10,18 @@ interface Props {
 const next = nextPage(Astro.props.slug);
 ---
 
-<section class="container-x pb-4 pt-16" aria-label="Continue">
-  <div class="next card grid gap-6 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+<section class="section container-x" aria-label="Continue">
+  <div class="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
     <a href={url(`/${next.slug}`)} class="group min-w-0">
       <p class="label">Next · {next.label}</p>
       <p class="mt-2 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
-        {next.teaser.title}
-        <ArrowRight size={18} class="arrow ml-1 inline text-accent" aria-hidden="true" />
+        {next.teaser.title} <span class="arrow" aria-hidden="true">→</span>
       </p>
       <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{next.teaser.body}</p>
     </a>
     <div class="flex flex-wrap gap-2 md:flex-col">
       <a href={url(site.navCta.href)} class="btn btn-primary justify-center">
         {site.navCta.label}
-        <ArrowRight size={15} class="arrow" aria-hidden="true" />
       </a>
       <a href={url('/docs/')} class="btn btn-secondary justify-center">Read the docs</a>
     </div>
@@ -32,10 +29,11 @@ const next = nextPage(Astro.props.slug);
 </section>
 
 <style>
-  .next {
-    background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 7%, var(--card-glass)), var(--card-glass) 55%);
+  .arrow {
+    color: var(--muted);
+    transition: color 0.15s;
   }
-  .next a.group:hover :global(.arrow) {
-    transform: translateX(3px);
+  a.group:hover .arrow {
+    color: var(--accent);
   }
 </style>

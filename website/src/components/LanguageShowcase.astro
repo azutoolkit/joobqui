@@ -1,5 +1,5 @@
 ---
-import { ArrowRight, Boxes, Fingerprint, Layers, PlugZap, Bug, FlaskConical } from '@lucide/astro';
+import { ArrowRight } from '@lucide/astro';
 import { Code } from 'astro:components';
 import CodeTabs from './CodeTabs.astro';
 import { firstWorker, crossLanguage, workflowDsl, teamNotes } from '../data/showcase';
@@ -14,21 +14,19 @@ const first = head(firstWorker.title);
 const cross = head(crossLanguage.title);
 const dsl = head(workflowDsl.title);
 const team = head(teamNotes.title);
-const icons = [Boxes, Fingerprint, Layers, PlugZap, Bug, FlaskConical];
-const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
 ---
 
-<section id="first-worker" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="first-worker-title">
+<section id="first-worker" class="section" aria-labelledby="first-worker-title">
   <div class="container-x grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
     <div class="min-w-0">
       <p class="eyebrow">{firstWorker.eyebrow}</p>
-      <h2 id="first-worker-title" class="h2 mt-4">{first.text}<span class="text-accent">{first.period}</span></h2>
+      <h2 id="first-worker-title" class="h2 mt-4">{first.text}{first.period}</h2>
       <p class="lede mt-4 !text-base">{firstWorker.intro}</p>
       <ol class="mt-7 space-y-4">
         {
           firstWorker.steps.map((step, i) => (
             <li class="flex gap-3.5">
-              <span class="step-n font-mono">{i + 1}</span>
+              <span class="step-n label num">0{i + 1}</span>
               <div class="min-w-0">
                 <p class="font-semibold text-ink">{step.title}</p>
                 <p class="copy mt-0.5 text-sm leading-relaxed text-muted" set:html={inlineCode(step.body)} />
@@ -40,10 +38,10 @@ const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
       <div class="panel mt-7 overflow-hidden">
         <p class="border-b border-line bg-surface px-4 py-2 font-mono text-[0.72rem] text-faint">{firstWorker.enqueue.title}</p>
         <div class="code-block">
-          <Code code={firstWorker.enqueue.code} lang="bash" themes={themes} defaultColor={false} />
+          <Code code={firstWorker.enqueue.code} lang="bash" theme="vesper" />
         </div>
         <p class="flex items-center gap-2 border-t border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] text-ok">
-          <span class="pulse-dot" aria-hidden="true"></span>{firstWorker.enqueue.output}
+          <span class="marker text-ok" aria-hidden="true"></span>{firstWorker.enqueue.output}
         </p>
       </div>
     </div>
@@ -56,7 +54,7 @@ const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
 
 <section id="cross-language" class="section container-x" aria-labelledby="cross-title">
   <p class="eyebrow">{crossLanguage.eyebrow}</p>
-  <h2 id="cross-title" class="h2 mt-4 max-w-3xl">{cross.text}<span class="text-accent">{cross.period}</span></h2>
+  <h2 id="cross-title" class="h2 mt-4 max-w-3xl">{cross.text}{cross.period}</h2>
   <p class="lede mt-4 max-w-3xl">{crossLanguage.intro}</p>
 
   <ol class="relay mt-10 grid gap-3 md:grid-cols-3">
@@ -84,11 +82,11 @@ const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
   </div>
 </section>
 
-<section id="workflow-dsl" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="dsl-title">
+<section id="workflow-dsl" class="section" aria-labelledby="dsl-title">
   <div class="container-x grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
     <div class="min-w-0">
-      <p class="eyebrow eyebrow-pro">{workflowDsl.eyebrow}</p>
-      <h2 id="dsl-title" class="h2 mt-4">{dsl.text}<span class="text-accent">{dsl.period}</span></h2>
+      <p class="eyebrow">{workflowDsl.eyebrow}</p>
+      <h2 id="dsl-title" class="h2 mt-4">{dsl.text}{dsl.period}</h2>
       <p class="lede mt-4 !text-base">{workflowDsl.intro}</p>
       <a href={url('/workflows')} class="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
         How workflows run <ArrowRight size={14} class="arrow" aria-hidden="true" />
@@ -101,39 +99,26 @@ const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
 </section>
 
 <section id="for-teams" class="section container-x" aria-labelledby="teams-title">
-  <p class="eyebrow eyebrow-ok">{teamNotes.eyebrow}</p>
-  <h2 id="teams-title" class="h2 mt-4 max-w-3xl">{team.text}<span class="text-accent">{team.period}</span></h2>
-  <ul class="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  <p class="eyebrow">{teamNotes.eyebrow}</p>
+  <h2 id="teams-title" class="h2 mt-4 max-w-3xl">{team.text}{team.period}</h2>
+  <ul class="cells mt-10">
     {
-      teamNotes.items.map((item, i) => {
-        const Icon = icons[i];
-        return (
-          <li class="card card-hover flex flex-col p-6">
-            <span class="note-icon">
-              <Icon size={17} aria-hidden="true" />
-            </span>
-            <h3 class="mt-5 font-semibold tracking-tight">{item.title}</h3>
-            <p class="copy mt-2 text-sm leading-relaxed text-muted" set:html={inlineCode(item.body)} />
-          </li>
-        );
-      })
+      teamNotes.items.map((item, i) => (
+        <li>
+          <p class="label num">0{i + 1}</p>
+          <h3 class="mt-3 font-semibold tracking-tight">{item.title}</h3>
+          <p class="copy mt-2 text-sm leading-relaxed text-muted" set:html={inlineCode(item.body)} />
+        </li>
+      ))
     }
   </ul>
 </section>
 
 <style>
   .step-n {
-    display: grid;
-    place-items: center;
     flex-shrink: 0;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 0.5rem;
-    font-size: 0.72rem;
-    font-weight: 700;
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    width: 1.5rem;
+    padding-top: 0.2rem;
   }
   .relay-node {
     position: relative;
@@ -144,9 +129,8 @@ const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
     bottom: -0.95rem;
     z-index: 1;
     transform: translateX(-50%) rotate(90deg);
-    color: var(--accent);
+    color: var(--muted);
     background: var(--bg);
-    border-radius: 9999px;
   }
   @media (min-width: 768px) {
     .relay-node :global(.relay-arrow) {
@@ -157,14 +141,27 @@ const themes = { light: 'github-light', dark: 'github-dark-dimmed' } as const;
       transform: translateY(-50%);
     }
   }
-  .note-icon {
+  /* Text cells in one bordered grid, as on the Features page. */
+  .cells {
     display: grid;
-    place-items: center;
-    width: 2.2rem;
-    height: 2.2rem;
-    border-radius: 0.6rem;
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ok) 28%, transparent);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+  }
+  .cells > li {
+    min-width: 0;
+    padding: 1.5rem;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  @media (max-width: 64rem) {
+    .cells {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 40rem) {
+    .cells {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

@@ -22,7 +22,7 @@ const Heading = page ? 'h1' : 'h2';
     <div class="min-w-0">
       <p class="eyebrow">{sdkHeading.eyebrow}</p>
       <Heading id="sdks-title" class:list={['h2', page && 'page-title', 'mt-4']}>
-        {title.text}<span class="text-accent">{title.period}</span>
+        {title.text}{title.period}
       </Heading>
       <p class="copy lede mt-4 !text-base" set:html={inlineCode(sdkHeading.intro)} />
       <p class="copy mt-4 text-[0.8rem] leading-relaxed text-muted" set:html={inlineCode(sdkHeading.note)} />
@@ -85,7 +85,7 @@ const Heading = page ? 'h1' : 'h2';
 
       <div class="node-card server" style="grid-area: server">
         <p class="node-kicker">{sdkFlow.server.kicker}</p>
-        <p class="node-title flex items-center gap-1.5"><Server size={14} class="text-ok" aria-hidden="true" />{sdkFlow.server.title}</p>
+        <p class="node-title flex items-center gap-1.5"><Server size={14} class="text-muted" aria-hidden="true" />{sdkFlow.server.title}</p>
         <ul class="mt-3 space-y-1.5">
           {
             sdkFlow.server.parts.map((p) => (
@@ -103,20 +103,20 @@ const Heading = page ? 'h1' : 'h2';
         <ArrowLeftRight size={14} aria-hidden="true" />
       </div>
       <div class="node-card store" style="grid-area: redis; --tone: var(--err)">
-        <p class="node-title flex items-center gap-1.5"><Database size={14} aria-hidden="true" style="color:var(--tone)" />{sdkFlow.redis.title}</p>
+        <p class="node-title flex items-center gap-1.5"><Database size={14} aria-hidden="true" class="text-muted" />{sdkFlow.redis.title}</p>
         <p class="mt-1 font-mono text-[0.62rem] leading-snug text-faint">{sdkFlow.redis.detail}</p>
       </div>
       <div class="link link-short" style="grid-area: l4">
         <ArrowLeftRight size={14} aria-hidden="true" />
       </div>
       <div class="node-card store" style="grid-area: pg; --tone: var(--pro)">
-        <p class="node-title flex items-center gap-1.5"><Database size={14} aria-hidden="true" style="color:var(--tone)" />{sdkFlow.postgres.title}</p>
+        <p class="node-title flex items-center gap-1.5"><Database size={14} aria-hidden="true" class="text-muted" />{sdkFlow.postgres.title}</p>
         <p class="mt-1 font-mono text-[0.62rem] leading-snug text-faint">{sdkFlow.postgres.detail}</p>
       </div>
 
       <div class="node-card" style="grid-area: crystal; --tone: var(--accent)">
         <p class="node-kicker">{sdkFlow.crystal.kicker}</p>
-        <p class="node-title flex items-center gap-1.5"><span class="mini-glyph font-mono !text-accent">Cr</span>{sdkFlow.crystal.title}</p>
+        <p class="node-title flex items-center gap-1.5"><span class="mini-glyph font-mono">Cr</span>{sdkFlow.crystal.title}</p>
       </div>
       <div class="link link-bus" style="grid-area: l5">
         <span>{sdkFlow.links.crystal}</span>
@@ -148,9 +148,9 @@ const Heading = page ? 'h1' : 'h2';
     gap: 0.4rem;
     width: 100%;
     height: 100%;
-    border-radius: 0.7rem;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--line);
-    background: var(--card-glass);
+    background: var(--surface);
     padding: 0.8rem 0.5rem 0.65rem;
     transition:
       border-color 0.15s,
@@ -161,12 +161,9 @@ const Heading = page ? 'h1' : 'h2';
     border-color: var(--line-strong);
     background: var(--hover);
   }
+  /* The language whose install tab is open: the accent, as its border. */
   .glyph[aria-current='true'] {
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-  }
-  .glyph-native {
-    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    border-color: var(--accent);
   }
   /* A light plate, so the black logos (Crystal, Rust) read on the dark theme as well. */
   .glyph-icon {
@@ -174,7 +171,7 @@ const Heading = page ? 'h1' : 'h2';
     place-items: center;
     width: 3.1rem;
     height: 3.1rem;
-    border-radius: 0.75rem;
+    border-radius: var(--radius-control);
     background: #fff;
     border: 1px solid var(--line-strong);
   }
@@ -182,11 +179,6 @@ const Heading = page ? 'h1' : 'h2';
     width: 2.2rem;
     height: 2.2rem;
     object-fit: contain;
-  }
-  .flow-card {
-    background:
-      radial-gradient(40rem 16rem at 50% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%),
-      var(--card-glass);
   }
   .flow-grid {
     display: grid;
@@ -207,9 +199,9 @@ const Heading = page ? 'h1' : 'h2';
   .node-card {
     position: relative;
     min-width: 0;
-    border-radius: 0.7rem;
-    border: 1px solid var(--line);
-    background: var(--surface);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--line-strong);
+    background: var(--bg);
     padding: 0.8rem 0.9rem;
   }
   .node-kicker {
@@ -226,12 +218,7 @@ const Heading = page ? 'h1' : 'h2';
     color: var(--ink);
   }
   .server {
-    border-color: color-mix(in srgb, var(--ok) 35%, transparent);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--ok) 6%, var(--surface)), var(--surface));
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 6%, transparent);
-  }
-  .store {
-    border-color: color-mix(in srgb, var(--tone) 30%, transparent);
+    border-color: var(--muted);
   }
   .part {
     display: flex;
@@ -239,9 +226,8 @@ const Heading = page ? 'h1' : 'h2';
     align-items: baseline;
     justify-content: space-between;
     gap: 0.25rem 0.75rem;
-    border-radius: 0.45rem;
-    border-left: 2px solid var(--tone);
-    background: var(--hover);
+    border-radius: 0.25rem;
+    background: var(--raised);
     padding: 0.35rem 0.55rem;
     font-size: 0.75rem;
   }
@@ -264,7 +250,7 @@ const Heading = page ? 'h1' : 'h2';
   }
   .link :global(svg) {
     flex-shrink: 0;
-    color: var(--accent);
+    color: var(--muted);
     transform: rotate(90deg);
   }
   .link-bus :global(svg) {
@@ -286,8 +272,7 @@ const Heading = page ? 'h1' : 'h2';
       left: 0;
       right: 0;
       top: 50%;
-      height: 1px;
-      background: linear-gradient(90deg, var(--line-strong), color-mix(in srgb, var(--accent) 55%, transparent), var(--line-strong));
+      border-top: 1px dashed var(--muted);
       z-index: -1;
     }
     .link span {
@@ -297,17 +282,13 @@ const Heading = page ? 'h1' : 'h2';
     }
     .link :global(svg) {
       background: var(--card);
-      border-radius: 9999px;
     }
     .link-bus {
       flex-direction: row;
       justify-content: flex-end;
       padding-right: 0;
     }
-    .link-bus::before {
-      background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 11px);
-      opacity: 0.6;
-    }
+
     .link-bus span {
       margin-inline: auto;
     }

@@ -20,7 +20,7 @@ const layer = LAYERS.find((l) => l.id === error.layer)!;
     </a>
     <p class="eyebrow mt-8 flex">{layer.name}</p>
     <h1 class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-      <span class="font-mono text-accent">{error.code}</span>
+      <span class="font-mono text-ink">{error.code}</span>
       <span class="block sm:mt-1">{error.title}</span>
     </h1>
     {error.retired && <p class="mt-4 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-muted">This code is retired: current versions no longer raise it.</p>}

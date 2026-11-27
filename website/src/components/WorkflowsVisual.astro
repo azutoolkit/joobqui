@@ -1,5 +1,5 @@
 ---
-import { ArrowRight, X, Undo2, Hourglass, RotateCcwClock, Skull } from '@lucide/astro';
+import { ArrowRight, X, Undo2, Skull } from '@lucide/astro';
 import SagaSimulator from './SagaSimulator.astro';
 import { workflowContrast as wc } from '../data/workflow-sim';
 import { inlineCode } from '../lib/text';
@@ -7,15 +7,14 @@ import { url } from '../lib/url';
 
 // #workflows: a job (one unit, retried then dead-lettered) next to a JoobQ Pro workflow (a history the engine folds:
 // compensation, signal waits with timeouts, replay), and the simulator. Copy in src/data/workflow-sim.ts.
-const icons = { saga: Undo2, signal: Hourglass, replay: RotateCcwClock } as const;
 ---
 
 <div class="mt-12 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
   <div class="card flex min-w-0 flex-col p-5 sm:p-6">
     <div class="lane">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="font-mono text-[0.68rem] uppercase tracking-[0.12em] text-accent">{wc.job.label}</p>
-        <span class="pill pill-accent">JoobQ · OSS</span>
+        <p class="label">{wc.job.label}</p>
+        <span class="pill">JoobQ · OSS</span>
       </div>
       <ol class="flow mt-3" aria-label={wc.job.label}>
         {
@@ -51,30 +50,24 @@ const icons = { saga: Undo2, signal: Hourglass, replay: RotateCcwClock } as cons
 
     <ul class="mt-5 grid gap-2.5 border-t border-line pt-5">
       {
-        wc.points.map((p) => {
-          const Icon = icons[p.id];
-          return (
-            <li class="flex gap-3" style={`--tone:var(--${p.tone})`}>
-              <span class="point-icon">
-                <Icon size={15} aria-hidden="true" />
-              </span>
-              <span class="min-w-0 text-[0.82rem] leading-snug">
-                <span class="block font-semibold text-ink">{p.title}</span>
-                <span class="copy text-muted" set:html={inlineCode(p.body)} />
-              </span>
-            </li>
-          );
-        })
+        wc.points.map((p, i) => (
+          <li class="flex gap-3">
+            <span class="label num w-5 shrink-0 pt-0.5">0{i + 1}</span>
+            <span class="min-w-0 text-[0.8125rem] leading-snug">
+              <span class="block font-semibold text-ink">{p.title}</span>
+              <span class="copy text-muted" set:html={inlineCode(p.body)} />
+            </span>
+          </li>
+        ))
       }
     </ul>
-    <a href={url(wc.cta.href)} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-pro">
+    <a href={url(wc.cta.href)} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
       {wc.cta.label}
       <ArrowRight size={15} class="arrow" aria-hidden="true" />
     </a>
   </div>
 
-  <div class="force-dark relative min-w-0">
-    <div class="orb orb-indigo right-0 -top-10 h-64 w-72" aria-hidden="true"></div>
+  <div class="relative min-w-0">
     <SagaSimulator id="wf-sim" variant="section" />
   </div>
 </div>
@@ -130,7 +123,7 @@ const icons = { saga: Undo2, signal: Hourglass, replay: RotateCcwClock } as cons
     transform: translate(-50%, -50%);
     padding: 0 0.6rem;
     background: var(--card);
-    border-radius: 9999px;
+    border-radius: 0.25rem;
     border: 1px solid var(--line);
     font-family: var(--font-mono);
     font-size: 0.6rem;
@@ -164,16 +157,5 @@ const icons = { saga: Undo2, signal: Hourglass, replay: RotateCcwClock } as cons
   }
   .tick-pro {
     --c: var(--pro);
-  }
-  .point-icon {
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    flex-shrink: 0;
-    border-radius: 0.5rem;
-    color: var(--tone);
-    background: color-mix(in srgb, var(--tone) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
   }
 </style>

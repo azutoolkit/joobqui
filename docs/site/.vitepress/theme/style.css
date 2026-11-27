@@ -12,7 +12,7 @@
 .pro-badge {
   flex: none;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--vp-c-warning-2);
   color: var(--vp-c-white);
   font-size: 12px;
@@ -24,25 +24,47 @@
   color: var(--vp-c-text-2);
 }
 
-/* The website's brand (website/src/styles/global.css: --accent, --accent-hover, --accent-ink, --accent-tint, light in
-   :root[data-theme='light'], dark in :root), through VitePress's theme variables only. Keep the two files in step. */
+/* The website's system (website/src/styles/global.css, "Matte Graphite"; the console holds the same values in
+   frontend/assets/css/main.css), through VitePress's theme variables only. Dark is the graphite palette, light the paper
+   one. The orange is the brand: links, the primary button, the open tab. Keep the files in step. */
 :root {
-  --vp-c-brand-1: #0e7490;
-  --vp-c-brand-2: #155e75;
-  --vp-c-brand-3: #0891b2;
-  --vp-c-brand-soft: rgba(14, 116, 144, 0.1);
+  --vp-c-bg: #fafafa;
+  --vp-c-bg-alt: #f4f4f5;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #f4f4f5;
+  --vp-c-divider: #e4e4e7;
+  --vp-c-gutter: #e4e4e7;
+  --vp-c-border: #a1a1aa;
+  --vp-c-text-1: #09090b;
+  --vp-c-text-2: #52525b;
+  --vp-c-brand-1: #c2410c;
+  --vp-c-brand-2: #9a3412;
+  --vp-c-brand-3: #c2410c;
+  --vp-c-brand-soft: rgba(194, 65, 12, 0.08);
   --vp-button-brand-text: #ffffff;
   --vp-button-brand-hover-text: #ffffff;
   --vp-button-brand-active-text: #ffffff;
+  /* Inline code is ink on a soft surface: the brand colour is for links, not for every identifier in a sentence. */
+  --vp-code-color: var(--vp-c-text-1);
 }
 .dark {
-  --vp-c-brand-1: #22d3ee;
-  --vp-c-brand-2: #67e8f9;
-  --vp-c-brand-3: #06b6d4;
-  --vp-c-brand-soft: rgba(34, 211, 238, 0.14);
-  --vp-button-brand-text: #031318;
-  --vp-button-brand-hover-text: #031318;
-  --vp-button-brand-active-text: #031318;
+  --vp-c-bg: #0b0c0e;
+  --vp-c-bg-alt: #0b0c0e;
+  --vp-c-bg-elv: #121417;
+  --vp-c-bg-soft: #121417;
+  --vp-c-divider: #22252a;
+  --vp-c-gutter: #22252a;
+  --vp-c-border: #3f444c;
+  --vp-c-text-1: #f4f4f5;
+  --vp-c-text-2: #8e95a2;
+  --vp-c-brand-1: #ea580c;
+  --vp-c-brand-2: #f97316;
+  --vp-c-brand-3: #ea580c;
+  --vp-c-brand-soft: rgba(234, 88, 12, 0.14);
+  --vp-button-brand-text: #0b0c0e;
+  --vp-button-brand-hover-text: #0b0c0e;
+  --vp-button-brand-active-text: #0b0c0e;
+  --vp-code-block-bg: #121417;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -53,20 +75,14 @@
   --vp-font-family-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --vp-code-font-size: 0.86em;
   --vp-code-block-font-size: 13.5px;
-  --jq-radius: 12px;
+  --jq-radius: 8px;
   --jq-border: var(--vp-c-divider);
-  --jq-card-bg: var(--vp-c-bg-soft);
-  --jq-shadow: 0 1px 2px rgba(10, 30, 40, 0.06), 0 8px 24px -12px rgba(10, 30, 40, 0.18);
-  --jq-glow: radial-gradient(60% 60% at 50% 40%, rgba(14, 116, 144, 0.22), rgba(34, 211, 238, 0.10) 45%, transparent 70%);
-  --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(100deg, #0f172a 0%, #334155 40%, #0e7490 75%, #0891b2 100%);
-  --vp-home-hero-image-background-image: var(--jq-glow);
-  --vp-home-hero-image-filter: blur(40px);
-}
-.dark {
-  --jq-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px -14px rgba(0, 0, 0, 0.7);
-  --jq-glow: radial-gradient(60% 60% at 50% 40%, rgba(34, 211, 238, 0.28), rgba(14, 116, 144, 0.12) 45%, transparent 70%);
-  --vp-home-hero-name-background: linear-gradient(100deg, #f1f5f9 0%, #cbd5e1 35%, #67e8f9 70%, #22d3ee 100%);
+  --jq-card-bg: var(--vp-c-bg-elv);
+  /* The home page's name is plain ink, and nothing glows behind its mark. */
+  --vp-home-hero-name-color: var(--vp-c-text-1);
+  --vp-home-hero-name-background: transparent;
+  --vp-home-hero-image-background-image: none;
+  --vp-home-hero-image-filter: none;
 }
 body {
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
@@ -99,7 +115,6 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
   border: 1px solid var(--jq-border);
   border-radius: var(--jq-radius);
   overflow: hidden;
-  box-shadow: var(--jq-shadow);
   margin: 20px 0;
 }
 .vp-code-group .tabs {
@@ -115,23 +130,23 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
   padding: 0 10px;
   line-height: 44px;
 }
-.vp-code-group .tabs label::after { height: 2px; border-radius: 2px 2px 0 0; bottom: 0; }
-.vp-code-group .tabs input:checked + label { color: var(--vp-c-brand-1); }
+.vp-code-group .tabs label::after { height: 2px; border-radius: 0; bottom: 0; }
+.vp-code-group .tabs input:checked + label { color: var(--vp-c-text-1); }
 .vp-doc .vp-code-group div[class*='language-'] { border-radius: 0; margin: 0; }
-.vp-doc div[class*='language-'] { border-radius: 10px; }
+.vp-doc div[class*='language-'] { border-radius: var(--jq-radius); }
 .vp-doc div[class*='language-'] > span.lang { font-family: var(--vp-font-family-mono); }
 
-/* Custom containers: a coloured rule on the left, a little more air. */
+/* Custom containers: a hairline in the container's colour all round, a little more air. */
 .vp-doc .custom-block {
-  border-radius: 10px;
-  border-width: 1px 1px 1px 4px;
+  border-radius: var(--jq-radius);
+  border-width: 1px;
   border-style: solid;
   padding: 14px 18px;
 }
 .vp-doc .custom-block.info { border-color: var(--vp-c-divider) var(--vp-c-divider) var(--vp-c-divider) var(--vp-c-brand-1); }
-.vp-doc .custom-block.tip { border-color: transparent transparent transparent var(--vp-c-tip-1); }
-.vp-doc .custom-block.warning { border-color: transparent transparent transparent var(--vp-c-warning-1); }
-.vp-doc .custom-block.danger { border-color: transparent transparent transparent var(--vp-c-danger-1); }
+.vp-doc .custom-block.tip { border-color: var(--vp-c-tip-1); }
+.vp-doc .custom-block.warning { border-color: var(--vp-c-warning-1); }
+.vp-doc .custom-block.danger { border-color: var(--vp-c-danger-1); }
 .vp-doc .custom-block .custom-block-title {
   font-family: var(--vp-font-family-mono);
   font-size: 12.5px;
@@ -141,7 +156,7 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
 .vp-doc .custom-block.details .custom-block-title { text-transform: none; letter-spacing: 0; font-family: var(--vp-font-family-base); font-size: 14px; }
 
 /* Tables: a header in the mono face. */
-.vp-doc table { border-radius: 10px; overflow: hidden; }
+.vp-doc table { border-radius: var(--jq-radius); overflow: hidden; }
 .vp-doc th { font-size: 13px; letter-spacing: 0.01em; }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -151,9 +166,7 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
   padding: 20px 16px;
   border: 1px solid var(--jq-border);
   border-radius: var(--jq-radius);
-  background:
-    radial-gradient(circle at 1px 1px, var(--vp-c-divider) 1px, transparent 0) 0 0 / 18px 18px,
-    var(--vp-c-bg);
+  background: var(--vp-c-bg-elv);
   overflow-x: auto;
 }
 .mermaid-svg { display: flex; }
@@ -201,16 +214,17 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
 .vp-doc .jq-journey a {
   display: flex; align-items: center; gap: 10px;
   margin: 0 -8px; padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 15px; font-weight: 500; line-height: 1.35;
   color: var(--vp-c-text-1); text-decoration: none;
 }
 .vp-doc .jq-journey a:hover { background: var(--vp-c-default-soft); color: var(--vp-c-brand-1); }
 .jq-journey-n {
   flex: none; display: grid; place-items: center;
-  width: 26px; height: 26px; border-radius: 50%;
-  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
-  background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1);
+  width: 26px; height: 26px; border-radius: 4px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--jq-border); color: var(--vp-c-text-2);
 }
 @media (max-width: 720px) {
   .jq-journey { grid-template-columns: 1fr; gap: 28px; }
@@ -218,29 +232,23 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
-   Screenshots (Screenshot.vue): a browser-like frame, the image matching the theme. */
+   Screenshots (Screenshot.vue): a plain frame whose title bar is the console's address, the image matching the theme. */
 .jq-shot { margin: 24px 0; }
 .jq-shot-frame {
   display: block;
   border: 1px solid var(--jq-border);
   border-radius: var(--jq-radius);
   overflow: hidden;
-  box-shadow: var(--jq-shadow);
-  background: var(--vp-c-bg-soft);
-  padding-top: 26px;
-  position: relative;
+  background: var(--vp-c-bg-elv);
 }
 .jq-shot-frame::before {
-  content: '';
-  position: absolute;
-  top: 9px;
-  left: 12px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #f26d5b;
-  box-shadow: 14px 0 0 #f2b84b, 28px 0 0 #49c26b;
-  opacity: 0.85;
+  content: 'joobqui // /ui/';
+  display: block;
+  padding: 6px 12px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--vp-c-text-2);
 }
 .jq-shot img { display: block; width: 100%; height: auto; border-top: 1px solid var(--jq-border); }
 .jq-shot-dark { display: none !important; }
@@ -266,25 +274,25 @@ code, kbd, pre, .vp-code, [class*='language-'] code {
   background: var(--jq-card-bg);
   color: var(--vp-c-text-1);
   text-decoration: none;
-  transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+  transition: border-color 0.15s;
 }
-a.jq-card:hover { border-color: var(--vp-c-brand-1); transform: translateY(-2px); box-shadow: var(--jq-shadow); }
+a.jq-card:hover { border-color: var(--vp-c-border); }
 .jq-card-icon {
   flex: none;
   display: grid;
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
+  border-radius: 6px;
+  border: 1px solid var(--jq-border);
+  color: var(--vp-c-text-2);
 }
 .jq-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .jq-card-title { font-weight: 600; font-size: 15px; line-height: 1.4; }
 .jq-card-tag {
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-family: var(--vp-font-family-mono);
   font-size: 11px;
   font-weight: 600;
@@ -308,11 +316,8 @@ a.jq-card:hover { border-color: var(--vp-c-brand-1); transform: translateY(-2px)
   flex-direction: column;
   padding: 24px;
   border: 1px solid var(--jq-border);
-  border-radius: 16px;
-  background:
-    linear-gradient(180deg, var(--vp-c-brand-soft), transparent 120px),
-    var(--vp-c-bg-soft);
-  box-shadow: var(--jq-shadow);
+  border-radius: var(--jq-radius);
+  background: var(--jq-card-bg);
 }
 .jq-track-head { display: flex; gap: 14px; align-items: center; }
 .jq-track-icon {
@@ -320,9 +325,9 @@ a.jq-card:hover { border-color: var(--vp-c-brand-1); transform: translateY(-2px)
   place-items: center;
   width: 46px;
   height: 46px;
-  border-radius: 12px;
-  background: var(--vp-c-brand-1);
-  color: var(--vp-c-bg);
+  border-radius: 6px;
+  border: 1px solid var(--jq-border);
+  color: var(--vp-c-text-1);
 }
 .vp-doc .jq-track-eyebrow, .jq-track-eyebrow {
   margin: 0;
@@ -358,7 +363,7 @@ a.jq-card:hover { border-color: var(--vp-c-brand-1); transform: translateY(-2px)
 .vp-doc a.jq-track-cta, .jq-track-cta {
   align-self: flex-start;
   padding: 8px 14px;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1px solid var(--vp-c-brand-1);
   font-family: var(--vp-font-family-mono);
   font-size: 12.5px;
@@ -367,7 +372,7 @@ a.jq-card:hover { border-color: var(--vp-c-brand-1); transform: translateY(-2px)
   text-decoration: none;
 }
 .jq-track-cta:hover { background: var(--vp-c-brand-soft); }
-.VPHome .VPFeature .icon { background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1); }
+.VPHome .VPFeature .icon { background: none; border: 1px solid var(--jq-border); border-radius: 6px; color: var(--vp-c-text-2); }
 .VPHome .VPHero .name { letter-spacing: -0.03em; }
 .VPHome .VPHero .tagline { font-size: 18px; }
 .jq-eyebrow {
@@ -376,10 +381,16 @@ a.jq-card:hover { border-color: var(--vp-c-brand-1); transform: translateY(-2px)
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--vp-c-brand-1);
+  color: var(--vp-c-text-2);
 }
 .jq-home h2 { border-top: 0; padding-top: 0; margin-top: 6px; }
 .jq-home .jq-eyebrow { margin-top: 48px; margin-bottom: 0; }
 /* Mermaid measures its HTML labels outside the page; keep the page's paragraph styles off them so they fit their boxes. */
 .vp-doc .mermaid-svg p { margin: 0; line-height: 1.5; font-size: inherit; }
 .vp-doc .mermaid-svg foreignObject div { line-height: 1.5; }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   The default theme's own shapes, brought to the system's radii: 6px controls, 8px panels. */
+.VPButton.medium, .VPButton.big { border-radius: 6px; }
+.VPHome .VPFeature { border-radius: var(--jq-radius); }
+.VPNavBarSearch .DocSearch-Button { border-radius: 6px; }

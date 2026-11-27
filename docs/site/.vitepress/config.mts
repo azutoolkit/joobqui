@@ -70,7 +70,7 @@ export default defineConfig({
   // Mermaid and its diagram types load only on pages with a diagram (a dynamic import); its largest chunks are ~680 kB.
   vite: { optimizeDeps: { include: ['mermaid'] }, build: { chunkSizeWarningLimit: 700 } },
   head: [
-    ['meta', { name: 'theme-color', content: '#0e7490' }],
+    ['meta', { name: 'theme-color', content: '#0b0c0e' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${(process.env.DOCS_BASE || '/').replace(/\/?$/, '/')}joobq-logo.svg` }],
   ],
   themeConfig: {

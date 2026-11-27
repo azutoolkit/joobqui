@@ -1,5 +1,4 @@
 ---
-import { ChevronRight } from '@lucide/astro';
 import { faq, faqHeading } from '../data/faq';
 import { inlineCode, withPeriod } from '../lib/text';
 
@@ -11,16 +10,16 @@ const title = withPeriod(faqHeading.title);
     <div>
       <p class="eyebrow">{faqHeading.eyebrow}</p>
       <h2 id="faq-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance">
-        {title.text}<span class="text-accent">{title.period}</span>
+        {title.text}{title.period}
       </h2>
     </div>
     <div class="panel divide-y divide-line px-5">
       {
         faq.map((item, i) => (
           <details class="group py-1" open={i === 0}>
-            <summary class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 font-medium hover:text-accent [&::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 font-medium hover:text-ink [&::-webkit-details-marker]:hidden">
               {item.question}
-              <ChevronRight size={18} class="shrink-0 text-faint transition-transform group-open:rotate-90" aria-hidden="true" />
+              <span class="faq-mark shrink-0 font-mono text-muted" aria-hidden="true"></span>
             </summary>
             <div class="copy space-y-3 pb-5 text-sm leading-relaxed text-muted">
               {item.answer.map((paragraph) => (
@@ -33,3 +32,13 @@ const title = withPeriod(faqHeading.title);
     </div>
   </div>
 </section>
+
+<style>
+  /* Open or closed, as a mono sign: nothing rotates. */
+  .faq-mark::before {
+    content: '+';
+  }
+  details[open] .faq-mark::before {
+    content: '−';
+  }
+</style>

@@ -1,5 +1,4 @@
 ---
-import { Check, ArrowRight, LogIn, ShieldCheck, Server, KeyRound, Users, FileCheck } from '@lucide/astro';
 import { pricing, pricingHeading, licenceTerms, sovereignty } from '../data/pricing';
 import { site } from '../data/site.config';
 import { pricingGrid } from '../lib/pricing-grid.mjs';
@@ -10,7 +9,6 @@ import { inlineCode, withPeriod } from '../lib/text';
 const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(href));
 const title = withPeriod(pricingHeading.title);
 const strip = withPeriod(sovereignty.title);
-const stripIcons = [Server, ShieldCheck, KeyRound, Users];
 const cards = pricingGrid(pricing.length);
 
 interface Props {
@@ -21,13 +19,12 @@ const { page = false } = Astro.props;
 const Heading = page ? 'h1' : 'h2';
 ---
 
-<section id="pricing" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="pricing-title">
-  <div class="pricing-glow absolute inset-x-0 top-0 -z-10 h-[32rem]" aria-hidden="true"></div>
+<section id="pricing" class="section" aria-labelledby="pricing-title">
   <div class="container-x">
-    <div class="mx-auto max-w-3xl text-center">
+    <div class="max-w-3xl">
       <p class="eyebrow">{pricingHeading.eyebrow}</p>
       <Heading id="pricing-title" class:list={['h2', page && 'page-title', 'mt-4']}>
-        {title.text}<span class="text-accent">{title.period}</span>
+        {title.text}{title.period}
       </Heading>
       <p class="lede mt-4">{pricingHeading.intro}</p>
     </div>
@@ -35,17 +32,12 @@ const Heading = page ? 'h1' : 'h2';
     <ul class:list={['mt-12 grid items-stretch gap-4', cards.grid]}>
       {
         pricing.map((tier) => (
-          <li class:list={['tier card flex min-w-0 flex-col p-6', tier.highlighted && ['tier-hl', cards.lift]]}>
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-lg font-semibold tracking-tight">{tier.name}</h3>
-              <span class="flex flex-wrap justify-end gap-1.5">
-                {tier.highlighted && <span class="pill pill-accent pill-dot">{pricingHeading.popularBadge}</span>}
-              </span>
-            </div>
-            <p class:list={['mt-1 font-mono text-[0.66rem] uppercase tracking-[0.08em]', tier.scope ? 'text-ok' : 'text-accent']}>{tier.product}</p>
-            <p class="mt-5 flex items-baseline gap-1.5">
-              <span class:list={['display leading-none', tier.price.startsWith('$') ? 'text-[2.4rem]' : 'text-[1.9rem]']}>{tier.price}</span>
-              {tier.period && <span class="font-mono text-xs text-faint">{tier.period}</span>}
+          <li class="tier card flex min-w-0 flex-col p-6">
+            <h3 class="text-lg font-semibold tracking-tight">{tier.name}</h3>
+            <p class="label mt-1.5">{tier.product}</p>
+            <p class="num mt-5 flex items-baseline gap-1.5">
+              <span class:list={['display leading-none', tier.price.startsWith('$') ? 'text-[2.125rem]' : 'text-[1.5rem]']}>{tier.price}</span>
+              {tier.period && <span class="text-sm text-muted">{tier.period}</span>}
             </p>
             <p class="mt-3 text-sm text-muted">{tier.blurb}</p>
             {tier.scope ? (
@@ -60,7 +52,7 @@ const Heading = page ? 'h1' : 'h2';
                 </div>
                 <div>
                   <dt>SSO</dt>
-                  <dd class:list={[tier.scope.sso ? 'text-ok' : 'text-faint']}>{tier.scope.sso ? 'OIDC' : 'No'}</dd>
+                  <dd class:list={[!tier.scope.sso && 'text-muted']}>{tier.scope.sso ? 'OIDC' : 'No'}</dd>
                 </div>
               </dl>
             ) : (
@@ -81,12 +73,12 @@ const Heading = page ? 'h1' : 'h2';
             )}
             {tier.languages && (
               <div class="langs mt-5 space-y-3" data-languages>
-                {[tier.languages.native, tier.languages.sdk].map((group, i) => (
+                {[tier.languages.native, tier.languages.sdk].map((group) => (
                   <div>
                     <p class="font-mono text-[0.6rem] uppercase tracking-[0.06em] text-faint">{group.caption}</p>
                     <ul class="mt-1.5 flex flex-wrap gap-1.5">
                       {group.items.map((language) => (
-                        <li class="lang-chip" style={`--tone:${i === 0 ? 'var(--accent)' : 'var(--muted)'}`}>
+                        <li class="lang-chip">
                           <span class="mini-glyph font-mono" aria-hidden="true">
                             {language.mark}
                           </span>
@@ -99,21 +91,17 @@ const Heading = page ? 'h1' : 'h2';
                 ))}
               </div>
             )}
-            <ul class="mt-5 flex-1 space-y-2.5 text-sm">
+            <ul class="features mt-5 flex-1 text-sm">
               {tier.features.map((feature) => (
-                <li class="flex gap-2.5">
-                  <Check size={15} class:list={['mt-0.5 shrink-0', tier.highlighted ? 'text-accent' : 'text-ok']} aria-hidden="true" />
-                  <span class="text-muted">{feature}</span>
-                </li>
+                <li>{feature}</li>
               ))}
             </ul>
             <a href={ctaHref(tier.cta.href)} class:list={['btn mt-7 justify-center', tier.highlighted ? 'btn-primary' : 'btn-secondary']}>
               {tier.cta.label}
-              <ArrowRight size={15} class="arrow" aria-hidden="true" />
             </a>
             {tier.secondaryCta && (
-              <a href={ctaHref(tier.secondaryCta.href)} class="mt-3 text-center font-mono text-xs text-faint underline-offset-4 hover:underline">
-                {tier.secondaryCta.label}
+              <a href={ctaHref(tier.secondaryCta.href)} class="link-mono mt-3 text-center">
+                {tier.secondaryCta.label} →
               </a>
             )}
           </li>
@@ -121,14 +109,14 @@ const Heading = page ? 'h1' : 'h2';
       }
     </ul>
 
-    <div class="terms card mt-6 grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+    <div class="terms panel mt-6 grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
       <div class="min-w-0">
-        <p class="label flex items-center gap-2"><FileCheck size={13} class="text-accent" aria-hidden="true" />Transparent licence terms</p>
-        <ul class="mt-3 grid gap-x-8 gap-y-2 text-[0.82rem] text-muted sm:grid-cols-2">
+        <p class="label">Licence terms</p>
+        <ul class="mt-3 grid gap-x-8 gap-y-2 text-[0.8125rem] text-muted sm:grid-cols-2">
           {
             licenceTerms.map((t) => (
-              <li class="flex gap-2">
-                <span class="mt-[0.45rem] size-1 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+              <li class="flex gap-2.5">
+                <span class="marker mt-[0.45rem] text-line-strong" aria-hidden="true" />
                 {t}
               </li>
             ))
@@ -136,50 +124,37 @@ const Heading = page ? 'h1' : 'h2';
         </ul>
       </div>
       <div class="flex flex-wrap gap-2 lg:flex-col">
-        <a href={url(site.navCta.href)} class="btn btn-primary justify-center">
-          {site.navCta.label}
-          <ArrowRight size={15} class="arrow" aria-hidden="true" />
-        </a>
-        <a href={site.controlPlaneUrl} class="btn btn-ghost justify-center">
-          <LogIn size={15} aria-hidden="true" />
-          {site.controlPlaneLogin}
-        </a>
+        <a href={url(site.navCta.href)} class="btn btn-primary justify-center">{site.navCta.label}</a>
+        <a href={site.controlPlaneUrl} class="btn btn-ghost justify-center">{site.controlPlaneLogin}</a>
       </div>
     </div>
 
     <div class="sovereign mt-14">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p class="eyebrow eyebrow-ok">{sovereignty.eyebrow}</p>
+          <p class="eyebrow">{sovereignty.eyebrow}</p>
           <h3 class="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">
-            {strip.text}<span class="text-accent">{strip.period}</span>
+            {strip.text}{strip.period}
           </h3>
         </div>
         <div class="flex flex-wrap gap-x-5 gap-y-1">
           {
             [sovereignty.onePager, sovereignty.brief].map((link) => (
-              <a href={url(link.href)} class="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
-                {link.label}
-                <ArrowRight size={14} aria-hidden="true" />
+              <a href={url(link.href)} class="link-mono">
+                {link.label} →
               </a>
             ))
           }
         </div>
       </div>
-      <ul class="mt-6 grid gap-px overflow-hidden rounded-[0.875rem] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+      <ul class="mt-6 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
         {
-          sovereignty.items.map((item, i) => {
-            const Icon = stripIcons[i];
-            return (
-              <li class="bg-surface p-5">
-                <span class="strip-icon">
-                  <Icon size={16} aria-hidden="true" />
-                </span>
-                <p class="mt-3 font-semibold text-ink">{item.title}</p>
-                <p class="copy mt-1.5 text-[0.82rem] leading-relaxed text-muted" set:html={inlineCode(item.body)} />
-              </li>
-            );
-          })
+          sovereignty.items.map((item) => (
+            <li class="bg-surface p-5">
+              <p class="font-semibold text-ink">{item.title}</p>
+              <p class="copy mt-1.5 text-[0.8125rem] leading-relaxed text-muted" set:html={inlineCode(item.body)} />
+            </li>
+          ))
         }
       </ul>
     </div>
@@ -187,22 +162,15 @@ const Heading = page ? 'h1' : 'h2';
 </section>
 
 <style>
-  .pricing-glow {
-    background: radial-gradient(36rem 18rem at 50% 0%, var(--glow-cyan), transparent 70%);
-  }
-  .tier {
-    background: var(--card-glass);
-  }
-  .tier-hl {
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 9%, var(--card-glass)), var(--card-glass) 45%);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
-      0 24px 60px -24px color-mix(in srgb, var(--accent) 45%, transparent);
+  .features li {
+    padding: 0.5625rem 0;
+    border-top: 1px solid var(--line);
+    line-height: 1.45;
+    color: var(--muted);
   }
   .scope {
     border: 1px solid var(--line);
-    border-radius: 0.55rem;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
   .scope > div {
@@ -216,21 +184,11 @@ const Heading = page ? 'h1' : 'h2';
     font-size: 0.54rem;
     text-transform: uppercase;
     letter-spacing: 0.03em;
-    color: var(--faint);
+    color: var(--muted);
   }
   .scope dd {
     margin-top: 0.1rem;
     color: var(--ink);
     font-weight: 600;
-  }
-  .strip-icon {
-    display: grid;
-    place-items: center;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: 0.55rem;
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ok) 28%, transparent);
   }
 </style>

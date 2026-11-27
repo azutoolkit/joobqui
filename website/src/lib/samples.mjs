@@ -4,7 +4,9 @@
 //   builds and starts each one against a real server);
 // - examples/conformance/<language>/: the conformance workers, cut by their `region NAME` markers, the same regions
 //   the documentation site shows (docs/snippets.yml).
-// A missing file or region fails the build: a sample cannot silently disappear. (A .mjs file, like the other build
+// - src/workflows/demo/: the workflows the demo worker runs (`joobqui-selfhosted --demo-worker`), cut by their first
+//   line (`block`).
+// A missing file, region or block fails the build: a sample cannot silently disappear. (A .mjs file, like the other build
 // helpers of src/lib: the site has no Node type definitions.)
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -91,4 +93,21 @@ export function region(path, name, lang) {
   const code = regionOf(path, name);
   if (code === null) throw new Error(`samples: ${path} has no region ${name}`);
   return { filename: `${basename(path)} · ${name}`, lang, code };
+}
+
+/**
+ * A block of a Ruby-like file (Crystal, Ruby, Elixir): from the line whose text is `opener` to the `end` at the same
+ * indentation, dedented. Throws when the file has no such block: the sample follows the program it is cut from.
+ * @param {string} path @param {string} opener the block's first line, without its indentation
+ * @param {string} lang
+ * @returns {{ filename: string, lang: string, code: string }}
+ */
+export function block(path, opener, lang) {
+  const lines = read(path).split('\n');
+  const first = lines.findIndex((line) => line.trim() === opener);
+  if (first === -1) throw new Error(`samples: ${path} has no line "${opener}"`);
+  const indent = lines[first].length - lines[first].trimStart().length;
+  const last = lines.findIndex((line, i) => i > first && line === ' '.repeat(indent) + 'end');
+  if (last === -1) throw new Error(`samples: the block "${opener}" of ${path} does not end`);
+  return { filename: basename(path), lang, code: lines.slice(first, last + 1).map((line) => line.slice(indent)).join('\n') };
 }

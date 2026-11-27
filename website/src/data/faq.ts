@@ -1,6 +1,7 @@
 import { languageCount, sdkNames, jobsOnlyNote } from './languages';
 import catalog from './catalog.generated.mjs';
 import { pricingFacts } from '../lib/pricing-facts.mjs';
+import { figure, benchmarkNote } from './benchmarks';
 
 // The Pro deployment limits, from catalog/pricing.json: never typed here.
 const { pro } = pricingFacts(catalog);
@@ -11,6 +12,8 @@ const { pro } = pricingFacts(catalog);
 export interface FaqItem {
   question: string;
   answer: string[];
+  /** The answer in a sentence or two, for the home page's short list (src/data/home.ts). */
+  short?: string;
 }
 
 export const faqHeading = {
@@ -31,6 +34,7 @@ export const faq: FaqItem[] = [
   {
     // joobqui README, OPERATIONS.md "What lives where", licensing/client.cr heartbeat! (origin, active_users, version, instance_id, worker_count, pro_features).
     question: 'Where does my data live with the self-hosted console?',
+    short: 'In your Redis and your PostgreSQL. The only traffic to us is the licence check-in, every 15 minutes: the server’s address and version, account and worker counts, the Pro features in use and an instance id.',
     answer: [
       'In your infrastructure. Jobs, workflow histories and live events stay in your Redis; accounts, API token hashes, the audit log and notification channels go to your PostgreSQL.',
       'The only traffic to us is the licence check-in, every 15 minutes: the server’s address, its version, the number of active accounts, the number of workers, which Pro features are in use and an instance id. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
@@ -57,16 +61,19 @@ export const faq: FaqItem[] = [
     // joobqui src/services/licensing/client.cr (GRACE_WINDOW = 7.days, kept in memory, heartbeat every 15 minutes),
     // src/handlers/licensed_gate.cr, docs/site/operate/licence.md.
     question: 'What happens if the console cannot reach the license service?',
+    short: 'It checks in every 15 minutes. If it cannot, the last good licence stays in force for up to 7 days; after that the console’s operations are refused until it checks in again, while the SDK gateway keeps serving, so workers keep running jobs.',
     answer: [
       'The server checks in every 15 minutes. If the license service cannot be reached, the last good license stays in force for up to 7 days after the server’s last successful check-in, as long as its paid-until date has not passed. A server that has not checked in once since it started gets no such grace.',
       'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs. JoobQ Pro has its own key: Pro features already running keep running until the process restarts, and a process that restarts without a valid key cannot start the workflow engine or create other Pro objects. Jobs that use timeouts, unique locks or rate reservations fail while the key is missing. `./joobqui license:refresh` checks in on demand.',
     ],
   },
   {
-    // joobq-pro benchmarks/ and README ("does not establish ... 35k completed jobs/sec"), joobqui bench/sdk-gateway/.
+    // docs/site/operate/scale/benchmarks.md, through src/data/benchmarks.ts (tests/benchmarks.test.mjs keeps the figures
+    // equal to that page). joobq-pro's README: the old 35k jobs/s target is not established, so it is never quoted.
     question: 'How fast is it?',
     answer: [
-      'Throughput depends on payload size, TLS, Redis persistence and what your jobs do, so we publish no headline number. JoobQ Pro ships its benchmark harness (`benchmarks/` in joobq-pro) and joobqui one for the SDK gateway (`bench/sdk-gateway/`). Measure completed jobs with your own workload.',
+      `In our own measurements a Crystal worker drained ${figure('crystal-drain').value} jobs per second straight from Redis, SDK workers up to ${figure('gateway-drain').value} through the gateway, and a job completed ${figure('gateway-p99').value} ms (p99) after its enqueue call. ${benchmarkNote}`,
+      'Read those as orders of magnitude, not a promise: throughput depends on payload size, TLS, Redis persistence and what your jobs do. The benchmarks page in the documentation has every row and how it was measured. Measure completed jobs with your own workload.',
     ],
   },
   {
@@ -80,6 +87,7 @@ export const faq: FaqItem[] = [
   {
     // src/services/licensing/ledger_connect.cr (every connected console is a deployment), catalog/pricing.json, the Terms 2.3.
     question: 'What does one licence cover?',
+    short: 'One deployment: one self-hosted installation, with up to 2 server instances at once on Pro. Console accounts, workers, queues and jobs are not counted, and nothing is billed by usage.',
     answer: [
       `One deployment: one self-hosted JoobQUI installation. On Pro it may run up to 2 server instances at once (replicas, a blue/green switch); Enterprise sets no instance limit. Console accounts, workers, queues and jobs are unlimited, all ${languageCount.sdks} SDK languages are included, and nothing is billed by usage.`,
       `Every connected server counts as a deployment, a staging server included. As many additional deployments as you need are added to a Pro subscription, at the price per deployment shown on the pricing page; our team adds them on request.`,
