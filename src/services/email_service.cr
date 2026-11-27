@@ -1,5 +1,15 @@
+require "../utils/mail_palette"
+
 module JoobQUI
   class EmailService < BaseService
+    # The mails' colours and typeface: the one set the portal's mails use too.
+    private alias P = MailPalette
+    # A link in the body, and the one button a mail has: the accent, white text on it.
+    LINK   = "color: #{P::ACCENT};"
+    BUTTON = "display: inline-block; background: #{P::ACCENT}; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600;"
+    BODY   = "font-family: #{P::FONT}; max-width: 600px; margin: 0 auto; padding: 20px; color: #{P::INK}; line-height: 1.6;"
+    H3     = "margin: 24px 0 8px; font-size: 16px; font-weight: 600; color: #{P::INK};"
+
     # Where the links in a message point: the public website, the licence portal (billing), the address for
     # questions, and this server's own console (only when its public address is known).
     WEBSITE = "https://www.joobq.io"
@@ -135,11 +145,11 @@ module JoobQUI
       <!DOCTYPE html>
       <html>
       <head><meta charset="utf-8"></head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
+      <body style="#{BODY}">
         <p>Hi #{HTML.escape(username)},</p>
-        <p>#{text}</p>
-        <p style="text-align: center; padding: 20px 0;"><a href="#{HTML.escape(link)}" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">#{action}</a></p>
-        <p style="font-size: 12px; color: #999;">#{footer}</p>
+        <p style="color: #{P::MUTED};">#{text}</p>
+        <p style="padding: 12px 0;"><a href="#{HTML.escape(link)}" style="#{BUTTON}">#{action}</a></p>
+        <p style="font-size: 12px; color: #{P::FAINT};">#{footer}</p>
       </body>
       </html>
       HTML
@@ -150,9 +160,9 @@ module JoobQUI
       <!DOCTYPE html>
       <html>
       <head><meta charset="utf-8"></head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
-        <div style="text-align: center; padding: 30px 0; border-bottom: 2px solid #696cff;">
-          <h1 style="color: #696cff; margin: 0;">#{heading}</h1>
+      <body style="#{BODY}">
+        <div style="padding: 24px 0; border-bottom: 1px solid #{P::LINE};">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: #{P::INK};">#{heading}</h1>
         </div>
 
         <div style="padding: 30px 0;">
@@ -160,9 +170,9 @@ module JoobQUI
       #{yield}
         </div>
 
-        <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
+        <div style="border-top: 1px solid #{P::LINE}; padding-top: 20px; font-size: 12px; color: #{P::FAINT};">
           <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="#{WEBSITE}/terms" style="color: #999;">Terms</a> &middot; <a href="#{WEBSITE}/privacy" style="color: #999;">Privacy</a></p>
+          <p><a href="#{WEBSITE}/terms" style="color: #{P::FAINT};">Terms</a> &middot; <a href="#{WEBSITE}/privacy" style="color: #{P::FAINT};">Privacy</a></p>
         </div>
       </body>
       </html>
@@ -171,13 +181,13 @@ module JoobQUI
 
     private def console_item : String
       url = EmailService.console_url
-      url ? %(<li><a href="#{HTML.escape(url)}" style="color: #696cff;">Open the console</a></li>) : ""
+      url ? %(<li><a href="#{HTML.escape(url)}" style="#{LINK}">Open the console</a></li>) : ""
     end
 
     private def console_button : String
       url = EmailService.console_url
       return "" unless url
-      %(<div style="text-align: center; padding: 20px 0;"><a href="#{HTML.escape(url)}" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">Open the console</a></div>)
+      %(<div style="padding: 12px 0;"><a href="#{HTML.escape(url)}" style="#{BUTTON}">Open the console</a></div>)
     end
 
     # :nodoc: public only so the specs can check their links.
@@ -186,7 +196,7 @@ module JoobQUI
         <<-HTML
           <p>Welcome to JoobQ! Your account has been created and you're ready to start monitoring your background job queues.</p>
 
-          <h3 style="color: #696cff;">Getting Started</h3>
+          <h3 style="#{H3}">Getting Started</h3>
           <ol style="line-height: 1.8;">
             <li><strong>Connect your Redis instance</strong> - Configure your JoobQ workers to point to your Redis server</li>
             <li><strong>Use the console</strong> - Monitor queue health, job throughput, and error rates in real-time</li>
@@ -194,14 +204,14 @@ module JoobQUI
             <li><strong>Set Up Alerts</strong> - Configure threshold alerts for error rates, queue depth, and latency</li>
           </ol>
 
-          <h3 style="color: #696cff;">Helpful Links</h3>
+          <h3 style="#{H3}">Helpful Links</h3>
           <ul style="line-height: 1.8;">
             #{console_item}
-            <li><a href="#{WEBSITE}/docs/quickstart.html" style="color: #696cff;">Quickstart</a></li>
-            <li><a href="#{WEBSITE}/pricing" style="color: #696cff;">View Plans</a></li>
+            <li><a href="#{WEBSITE}/docs/quickstart.html" style="#{LINK}">Quickstart</a></li>
+            <li><a href="#{WEBSITE}/pricing" style="#{LINK}">View Plans</a></li>
           </ul>
 
-          <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="color: #696cff;">sales@joobq.io</a>.</p>
+          <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="#{LINK}">sales@joobq.io</a>.</p>
 
           <p>Happy monitoring!<br>The JoobQ Team</p>
         HTML
@@ -213,7 +223,7 @@ module JoobQUI
         <<-HTML
           <p>You've been invited to the <strong>JoobQ Beta Program</strong>. You now have full access to all Pro features for 30 days at no cost.</p>
 
-          <h3 style="color: #696cff;">What's Included</h3>
+          <h3 style="#{H3}">What's Included</h3>
           <ul style="line-height: 1.8;">
             <li>Advanced percentile analytics (p50, p95, p99)</li>
             <li>Real-time alerting with configurable thresholds</li>
@@ -222,8 +232,8 @@ module JoobQUI
             <li>CSV/JSON data export</li>
           </ul>
 
-          <h3 style="color: #696cff;">We Want Your Feedback</h3>
-          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features by writing to <a href="#{CONTACT}" style="color: #696cff;">sales@joobq.io</a>.</p>
+          <h3 style="#{H3}">We Want Your Feedback</h3>
+          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features by writing to <a href="#{CONTACT}" style="#{LINK}">sales@joobq.io</a>.</p>
 
           #{console_button}
           <p>Thank you for being an early adopter!<br>The JoobQ Team</p>
@@ -236,14 +246,14 @@ module JoobQUI
         <<-HTML
           <p>Your <strong>JoobQ #{HTML.escape(plan.capitalize)}</strong> subscription is now active. You have full access to all #{HTML.escape(plan.capitalize)} plan features.</p>
 
-          <h3 style="color: #696cff;">Your Plan</h3>
-          <div style="background: #f8f9fa; border-radius: 8px; padding: 20px; margin: 15px 0;">
-            <p style="margin: 0; font-size: 18px; font-weight: bold; color: #696cff;">JoobQ #{HTML.escape(plan.capitalize)}</p>
-            <p style="margin: 5px 0 0;">All Pro features included</p>
+          <h3 style="#{H3}">Your Plan</h3>
+          <div style="background: #{P::TINT}; border: 1px solid #{P::LINE}; border-radius: 8px; padding: 20px; margin: 15px 0;">
+            <p style="margin: 0; font-size: 18px; font-weight: 600; color: #{P::INK};">JoobQ #{HTML.escape(plan.capitalize)}</p>
+            <p style="margin: 5px 0 0; color: #{P::MUTED};">All Pro features included</p>
           </div>
 
-          <h3 style="color: #696cff;">Manage Your Subscription</h3>
-          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="#{PORTAL}" style="color: #696cff;">licence portal</a>.</p>
+          <h3 style="#{H3}">Manage Your Subscription</h3>
+          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="#{PORTAL}" style="#{LINK}">licence portal</a>.</p>
 
           <p>Thank you for choosing JoobQ!<br>The JoobQ Team</p>
         HTML

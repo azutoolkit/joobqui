@@ -111,7 +111,7 @@ module JoobQUI::Licensing
           %(<td style="padding:4px 0;font:400 13px/1.5 #{R::MONO};color:#{R::INK};word-break:break-all">#{HTML.escape(value)}</td></tr>)
       end
       card = <<-HTML
-         <p style="margin:0 0 10px;font:600 12px/1.4 #{R::FONT};letter-spacing:.08em;text-transform:uppercase;color:#{R::ACCENT}">#{eyebrow}</p>
+         <p style="margin:0 0 10px;font:600 12px/1.4 #{R::FONT};letter-spacing:.08em;text-transform:uppercase;color:#{R::MUTED}">#{eyebrow}</p>
          <h1 style="margin:0 0 14px;font:700 22px/1.3 #{R::FONT};color:#{R::INK}">#{HTML.escape(subject)}</h1>
          <p style="margin:0 0 20px;font:400 15px/1.6 #{R::FONT};color:#{R::MUTED}">#{HTML.escape(intro)}</p>
          <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px">#{rows}</table>

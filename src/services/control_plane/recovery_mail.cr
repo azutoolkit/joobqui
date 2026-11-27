@@ -1,4 +1,5 @@
 require "html"
+require "../../utils/mail_palette"
 
 module JoobQUI::ControlPlane
   # The two account emails of the control plane (email verification and password reset), as a subject, an HTML body and
@@ -8,21 +9,20 @@ module JoobQUI::ControlPlane
   module RecoveryMail
     record Message, subject : String, html : String, text : String
 
-    # The light ("paper") palette of the console, the portal and the docs (frontend/assets/css/main.css); a later mail
-    # (billing, licence) reuses it with `layout`. ACCENT is the brand's orange at the shade that carries white text and
-    # reads on white (4.5:1 or more both ways).
-    BG      = "#fafafa"
-    SURFACE = "#ffffff"
-    LINE    = "#e4e4e7"
-    INK     = "#171717"
-    MUTED   = "#52525b"
-    FAINT   = "#5d626c"
-    ACCENT  = "#c2410c"
-    TINT    = "#f4f4f5"
-    MARK    = "#0b0c0e"
-    BAR     = "#f4f4f5"
-    FONT    = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-    MONO    = "'JetBrains Mono',SFMono-Regular,Menlo,Consolas,monospace"
+    # The palette and typefaces are the product's one set for mail (`MailPalette`); a later mail (billing, licence)
+    # reuses them through these names and `layout`.
+    BG      = MailPalette::BG
+    SURFACE = MailPalette::SURFACE
+    LINE    = MailPalette::LINE
+    INK     = MailPalette::INK
+    MUTED   = MailPalette::MUTED
+    FAINT   = MailPalette::FAINT
+    ACCENT  = MailPalette::ACCENT
+    TINT    = MailPalette::TINT
+    MARK    = MailPalette::MARK
+    BAR     = MailPalette::BAR
+    FONT    = MailPalette::FONT
+    MONO    = MailPalette::MONO
 
     HOME    = "https://app.joobq.io"
     TAGLINE = "JoobQ · Type-safe job queues & durable workflows"
@@ -113,7 +113,7 @@ module JoobQUI::ControlPlane
       expiry = HTML.escape(copy.expiry).sub(HTML.escape(copy.bold), "<strong>#{HTML.escape(copy.bold)}</strong>")
       security = %(<strong style="color:#{INK}">Didn't request this?</strong> #{HTML.escape(copy.security)})
       layout(copy.subject, copy.preheader, <<-HTML, security, support, postal)
-         <p style="margin:0 0 10px;font:600 12px/1.4 #{FONT};letter-spacing:.08em;text-transform:uppercase;color:#{ACCENT}">#{HTML.escape(copy.eyebrow)}</p>
+         <p style="margin:0 0 10px;font:600 12px/1.4 #{FONT};letter-spacing:.08em;text-transform:uppercase;color:#{MUTED}">#{HTML.escape(copy.eyebrow)}</p>
          <h1 style="margin:0 0 14px;font:700 24px/1.3 #{FONT};color:#{INK};letter-spacing:-0.015em">#{HTML.escape(copy.title)}</h1>
          <p style="margin:0 0 24px;font:400 15px/1.6 #{FONT};color:#{MUTED}">#{intro}</p>
          #{button(link, copy.button, copy.button_width)}
@@ -168,7 +168,7 @@ module JoobQUI::ControlPlane
       bars = {10, 16, 7}.join { |width| %(<tr><td style="padding:0 0 3px 0;line-height:0;font-size:0"><div style="width:#{width}px;height:3px;background:#{BAR}"></div></td></tr>) }
       <<-HTML.chomp
         <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td style="width:30px;height:30px;background:#{MARK};border-radius:7px;vertical-align:middle;padding:0 0 0 7px">
+            <td style="width:30px;height:30px;background:#{MARK};border-radius:6px;vertical-align:middle;padding:0 0 0 7px">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">#{bars}</table></td>
             <td style="padding-left:10px;font:600 18px/1 #{FONT};color:#{INK};letter-spacing:-0.01em">JoobQ</td></tr></table>
         HTML
