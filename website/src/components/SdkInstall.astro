@@ -26,7 +26,7 @@ const Heading = page ? 'h1' : 'h2';
       </Heading>
       <p class="copy lede mt-4 !text-base" set:html={inlineCode(sdkHeading.intro)} />
       <p class="copy mt-4 text-[0.8rem] leading-relaxed text-muted" set:html={inlineCode(sdkHeading.note)} />
-      <a href={url('/docs/develop/')} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
+      <a href={url('/docs/develop/')} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent underline-offset-4 hover:underline">
         Install guide for every language <ArrowRight size={14} class="arrow" aria-hidden="true" />
       </a>
     </div>
