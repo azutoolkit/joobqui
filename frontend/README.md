@@ -100,6 +100,12 @@ light is paper; both themes and the toggle stay.
   `danger`, `active` (running: the same blue in the graph, the timeline and the Steps view) and `compensated`.
 - Orange text is only safe on the canvas, a card or the muted step. On a tint or a hover surface use `text-foreground`
   and keep the orange as the border: the e2e suite runs axe colour contrast in both themes and fails otherwise.
+- In the portal, DaisyUI's state badges and alerts are restyled in `console/assets/main.css` as the console's outlined
+  tints (state-coloured edge, 10 % fill), and its buttons, badges and alerts carry no background image, so axe can
+  measure their contrast.
+- `tests/design-guardrails.test.ts` fails, with file and line, on what a search can find in the sources of both
+  products: a raw Tailwind palette colour, a gradient, blur, a shadow, a radius above the panel's, a decorative
+  animation, an overlay that zooms or slides, and the colours of the previous brand.
 - `components/common/JoobQBrandMark.vue` is the mark; the favicon in `nuxt.config.ts`, the website and the docs draw
   the same one.
 - After a visible change, regenerate the docs' console screenshots (`../docs/scripts/screenshots.mjs`, mock mode); the
