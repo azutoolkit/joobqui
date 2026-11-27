@@ -163,7 +163,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
 <template>
   <section class="space-y-6">
     <div>
-      <p class="text-[10px] uppercase tracking-wider text-primary">Platform Creator Administration</p>
+      <p class="console-muted text-[10px] uppercase tracking-wider">Platform Creator Administration</p>
       <h1 class="mt-2 text-2xl font-semibold">Global organizations & connected deployments</h1>
       <p class="console-muted mt-1 text-xs">View and override customer license tiers, seat allocations, and connected self-hosted deployments across the platform.</p>
     </div>
@@ -171,7 +171,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
     <p v-if="error" class="alert alert-error text-xs" role="alert">{{ error }}</p>
     <p v-if="notice" class="rounded-lg border border-success/25 bg-success/10 p-3 text-xs text-success" role="status">{{ notice }}</p>
 
-    <form class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-4" @submit.prevent="grantLicense">
+    <form class="rounded-lg border border-base-300 bg-base-100 p-5 space-y-4" @submit.prevent="grantLicense">
       <h2 class="text-sm font-semibold">Grant or override customer organization license</h2>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <label class="fieldset">
@@ -204,7 +204,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
       <button class="btn btn-primary btn-sm" :disabled="loading || !selectedOrg">Apply license override</button>
     </form>
 
-    <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
+    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Customer organizations</caption>
         <thead><tr><th>Organization</th><th>Status</th><th>Tier</th><th>Max Users</th><th>Deployments</th><th>SSO</th><th>Override</th><th>Pro key TTL (days)</th></tr></thead>
@@ -229,7 +229,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
       </table>
     </div>
 
-    <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
+    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">All connected self-hosted deployments</caption>
         <thead><tr><th>Organization</th><th>Deployment</th><th>Status</th><th>Pro</th><th>Reported Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Action</span></th></tr></thead>
@@ -254,7 +254,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
       </table>
     </div>
 
-    <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
+    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Pro usage &amp; anomalies <span class="console-muted font-normal">(advisory — never auto-blocking)</span></caption>
         <thead><tr><th>Organization</th><th>Instance</th><th>Instances / Servers</th><th>Workers</th><th>Pro features</th><th>Pro</th><th>Reported</th><th>Flags</th></tr></thead>

@@ -8,7 +8,7 @@ const live = computed(() => props.modelValue === null || props.modelValue >= pro
 </script>
 
 <template>
-  <div class="flex items-center gap-3 rounded-xl border px-4 py-3">
+  <div class="flex items-center gap-3 rounded-lg border px-4 py-3">
     <History class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     <div class="flex-1">
       <Slider :model-value="value" :min="0" :max="Math.max(props.max, 1)" :step="1" label="Event position" :disabled="max < 1" @update:model-value="(v) => emit('update:modelValue', v && v[0]! >= max ? null : (v?.[0] ?? null))" />

@@ -11,6 +11,6 @@ const model = useVModel(props, 'modelValue', emits, { passive: true, defaultValu
 <template>
   <textarea
     v-model="model"
-    :class="cn('flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-ring', props.class)"
+    :class="cn('flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-ring', props.class)"
   />
 </template>

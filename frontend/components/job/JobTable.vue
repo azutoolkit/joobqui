@@ -41,12 +41,12 @@ const when = (j: JobInfo) => (j.scheduled_at ? `runs ${formatRelative(j.schedule
   <div class="space-y-4">
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
 
-    <div v-if="store.bulk" class="space-y-1.5 rounded-xl border p-4" role="status" aria-live="polite">
+    <div v-if="store.bulk" class="space-y-1.5 rounded-lg border p-4" role="status" aria-live="polite">
       <div class="flex justify-between text-sm"><span>{{ store.bulk.label }}…</span><span class="tabular-nums">{{ store.bulk.done }} / {{ store.bulk.total }}</span></div>
       <Progress :model-value="(store.bulk.done / Math.max(store.bulk.total, 1)) * 100" aria-label="Bulk operation progress" />
     </div>
 
-    <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-xl border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
+    <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-lg border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
       <span class="text-sm font-medium">{{ store.selected.size }} selected</span>
       <Button v-if="canRetry" size="sm" :disabled="busy || !canOperate" :title="operatorTitle" @click="run('retried', () => store.retry(ids))"><RotateCcw /> Run now</Button>
       <AlertDialog v-if="canDelete">

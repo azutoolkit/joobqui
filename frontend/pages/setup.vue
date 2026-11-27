@@ -182,8 +182,8 @@ async function waitForServer() {
 </script>
 
 <template>
-  <main class="console-grid relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
-    <Card class="console-panel w-full max-w-xl shadow-xl">
+  <main class="relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Card class="console-panel w-full max-w-xl">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
           <JoobQBrandMark class="size-8 shrink-0" />

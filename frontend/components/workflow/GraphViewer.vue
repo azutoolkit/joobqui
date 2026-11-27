@@ -83,12 +83,12 @@ const edges = computed<Edge[]>(() =>
 </script>
 
 <template>
-  <div ref="root" class="relative h-[36rem] overflow-hidden rounded-xl border bg-card/40" role="group" aria-label="Workflow graph" data-testid="graph" :data-direction="direction">
+  <div ref="root" class="relative h-[36rem] overflow-hidden rounded-lg border bg-card/40" role="group" aria-label="Workflow graph" data-testid="graph" :data-direction="direction">
     <ToggleGroup
       type="single"
       :model-value="direction"
       aria-label="Graph direction"
-      class="absolute right-2 top-2 z-10 border bg-background/90 shadow-xs"
+      class="absolute right-2 top-2 z-10 border bg-background"
       data-testid="graph-direction"
       @update:model-value="(v) => v && (direction = v as GraphDirection)"
     >

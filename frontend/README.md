@@ -79,6 +79,29 @@ Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whethe
 - **Time travel**: the page folds the event history up to the scrubbed position (`utils/derive-state.ts`).
 - **SSR**: chrome and skeletons render on the server; data, charts and the graph are client-only.
 
+## Look and feel
+
+The console, the licence portal (`console/`), the website and the docs share one system ("Matte Graphite"): solid
+surfaces, 1px borders, a surface step for depth, 6px controls and 8px panels, Inter and JetBrains Mono. Dark is graphite,
+light is paper; both themes and the toggle stay.
+
+- The tokens are `assets/css/main.css` (shadcn variables, both themes). The portal's DaisyUI themes in
+  `console/assets/main.css` repeat the values, and `console/assets/operations.css` maps the shadcn names onto them.
+  The website holds the dark values in `../website/src/styles/global.css` and a hand-made copy for its console replica
+  in `../website/src/styles/console-replica.css`: change a value in all of them.
+- No gradients, glows, blur or drop shadows (focus rings stay). Radii above `rounded-lg` are capped at the panel radius.
+- Orange (`primary`) is the brand: the primary action, the 2px edge of the current nav item, focus rings, checked
+  controls, and the border and tint of the default badge and of a pressed filter (`Button` variant `selected`). It is
+  never a data mark: sparklines and meters are neutral, chart series use the state colours.
+- State has its own colours and never borrows the brand's: `success`, `warning` (waiting, retrying, compensating),
+  `danger`, `active` (running: the same blue in the graph, the timeline and the Steps view) and `compensated`.
+- Orange text is only safe on the canvas, a card or the muted step. On a tint or a hover surface use `text-foreground`
+  and keep the orange as the border: the e2e suite runs axe colour contrast in both themes and fails otherwise.
+- `components/common/JoobQBrandMark.vue` is the mark; the favicon in `nuxt.config.ts`, the website and the docs draw
+  the same one.
+- After a visible change, regenerate the docs' console screenshots (`../docs/scripts/screenshots.mjs`, mock mode); the
+  website's frames show the same files.
+
 ## Scripts
 
 ```bash

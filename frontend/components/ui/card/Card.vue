@@ -6,5 +6,5 @@ const props = defineProps<{ class?: HTMLAttributes['class'] }>()
 </script>
 
 <template>
-  <div :class="cn('app-glass text-card-foreground flex flex-col gap-4 rounded-xl py-5 shadow-sm', props.class)"><slot /></div>
+  <div :class="cn('app-glass text-card-foreground flex flex-col gap-4 rounded-lg py-5', props.class)"><slot /></div>
 </template>

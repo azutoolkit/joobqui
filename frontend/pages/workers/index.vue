@@ -188,12 +188,12 @@ async function copySnippet() {
   </PageHeader>
   <UnsupportedState v-if="!supports('worker_registry')" feature="the worker registry (joobq 0.4.2+)" />
   <template v-else>
-    <div v-if="ns.teams.value.length > 0 || ns.workers.value.length > 0 || ns.services.value.length > 0" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/20 p-3">
+    <div v-if="ns.teams.value.length > 0 || ns.workers.value.length > 0 || ns.services.value.length > 0" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-3">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"><Users class="size-3.5" /> Teams:</span>
         <Button
           size="sm"
-          :variant="!ns.selectedTeam.value ? 'default' : 'outline'"
+          :variant="!ns.selectedTeam.value ? 'selected' : 'outline'"
           class="h-7 px-2.5 text-xs"
           @click="ns.setTeam('')"
         >
@@ -203,7 +203,7 @@ async function copySnippet() {
           v-for="t in ns.teams.value"
           :key="t.name"
           size="sm"
-          :variant="ns.selectedTeam.value === t.name ? 'default' : 'outline'"
+          :variant="ns.selectedTeam.value === t.name ? 'selected' : 'outline'"
           class="h-7 px-2.5 font-mono text-xs"
           @click="ns.setTeam(ns.selectedTeam.value === t.name ? '' : t.name)"
         >
@@ -215,7 +215,7 @@ async function copySnippet() {
         <span class="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"><Cpu class="size-3.5" /> Workers:</span>
         <Button
           size="sm"
-          :variant="!ns.selectedWorker.value ? 'default' : 'outline'"
+          :variant="!ns.selectedWorker.value ? 'selected' : 'outline'"
           class="h-7 px-2.5 text-xs"
           @click="ns.setWorker('')"
         >
@@ -225,7 +225,7 @@ async function copySnippet() {
           v-for="w in ns.workers.value"
           :key="w.id"
           size="sm"
-          :variant="ns.selectedWorker.value === w.id ? 'default' : 'outline'"
+          :variant="ns.selectedWorker.value === w.id ? 'selected' : 'outline'"
           class="h-7 px-2.5 font-mono text-xs"
           @click="ns.setWorker(ns.selectedWorker.value === w.id ? '' : w.id)"
         >
@@ -237,7 +237,7 @@ async function copySnippet() {
         <span class="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"><Layers class="size-3.5" /> Services:</span>
         <Button
           size="sm"
-          :variant="!ns.selectedService.value ? 'default' : 'outline'"
+          :variant="!ns.selectedService.value ? 'selected' : 'outline'"
           class="h-7 px-2.5 text-xs"
           @click="ns.setService('')"
         >
@@ -247,7 +247,7 @@ async function copySnippet() {
           v-for="s in ns.services.value"
           :key="s.name"
           size="sm"
-          :variant="ns.selectedService.value === s.name ? 'default' : 'outline'"
+          :variant="ns.selectedService.value === s.name ? 'selected' : 'outline'"
           class="h-7 px-2.5 font-mono text-xs"
           @click="ns.setService(ns.selectedService.value === s.name ? '' : s.name)"
         >
@@ -273,7 +273,7 @@ async function copySnippet() {
           <CardDescription class="mt-1 text-xs">Connect workers in Go, Python, TypeScript, Ruby, Java, Rust, PHP, .NET, or Crystal using <code class="font-mono">Bearer JOOBQUI_SDK_TOKEN</code>.</CardDescription>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Button v-for="lang in SDK_LANGS" :key="lang" size="sm" :variant="selectedSdk === lang ? 'default' : 'outline'" class="h-7 px-2.5 font-mono text-xs uppercase" @click="selectedSdk = lang">{{ lang }}</Button>
+          <Button v-for="lang in SDK_LANGS" :key="lang" size="sm" :variant="selectedSdk === lang ? 'selected' : 'outline'" class="h-7 px-2.5 font-mono text-xs uppercase" @click="selectedSdk = lang">{{ lang }}</Button>
           <Button size="sm" variant="ghost" class="h-7 px-2.5 text-xs" @click="copySnippet"><Copy class="size-3.5" /> Copy</Button>
         </div>
       </CardHeader>

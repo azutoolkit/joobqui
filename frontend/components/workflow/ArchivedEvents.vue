@@ -24,7 +24,7 @@ const summary = computed(() => `${props.events.length} of ${props.total} events`
 <template>
   <div class="space-y-3">
     <p class="text-xs text-muted-foreground" role="status" data-testid="archived-event-count">{{ summary }}</p>
-    <ol class="divide-y rounded-xl border" aria-label="Archived events">
+    <ol class="divide-y rounded-lg border" aria-label="Archived events">
       <li v-for="e in events" :key="e.seq" class="px-3 py-2 text-sm" :data-testid="`archived-event-${e.seq}`">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span class="font-mono text-xs text-muted-foreground tabular-nums">#{{ e.seq }}</span>

@@ -12,18 +12,22 @@ const span = computed(() => props.timeline.end - props.timeline.start)
 const pct = (ts: number) => ((ts - props.timeline.start) / span.value) * 100
 const ticks = computed(() => axisTicks(span.value).filter((t) => t < span.value)) // a tick at the very end would force a scrollbar
 
-// Colours follow the status palette: emerald done, amber in flight, rose failed, slate waiting in a queue.
+// Colours follow the status palette: green done, blue running, amber an open wait, red failed, grey waiting in a queue.
 const BAR: Record<Segment['outcome'], string> = {
   completed: 'bg-success/80 border-success',
-  open: 'bg-warning/80 border-warning animate-pulse motion-reduce:animate-none',
+  open: 'bg-active/80 border-active animate-pulse motion-reduce:animate-none',
   failed: 'bg-danger/80 border-danger',
   timed_out: 'bg-danger/40 border-danger border-dashed',
   aborted: 'bg-muted-foreground/40 border-muted-foreground',
 }
 // Waiting kinds are drawn lighter with a dashed edge, so they never read as compute.
 const PASSIVE: Segment['kind'][] = ['waiting', 'timer', 'backoff', 'child']
+// An open wait (signal, timer, backoff, child) is amber like the waiting and retry statuses; only open compute is blue.
+const OPEN_WAIT = 'bg-warning/80 border-warning animate-pulse motion-reduce:animate-none'
 const barClass = (s: Segment) =>
-  s.kind === 'queued' ? 'bg-muted-foreground/25 border-muted-foreground/50' : [BAR[s.outcome], PASSIVE.includes(s.kind) && 'border-dashed opacity-70']
+  s.kind === 'queued'
+    ? 'bg-muted-foreground/25 border-muted-foreground/50'
+    : [s.outcome === 'open' && PASSIVE.includes(s.kind) ? OPEN_WAIT : BAR[s.outcome], PASSIVE.includes(s.kind) && 'border-dashed opacity-70']
 const label = (s: Segment) => `${s.kind === 'running' ? 'attempt' : s.kind} ${s.attempt}`
 
 function bounds(s: Segment) {
@@ -35,12 +39,12 @@ const describe = (stepId: string, s: Segment) =>
 </script>
 
 <template>
-  <div class="rounded-xl border" data-testid="timeline">
+  <div class="rounded-lg border" data-testid="timeline">
     <div class="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
       <span>{{ formatTime(timeline.start) }} → {{ formatTime(timeline.end) }} · {{ formatDuration(span) }}</span>
       <div class="flex items-center gap-1">
         <span class="mr-2 hidden items-center gap-3 sm:flex" aria-hidden="true">
-          <i class="inline-block size-2.5 rounded-sm bg-success/80" /> done <i class="inline-block size-2.5 rounded-sm bg-warning/80" /> running <i class="inline-block size-2.5 rounded-sm bg-danger/80" /> failed <i class="inline-block size-2.5 rounded-sm bg-muted-foreground/30" /> queued
+          <i class="inline-block size-2.5 rounded-sm bg-success/80" /> done <i class="inline-block size-2.5 rounded-sm bg-active/80" /> running <i class="inline-block size-2.5 rounded-sm bg-danger/80" /> failed <i class="inline-block size-2.5 rounded-sm bg-muted-foreground/30" /> queued
           <i class="inline-block size-2.5 rounded-sm border border-dashed border-muted-foreground bg-muted-foreground/20" /> waiting / timer / backoff
         </span>
         <Button variant="ghost" size="icon-sm" aria-label="Zoom out" :disabled="zoom <= 1" @click="zoom = Math.max(1, zoom / 2)"><Minus /></Button>

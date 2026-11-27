@@ -26,12 +26,12 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
 <template>
   <div
     data-testid="mermaid-diagram"
-    class="overflow-hidden rounded-xl border border-primary/30 bg-card/85 shadow-xs"
+    class="overflow-hidden rounded-lg border border-border bg-card"
   >
     <!-- Header Bar -->
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-secondary/50 px-4 py-2.5">
       <div class="flex items-center gap-2">
-        <GitBranch class="size-4 text-primary" />
+        <GitBranch class="size-4 text-muted-foreground" />
         <span class="text-xs font-semibold text-foreground">
           {{ layout.title }}
         </span>
@@ -106,7 +106,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
             markerHeight="6.5"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--primary)" />
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--foreground)" />
           </marker>
           <marker
             :id="arrowDashId"
@@ -138,7 +138,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
           <text
             :x="sg.x + 14"
             :y="sg.y + 20"
-            fill="var(--primary)"
+            fill="var(--foreground)"
             font-size="11.5"
             font-weight="600"
           >
@@ -151,7 +151,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
           <path
             :d="edge.pathD"
             fill="none"
-            :stroke="edge.dashed ? 'var(--muted-foreground)' : 'var(--primary)'"
+            :stroke="edge.dashed ? 'var(--muted-foreground)' : 'var(--foreground)'"
             stroke-width="1.75"
             :stroke-dasharray="edge.dashed ? '5 4' : undefined"
             :marker-end="`url(#${edge.dashed ? arrowDashId : arrowId})`"
@@ -196,7 +196,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
               :cx="node.x"
               :cy="node.y"
               r="11"
-              fill="var(--primary)"
+              fill="var(--foreground)"
               stroke="var(--background)"
               stroke-width="2.5"
             />
@@ -207,7 +207,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
             <polygon
               :points="diamondPoints(node.x, node.y, node.width, node.height)"
               fill="var(--card)"
-              stroke="var(--primary)"
+              stroke="var(--foreground)"
               stroke-width="1.75"
             />
           </template>
@@ -273,7 +273,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
             markerHeight="6.5"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--primary)" />
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="var(--foreground)" />
           </marker>
           <marker
             :id="arrowDashId"
@@ -309,7 +309,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
             height="38"
             rx="8"
             fill="var(--card)"
-            stroke="var(--primary)"
+            stroke="var(--foreground)"
             stroke-width="1.5"
           />
           <text
@@ -361,7 +361,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
               :height="ev.height - 6"
               rx="8"
               fill="var(--secondary)"
-              stroke="var(--primary)"
+              stroke="var(--foreground)"
               stroke-width="1.2"
             />
             <text
@@ -396,7 +396,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
             <path
               :d="`M ${layout.participants[ev.fromIdx]?.x ?? 120} ${ev.y + 8} H ${(layout.participants[ev.fromIdx]?.x ?? 120) + 34} V ${ev.y + ev.height - 8} H ${(layout.participants[ev.fromIdx]?.x ?? 120) + 4}`"
               fill="none"
-              stroke="var(--primary)"
+              stroke="var(--foreground)"
               stroke-width="1.6"
               :marker-end="`url(#${arrowId})`"
             />
@@ -435,7 +435,7 @@ function diamondPoints(x: number, y: number, w: number, h: number): string {
               :y1="ev.y + ev.height - 10"
               :x2="layout.participants[ev.toIdx]?.x ?? 340"
               :y2="ev.y + ev.height - 10"
-              :stroke="ev.dashed ? 'var(--muted-foreground)' : 'var(--primary)'"
+              :stroke="ev.dashed ? 'var(--muted-foreground)' : 'var(--foreground)'"
               stroke-width="1.75"
               :stroke-dasharray="ev.dashed ? '5 4' : undefined"
               :marker-end="`url(#${ev.dashed ? arrowDashId : arrowId})`"

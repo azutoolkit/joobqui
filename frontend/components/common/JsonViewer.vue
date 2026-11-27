@@ -17,7 +17,8 @@ async function copy() {
   }
 }
 
-const COLORS: Record<string, string> = { key: 'text-active', string: 'text-success', number: 'text-warning', literal: 'text-compensated', punct: 'text-muted-foreground' }
+// The code colours of the theme (assets/css/main.css): status colours stay for statuses.
+const COLORS: Record<string, string> = { key: 'azu-code-key', string: 'azu-code-string', number: 'azu-code-number', literal: 'azu-code-literal', punct: 'azu-code-punctuation' }
 </script>
 
 <template>

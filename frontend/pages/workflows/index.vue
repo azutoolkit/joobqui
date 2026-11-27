@@ -253,7 +253,7 @@ async function startWorkflow() {
           <AttributeFilterBuilder v-else :catalog="attrs.searchable" :applied="store.filters.conditions" :max-conditions="attrs.limits.max_conditions" @apply="applyConditions" />
         </div>
         <ul v-if="attributesOn && store.filters.conditions.length" class="flex flex-wrap items-center gap-2" aria-label="Applied attribute filters" data-testid="applied-filters">
-          <li v-for="(c, i) in store.filters.conditions" :key="describeCondition(c) + i" class="inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs" :class="isInvalid(c) ? 'border-danger/50 bg-danger/10 text-danger' : 'bg-muted/40'" :data-invalid="isInvalid(c) ? 'true' : undefined">
+          <li v-for="(c, i) in store.filters.conditions" :key="describeCondition(c) + i" class="inline-flex items-center gap-1 rounded-md border py-0.5 pl-2.5 pr-1 text-xs" :class="isInvalid(c) ? 'border-danger/50 bg-danger/10 text-danger' : 'bg-muted/40'" :data-invalid="isInvalid(c) ? 'true' : undefined">
             {{ describeCondition(c) }}<span v-if="isInvalid(c)" class="sr-only"> (not applied: {{ isInvalid(c) }})</span>
             <Button variant="ghost" size="icon-sm" class="size-5" :aria-label="`Remove filter ${describeCondition(c)}`" @click="removeCondition(i)"><X class="size-3" /></Button>
           </li>
@@ -336,7 +336,7 @@ async function startWorkflow() {
               :key="d.name"
               type="button"
               size="sm"
-              :variant="startName.trim() === d.name ? 'default' : 'outline'"
+              :variant="startName.trim() === d.name ? 'selected' : 'outline'"
               :aria-pressed="startName.trim() === d.name"
               @click="pick(d.name)"
             >{{ d.name }}</Button>

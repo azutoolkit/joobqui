@@ -162,7 +162,7 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
     <EmptyState v-else-if="visibleSchedules.length === 0" :icon="CalendarClock" :title="ns.isFiltered.value ? 'No workflow schedules match the active filter' : 'No workflow schedules'" :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all workflow schedules.' : 'A schedule starts a workflow on a cron expression or at an interval. An admin can create one.'">
       <Button :disabled="!isAdmin" :title="adminTitle" @click="openForm(null)"><Plus /> New schedule</Button>
     </EmptyState>
-    <div v-else class="rounded-xl border">
+    <div v-else class="rounded-lg border">
       <Table>
         <TableHeader>
           <TableRow>

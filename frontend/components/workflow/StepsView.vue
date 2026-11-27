@@ -16,13 +16,13 @@ const isFuture = (e: HistoryEvent) => e.seq > position.value
 
 const DOT: Record<ReturnType<typeof stepDot>, string> = {
   done: 'border-success bg-success',
-  current: 'border-primary bg-background ring-4 ring-primary/20',
+  current: 'border-active bg-background',
   failed: 'border-danger bg-danger',
   pending: 'border-muted-foreground/50 bg-background',
 }
 const CARD: Record<ReturnType<typeof stepDot>, string> = {
   done: 'border-success/30 bg-success/5',
-  current: 'border-primary/50 bg-primary/5',
+  current: 'border-active/50 bg-active/5',
   failed: 'border-danger/40 bg-danger/5',
   pending: 'border-border',
 }
@@ -35,7 +35,7 @@ function scrub(v: number[] | undefined) {
 </script>
 
 <template>
-  <div class="grid gap-6 rounded-xl border bg-card/40 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]" data-testid="steps-view">
+  <div class="grid gap-6 rounded-lg border bg-card/40 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]" data-testid="steps-view">
     <section aria-label="Steps" class="min-w-0">
       <p class="mb-3 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
         <span>{{ workflow.name }}</span><span aria-hidden="true">·</span><span class="text-foreground">{{ workflow.id.slice(0, 8) }}</span>
@@ -47,8 +47,8 @@ function scrub(v: number[] | undefined) {
           <span class="relative z-[1] mt-3 size-3.5 rounded-full border-2" :class="DOT[stepDot(step)]" aria-hidden="true" />
           <button
             type="button"
-            class="min-w-0 rounded-lg border px-3 py-2 text-left transition-colors hover:border-ring"
-            :class="[CARD[stepDot(step)], selectedId === step.id && 'ring-2 ring-ring']"
+            class="min-w-0 rounded-lg border px-3 py-2 text-left transition-colors hover:border-foreground/40"
+            :class="[CARD[stepDot(step)], selectedId === step.id && 'ring-2 ring-foreground/60']"
             @click="emit('select', step.id)"
           >
             <span class="flex items-center justify-between gap-2">
@@ -71,8 +71,8 @@ function scrub(v: number[] | undefined) {
         <li v-for="e in events" :key="`${e.seq}-${e.data?.optimistic ? 'p' : 'r'}`">
           <button
             type="button"
-            class="grid w-full grid-cols-[2.5rem_minmax(0,1fr)] gap-2 rounded-lg border px-3 py-2 text-left font-mono text-xs transition-colors hover:border-ring"
-            :class="[isFuture(e) && 'opacity-45', e.seq === position && scrubSeq !== null && 'border-primary bg-primary/5']"
+            class="grid w-full grid-cols-[2.5rem_minmax(0,1fr)] gap-2 rounded-lg border px-3 py-2 text-left font-mono text-xs transition-colors hover:border-foreground/40"
+            :class="[isFuture(e) && 'opacity-45', e.seq === position && scrubSeq !== null && 'border-foreground/50 bg-accent']"
             :title="`Show the run as of event ${e.seq}`"
             :data-testid="`steps-event-${e.seq}`"
             @click="emit('update:scrubSeq', e.seq >= maxSeq ? null : e.seq)"

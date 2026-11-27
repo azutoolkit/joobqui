@@ -948,7 +948,9 @@ button.jq-tab:hover {
 .jq-node[data-state='pending'] {
   color: var(--jq-muted-fg);
 }
-.jq-node[data-state='running'],
+.jq-node[data-state='running'] {
+  border-color: var(--jq-active);
+}
 .jq-node[data-kind='compensation'][data-state='compensating'] {
   border-color: var(--jq-warning);
 }

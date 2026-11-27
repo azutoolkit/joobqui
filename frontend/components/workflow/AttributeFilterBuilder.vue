@@ -49,7 +49,7 @@ const placeholder = (d: AttributeDef | undefined) => (d?.type === 'time' ? '2026
 </script>
 
 <template>
-  <section class="space-y-3 rounded-xl border p-3" aria-label="Search attribute filters" data-testid="attribute-filters">
+  <section class="space-y-3 rounded-lg border p-3" aria-label="Search attribute filters" data-testid="attribute-filters">
     <p v-if="catalog.length === 0" class="text-sm text-muted-foreground">No searchable attributes are registered. An admin can register one from a workflow’s attributes.</p>
     <div v-for="(row, i) in rows" :key="i" class="grid gap-2 sm:grid-cols-[11rem_9rem_minmax(0,1fr)_auto] sm:items-start" role="group" :aria-label="`Condition ${i + 1}`">
       <Select :model-value="row.name" @update:model-value="(v) => chooseName(i, String(v))">

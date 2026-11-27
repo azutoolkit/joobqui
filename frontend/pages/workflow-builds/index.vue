@@ -153,7 +153,7 @@ async function repin() {
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
     <Skeleton v-if="!store.loaded && !store.error" class="h-60" />
     <EmptyState v-else-if="store.loaded && visibleSets.length === 0" :icon="Boxes" :title="ns.isFiltered.value ? 'No build sets match the active filter' : 'No builds registered'" :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all registered build sets.' : 'Workers name the code they carry with JOOBQ_PRO_BUILD_ID. A set appears here once a worker of it has registered.'" />
-    <div v-else-if="store.loaded" class="rounded-xl border">
+    <div v-else-if="store.loaded" class="rounded-lg border">
       <Table>
         <TableHeader>
           <TableRow>

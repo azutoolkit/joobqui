@@ -101,12 +101,14 @@ test('⌘K finds workflows by name and status shortcuts', async ({ page }) => {
   await expect(page).toHaveURL(/\/workflows\//)
 })
 
-test('node colours follow the palette: emerald done, amber in flight, slate pending', async ({ page }) => {
+test('node colours follow the palette: green done, blue running, amber waiting, grey pending', async ({ page }) => {
   await openFirst(page, 'running')
   const cls = async (status: string) => page.locator(`[data-status="${status}"]`).first().getAttribute('class')
   if (await page.locator('[data-status="completed"]').count()) expect(await cls('completed')).toContain('border-success')
   if (await page.locator('[data-status="pending"]').count()) expect(await cls('pending')).toContain('border-border')
-  for (const s of ['running', 'waiting', 'retry_wait', 'scheduled']) if (await page.locator(`[data-status="${s}"]`).count()) expect(await cls(s)).toContain('border-warning')
+  // Running is the same blue in the graph, the timeline and the Steps view; amber is kept for a step that waits.
+  for (const s of ['running', 'scheduled']) if (await page.locator(`[data-status="${s}"]`).count()) expect(await cls(s)).toContain('border-active')
+  for (const s of ['waiting', 'retry_wait']) if (await page.locator(`[data-status="${s}"]`).count()) expect(await cls(s)).toContain('border-warning')
 })
 
 for (const tab of ['graph', 'timeline', 'history', 'payloads']) {

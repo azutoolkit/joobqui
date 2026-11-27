@@ -122,7 +122,7 @@ function startOver() {
 </script>
 
 <template>
-  <main class="console-grid relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+  <main class="relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
     <Button
       variant="ghost"
       size="icon"
@@ -132,7 +132,7 @@ function startOver() {
     >
       <ClientOnly><Sun v-if="colorMode.value === 'dark'" /><Moon v-else /><template #fallback><Moon /></template></ClientOnly>
     </Button>
-    <Card class="console-panel w-full max-w-md shadow-xl">
+    <Card class="console-panel w-full max-w-md">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
           <JoobQBrandMark class="size-8 shrink-0" />
@@ -165,7 +165,7 @@ function startOver() {
           </div>
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
           <Button type="submit" :disabled="busy">Sign in</Button>
-          <p v-if="canSignUp" class="text-center text-sm text-muted-foreground">New here? <NuxtLink to="/signup" class="text-foreground hover:underline">Create an account</NuxtLink></p>
+          <p v-if="canSignUp" class="text-center text-sm text-muted-foreground">New here? <NuxtLink to="/signup" class="text-foreground underline underline-offset-2">Create an account</NuxtLink></p>
           <p class="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck class="size-4 text-success" /> Protected with HttpOnly browser sessions.</p>
         </form>
       </CardContent>

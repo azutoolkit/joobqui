@@ -31,8 +31,8 @@ async function confirm() {
 </script>
 
 <template>
-  <main class="console-grid grid min-h-dvh place-items-center bg-background p-4 text-foreground">
-    <Card class="console-panel w-full max-w-md shadow-xl">
+  <main class="grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Card class="console-panel w-full max-w-md">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
           <JoobQBrandMark class="size-8 shrink-0" />
@@ -52,7 +52,7 @@ async function confirm() {
         </div>
         <form v-else class="grid gap-4" @submit.prevent="confirm">
           <p class="text-sm text-muted-foreground">Enter the password you chose when you signed up. Did not sign up? Ignore the email: nothing is activated without that password.</p>
-          <input v-model="password" aria-label="Your password" type="password" autocomplete="current-password" class="input w-full" required maxlength="72" />
+          <Input v-model="password" aria-label="Your password" type="password" autocomplete="current-password" required maxlength="72" />
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
           <Button type="submit" :disabled="state === 'busy'">Confirm email address</Button>
         </form>

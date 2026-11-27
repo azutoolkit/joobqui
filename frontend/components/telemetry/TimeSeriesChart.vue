@@ -39,7 +39,7 @@ const data = computed<ChartData<'line'>>(() => {
 
 const options = computed<ChartOptions<'line'>>(() => {
   void colorMode.value
-  const grid = css('--border')
+  const grid = css('--ui-border')
   const text = css('--muted-foreground')
   return {
     responsive: true,

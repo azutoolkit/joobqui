@@ -57,14 +57,14 @@ const accent = computed(() => (props.tone === 'warning' ? 'text-warning' : 'text
             v-for="{ frame, index } in group.frames"
             :key="index"
             class="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-1 border-l-2 px-2 py-1"
-            :class="frame.origin === 'app' ? 'border-primary bg-primary/5 text-foreground' : 'border-transparent text-muted-foreground'"
+            :class="frame.origin === 'app' ? 'border-foreground/70 bg-muted text-foreground' : 'border-transparent text-muted-foreground'"
             :data-origin="frame.origin"
             :data-testid="`stack-frame-${index}`"
           >
-            <span class="select-none text-right tabular-nums text-muted-foreground/70">{{ index }}</span>
+            <span class="select-none text-right tabular-nums text-muted-foreground">{{ index }}</span>
             <span class="min-w-0">
               <span v-if="frame.fn" class="break-all" :class="frame.origin === 'app' && 'font-semibold'">{{ frame.fn }}</span>
-              <span class="block break-all" :class="frame.origin === 'app' ? 'text-primary' : 'opacity-80'">{{ frameLocation(frame) }}<span v-if="frame.origin !== 'app'" class="ml-2 rounded border px-1 text-[10px] uppercase tracking-wide">{{ ORIGIN_LABEL[frame.origin] }}</span></span>
+              <span class="block break-all" :class="frame.origin === 'app' && 'text-foreground'">{{ frameLocation(frame) }}<span v-if="frame.origin !== 'app'" class="ml-2 rounded border px-1 text-[10px] uppercase tracking-wide">{{ ORIGIN_LABEL[frame.origin] }}</span></span>
             </span>
           </li>
           <li v-if="!group.app && firstApp !== -1" class="px-2">
