@@ -12,17 +12,17 @@ module JoobQUI::ControlPlane
     end
   end
 
-  def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator) : Array(HTTP::Handler)
+  def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator, env = ENV) : Array(HTTP::Handler)
     handlers = [
       Azu::Handler::RequestId.new,
       RequestLog.new,
-      ControlPlane.security_headers,
+      ControlPlane.security_headers(env),
       ApiBoundary.new,
       AuthHandler.new(auth),
       RequestBodyLimiter.new,
       OperationsHandler.new(readiness, metrics),
     ] of HTTP::Handler
-    handlers << JoobQUI::Api::StaticUi.new(ENV["JOOBQUI_UI_DIR"]? || "public/ui")
+    handlers << JoobQUI::Api::StaticUi.new(ui_dir(env))
     handlers
   end
 

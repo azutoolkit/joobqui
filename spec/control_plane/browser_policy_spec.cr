@@ -8,9 +8,9 @@ private class Raises
   end
 end
 
-private def answer(handlers : Array(HTTP::Handler), headers = HTTP::Headers.new) : {HTTP::Client::Response, HTTP::Server::Context}
+private def answer(handlers : Array(HTTP::Handler), headers = HTTP::Headers.new, path = "/ui/connect") : {HTTP::Client::Response, HTTP::Server::Context}
   io = IO::Memory.new
-  context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/ui/connect", headers), HTTP::Server::Response.new(io))
+  context = HTTP::Server::Context.new(HTTP::Request.new("GET", path, headers), HTTP::Server::Response.new(io))
   HTTP::Server.build_middleware(handlers).call(context)
   context.response.close
   {HTTP::Client::Response.from_io(io.rewind), context}
@@ -96,6 +96,35 @@ describe "The portal's browser policy and error reporting" do
         FileUtils.rm_rf(directory)
         JoobQUI::ScriptPolicy.reset
       end
+    end
+
+    # The files were read from JOOBQUI_UI_DIR and the hashes from public/ui: with the console anywhere but the
+    # image's directory, the page arrived with a policy that blocked its own scripts.
+    it "is computed from the directory the console is served from, when JOOBQUI_UI_DIR names another one" do
+      directory = File.tempname("console-build")
+      Dir.mkdir_p(directory)
+      # Nothing on the way to a console page asks the database anything, so one that is not there will do.
+      db = DB.open("postgres://localhost:1/none?initial_pool_size=0&max_pool_size=2&connect_timeout=0.1&retry_attempts=0")
+      begin
+        File.write(File.join(directory, "index.html"), "<html><head><script>window.__NUXT__={}</script></head></html>")
+        JoobQUI::ScriptPolicy.reset
+        handlers = JoobQUI::ControlPlane.api_handlers(JoobQUI::ControlPlane::PostgresReadiness.new(db), "m" * 32,
+          JoobQUI::ControlPlane::PostgresAuthenticator.new(db), {"JOOBQUI_UI_DIR" => directory})
+        response, _ = answer(handlers, path: "/ui/")
+        response.status_code.should eq(200)
+        response.body.should contain("window.__NUXT__={}")
+        allowed = "'sha256-#{Base64.strict_encode(Digest::SHA256.digest("window.__NUXT__={}"))}'"
+        response.headers["Content-Security-Policy"].should contain("script-src 'self' #{allowed};")
+      ensure
+        db.close
+        FileUtils.rm_rf(directory)
+        JoobQUI::ScriptPolicy.reset
+      end
+    end
+
+    it "is computed from the image's directory when JOOBQUI_UI_DIR is unset or blank" do
+      JoobQUI::ControlPlane.ui_dir(Hash(String, String).new).should eq("public/ui")
+      JoobQUI::ControlPlane.ui_dir({"JOOBQUI_UI_DIR" => "  "}).should eq("public/ui")
     end
   end
 end

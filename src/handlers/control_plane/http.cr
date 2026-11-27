@@ -163,11 +163,18 @@ module JoobQUI::ControlPlane
   # Where the image keeps the built console (the Dockerfile copies it there).
   UI_DIR = "public/ui"
 
-  def self.content_security_policy(ui_dir : String = UI_DIR) : String
+  # The directory the console is served from: `JOOBQUI_UI_DIR`, else the image's. The file handler and the script
+  # policy both ask here: a policy computed from another directory carries the hashes of another build (or none),
+  # and the browser then blocks the scripts of the page it was sent with.
+  def self.ui_dir(env = ENV) : String
+    env["JOOBQUI_UI_DIR"]?.try(&.strip.presence) || UI_DIR
+  end
+
+  def self.content_security_policy(ui_dir : String = ControlPlane.ui_dir) : String
     JoobQUI::ScriptPolicy.apply(CONTENT_SECURITY_POLICY, ui_dir)
   end
 
-  def self.security_headers(env = ENV, ui_dir : String = UI_DIR) : Azu::Handler::SecurityHeaders
+  def self.security_headers(env = ENV, ui_dir : String = ControlPlane.ui_dir(env)) : Azu::Handler::SecurityHeaders
     Azu::Handler::SecurityHeaders.new(
       frame_options: "DENY",
       content_security_policy: content_security_policy(ui_dir),
@@ -177,6 +184,6 @@ module JoobQUI::ControlPlane
   end
 
   def self.handlers(readiness : JoobQPro::Tenancy::Readiness, token : String) : Array(HTTP::Handler)
-    [Azu::Handler::RequestId.new, RequestLog.new, OperationsHandler.new(readiness, token), JoobQUI::Api::StaticUi.new(UI_DIR)] of HTTP::Handler
+    [Azu::Handler::RequestId.new, RequestLog.new, OperationsHandler.new(readiness, token), JoobQUI::Api::StaticUi.new(ui_dir)] of HTTP::Handler
   end
 end
