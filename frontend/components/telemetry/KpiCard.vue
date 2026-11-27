@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ArrowDownRight, ArrowUpRight } from 'lucide-vue-next'
-import { TransitionPresets, useTransition } from '@vueuse/core'
 import type { Component } from 'vue'
 
 const props = withDefaults(defineProps<{
@@ -16,8 +15,6 @@ const props = withDefaults(defineProps<{
   loading?: boolean
 }>(), { format: (n: number) => Math.round(n).toLocaleString() })
 
-const reduced = usePreferredReducedMotion()
-const animated = useTransition(computed(() => props.value ?? 0), { duration: computed(() => (reduced.value === 'reduce' ? 0 : 500)), transition: TransitionPresets.easeOutCubic })
 const delta = computed(() => (props.value != null && props.baseline != null ? props.value - props.baseline : 0))
 const bad = computed(() => (props.risingIsBad ? delta.value > 0 : delta.value < 0))
 </script>
@@ -32,7 +29,7 @@ const bad = computed(() => (props.risingIsBad ? delta.value > 0 : delta.value < 
     </CardHeader>
     <CardContent class="flex items-end justify-between gap-2">
       <Skeleton v-if="loading" class="h-8 w-24" />
-      <p v-else class="font-mono text-2xl font-semibold tabular-nums" data-testid="kpi-value">{{ value == null ? '—' : format(animated) }}</p>
+      <p v-else class="font-mono text-2xl font-semibold tabular-nums" data-testid="kpi-value">{{ value == null ? '—' : format(value) }}</p>
       <p v-if="!loading && delta !== 0" class="flex items-center gap-0.5 text-xs font-medium" :class="bad ? 'text-danger' : 'text-success'">
         <component :is="delta > 0 ? ArrowUpRight : ArrowDownRight" class="size-3.5" aria-hidden="true" />
         <span class="sr-only">{{ delta > 0 ? 'up' : 'down' }}</span>{{ format(Math.abs(delta)) }}

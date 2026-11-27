@@ -47,7 +47,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-const reduced = usePreferredReducedMotion()
 const nodes = computed<Node[]>(() => {
   const placed = [...positions.value.values()]
   const vertical = direction.value === 'TB'
@@ -77,7 +76,8 @@ const nodes = computed<Node[]>(() => {
 const edges = computed<Edge[]>(() =>
   layout.value.edges.map((e) => {
     const target = props.steps.find((s) => s.id === e.target)
-    return { ...e, animated: reduced.value !== 'reduce' && target?.status === 'running', style: { stroke: 'var(--muted-foreground)', strokeWidth: 1.5 } }
+    // The edge into a running step is dashed and still: the step's own colour says it is running.
+    return { ...e, style: { stroke: 'var(--muted-foreground)', strokeWidth: 1.5, ...(target?.status === 'running' ? { strokeDasharray: '5 4' } : {}) } }
   }),
 )
 </script>

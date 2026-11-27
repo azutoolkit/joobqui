@@ -9,7 +9,7 @@ for two-factor authentication. Nuxt 4, Pinia, Tailwind v4, reka-ui primitives (s
 pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend needed
 ```
 
-![Overview](docs/screenshots/desktop/01-overview.png)
+![Overview](../docs/site/public/screenshots/overview-dark.webp)
 
 ## Modes
 
@@ -90,6 +90,9 @@ light is paper; both themes and the toggle stay.
   The website holds the dark values in `../website/src/styles/global.css` and a hand-made copy for its console replica
   in `../website/src/styles/console-replica.css`: change a value in all of them.
 - No gradients, glows, blur or drop shadows (focus rings stay). Radii above `rounded-lg` are capped at the panel radius.
+- Nothing moves but what reports loading: spinners and skeleton placeholders. Colours change in 150 ms, and dialogs,
+  sheets, menus and toasts fade in and out in at most 150 ms without zooming or sliding; charts, counters, timeline
+  bars and graph edges are drawn in place.
 - Orange (`primary`) is the brand: the primary action, the 2px edge of the current nav item, focus rings, checked
   controls, and the border and tint of the default badge and of a pressed filter (`Button` variant `selected`). It is
   never a data mark: sparklines and meters are neutral, chart series use the state colours.

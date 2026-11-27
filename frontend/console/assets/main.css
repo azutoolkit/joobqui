@@ -55,6 +55,20 @@ button, a, input, select { outline-offset: 4px; }
 .modal, .modal-box { transition: none; }
 .modal-box { border: 1px solid var(--color-base-300); box-shadow: none; }
 .skeleton { background-image: none; @apply animate-pulse; }
+/* Checked controls change at once: no drawn tick, no radio pop, no sliding thumb. Their colour changes in 150ms. */
+.checkbox, .toggle, .toggle::before, .select-ghost, .tab { transition: color 150ms, background-color 150ms, border-color 150ms; }
+.checkbox::before, .toggle > * { transition: none; }
+.radio:checked, .radio[aria-checked='true'] { animation: none; }
+/* A state badge is an outlined tint with the state's colour as text, as the operator console's Badge
+ * (components/ui/badge): border 30 %, fill 10 %. The accent is never text on its own tint, so .badge-primary keeps the
+ * ink, and .badge-neutral is the muted chip. .badge-outline, .badge-dash, .badge-soft and .badge-ghost are DaisyUI's. */
+.badge:is(.badge-success, .badge-warning, .badge-error, .badge-info, .badge-accent, .badge-secondary, .badge-primary):not(.badge-outline, .badge-dash, .badge-soft) {
+  color: var(--badge-color);
+  border-color: color-mix(in oklab, var(--badge-color) 30%, transparent);
+  background-color: color-mix(in oklab, var(--badge-color) 10%, transparent);
+}
+.badge.badge-primary:not(.badge-outline, .badge-dash, .badge-soft) { color: var(--color-base-content); border-color: color-mix(in oklab, var(--badge-color) 40%, transparent); }
+.badge.badge-neutral:not(.badge-outline, .badge-dash, .badge-soft) { color: var(--azu-muted); border-color: var(--color-base-300); background-color: var(--muted); }
 
 /* The page fits the desktop viewport. Only bounded data panels may scroll.
  * Narrow/short or zoomed windows use the readable document-flow fallback. */

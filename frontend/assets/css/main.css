@@ -63,6 +63,7 @@ html.light,
   --azu-code-number: #9a3412;
   --azu-code-literal: #1d4ed8;
   --azu-code-punctuation: #52525b;
+  --azu-code-comment: #52525b;
 }
 
 /* Dark theme (joobqui-dark) */
@@ -111,6 +112,7 @@ html.light,
   --azu-code-number: #fdba74;
   --azu-code-literal: #93c5fd;
   --azu-code-punctuation: #8e95a2;
+  --azu-code-comment: #8e95a2;
 }
 
 @theme inline {
@@ -166,6 +168,11 @@ html.light,
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
+  }
+  /* Native checkboxes and radios (the setup page, the schedule form) are checked in the accent, like Checkbox and Switch. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--primary);
   }
 }
 
@@ -230,6 +237,10 @@ html.console-theme-changing *::after {
 .azu-code-punctuation {
   color: var(--azu-code-punctuation);
 }
+.azu-code-comment {
+  color: var(--azu-code-comment);
+  font-style: italic;
+}
 
 /* A solid bordered surface for cards, drawers and menus (the name is kept from the frosted-glass days). */
 @utility app-glass {
@@ -272,6 +283,24 @@ html.console-theme-changing *::after {
 }
 :root [data-sonner-toaster] [data-sonner-toast][data-styled='true'] { box-shadow: none; }
 :root [data-sonner-toaster] [data-sonner-toast][data-styled='true']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Motion: a toast fades in and out where it sits, in 150ms. The library slides it in over 400ms; here its transform is
+   only layout (the place in the stack, applied at once), so entering and leaving keep the resting offset. The last
+   selector of each rule repeats the library's most specific one (a removed toast behind the front one). */
+:root [data-sonner-toaster] [data-sonner-toast],
+:root [data-sonner-toaster] [data-sonner-toast] > *,
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-swipe-out='false'][data-expanded='false'] {
+  transition: opacity 150ms;
+}
+:root [data-sonner-toaster] [data-sonner-toast]:not([data-mounted='true']),
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-swipe-out='false'][data-front='true'],
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-swipe-out='false'][data-front='false'][data-expanded='true'] {
+  --y: translateY(calc(var(--lift) * var(--offset, 0px)));
+}
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-swipe-out='false'][data-expanded='false'] {
+  --y: translateY(calc(var(--lift-amount) * var(--toasts-before))) scale(calc(-1 * var(--toasts-before) * 0.05 + 1));
+}
+/* A toast dragged away follows the pointer; the release is as short as the fade. */
+:root [data-sonner-toaster] [data-sonner-toast][data-swipe-out='true'] { animation-duration: 150ms; }
 
 /* Vue Flow ships light-only chrome; map it onto the theme tokens. The `.vue-flow` prefix
    outranks the library's own selectors regardless of stylesheet order. */

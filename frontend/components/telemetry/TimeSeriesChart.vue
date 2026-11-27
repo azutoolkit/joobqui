@@ -15,7 +15,6 @@ export interface Series {
 }
 
 const props = defineProps<{ series: Series[]; unit?: string; height?: number }>()
-const reduced = usePreferredReducedMotion()
 
 const css = (name: string) => (import.meta.client ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888' : '#888')
 const colorMode = useColorMode()
@@ -44,7 +43,7 @@ const options = computed<ChartOptions<'line'>>(() => {
   return {
     responsive: true,
     maintainAspectRatio: false,
-    animation: reduced.value === 'reduce' ? false : { duration: 250 },
+    animation: false, // a new point is drawn where it is: nothing slides or grows
     interaction: { mode: 'index', intersect: false },
     parsing: false,
     scales: {

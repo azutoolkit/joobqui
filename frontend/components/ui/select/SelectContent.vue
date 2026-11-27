@@ -11,7 +11,7 @@ const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class'), emits)
 
 <template>
   <SelectPortal>
-    <SelectContent v-bind="forwarded" :class="cn('app-glass z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-lg animate-in fade-in-0 zoom-in-95', position === 'popper' && 'w-[var(--reka-select-trigger-width)]', props.class)">
+    <SelectContent v-bind="forwarded" :class="cn('app-glass z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-lg animate-in fade-in-0', position === 'popper' && 'w-[var(--reka-select-trigger-width)]', props.class)">
       <SelectViewport class="p-1"><slot /></SelectViewport>
     </SelectContent>
   </SelectPortal>

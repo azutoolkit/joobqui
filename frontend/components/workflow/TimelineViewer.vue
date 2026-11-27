@@ -15,7 +15,7 @@ const ticks = computed(() => axisTicks(span.value).filter((t) => t < span.value)
 // Colours follow the status palette: green done, blue running, amber an open wait, red failed, grey waiting in a queue.
 const BAR: Record<Segment['outcome'], string> = {
   completed: 'bg-success/80 border-success',
-  open: 'bg-active/80 border-active animate-pulse motion-reduce:animate-none',
+  open: 'bg-active/80 border-active',
   failed: 'bg-danger/80 border-danger',
   timed_out: 'bg-danger/40 border-danger border-dashed',
   aborted: 'bg-muted-foreground/40 border-muted-foreground',
@@ -23,7 +23,7 @@ const BAR: Record<Segment['outcome'], string> = {
 // Waiting kinds are drawn lighter with a dashed edge, so they never read as compute.
 const PASSIVE: Segment['kind'][] = ['waiting', 'timer', 'backoff', 'child']
 // An open wait (signal, timer, backoff, child) is amber like the waiting and retry statuses; only open compute is blue.
-const OPEN_WAIT = 'bg-warning/80 border-warning animate-pulse motion-reduce:animate-none'
+const OPEN_WAIT = 'bg-warning/80 border-warning'
 const barClass = (s: Segment) =>
   s.kind === 'queued'
     ? 'bg-muted-foreground/25 border-muted-foreground/50'

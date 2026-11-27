@@ -227,80 +227,71 @@ export function highlightCode(code: string): HighlightedLine[] {
   }))
 }
 
+/** The runtime chip of a code block: the same neutral chip for every language (a language is not a state). */
+export const SDK_LANGUAGE_BADGE = 'border-border bg-card text-muted-foreground'
+
 export const SDK_LANGUAGE_META: Record<
   SdkHighlightLang,
-  { label: string; file: string; runtime: string; badgeClass: string }
+  { label: string; file: string; runtime: string }
 > = {
   crystal: {
     label: 'Crystal',
     file: 'src/demo_worker.cr',
     runtime: 'Crystal 1.22 · JoobQ Pro DSL',
-    badgeClass: 'border-slate-400/40 bg-slate-500/10 text-slate-700 dark:text-slate-200',
   },
   python: {
     label: 'Python',
     file: 'examples/polyglot-demo/python/app.py',
     runtime: 'Python 3.12 · joobq SDK',
-    badgeClass: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
   },
   typescript: {
     label: 'TypeScript',
     file: 'examples/polyglot-demo/typescript/app.ts',
     runtime: 'Node 22 / TS · @joobq/sdk',
-    badgeClass: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300',
   },
   ruby: {
     label: 'Ruby',
     file: 'examples/polyglot-demo/ruby/app.rb',
     runtime: 'Ruby 3.3 · joobq-sdk',
-    badgeClass: 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300',
   },
   go: {
     label: 'Go',
     file: 'examples/polyglot-demo/go/main.go',
     runtime: 'Go 1.23 · joobq-go',
-    badgeClass: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
   },
   rust: {
     label: 'Rust',
     file: 'examples/polyglot-demo/rust/src/main.rs',
     runtime: 'Rust 2024 · joobq-rs',
-    badgeClass: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300',
   },
   java: {
     label: 'Java',
     file: 'examples/polyglot-demo/java/App.java',
     runtime: 'Java 21 · io.joobq.sdk',
-    badgeClass: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
   },
   php: {
     label: 'PHP',
     file: 'examples/polyglot-demo/php/app.php',
     runtime: 'PHP 8.3 · joobq/sdk',
-    badgeClass: 'border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
   },
   dotnet: {
     label: '.NET',
     file: 'examples/polyglot-demo/dotnet/Program.cs',
     runtime: '.NET 9 C# · JoobQ.Sdk',
-    badgeClass: 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300',
   },
   elixir: {
     label: 'Elixir',
     file: 'examples/polyglot-demo/elixir/app.exs',
     runtime: 'Elixir 1.16 · joobq_ex',
-    badgeClass: 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300',
   },
   sh: {
     label: 'Shell',
     file: 'terminal',
     runtime: 'Bash / Zsh',
-    badgeClass: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   },
   json: {
     label: 'JSON',
     file: 'payload.json',
     runtime: 'JSON',
-    badgeClass: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
   },
 }

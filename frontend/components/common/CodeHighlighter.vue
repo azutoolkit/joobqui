@@ -3,6 +3,7 @@ import { Check, Copy, FileCode2, Moon, Sun } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
   highlightCode,
+  SDK_LANGUAGE_BADGE,
   SDK_LANGUAGE_META,
   type CodeTokenType,
   type SdkHighlightLang,
@@ -45,24 +46,25 @@ async function copySnippet() {
   }
 }
 
+// The code colours of the theme (assets/css/main.css), as JsonViewer uses them: names are ink, values carry the colour.
 const TOKEN_CLASSES: Record<CodeTokenType, string> = {
-  comment: 'italic text-slate-600 dark:text-slate-400',
-  string: 'text-emerald-700 dark:text-emerald-400',
-  symbol: 'text-rose-700 dark:text-rose-400',
-  keyword: 'font-semibold text-violet-600 dark:text-violet-400',
-  type: 'font-medium text-amber-700 dark:text-amber-300',
-  function: 'text-sky-700 dark:text-sky-300',
-  property: 'text-indigo-600 dark:text-indigo-300',
-  number: 'text-orange-700 dark:text-orange-300',
-  operator: 'text-cyan-700 dark:text-cyan-400',
-  punctuation: 'text-slate-500 dark:text-slate-400',
-  plain: 'text-slate-800 dark:text-slate-100',
+  comment: 'azu-code-comment',
+  string: 'azu-code-string',
+  symbol: 'azu-code-literal',
+  keyword: 'azu-code-key font-semibold',
+  type: 'azu-code-literal',
+  function: 'azu-code-key',
+  property: 'azu-code-key',
+  number: 'azu-code-number',
+  operator: 'azu-code-punctuation',
+  punctuation: 'azu-code-punctuation',
+  plain: 'azu-code-key',
 }
 </script>
 
 <template>
   <div
-    class="azu-code-block group relative overflow-hidden rounded-lg border border-border text-slate-800 dark:text-slate-100"
+    class="azu-code-block group relative overflow-hidden rounded-lg border border-border text-foreground"
     :data-theme="isDark ? 'dark' : 'light'"
   >
     <div
@@ -76,7 +78,7 @@ const TOKEN_CLASSES: Record<CodeTokenType, string> = {
         </code>
         <span
           class="hidden rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium sm:inline-flex"
-          :class="meta.badgeClass"
+          :class="SDK_LANGUAGE_BADGE"
         >
           {{ meta.runtime }}
         </span>
@@ -98,7 +100,7 @@ const TOKEN_CLASSES: Record<CodeTokenType, string> = {
           class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
           @click="copySnippet"
         >
-          <Check v-if="copied" class="size-3.5 text-emerald-600 dark:text-emerald-400" />
+          <Check v-if="copied" class="size-3.5 text-success" />
           <Copy v-else class="size-3.5" />
           <span>{{ copied ? 'Copied' : 'Copy' }}</span>
         </button>
