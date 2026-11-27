@@ -55,6 +55,9 @@ button, a, input, select { outline-offset: 4px; }
 .modal, .modal-box { transition: none; }
 .modal-box { border: 1px solid var(--color-base-300); box-shadow: none; }
 .skeleton { background-image: none; @apply animate-pulse; }
+/* No noise layer at all (--noise is 0, so it never showed). Without DaisyUI's second background image the contrast of
+ * the text on a button, a badge or an alert can be measured: axe skips an element that has a background image. */
+.btn, .badge, .alert { background-image: none; }
 /* Checked controls change at once: no drawn tick, no radio pop. Their colour changes in 150ms. */
 .checkbox, .select-ghost, .tab { transition: color 150ms, background-color 150ms, border-color 150ms; }
 .checkbox::before { transition: none; }
