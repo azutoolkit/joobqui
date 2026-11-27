@@ -195,10 +195,10 @@ const proKeyTtl = computed(() => {
             <td class="font-mono text-xs">{{ deployment.reported_users ?? 0 }} / {{ (data?.max_users ?? 5) === 0 ? '∞' : (data?.max_users ?? 5) }}</td>
             <td class="font-mono text-xs">{{ deployment.reported_version || '—' }}</td>
             <td class="font-mono text-xs">{{ deployment.last_heartbeat_at ? new Date(deployment.last_heartbeat_at).toLocaleString() : 'Awaiting heartbeat' }}</td>
-            <td class="flex items-center justify-end gap-2">
+            <td><div class="flex items-center justify-end gap-2">
               <a v-if="!deployment.disabled" :href="`${deployment.origin.replace(/\/$/, '')}/ui/`" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Open console ↗</a>
               <button v-if="canAdmin && !deployment.disabled" class="btn btn-ghost btn-xs text-error" :disabled="pending" @click="emit('disable', deployment.id)">Disable</button>
-            </td>
+            </div></td>
           </tr>
           <tr v-if="!data?.deployments.length"><td colspan="6" class="h-24 text-center text-xs console-muted">No servers connected yet.</td></tr>
         </tbody>

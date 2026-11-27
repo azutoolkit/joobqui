@@ -142,7 +142,7 @@ function startOver() {
         <CardDescription>{{ challenge ? 'Enter the code from your authenticator app.' : 'Sign in to continue.' }}</CardDescription>
       </CardHeader>
       <CardContent>
-        <div v-if="checkingLicense" class="h-36 animate-pulse rounded bg-muted" aria-label="Checking sign-in policy" /><div v-else-if="sharedSaaS" class="space-y-4"><p class="text-sm text-muted-foreground">Sign in with your JoobQUI SaaS account. Your organization must have an active paid self-hosted license.</p><a class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" :href="`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/saas/start`">Sign in with JoobQUI SaaS</a><p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p></div><form v-else-if="challenge" class="grid gap-4" @submit.prevent="submitCode">
+        <div v-if="checkingLicense" class="h-36 animate-pulse rounded bg-muted" aria-label="Checking sign-in policy" /><div v-else-if="sharedSaaS" class="space-y-4"><p class="text-sm text-muted-foreground">Sign in with your JoobQUI SaaS account. Your organization must have an active paid self-hosted license.</p><a class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover" :href="`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/saas/start`">Sign in with JoobQUI SaaS</a><p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p></div><form v-else-if="challenge" class="grid gap-4" @submit.prevent="submitCode">
           <div class="grid gap-1.5">
             <Label for="code">Code</Label>
             <Input id="code" v-model="code" autocomplete="one-time-code" inputmode="text" spellcheck="false" required autofocus placeholder="123456" />
@@ -154,7 +154,7 @@ function startOver() {
         </form>
 
         <form v-else class="grid gap-4" @submit.prevent="submit">
-          <a v-if="joobqSignIn" class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" :href="joobqStart()">Sign in with JoobQ</a>
+          <a v-if="joobqSignIn" class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover" :href="joobqStart()">Sign in with JoobQ</a>
           <p v-if="joobqSignIn" class="text-center text-xs text-muted-foreground">or with an account on this server</p>
           <Button v-if="sso" type="button" variant="outline" @click="startSso">Sign in with {{ sso.name }}</Button>
           <p v-if="sso" class="text-center text-xs text-muted-foreground">{{ sso.only ? 'Passwords work for admins only.' : 'or with a password' }}</p>
@@ -164,7 +164,7 @@ function startOver() {
             <Input id="password" v-model="password" type="password" autocomplete="current-password" required />
           </div>
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
-          <Button type="submit" :disabled="busy">Sign in</Button>
+          <Button type="submit" :variant="joobqSignIn ? 'outline' : 'default'" :disabled="busy">Sign in</Button>
           <p v-if="canSignUp" class="text-center text-sm text-muted-foreground">New here? <NuxtLink to="/signup" class="text-foreground underline underline-offset-2">Create an account</NuxtLink></p>
           <p class="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck class="size-4 text-success" /> Protected with HttpOnly browser sessions.</p>
         </form>
