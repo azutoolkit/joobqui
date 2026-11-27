@@ -2,7 +2,7 @@
 import type { EnrollmentToken, EnrollmentTokenInput, LicenseStatus, ProKey } from '../composables/useLicensing'
 import { BILLING_INTERVALS, TIER_OPTIONS, parseBilling, planPrice, type BillingInterval, type SoldTier } from '../utils/plan'
 import { QUICKSTART_URL, SELF_HOSTED_RUN } from '../../utils/links'
-const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; preferredBilling?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
+const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; redirecting?: 'checkout' | 'portal' | null; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; preferredBilling?: string | null; salesUrl?: string; tokens?: EnrollmentToken[]; createdToken?: { token: string; enrollment_token: EnrollmentToken } | null }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null, tokens: () => [], createdToken: null })
 const emit = defineEmits<{ refresh: []; checkout: [choice: { tier: string; billing: string }]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: []; createToken: [input: EnrollmentTokenInput]; revokeToken: [id: string]; copyToken: [] }>()
 // Servers whose licence showed copy signals in the last day (more instances at once than the limit, several networks).
 const flagged = computed(() => (props.data?.deployments ?? []).filter(d => !d.disabled && (d.anomaly_flags?.length ?? 0) > 0))
@@ -44,10 +44,18 @@ watch(selectedTier, (tier) => {
   const intervals = intervalsFor(tier)
   if (!intervals.includes(selectedBilling.value) && intervals.length) selectedBilling.value = intervals[0]!
 })
+// The button that sent the browser to Stripe keeps a busy mark until the page is replaced.
+const asked = ref<'purchase' | 'manage' | null>(null)
+const leavingFrom = (button: 'purchase' | 'manage') => !!props.redirecting && asked.value === button
 // An active subscription changes plan in the Stripe portal (Checkout would refuse a second subscription).
 function purchase() {
+  asked.value = 'purchase'
   if (props.data?.eligible && props.data.billing_portal) emit('portal')
   else emit('checkout', { tier: selectedTier.value, billing: selectedBilling.value })
+}
+function manage() {
+  asked.value = 'manage'
+  emit('portal')
 }
 const proKeyType = computed(() => props.data?.pro_key_type ?? 'none')
 const proActive = computed(() => proKeyType.value !== 'none')
@@ -64,7 +72,7 @@ const proKeyTtl = computed(() => {
       <p class="console-muted mt-2 text-xs">Purchase or upgrade your license (one per server, unlimited accounts), and see the self-hosted servers connected to it.</p>
     </div>
     <p v-if="error" class="alert alert-error text-xs" role="alert">{{ error }}<button class="link" @click="emit('refresh')">Retry</button></p>
-    <p v-if="notice" role="status" class="rounded-lg border border-success/25 bg-success/10 p-3 text-xs text-success">{{ notice }}</p>
+    <p v-if="notice" role="status" class="alert alert-success text-xs">{{ notice }}</p>
     <div v-if="flagged.length" role="alert" class="alert alert-warning text-xs" data-testid="anomaly-banner">
       <div>
         <p class="font-semibold">A licence of this organization is used more widely than expected.</p>
@@ -77,7 +85,7 @@ const proKeyTtl = computed(() => {
     <div v-if="pending && !data" class="skeleton h-40 w-full" aria-label="Loading license" />
     <div v-else class="rounded-lg border border-base-300 bg-base-100 p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <span class="rounded-md px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ data?.eligible ? 'Paid license active' : 'Paid self-hosted license required' }}</span>
           <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'none' }} tier</span>
           <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 0) === 0 ? 'Unlimited accounts' : `Up to ${data?.max_users} active users` }}</span>
@@ -109,15 +117,15 @@ const proKeyTtl = computed(() => {
         </fieldset>
         <fieldset v-if="intervalsFor(selectedTier).length > 1" class="flex flex-wrap gap-2 pt-1">
           <legend class="sr-only">Billing period</legend>
-          <label v-for="interval in intervalsFor(selectedTier)" :key="interval" class="cursor-pointer rounded-lg border px-3 py-1.5 text-xs" :class="selectedBilling === interval ? 'border-primary bg-primary/5' : 'border-base-300'">
+          <label v-for="interval in intervalsFor(selectedTier)" :key="interval" class="cursor-pointer rounded-lg border px-3 py-1.5 text-xs transition-colors" :class="selectedBilling === interval ? 'border-primary bg-primary/5' : 'border-base-300 hover:border-base-content/30'">
             <input v-model="selectedBilling" name="billing-period" type="radio" :value="interval" class="radio radio-primary radio-xs mr-2 align-middle" />{{ intervalLabel(interval) }} · {{ planPrice(selectedTier as SoldTier, interval) }}
           </label>
         </fieldset>
         <div class="flex flex-wrap gap-3 pt-1">
-          <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
+          <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" :aria-busy="leavingFrom('purchase')" @click="purchase"><span v-if="leavingFrom('purchase')" class="loading loading-spinner loading-xs" aria-hidden="true" />{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
           <p v-else-if="data?.checkout_open === false" class="console-muted text-xs" data-testid="checkout-closed">Plans are not on sale yet. Start the 14-day trial below to run a server now.</p>
           <p v-else class="console-muted text-xs">Online purchase is not available here. <a class="link" :href="salesUrl">Contact sales</a>.</p>
-          <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
+          <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" :aria-busy="leavingFrom('manage')" @click="manage"><span v-if="leavingFrom('manage')" class="loading loading-spinner loading-xs" aria-hidden="true" />Manage Stripe billing & renewals</button>
         </div>
       </template>
     </div>
@@ -143,7 +151,7 @@ const proKeyTtl = computed(() => {
       </div>
       <div v-if="proKey?.token" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="pro-key-minted">
         <p class="text-[11px] font-medium">Your {{ proKey.type }} Pro key (`JOOBQ_PRO_LICENSE`) · shown once · expires {{ new Date(proKey.expires_at).toLocaleString() }}</p>
-        <input class="input input-sm w-full font-mono text-[11px]" type="text" :value="proKey.token" readonly autocomplete="off" />
+        <pre class="console-secret" data-testid="pro-key-value">{{ proKey.token }}</pre>
         <button class="btn btn-primary btn-xs" type="button" @click="emit('copyProKey')">Copy Pro key</button>
       </div>
     </div>
@@ -167,22 +175,24 @@ const proKeyTtl = computed(() => {
       </form>
       <div v-if="createdToken" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="enrollment-token-created">
         <p class="text-[11px] font-medium">Your enrollment token · shown once · expires {{ new Date(createdToken.enrollment_token.expires_at).toLocaleString() }}</p>
-        <input class="input input-sm w-full font-mono text-[11px]" type="text" :value="createdToken.token" readonly autocomplete="off" aria-label="Enrollment token" />
+        <pre class="console-secret" data-testid="enrollment-token-value">{{ createdToken.token }}</pre>
         <button class="btn btn-primary btn-xs" type="button" @click="emit('copyToken')">Copy token</button>
       </div>
-      <table v-if="tokens.length" class="table table-sm">
-        <thead><tr><th>Token</th><th>Address</th><th>Uses</th><th>Expires</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
-        <tbody>
-          <tr v-for="token in tokens" :key="token.id">
-            <td><div class="text-xs font-medium">{{ token.name || '—' }}</div><div class="font-mono text-[11px] console-muted">{{ token.hint }}…</div></td>
-            <td class="font-mono text-[11px]">{{ token.allowed_origin || 'any' }}</td>
-            <td class="font-mono text-xs">{{ token.uses }} / {{ token.max_uses }}</td>
-            <td class="font-mono text-[11px]">{{ new Date(token.expires_at).toLocaleString() }}</td>
-            <td><span class="badge badge-xs" :class="token.active ? 'badge-success' : 'badge-ghost'">{{ token.revoked ? 'Revoked' : token.active ? 'Active' : token.uses >= token.max_uses ? 'Used' : 'Expired' }}</span></td>
-            <td class="text-right"><button v-if="token.active" class="btn btn-ghost btn-xs text-error" :disabled="pending" @click="emit('revokeToken', token.id)">Revoke</button></td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-if="tokens.length" class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead><tr><th>Token</th><th>Address</th><th>Uses</th><th>Expires</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            <tr v-for="token in tokens" :key="token.id">
+              <td><div class="text-xs font-medium">{{ token.name || '—' }}</div><div class="font-mono text-[11px] console-muted">{{ token.hint }}…</div></td>
+              <td class="font-mono text-[11px]">{{ token.allowed_origin || 'any' }}</td>
+              <td class="font-mono text-xs">{{ token.uses }} / {{ token.max_uses }}</td>
+              <td class="font-mono text-[11px]">{{ new Date(token.expires_at).toLocaleString() }}</td>
+              <td><span class="badge badge-xs" :class="token.active ? 'badge-success' : 'badge-ghost'">{{ token.revoked ? 'Revoked' : token.active ? 'Active' : token.uses >= token.max_uses ? 'Used' : 'Expired' }}</span></td>
+              <td class="text-right"><button v-if="token.active" class="btn btn-ghost btn-xs text-error" :disabled="pending" @click="emit('revokeToken', token.id)">Revoke</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
     <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">

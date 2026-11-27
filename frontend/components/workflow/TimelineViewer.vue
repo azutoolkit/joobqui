@@ -40,10 +40,10 @@ const describe = (stepId: string, s: Segment) =>
 
 <template>
   <div class="rounded-lg border" data-testid="timeline">
-    <div class="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
       <span>{{ formatTime(timeline.start) }} → {{ formatTime(timeline.end) }} · {{ formatDuration(span) }}</span>
-      <div class="flex items-center gap-1">
-        <span class="mr-2 hidden items-center gap-3 sm:flex" aria-hidden="true">
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="mr-2 hidden flex-wrap items-center gap-x-3 gap-y-1 sm:flex" aria-hidden="true">
           <i class="inline-block size-2.5 rounded-sm bg-success/80" /> done <i class="inline-block size-2.5 rounded-sm bg-active/80" /> running <i class="inline-block size-2.5 rounded-sm bg-danger/80" /> failed <i class="inline-block size-2.5 rounded-sm bg-muted-foreground/30" /> queued
           <i class="inline-block size-2.5 rounded-sm border border-dashed border-muted-foreground bg-muted-foreground/20" /> waiting / timer / backoff
         </span>

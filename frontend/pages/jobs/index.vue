@@ -59,8 +59,8 @@ const description = computed(() => (jobs.total === null ? 'Jobs by state.' : `${
 
 <template>
   <PageHeader title="Jobs" :description="description">
-    <form class="flex items-center gap-2" role="search" @submit.prevent="find">
-      <Input v-model="lookup" class="w-72 font-mono text-xs" placeholder="Find a job by jid" aria-label="Job id" />
+    <form class="flex w-full min-w-0 items-center gap-2 sm:w-auto" role="search" @submit.prevent="find">
+      <Input v-model="lookup" class="min-w-0 flex-1 font-mono text-xs sm:w-72 sm:flex-none" placeholder="Find a job by jid" aria-label="Job id" />
       <Button type="submit" variant="outline" :disabled="!lookup.trim()"><Search /> Find</Button>
     </form>
   </PageHeader>

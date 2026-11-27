@@ -86,7 +86,7 @@ const inspectedTrace = computed(() => (inspected.value ? traceOf(inspected.value
           <TableCell><button type="button" class="font-mono text-xs underline-offset-2 hover:underline" @click="inspected = e">{{ shortId(e.jid, 12) }}</button><Badge v-if="!e.redrivable" variant="warning" class="ml-2">unreadable</Badge></TableCell>
           <TableCell>{{ e.queue }}</TableCell>
           <TableCell class="max-w-md">
-            <button v-if="e.error" type="button" class="block max-w-full text-left" :title="e.error" :data-testid="`dlq-error-${e.jid}`" @click="inspected = e">
+            <button v-if="e.error" type="button" class="block max-w-full text-left underline-offset-2 hover:underline" :title="e.error" :data-testid="`dlq-error-${e.jid}`" @click="inspected = e">
               <span v-if="errorClass(e)" class="block truncate font-mono text-[11px] text-muted-foreground">{{ errorClass(e) }}</span>
               <Badge :variant="errorTone(e.error, e.redrivable)" class="max-w-full justify-start font-mono font-normal">
                 <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" /><span class="truncate">{{ e.error }}</span>

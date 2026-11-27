@@ -93,6 +93,16 @@ light is paper; both themes and the toggle stay.
 - Nothing moves but what reports loading: spinners and skeleton placeholders. Colours change in 150 ms, and dialogs,
   sheets, menus and toasts fade in and out in at most 150 ms without zooming or sliding; charts, counters, timeline
   bars and graph edges are drawn in place.
+- Under `prefers-reduced-motion: reduce` nothing transitions, fades or pulses, and scrolling is not smoothed. A
+  spinner keeps turning: in a button or a panel it is the only sign that work is in progress. A spin that is
+  decoration (the "running" status mark) opts out with `motion-reduce:animate-none`.
+- Every control answers the pointer with a colour step and never moves or resizes; keyboard focus is the accent ring.
+  In the portal a button without a colour class is the console's outline button (a control border, the hover surface):
+  DaisyUI's own neutral button has no edge on a card and loses its outline on hover.
+- No page scrolls sideways at 360 px. A wide table sits in an `overflow-x-auto` wrapper, a row of badges wraps, and a
+  field beside a button may shrink (`min-w-0 flex-1`). The e2e suites check every page of both products at that width.
+- A secret the portal shows once (a Pro key, an enrollment token, a client secret, recovery codes) is a
+  `.console-secret` block: the whole value, wrapped, with a copy button under it. A one-line field hides most of a key.
 - Orange (`primary`) is the brand: the primary action, the 2px edge of the current nav item, focus rings, checked
   controls, and the border and tint of the default badge and of a pressed filter (`Button` variant `selected`). It is
   never a data mark: sparklines and meters are neutral, chart series use the state colours.

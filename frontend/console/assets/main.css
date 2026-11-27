@@ -51,10 +51,32 @@ button, a, input, select { outline-offset: 4px; }
 /* The primary action: accent fill, ink-on-accent text; the hover step moves towards the ink in both themes. */
 .btn-primary:not(:disabled):not(.btn-disabled) { background-color: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-content); }
 .btn-primary:not(:disabled):not(.btn-disabled):hover { background-color: color-mix(in srgb, var(--color-primary) 88%, var(--color-base-content)); border-color: color-mix(in srgb, var(--color-primary) 88%, var(--color-base-content)); }
+/* Neutral buttons (no colour class). DaisyUI draws them canvas on canvas with a border of the same colour and darkens
+   them under the pointer: a plain button had no edge on a white card, and on the dark theme an outline button lost
+   its outline on hover. Here they are the console's outline button: a control border, and the hover surface. A ghost
+   button has no border and gets the same hover surface. */
+.btn:not(.btn-primary, .btn-secondary, .btn-accent, .btn-neutral, .btn-info, .btn-success, .btn-warning, .btn-error, .btn-ghost, .btn-link):not(:disabled, .btn-disabled) {
+  background-color: transparent; border-color: var(--azu-input-border);
+}
+.btn:not(.btn-primary, .btn-secondary, .btn-accent, .btn-neutral, .btn-info, .btn-success, .btn-warning, .btn-error, .btn-ghost, .btn-link):not(:disabled, .btn-disabled):hover {
+  background-color: var(--accent); border-color: var(--azu-input-border);
+}
+.btn-ghost:not(.btn-primary, .btn-secondary, .btn-accent, .btn-neutral, .btn-info, .btn-success, .btn-warning, .btn-error):not(:disabled, .btn-disabled):hover {
+  background-color: var(--accent); border-color: transparent;
+}
+/* A pressed button does not move. */
+.btn:active:not(.btn-active) { translate: none; }
+/* A muted link or button that says it turns to ink under the pointer does (the shared .console-muted rule is not in a
+   layer, so the utility alone loses to it). The search button's border steps up the same way. */
+.console-muted.hover\:text-base-content:hover { color: var(--color-base-content); }
+.console-search:hover { border-color: color-mix(in srgb, var(--color-base-content) 30%, transparent); }
 /* DaisyUI components that ship a shadow, a shimmer or a zoom: flat here, like the rest. */
 .modal, .modal-box { transition: none; }
 .modal-box { border: 1px solid var(--color-base-300); box-shadow: none; }
 .skeleton { background-image: none; @apply animate-pulse; }
+/* A secret shown once (a Pro key, an enrollment token, a client secret, recovery codes): the whole value, wrapped, in
+   one bordered block. A one-line field shows the first forty characters of a key. */
+.console-secret { @apply m-0 rounded-md border border-base-300 bg-base-200 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all select-all; }
 /* No noise layer at all (--noise is 0, so it never showed). Without DaisyUI's second background image the contrast of
  * the text on a button, a badge or an alert can be measured: axe skips an element that has a background image. */
 .btn, .badge, .alert { background-image: none; }

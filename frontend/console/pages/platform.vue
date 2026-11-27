@@ -169,7 +169,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
     </div>
 
     <p v-if="error" class="alert alert-error text-xs" role="alert">{{ error }}</p>
-    <p v-if="notice" class="rounded-lg border border-success/25 bg-success/10 p-3 text-xs text-success" role="status">{{ notice }}</p>
+    <p v-if="notice" class="alert alert-success text-xs" role="status">{{ notice }}</p>
 
     <form class="rounded-lg border border-base-300 bg-base-100 p-5 space-y-4" @submit.prevent="grantLicense">
       <h2 class="text-sm font-semibold">Grant or override customer organization license</h2>

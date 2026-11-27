@@ -14,7 +14,7 @@ export const buttonVariants = cva(
         outline: 'border border-border bg-transparent hover:bg-accent hover:text-accent-foreground',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
-        link: 'text-foreground underline underline-offset-4',
+        link: 'text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground',
       },
       size: {
         default: 'h-9 px-4 py-2',

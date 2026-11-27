@@ -28,7 +28,7 @@ defineProps<{ outcome: UpdateOutcome; waiting?: boolean }>()
       <p v-if="outcome.error?.type === 'workflow_closed'" class="mt-1 text-muted-foreground">The run ended before the update finished.</p>
     </div>
     <p v-else class="flex items-center gap-2 rounded-lg border border-active/40 bg-active/10 px-3 py-2 text-sm">
-      <Loader2 class="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
       <span>No answer within the wait. The update is recorded and still running<template v-if="waiting">; asking again…</template><template v-else>.</template></span>
     </p>
   </div>

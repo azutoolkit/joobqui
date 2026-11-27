@@ -110,6 +110,63 @@ for (const route of ['/', '/workflows', '/queues', '/dlq', '/workers', '/setting
   })
 }
 
+// Every page at the narrowest phone width in use (360 px) and at a tablet's (768 px): the page itself never scrolls
+// sideways. A wide table scrolls inside its own container.
+const EVERY_ROUTE = ['/', '/workflows', '/workflows?tab=runs', '/workflows/order-fulfilment-c4b7', '/workflows/order-fulfilment-c4b7?tab=timeline', '/workflows/order-fulfilment-c4b7?tab=history', '/workflow-schedules', '/workflow-builds', '/workflow-archive', '/queues', '/queues/default', '/jobs', '/dlq', '/workers', '/alerts', '/schedules', '/access', '/audit', '/security', '/settings', '/login', '/signup', '/forgot', '/setup']
+for (const width of [360, 768]) {
+  test(`${width}px wide: no page scrolls sideways`, async ({ browser }) => {
+    test.setTimeout(120_000)
+    const ctx = await browser.newContext({ viewport: { width, height: 800 } })
+    const page = await ctx.newPage()
+    const wide: string[] = []
+    for (const route of EVERY_ROUTE) {
+      await visit(page, route)
+      await page.waitForTimeout(600)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      if (overflow > 0) wide.push(`${route}: ${overflow}px`)
+    }
+    expect(wide).toEqual([])
+    await ctx.close()
+  })
+}
+
+// Reduced motion (assets/css/main.css): nothing transitions or fades, and a spinner that says "busy" keeps turning.
+test('reduced motion: no transition or fade is left, and the busy spinner still turns', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' })
+  const page = await ctx.newPage()
+  const moving = () => page.evaluate(() => {
+    const ms = (value: string) => Math.max(...value.split(',').map((part) => (part.trim().endsWith('ms') ? parseFloat(part) : parseFloat(part) * 1000)))
+    const found: string[] = []
+    for (const element of document.querySelectorAll('*')) {
+      const style = getComputedStyle(element)
+      const spinner = element.classList.contains('animate-spin')
+      if (ms(style.transitionDuration) > 1) found.push(`transition on ${element.tagName.toLowerCase()}.${String(element.getAttribute('class')).slice(0, 60)}`)
+      if (style.animationName !== 'none' && !spinner && ms(style.animationDuration) > 1) found.push(`animation ${style.animationName} on ${element.tagName.toLowerCase()}`)
+    }
+    return [...new Set(found)]
+  })
+  await visit(page, '/dlq')
+  await page.locator('tbody tr').first().waitFor()
+  expect(await moving()).toEqual([])
+  // An overlay: the confirmation of a purge.
+  await page.getByRole('checkbox', { name: /^Select (?!all)/ }).first().click()
+  await page.getByRole('button', { name: 'Purge', exact: true }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  expect(await moving()).toEqual([])
+  await page.keyboard.press('Escape')
+  // A spinner is the "busy" cue, so it runs; one that is decoration opts out. Two marks added to the page read the rule.
+  const spin = (classes: string) => page.evaluate((names) => {
+    const mark = document.body.appendChild(Object.assign(document.createElement('i'), { className: names }))
+    const style = getComputedStyle(mark)
+    const read = { name: style.animationName, duration: style.animationDuration, count: style.animationIterationCount }
+    mark.remove()
+    return read
+  }, classes)
+  expect(await spin('animate-spin')).toEqual({ name: 'spin', duration: '1s', count: 'infinite' })
+  expect((await spin('animate-spin motion-reduce:animate-none')).name).toBe('none')
+  await ctx.close()
+})
+
 test('mobile dlq with rows selected: bulk bar wraps and the confirm dialog fits', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const page = await ctx.newPage()

@@ -81,6 +81,10 @@ export function useLicensing() {
   // A token just made: shown once, here only.
   const createdToken = ref<{ token: string; enrollment_token: EnrollmentToken } | null>(null)
   const error = ref(''), pending = ref(false), notice = ref(''), confirming = ref(false)
+  // Which Stripe page the browser is on its way to. It stays set while the browser leaves, so the buttons do not
+  // come back to life under a page that is about to be replaced; coming back with Back clears it.
+  const redirecting = ref<'checkout' | 'portal' | null>(null)
+  if (import.meta.client) useEventListener(window, 'pageshow', (event: PageTransitionEvent) => { if (event.persisted) { redirecting.value = null; pending.value = false } })
   // The plan picked on the website before sign-up, offered first at checkout until one starts.
   const preferredPlan = ref<SelfServePlan | null>(import.meta.client ? readPlan() : null)
   const preferredBilling = ref<BillingInterval | null>(import.meta.client ? readBilling() : null)
@@ -130,21 +134,23 @@ export function useLicensing() {
       return
     }
     const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
+    let leaving = false
+    if (action === 'checkout' || action === 'portal') redirecting.value = action
     try {
       if (action === 'checkout') {
         forgetPlan(); preferredPlan.value = null; preferredBilling.value = null
         const choice = typeof value === 'string' ? { tier: value || 'pro' } : value
         const result = await scope.api<{ url: string }>('/v1/licensing/checkout', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(choice) })
-        if (generation === scope.generation()) window.location.assign(billingRedirect(result.url, data.value?.billing_domain))
+        if (generation === scope.generation()) { const target = billingRedirect(result.url, data.value?.billing_domain); leaving = true; window.location.assign(target) }
       } else if (action === 'portal') {
         const result = await scope.api<{ url: string }>('/v1/licensing/portal', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: '{}' })
-        if (generation === scope.generation()) window.location.assign(billingRedirect(result.url, data.value?.billing_domain))
+        if (generation === scope.generation()) { const target = billingRedirect(result.url, data.value?.billing_domain); leaving = true; window.location.assign(target) }
       } else {
         await scope.api(`/v1/licensing/deployments/${encodeURIComponent(String(value))}/disable`, { method: 'POST', body: '{}' })
         if (generation === scope.generation()) await refresh()
       }
     } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
-    finally { if (generation === scope.generation()) pending.value = false }
+    finally { if (!leaving) { redirecting.value = null; if (generation === scope.generation()) pending.value = false } }
   }
   async function createToken(input: EnrollmentTokenInput) {
     if (!canAdmin.value || pending.value) return
@@ -205,5 +211,5 @@ export function useLicensing() {
   watch([scope.organization, scope.identity, scope.demo], () => { ++request; proKey.value = null; createdToken.value = null; tokens.value = []; data.value = null; notice.value = ''; void refresh() })
   onMounted(() => { if (!scope.demo.value && new URLSearchParams(window.location.search).get('checkout') === 'complete') void confirmCheckout(); else void refresh() })
   onScopeDispose(() => { ++request; clearTimeout(poll) })
-  return { scope, data, proKey, tokens, createdToken, error, pending, notice, confirming, preferredPlan, preferredBilling, canAdmin, refresh, command, copyProKey, createToken, revokeToken, copyToken }
+  return { scope, data, proKey, tokens, createdToken, error, pending, redirecting, notice, confirming, preferredPlan, preferredBilling, canAdmin, refresh, command, copyProKey, createToken, revokeToken, copyToken }
 }

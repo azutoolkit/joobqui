@@ -88,7 +88,7 @@ test('enrollment tokens: created once, listed by hint, revoked', async ({ page }
   await card.getByLabel('Valid for (hours)').fill('48')
   await card.getByLabel('Uses').fill('3')
   await card.getByRole('button', { name: 'Create token', exact: true }).click()
-  await expect(page.getByTestId('enrollment-token-created').getByRole('textbox')).toHaveValue('jq_enroll_test-only-token')
+  await expect(page.getByTestId('enrollment-token-value')).toHaveText('jq_enroll_test-only-token')
   await expect(card).toContainText('jq_enroll_ab12…')
   await card.getByRole('button', { name: 'Revoke', exact: true }).click()
   await expect(card).toContainText('Revoked')

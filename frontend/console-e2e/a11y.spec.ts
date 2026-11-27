@@ -113,3 +113,138 @@ for (const theme of ['dark', 'light'] as const) {
     }
   })
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// On a phone (360 px wide) no screen scrolls sideways: a wide table scrolls inside its panel.
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+test('no screen scrolls sideways at 360 px', async ({ browser }) => {
+  const wide: string[] = []
+  for (const screen of screens) {
+    const context = await browser.newContext({ viewport: { width: 360, height: 800 } })
+    const page = await context.newPage()
+    await stub(page, { signedIn: screen.signedIn ?? true, platformAdmin: screen.platformAdmin ?? false })
+    await page.goto(`${base}${screen.path}`)
+    await screen.ready(page)
+    const overflow = await sideways(page)
+    if (overflow > 0) wide.push(`${screen.name}: ${overflow}px`)
+    await context.close()
+  }
+  expect(wide).toEqual([])
+})
+
+// States no other spec opens: what the portal shows once, a checkout that is refused or on its way to Stripe, and the
+// platform administrator's actions. In both themes axe finds nothing serious, and at 360 px the page does not scroll
+// sideways (a key of several hundred characters wraps inside its block).
+const unlicensed = { ...licensing, eligible: false, status: 'unlicensed', tier: null, paid_until: null, billing_portal: false, deployments: [], pro_key_type: 'none', pro_key_expires_at: null }
+const post = (page: Page, url: string, answer: (route: Route) => unknown) => page.route(url, route => route.request().method() === 'GET' ? route.fallback() : answer(route))
+
+interface State {
+  name: string
+  path: string
+  platformAdmin?: boolean
+  /** Stubs added before the page loads (they win over those of `stub`). */
+  before?: (page: Page) => Promise<unknown>
+  /** Brings the loaded page to the state. */
+  reach: (page: Page) => Promise<void>
+}
+const states: State[] = [
+  {
+    name: 'a checkout the server refuses',
+    path: 'licensing',
+    before: async (page) => {
+      await page.route('**/v1/licensing', route => json(route, unlicensed))
+      await page.route('**/v1/licensing/checkout', route => json(route, { error: { code: 'checkout_not_open', message: 'not open' } }, 409))
+    },
+    reach: async (page) => {
+      await page.getByRole('button', { name: 'Purchase Pro license' }).click()
+      await expect(page.getByRole('alert').filter({ hasText: 'Plans are not on sale yet' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Purchase Pro license' })).toBeEnabled()
+    },
+  },
+  {
+    name: 'a checkout on its way to Stripe',
+    path: 'licensing',
+    before: async (page) => {
+      await page.route('**/v1/licensing', route => json(route, unlicensed))
+      await page.route('**/v1/licensing/checkout', () => { /* Stripe has not answered yet */ })
+    },
+    reach: async (page) => {
+      const purchase = page.getByRole('button', { name: 'Purchase Pro license' })
+      await purchase.click()
+      await expect(purchase).toHaveAttribute('aria-busy', 'true')
+      await expect(purchase).toBeDisabled()
+    },
+  },
+  {
+    name: 'an enrollment token, shown once',
+    path: 'licensing',
+    before: page => post(page, '**/v1/licensing/enrollment-tokens', route => json(route, { token: `jq_enroll_${'k'.repeat(180)}`, enrollment_token: tokens[0] }, 201)),
+    reach: async (page) => {
+      const card = page.getByTestId('enrollment-tokens')
+      await card.getByLabel('Name').fill('fleet')
+      await card.getByRole('button', { name: 'Create token', exact: true }).click()
+      await expect(page.getByTestId('enrollment-token-value')).toContainText('jq_enroll_kkk')
+    },
+  },
+  {
+    name: 'a client secret, shown once',
+    path: 'security',
+    before: page => post(page, '**/v1/tenant/security/clients', route => json(route, { client_id: 'c9', client_secret: 's'.repeat(96) })),
+    reach: async (page) => {
+      await page.getByLabel('Client name').fill('deploys')
+      await page.getByRole('button', { name: 'Create client' }).click()
+      await expect(page.getByTestId('client-secret')).toContainText('Client secret: sss')
+      await expect(page.getByRole('button', { name: 'Copy secret' })).toBeVisible()
+    },
+  },
+  {
+    name: 'recovery codes, shown once',
+    path: 'security',
+    before: page => post(page, '**/auth/mfa/recovery-codes', route => json(route, { recovery_codes: Array.from({ length: 10 }, (_, index) => `RECOVERY-CODE-${index}-ABCD-EFGH`) })),
+    reach: async (page) => {
+      await page.getByLabel('Authenticator or recovery code').fill('123456')
+      await page.getByRole('button', { name: 'Replace recovery codes' }).click()
+      await expect(page.getByTestId('recovery-codes')).toContainText('RECOVERY-CODE-9')
+      await expect(page.getByRole('button', { name: 'Copy codes' })).toBeVisible()
+    },
+  },
+  {
+    name: 'a platform change that worked',
+    path: 'platform',
+    platformAdmin: true,
+    before: page => post(page, '**/v1/platform/organizations/*/pro-key-ttl', route => json(route, {})),
+    reach: async (page) => {
+      await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+      await expect(page.getByRole('status').filter({ hasText: 'Pro key lifetime updated' })).toBeVisible()
+    },
+  },
+  {
+    name: 'a platform change the server refuses',
+    path: 'platform',
+    platformAdmin: true,
+    before: page => post(page, '**/v1/platform/organizations/*/pro-key-ttl', route => json(route, { error: { code: 'invalid_pro_key_ttl', message: 'A Pro key lives 1 to 3650 days.' } }, 422)),
+    reach: async (page) => {
+      await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+      await expect(page.getByRole('alert')).toBeVisible()
+    },
+  },
+]
+
+for (const theme of ['dark', 'light'] as const) {
+  test.describe(`${theme} theme, states`, () => {
+    for (const state of states) {
+      test(`${state.name}: nothing serious for axe, no sideways scroll on a phone`, async ({ page }) => {
+        await page.addInitScript(mode => localStorage.setItem('joobqui.theme', mode), theme)
+        await stub(page, { platformAdmin: state.platformAdmin ?? false })
+        await state.before?.(page)
+        await page.goto(`${base}${state.path}`)
+        await state.reach(page)
+        await settled(page)
+        expect(await serious(page)).toEqual([])
+        await page.setViewportSize({ width: 360, height: 800 })
+        expect(await sideways(page)).toBeLessThanOrEqual(0)
+      })
+    }
+  })
+}
