@@ -17,7 +17,7 @@ const continued = computed(() => props.workflow.status === 'continued_as_new')
 </script>
 
 <template>
-  <section class="space-y-3 rounded-xl border p-3" aria-label="Runs of this workflow" data-testid="runs-chain">
+  <section class="space-y-3 rounded-lg border p-3" aria-label="Runs of this workflow" data-testid="runs-chain">
     <div class="flex flex-wrap items-center gap-2">
       <Link2 class="size-4 text-muted-foreground" aria-hidden="true" />
       <span class="text-sm font-medium" data-testid="run-position">{{ position }}</span>
@@ -34,7 +34,7 @@ const continued = computed(() => props.workflow.status === 'continued_as_new')
       <NuxtLink v-if="workflow.continued_to" :to="link(workflow.continued_to)" class="font-medium text-foreground underline underline-offset-2">Go to {{ workflow.continued_to }}</NuxtLink>
     </p>
     <ol class="grid gap-1 text-xs" aria-label="All runs, oldest first">
-      <li v-for="r in chain.items" :key="r.id" class="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1" :class="r.id === workflow.id ? 'border-primary/60' : 'border-transparent'">
+      <li v-for="r in chain.items" :key="r.id" class="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1" :class="r.id === workflow.id ? 'border-foreground/40' : 'border-transparent'">
         <span class="w-14 font-medium tabular-nums">Run {{ r.run }}</span>
         <StatusBadge :status="r.status" />
         <NuxtLink v-if="r.id !== workflow.id" :to="link(r.id)" class="truncate font-mono underline-offset-2 hover:underline">{{ r.id }}</NuxtLink>

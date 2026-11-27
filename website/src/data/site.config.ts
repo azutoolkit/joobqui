@@ -3,7 +3,7 @@
 
 import legalDocs from '../legal/docs.json';
 import { legalConfig } from '../legal/legal-config.mjs';
-import { languageCount, sdkNames, sdkNamesOr } from './languages';
+import { languageCount, sdkNames } from './languages';
 import { repositoryVersions } from '../lib/versions.mjs';
 
 export interface NavLink {
@@ -29,27 +29,17 @@ export interface Cta {
 }
 
 export interface HeroCopy {
-  eyebrow: string;
+  /** At most eight words. */
   headline: string;
   subheadline: string;
   primary: Cta;
-  secondary: Cta;
+  /** The one command the hero offers to copy, and the line under it. */
+  command: string;
+  commandNote: string;
+  commandLink: Cta;
 }
 
-export interface Product {
-  id: 'oss' | 'pro' | 'console';
-  name: string;
-}
-
-/** A short fact the product backs, shown in the hero and the footer. */
-export interface TrustCue {
-  /** Which hand-drawn icon the hero's bento grid shows (Hero.astro). */
-  icon: 'server' | 'scale' | 'key' | 'log';
-  label: string;
-  detail: string;
-}
-
-/** A card of the "Engineering guarantees" bar under the hero: a fact with the code or file that backs it. */
+/** A card of the "Engineering guarantees" bar of the Features page: a fact with the code or file that backs it. */
 export interface Guarantee {
   label: string;
   title: string;
@@ -68,18 +58,19 @@ export interface SiteConfig {
   controlPlaneLogin: string;
   /** Where "Contact sales" and Enterprise CTAs point. */
   contactUrl: string;
+  /** The open-source repository: the navbar's plain link. */
+  github: { label: string; href: string };
   versions: { core: string; pro: string; crystal: string; sdk: string };
-  products: Product[];
+  /** The four links of the header. */
   nav: NavLink[];
+  /** The pages the header leaves out; the phone menu lists them after `nav`. */
+  navMore: NavLink[];
   navCta: Cta;
   announcement: Announcement;
   hero: HeroCopy;
   /** Only claims the source backs: no certifications, SLAs, customer logos or tamper-proof audit. */
-  trust: TrustCue[];
   guaranteesHeading: { eyebrow: string; title: string };
   guarantees: Guarantee[];
-  /** The console-style mono line in the footer. */
-  footerTagline: string;
   footer: { heading: string; links: NavLink[] }[];
   copyright: string;
   /** The company's legal name, from src/legal/legal-config.mjs. */
@@ -110,20 +101,21 @@ export const site: SiteConfig = {
   // (shard.yml), which every SDK in sdks/ carries. All three are read from those files at build time
   // (src/lib/versions.mjs). crystal is the floor joobq and joobq_pro declare (joobqui itself builds with >= 1.22.2).
   versions: { ...repositoryVersions, crystal: '1.22.0' },
-  products: [
-    { id: 'oss', name: 'JoobQ' },
-    { id: 'pro', name: 'JoobQ Pro' },
-    { id: 'console', name: 'JoobQUI' },
-  ],
+  // The open-source queue. Plain text in the header: the site is static, so it shows no star count.
+  github: { label: 'GitHub', href: 'https://github.com/azutoolkit/joobq' },
   nav: [
-    // One page each (src/pages/<name>.astro, headed by src/data/pages.ts).
+    { label: 'Docs', href: '/docs/' },
+    // The published measurements (docs/site/operate/scale/benchmarks.md), the source of the home page's figures.
+    { label: 'Benchmarks', href: '/docs/operate/scale/benchmarks.html' },
+    { label: 'Console', href: '/console' },
+    { label: 'Pricing', href: '/pricing' },
+  ],
+  // One page each (src/pages/<name>.astro, headed by src/data/pages.ts); also in the footer's Product column.
+  navMore: [
     { label: 'Features', href: '/features' },
     { label: 'Languages', href: '/languages' },
     { label: 'Workflows', href: '/workflows' },
-    { label: 'Console', href: '/console' },
     { label: 'Comparison', href: '/comparison' },
-    { label: 'Pricing', href: '/pricing' },
-    { label: 'Docs', href: '/docs/' },
   ],
   navCta: { label: 'Get Started', href: '/docs/quickstart.html' },
   announcement: {
@@ -137,28 +129,18 @@ export const site: SiteConfig = {
     href: '/docs/develop/workflows/',
   },
   hero: {
-    eyebrow: 'Open source core · Pro workflows · Self-hosted console',
-    // The brief asked for "Sub-Millisecond ..."; the repository's measurements do not back a
-    // sub-millisecond claim (design/implementation-validation.md), so the headline names no number.
     // The languages are languages.ts: Crystal (the joobq / joobq_pro shards) plus the SDKs in joobqui's sdks/, which
-    // talk to the JoobQUI SDK gateway (/api/v1/sdk).
-    headline: 'Type-safe job queues & durable workflows.',
-    subheadline:
-      `Start with open-source Redis queues in Crystal, and run workers in ${sdkNamesOr} through the SDK gateway of a self-hosted JoobQUI. Scale to event-sourced sagas, deterministic replay and a real-time operator console.`,
-    primary: { label: 'Quickstart Guide', href: '/docs/quickstart.html' },
-    secondary: { label: 'Explore JoobQUI Console', href: '/console' },
+    // talk to the JoobQUI SDK gateway (/api/v1/sdk). No number in the headline: the measured ones are in the strip
+    // under the hero, each with its conditions (src/data/benchmarks.ts).
+    headline: 'Background jobs and durable sagas. Self-hosted.',
+    subheadline: `Built in Crystal on Redis. Native Crystal plus ${languageCount.sdks} SDKs, sagas with compensations and an operator console, on your own servers.`,
+    primary: { label: 'Read the Docs', href: '/docs/' },
+    // frontend/utils/links.ts SELF_HOSTED_RUN: the one-container trial the console's own pages name. The server
+    // starts on its setup page, which asks for the Redis and PostgreSQL to use (docs/site/quickstart.md).
+    command: 'docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest',
+    commandNote: 'One container. Its setup page asks for your Redis and PostgreSQL.',
+    commandLink: { label: 'Or the Compose file with both', href: '/docs/quickstart.html' },
   },
-  trust: [
-    // joobqui runs next to your workers and reads the same Redis (the self-hosted product).
-    // Only the licence check-in leaves the network (docs/site/evaluate/architecture.md): say so, never "no telemetry".
-    { icon: 'server', label: 'Self-hosted', detail: 'Jobs, workers and data stay in your network; only a licence check-in leaves it.' },
-    // shard.yml: license: MIT.
-    { icon: 'scale', label: 'MIT core', detail: 'The JoobQ queue is open source.' },
-    // joobqui: viewer/operator/admin roles, OpenID Connect sign-on, TOTP two-factor.
-    { icon: 'key', label: 'RBAC · SSO · TOTP', detail: 'Three roles, OpenID Connect, two-factor.' },
-    // joobqui: an audit row for every state change, exportable to CSV / JSON.
-    { icon: 'log', label: 'Audit log', detail: 'A row for every state change.' },
-  ],
   guaranteesHeading: { eyebrow: 'Engineering guarantees', title: 'Architecture specs, not adjectives' },
   guarantees: [
     {
@@ -187,43 +169,47 @@ export const site: SiteConfig = {
       tone: 'ok',
     },
     {
-      // deploy/selfhosted.compose.yml: app, migrate, postgres; redis under the `redis` profile, caddy under `https`.
+      // deploy/selfhosted.compose.yml: app, postgres and redis always; caddy under the `https` profile. The server
+      // applies its own migrations at start (no migrate service).
       label: 'Deployment',
       title: 'One docker compose stack',
-      detail: 'The server and PostgreSQL, with Redis (bundled or your own) and Caddy for HTTPS as optional profiles. Settings and licence persist in a /data volume.',
-      specs: ['selfhosted.compose.yml', '--profile redis', '--profile https'],
+      detail: 'The server, PostgreSQL and Redis in one file, with Caddy for HTTPS as an optional profile. Settings and licence persist in a /data volume.',
+      specs: ['selfhosted.compose.yml', '--profile https', '/data'],
       tone: 'warn',
     },
   ],
-  footerTagline: 'Open source core · Self-hosted console',
   footer: [
     {
       heading: 'Product',
       links: [
         { label: 'Features', href: '/features' },
+        { label: 'Languages', href: '/languages' },
         { label: 'Workflows', href: '/workflows' },
+        { label: 'Console', href: '/console' },
         { label: 'Comparison', href: '/comparison' },
         { label: 'Pricing', href: '/pricing' },
-        { label: 'FAQ', href: '/pricing#faq' },
       ],
     },
     {
-      heading: 'Docs',
+      heading: 'SDKs',
+      links: [
+        { label: 'Install an SDK', href: '/docs/develop/' },
+        { label: 'Jobs', href: '/docs/develop/jobs.html' },
+        { label: 'Workflows', href: '/docs/develop/workflows/' },
+        { label: 'Sagas and compensation', href: '/docs/develop/workflows/sagas.html' },
+        { label: 'Encrypted fields', href: '/docs/develop/encryption.html' },
+      ],
+    },
+    {
+      heading: 'Resources',
       links: [
         { label: 'Quickstart', href: '/docs/quickstart.html' },
-        { label: 'Configuration', href: '/docs/reference/configuration.html' },
-        { label: 'REST API & metrics', href: '/docs/reference/rest-api.html' },
         { label: 'Architecture', href: '/docs/evaluate/architecture.html' },
-        { label: 'Self-hosted', href: '/docs/operate/' },
+        { label: 'Benchmarks', href: '/docs/operate/scale/benchmarks.html' },
+        { label: 'REST API & metrics', href: '/docs/reference/rest-api.html' },
         { label: 'Changelog', href: '/docs/operate/changelog.html' },
-      ],
-    },
-    {
-      heading: 'Console',
-      links: [
-        { label: 'Console tour', href: '/console' },
+        { label: 'Error codes', href: '/errors' },
         { label: 'Licence portal', href: controlPlaneUrl },
-        { label: 'Worker SDKs', href: '/languages' },
       ],
     },
     {

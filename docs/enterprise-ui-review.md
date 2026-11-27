@@ -4,6 +4,10 @@ This milestone updates only the SaaS shell and fleet dashboard. It retains the
 existing Nuxt 4 / Vue 3 / Tailwind 4 / DaisyUI stack and tenant-safe API contracts.
 The hosted operations pages that followed were later removed from the portal; see [tenant management](tenant-operations.md) for what it has now.
 
+The look this review describes (periwinkle, cyan and violet accents, a frosted header, glows) was replaced by the
+Matte Graphite system the console, the portal, the website and the docs now share: see "Look and feel" in
+`frontend/README.md`. The notes below are kept as the record of that milestone.
+
 ## Implementation
 
 - `frontend/console/components/ConsoleShell.vue`: prop/event-only shell, compact

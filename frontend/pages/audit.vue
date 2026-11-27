@@ -54,7 +54,7 @@ const outcomeVariant = (o: AuditOutcome) => (o === 'success' ? 'success' : o ===
 
   <EmptyState v-if="!isAdmin" :icon="Lock" title="Admins only" description="The audit log needs the admin role." />
   <template v-else>
-    <form class="flex flex-wrap items-end gap-3 rounded-xl border p-4" @submit.prevent="load()">
+    <form class="flex flex-wrap items-end gap-3 rounded-lg border p-4" @submit.prevent="load()">
       <div class="space-y-1.5"><Label for="audit-actor">Actor</Label><Input id="audit-actor" v-model="form.actor" class="w-48" placeholder="ada@example.com" /></div>
       <div class="space-y-1.5"><Label for="audit-action">Action</Label><Input id="audit-action" v-model="form.action" class="w-48" placeholder="token.create" /></div>
       <div class="space-y-1.5">

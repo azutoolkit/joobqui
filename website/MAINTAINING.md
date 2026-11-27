@@ -9,7 +9,7 @@ pnpm dev       # http://localhost:4321
 pnpm build     # astro check + static build into dist/, then the docs site into dist/docs
 pnpm check:links  # after a build: every internal link and #anchor of dist/ resolves
 pnpm test      # node specs: pricing facts, grid, copy, legal prices (CI runs them, and `node --test script/*.test.mjs` from the root)
-pnpm check:pricing # after a build, needs Playwright: the cards of /pricing at 360-1440 px, light and dark (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
+pnpm check:pricing # after a build, needs Playwright: the cards of /pricing at 360-1440 px (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
 pnpm preview   # serve dist/
 ```
 
@@ -57,14 +57,15 @@ The console has no documentation of its own: its Documentation link opens `https
 | What | File |
 | --- | --- |
 | Prices, limits, Stripe lookup keys | `../catalog/pricing.json` only, then `node script/catalog.mjs generate` from the repository root: it rewrites the generated copies (website, console) and every price marker in the docs and OPERATIONS.md; `check` (CI, `script/docs-check`) fails on a stale copy or a price typed anywhere else. A price in prose is `<!--price:pro.monthly-->$79<!--/price-->`, in a legal page `{{priceProMonthly}}` |
-| Pages of the navigation (Features, Languages, Workflows, Console, Comparison, Pricing) | One file each in `src/pages/<slug>.astro`, composed of the section components with `page` (their heading becomes the page's `h1`) and closed by `PageCta.astro`. Titles, meta descriptions and the home page's cards are `src/data/pages.ts`; the nav itself is `nav` in `src/data/site.config.ts`. A new page: the `.astro` file, an entry in `pages.ts`, a nav link (the sitemap follows `pages.ts`) |
+| Pages of the navigation (Features, Languages, Workflows, Console, Comparison, Pricing) | One file each in `src/pages/<slug>.astro`, composed of the section components with `page` (their heading becomes the page's `h1`) and closed by `PageCta.astro`. Titles, meta descriptions and the teaser `PageCta` shows are `src/data/pages.ts`. The header shows four links (`nav` in `src/data/site.config.ts`: Docs, Benchmarks, Console, Pricing); the other pages are `navMore` (the phone menu) and the footer's Product column. A new page: the `.astro` file, an entry in `pages.ts`, a nav link (the sitemap follows `pages.ts`) |
 | Examples and screenshots on the Features and Languages pages | `src/data/showcase.ts` (copy, which regions and screenshots). The code is read at build time by `src/lib/samples.mjs` from `../examples/quickstart/<language>/` (whole files) and the `region NAME` blocks of `../examples/conformance/<language>/`, the samples the docs use (`../docs/snippets.yml`): never paste code into the site, and a missing region fails the build. Screenshots are the docs' (`../docs/site/public/screenshots`, both themes), through `Shot.astro`, whose glob names the ones bundled |
-| Home page | `src/pages/index.astro`: the hero, the guarantees, the three pillars, the cards of `HomeTeasers.astro` (one per page, each keeping the id of the old one-page section, so `/#pricing` still lands) and the FAQ |
+| Home page | `src/pages/index.astro`, six parts in `src/components/home/` (and `ConsolePreview.astro`): the hero with the saga in every language (`SagaSwitcher.astro`), the measured figures (`NumbersStrip.astro`), the schematic (`Schematic.astro`), the console frame, the edition rows (`HomeEditions.astro`) and pricing with four short answers (`HomePricing.astro`). Its copy and its picks are `src/data/home.ts`, which states no fact of its own: rows come from `comparison.ts`, answers from `faq.ts` (`short`), terms and tiers from `pricing.ts`. A name it picks that no longer exists fails the build |
+| Measured figures (the strip under the hero, the FAQ's "How fast is it?") | `src/data/benchmarks.ts`: cells of `../docs/site/operate/scale/benchmarks.md`. `tests/benchmarks.test.mjs` fails when a figure is not what that page says. Never print a number that page does not have, and never call the results reproducible while it says the harness is unpublished |
 | Languages (the list, every "N languages", the Free card's chips) | `src/data/languages.ts`: one entry per language (`native`, `isNew`, `workflows: false` for an SDK that runs jobs only), plus its install tab in `src/data/sdks.ts`. List a language only when its SDK exists, and say so when it is not on its registry yet |
 | Card copy and bullets | `src/data/pricing.ts` (amounts and limits come from the catalog through `src/lib/pricing-facts.mjs`; the grid follows the number of plans, `src/lib/pricing-grid.mjs`) |
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false`, a short string or `{ text, partial?, note? }` (footnotes in `comparisonNotes`). The first group is the summary shown folded |
-| Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
-| Hero code tabs | `src/data/code-examples.ts`: regions of the conformance workers (`examples/conformance/<lang>/`) and the docs site's Quickstart commands, copied unchanged (dedented), never written for the page |
+| Feature grids (Features, Workflows) | `src/data/features.ts`: text cells (edition, title, body), no icons |
+| Hero code tabs | `src/components/home/SagaSwitcher.astro`: the `wf-saga` region of every conformance worker and, for Crystal, the workflow of `../src/workflows/demo/order_fulfilment.cr` (`block` in `src/lib/samples.mjs`), read at build time. The panels are stacked in one grid cell (`data-tabs-stack`), so changing language never changes the frame's size |
 | SDK install tabs, language tiles and data-flow diagram | `src/data/sdks.ts`: only install methods that work today (registry installs for Python, TypeScript, Ruby, Go and Rust; path copies for Java, PHP and .NET until they are on Maven Central, Packagist and NuGet); the diagram follows `docs/site/evaluate/architecture.md` |
 | Console replica (#console) | `src/data/console-preview.ts` (sample data; the pages copy `frontend/pages`), styles in `src/styles/console-replica.css` |
 | Saga / signal simulator, the #workflows contrast card | `src/data/workflow-sim.ts` |
@@ -107,48 +108,56 @@ The output is plain files in `dist/`. Two environment variables control URLs at 
 
 In components use `url()` from `src/lib/url.ts`, which adds `BASE_PATH`; the docs site gets it through `DOCS_BASE`.
 
-## 5. Theme tokens ("Precision Infrastructure")
+## 5. Theme tokens ("Matte Graphite")
 
-Dark first. Every colour is a CSS variable in `src/styles/global.css`: dark values on `:root` (and `.force-dark`),
-light values on `:root[data-theme='light']`, mapped to Tailwind names in `@theme inline` (`bg-surface`, `bg-card`,
-`text-muted`, `text-accent`, `border-line`, ...). Components never use raw colours. `.force-dark` re-declares the dark
-values on an element: the hero workbench, the console frame and the simulator are dark glass in either theme.
+One dark theme, flat on purpose. Every colour is a CSS variable in `src/styles/global.css`, mapped to Tailwind names in
+`@theme inline` (`bg-surface`, `bg-raised`, `text-muted`, `text-accent`, `border-line`, ...). Components never use raw
+colours. The same values are the dark theme of the console and the portal (`../frontend/assets/css/main.css`,
+`../frontend/console/assets/main.css`) and of the docs (`../docs/site/.vitepress/theme/style.css`): change a value in
+all of them.
 
-| Token | Dark | Use |
+| Token | Value | Use |
 | --- | --- | --- |
-| `bg` / `surface` / `card` | `#07090e` / `#0d1117` / `#131924` | Canvas, elevated surfaces, interactive cards (`.card`: glass, blur 16px) |
-| `line` / `line-strong` | white 8% / 18% | 1px borders, and the hover border; `.card::before` draws the specular top edge |
-| `ink` / `muted` / `faint` | `#e8ecf3` / `#a6aebd` / `#8b94a5` | Text |
-| `accent`, `accent-2` | `#22d3ee` → `#06b6d4` | JoobQ core, Crystal, the primary action |
-| `pro`, `pro-solid`, `pro-2` | `#a5b4fc`, `#818cf8` → `#6366f1` | JoobQ Pro, workflows |
-| `ok` / `warn` / `err` | `#34d399` / `#fbbf24` / `#fb7185` (solids `#10b981` / `#f59e0b` / `#f43f5e`) | JoobQUI and healthy / wait_for and compensation / NonRetryableError and dead letters |
+| `bg` / `surface` / `raised` | `#0b0c0e` / `#121417` / `#171a1e` | Canvas, panels, the hover and selected step |
+| `line` / `line-strong` | `#22252a` / `#3f444c` | 1px borders and dividers; a control's or a hovered card's border |
+| `ink` / `muted` | `#f4f4f5` / `#8e95a2` | Text. There is no third text level: nothing dimmer passes 4.5:1 |
+| `accent` (`accent-hover`, `accent-ink`) | `#ea580c` (`#f97316`, `#0b0c0e`) | The brand: the primary button, the selected tab's rule, a section's number. Text on it is dark |
+| `ok` / `warn` / `err` / `run` | `#22c55e` / `#f59e0b` / `#f87171` / `#60a5fa` | State: done, waiting or compensating, failed, running. State never borrows the accent |
 
-- Keep text tokens at 4.5:1 or more against `bg`, `surface` and `card` in both themes (WCAG AA); the light values are
-  darker for that reason. Change a colour in both blocks.
-- The docs site copies the accent (`--vp-c-brand-*` in `docs/site/.vitepress/theme/style.css`): keep it in step.
-- Type: Inter (body, and tight display headings via `.display` / `.h2`), JetBrains Mono for code, versions and metrics.
-  Both come from the pinned `@fontsource-variable/*` packages; `BaseLayout.astro` preloads their two latin files.
-- Building blocks: `.card` (+ `.card-hover`), `.panel`, `.eyebrow` (+ `-pro`, `-ok`), `.label`, `.pill` +
-  `.pill-{ok,warn,err,accent,pro,neutral}` (`.pill-dot` adds the dot), `.kpi`, `.btn-primary`, `.btn-secondary`,
-  `.btn-ghost`, `.table-hairline`, `.scroll-x` (horizontal scroller with edge shadows), `.pulse-dot`.
-- Atmosphere, decorative only: `.grid-bg` (32px grid faded by a radial mask) behind the hero and `#console`, `.orb`
-  (blurred glow, about 15% opacity) behind the workbench, the console frame and the simulator, `.gradient-text` on the
-  hero's key nouns. Every animation stops under `prefers-reduced-motion`.
-- The theme: an inline script in `BaseLayout.astro` sets `data-theme` before first paint (saved choice in
-  `localStorage` key `joobq-theme`, else dark); the navbar button toggles it.
-- Code blocks use Shiki's dual themes (`github-light` / `github-dark-default` in the workbench, `github-dark-dimmed` in
-  `CodeTabs.astro`) and follow `data-theme` through the `--shiki-*` variables.
-- Trust cues (hero bento, guarantees bar) are `trust` and `guarantees` in `src/data/site.config.ts`. Only claims the
-  source backs: no certifications, SLAs, customer logos, benchmarks or "tamper-proof" audit, and never "no
-  telemetry" (the server checks in with the licence portal every 15 minutes).
+- `tests/design-guardrails.test.mjs` fails the build on a gradient, a blur or backdrop filter, a shadow, a pill radius
+  (`rounded-full`, `9999px`), a second theme (`data-theme`, `prefers-color-scheme`) or window-chrome dots anywhere in
+  `src/`. Depth is a border and a surface step. The console replica may keep round switch thumbs and dots, as the
+  product has them.
+- Radii: `--radius-control` 6px (buttons, inputs, chips), `--radius-panel` 8px (panels, code frames). Spacing on an 8px
+  scale: `.section` is 96px above and below with a rule on top, cells use 24 or 32px.
+- Layout: one 1200px column. `.rails` (BaseLayout) draws a 1px rail on each side from under the header to the end of
+  the footer; `.container-x` is the padded column inside it. Sections are left-aligned; nothing is centred for effect.
+- Type: Inter at weight 600 with `-0.03em` for `.display` / `.h2`, JetBrains Mono for code, versions, figures and the
+  small uppercase labels (`.eyebrow`, `.label`; `<b>` inside an eyebrow is the section's number, in the accent).
+  `.num` sets tabular figures: use it on every metric and price. Both fonts come from the pinned
+  `@fontsource-variable/*` packages; `BaseLayout.astro` preloads their two latin files.
+- Building blocks: `.panel` and `.card` (the same solid surface; `.card-hover` strengthens the border), `.pill` (a
+  mono tag in a hairline box, `.pill-{ok,warn,err}` colour its text, `.pill-dot` adds a square marker), `.marker`,
+  `.kpi`, `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.link-mono`, `.table-hairline`, `.scroll-x`.
+- Motion: colour transitions of 150 ms and nothing else. Nothing pulses, pings, counts up or slides; a spinner turns
+  only while something is loading or running. The same rule holds in the console (`../frontend/README.md`).
+- No icon tiles: a list of features is text cells in one bordered grid (`FeatureGrid.astro`), numbered in mono where
+  the order means something. Icons stay only where they are a control (the menu, the copy state, print).
+- Code blocks use one Shiki theme, `vesper` (the components pass it), on `--code-bg`.
+- The mark is `public/favicon.svg`; the console (`../frontend/components/common/JoobQBrandMark.vue`), the docs
+  (`../docs/site/public/joobq-logo.svg`) and `public/og.png` (`node scripts/og-image.mjs`) draw the same one.
+- Trust cues are `guarantees` in `src/data/site.config.ts` (the Features page). Only claims the source backs: no
+  certifications, SLAs, customer logos or "tamper-proof" audit, no figure that `src/data/benchmarks.ts` does not hold,
+  and never "no telemetry" (the server checks in with the licence portal every 15 minutes).
 
 ## 6. Interactive parts
 
 All vanilla scripts in the components, no framework:
 
-- Tabs: every `[data-tabs]` group (hero workbench, SDK install, console views) uses the script in `BaseLayout.astro`
-  (arrow keys, Home, End, `aria-selected`, `hidden`; `data-tabs-sync` moves `data-active` on elements outside the
-  tablist, such as the console's callouts, address bar and sidebar).
+- Tabs: every `[data-tabs]` group (the hero's languages, SDK install, console views) uses the script in
+  `BaseLayout.astro` (arrow keys, Home, End, `aria-selected`, `hidden`; `data-tabs-sync` moves `data-active` on
+  elements outside the tablist, such as the console's callouts, address and sidebar). A group with `data-tabs-stack`
+  keeps every panel laid out and marks the others `inert` instead of `hidden`, so it never changes size.
 - `SagaSimulator.astro` (data in `src/data/workflow-sim.ts`) replays the conformance workflows on timers (no
   randomness); it appears in `#workflows` and in the console's workflow view. Calls an operator makes (the signal, a
   re-drive, the console's dead-letter re-drive) go through `src/lib/audit-feed.ts`, which appends the row to every

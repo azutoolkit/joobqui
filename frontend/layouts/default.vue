@@ -37,7 +37,7 @@ const toggleTheme = () => {
   <div class="flex min-h-dvh bg-background text-foreground">
     <a href="#main" class="sr-only z-[60] rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
 
-    <aside class="console-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border transition-[width] duration-200 md:flex" :class="ui.sidebarCollapsed ? 'w-[4.5rem]' : 'w-[14.75rem]'">
+    <aside class="console-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border md:flex" :class="ui.sidebarCollapsed ? 'w-[4.5rem]' : 'w-[14.75rem]'">
       <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-border/60" :class="ui.sidebarCollapsed ? 'justify-center' : 'px-5'">
         <span class="grid size-9 shrink-0 place-items-center"><JoobQBrandMark class="size-8" /></span>
         <div v-if="!ui.sidebarCollapsed" class="leading-none">
@@ -82,14 +82,14 @@ const toggleTheme = () => {
           </SheetContent>
         </Sheet>
 
-        <Button variant="outline" size="sm" class="h-9 min-w-0 max-w-xs flex-1 justify-start rounded-xl border-input bg-transparent text-xs text-muted-foreground hover:border-primary/40 hover:bg-transparent hover:text-foreground sm:w-56 sm:flex-none" aria-label="Open command palette" @click="ui.commandOpen = true">
+        <Button variant="outline" size="sm" class="h-9 min-w-0 max-w-xs flex-1 justify-start border-input bg-transparent text-xs text-muted-foreground hover:border-foreground/40 hover:bg-transparent hover:text-foreground sm:w-56 sm:flex-none" aria-label="Open command palette" @click="ui.commandOpen = true">
           <Search class="size-3.5 shrink-0" /> <span class="truncate">Search or run a command…</span>
           <kbd class="ml-auto hidden rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] sm:inline">⌘K</kbd>
         </Button>
 
         <div class="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Global team and worker filter">
           <Select :model-value="ns.selectedTeam.value || 'all'" @update:model-value="(v) => ns.setTeam(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="h-9 w-44 max-w-44 rounded-xl font-mono text-xs" aria-label="Filter all screens by team" data-testid="global-team-filter">
+            <SelectTrigger class="h-9 w-44 max-w-44 font-mono text-xs" aria-label="Filter all screens by team" data-testid="global-team-filter">
               <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
                 <Users class="size-3.5 shrink-0 text-muted-foreground" />
                 <span class="truncate"><SelectValue placeholder="All teams" /></span>
@@ -104,7 +104,7 @@ const toggleTheme = () => {
           </Select>
 
           <Select :model-value="ns.selectedWorker.value || 'all'" @update:model-value="(v) => ns.setWorker(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="h-9 w-52 max-w-52 rounded-xl font-mono text-xs" aria-label="Filter all screens by worker" data-testid="global-worker-filter">
+            <SelectTrigger class="h-9 w-52 max-w-52 font-mono text-xs" aria-label="Filter all screens by worker" data-testid="global-worker-filter">
               <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
                 <Cpu class="size-3.5 shrink-0 text-muted-foreground" />
                 <span class="truncate">{{ ns.selectedWorker.value || `All workers (${ns.workers.value.length})` }}</span>
@@ -119,7 +119,7 @@ const toggleTheme = () => {
           </Select>
 
           <Select v-if="ns.services.value.length > 1" :model-value="ns.selectedService.value || 'all'" @update:model-value="(v) => ns.setService(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="hidden h-9 w-48 max-w-48 rounded-xl font-mono text-xs xl:flex" aria-label="Filter all screens by service" data-testid="global-service-filter">
+            <SelectTrigger class="hidden h-9 w-48 max-w-48 font-mono text-xs xl:flex" aria-label="Filter all screens by service" data-testid="global-service-filter">
               <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
                 <Layers class="size-3.5 shrink-0 text-muted-foreground" />
                 <span class="truncate"><SelectValue placeholder="All services" /></span>
@@ -205,7 +205,7 @@ const toggleTheme = () => {
             ({{ ns.matchingWorkers.value.length }} {{ ns.matchingWorkers.value.length === 1 ? 'worker' : 'workers' }} · {{ ns.scopedQueues.value.size }} {{ ns.scopedQueues.value.size === 1 ? 'queue' : 'queues' }})
           </span>
         </div>
-        <button type="button" class="font-medium text-primary hover:underline" @click="ns.clearFilter()">
+        <button type="button" class="font-medium text-foreground underline underline-offset-2" @click="ns.clearFilter()">
           Reset to all teams &amp; workers
         </button>
       </div>

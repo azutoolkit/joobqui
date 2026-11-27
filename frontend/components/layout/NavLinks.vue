@@ -49,10 +49,10 @@ const active = (to: string) => (to === '/' ? route.path === '/' : route.path.sta
         :to="item.to"
         :aria-current="active(item.to) ? 'page' : undefined"
         :title="collapsed ? item.label : undefined"
-        class="console-nav-link group relative flex h-9 items-center gap-3 rounded-lg border border-transparent text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="console-nav-link group relative flex h-9 items-center gap-3 rounded-md border border-transparent text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :class="[
           active(item.to)
-            ? 'font-medium text-primary'
+            ? 'font-medium text-foreground'
             : 'text-muted-foreground hover:border-border/70 hover:text-foreground',
           collapsed ? 'justify-center px-0' : 'px-3',
         ]"
@@ -66,7 +66,7 @@ const active = (to: string) => (to === '/' ? route.path === '/' : route.path.sta
     <!-- The documentation is the public site: it opens in a new tab. -->
     <a
       :href="DOCS_URL" target="_blank" rel="noopener" data-testid="nav-documentation" :title="collapsed ? 'Documentation' : undefined"
-      class="console-nav-link group relative flex h-9 items-center gap-3 rounded-lg border border-transparent text-xs text-muted-foreground outline-none hover:border-border/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      class="console-nav-link group relative flex h-9 items-center gap-3 rounded-md border border-transparent text-xs text-muted-foreground outline-none hover:border-border/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       :class="collapsed ? 'justify-center px-0' : 'px-3'"
       @click="emit('navigate')"
     >

@@ -40,8 +40,8 @@ async function submit() {
 </script>
 
 <template>
-  <main class="console-grid grid min-h-dvh place-items-center bg-background p-4 text-foreground">
-    <Card class="console-panel w-full max-w-md shadow-xl">
+  <main class="grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Card class="console-panel w-full max-w-md">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
           <JoobQBrandMark class="size-8 shrink-0" />

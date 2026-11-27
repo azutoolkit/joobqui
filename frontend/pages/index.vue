@@ -128,7 +128,7 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
               <span
                 v-for="t in (ns.queueOwnership.value[q.name]?.teams ?? [])"
                 :key="t"
-                class="inline-flex items-center gap-0.5 rounded border border-primary/30 bg-primary/10 px-1 py-0.2 font-mono text-[10px] text-primary"
+                class="inline-flex items-center gap-0.5 rounded border border-border bg-muted/50 px-1 py-0.2 font-mono text-[10px] text-foreground"
               >
                 <Users class="size-2.5" /> {{ t }}
               </span>

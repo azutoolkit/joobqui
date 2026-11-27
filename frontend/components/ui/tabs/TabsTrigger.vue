@@ -9,5 +9,5 @@ const forwarded = useForwardProps(reactiveOmit(props, 'class'))
 </script>
 
 <template>
-  <TabsTrigger v-bind="forwarded" :class="cn('inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm', props.class)"><slot /></TabsTrigger>
+  <TabsTrigger v-bind="forwarded" :class="cn('inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground', props.class)"><slot /></TabsTrigger>
 </template>

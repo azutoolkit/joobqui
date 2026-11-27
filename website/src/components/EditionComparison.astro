@@ -13,7 +13,6 @@ import { inlineCode, withPeriod } from '../lib/text';
 // The edition matrix: sticky header (on wide screens) and first column (when it scrolls sideways), the highlighted
 // column with a cyan top edge, check / partial badges and numbered footnotes.
 const title = withPeriod(comparisonHeading.title);
-const headDot = { oss: 'var(--accent)', pro: 'var(--pro)', console: 'var(--ok)' } as const;
 const detailRows = comparison.slice(1).reduce((n, g) => n + g.rows.length, 0);
 const asCell = (cell: Cell) =>
   typeof cell === 'object' ? cell : typeof cell === 'string' ? { text: cell } : null;
@@ -29,11 +28,11 @@ const Heading = page ? 'h1' : 'h2';
 <section id="comparison" class="section container-x" aria-labelledby="comparison-title">
   <p class="eyebrow">{comparisonHeading.eyebrow}</p>
   <Heading id="comparison-title" class:list={['h2', page && 'page-title', 'mt-4 max-w-3xl']}>
-    {title.text}<span class="text-accent">{title.period}</span>
+    {title.text}{title.period}
   </Heading>
   <p class="lede mt-4 max-w-3xl">{comparisonHeading.intro}</p>
 
-  <div class="cmp-wrap card mt-10" id="cmp-table" data-cmp>
+  <div class="cmp-wrap panel mt-10" id="cmp-table" data-cmp>
     <div class="cmp-scroll scroll-x" tabindex="0" role="region" aria-label="Edition comparison table, scrolls sideways">
       <table class="cmp w-full min-w-[46rem] border-collapse text-left text-sm">
         <caption class="sr-only">What JoobQ, JoobQ Pro and JoobQUI each include</caption>
@@ -43,8 +42,7 @@ const Heading = page ? 'h1' : 'h2';
             {
               comparisonColumns.map((col) => (
                 <th scope="col" class:list={['align-bottom', col.key === highlightedColumn && 'hl hl-head']}>
-                  <div class="flex items-center gap-2 text-[0.95rem] font-semibold text-ink">
-                    <span class="size-2 shrink-0 rounded-full" style={`background:${headDot[col.key]};box-shadow:0 0 10px ${headDot[col.key]}`} aria-hidden="true" />
+                  <div class="text-[0.9375rem] font-semibold text-ink">
                     {col.name}
                   </div>
                   <div class="mt-0.5 font-mono text-[0.68rem] font-normal text-faint">{col.sub}</div>
@@ -113,7 +111,7 @@ const Heading = page ? 'h1' : 'h2';
       </table>
     </div>
   </div>
-  <div class="mt-4 flex justify-center">
+  <div class="mt-4 flex">
     <button type="button" class="btn btn-secondary text-[0.8rem]" data-cmp-toggle aria-controls="cmp-table" aria-expanded="true" hidden>
       <span data-cmp-label>Hide the full matrix</span>
     </button>
@@ -122,7 +120,7 @@ const Heading = page ? 'h1' : 'h2';
     {
       comparisonNotes.map((note, i) => (
         <li id={`cmp-note-${i + 1}`} class="flex gap-2 scroll-mt-24">
-          <span class="font-mono text-accent">{i + 1}</span>
+          <span class="font-mono text-ink">{i + 1}</span>
           <span>{note}</span>
         </li>
       ))
@@ -165,7 +163,7 @@ const Heading = page ? 'h1' : 'h2';
     }
     .cmp thead th {
       position: sticky;
-      top: 3.75rem;
+      top: 3.5rem;
       z-index: 3;
     }
   }
@@ -176,16 +174,14 @@ const Heading = page ? 'h1' : 'h2';
   }
   .cmp thead th {
     padding-block: 1.1rem 0.9rem;
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: var(--surface);
     border-bottom: 1px solid var(--line-strong);
   }
   .cmp thead th:first-child {
-    border-top-left-radius: 0.875rem;
+    border-top-left-radius: var(--radius-panel);
   }
   .cmp thead th:last-child {
-    border-top-right-radius: 0.875rem;
+    border-top-right-radius: var(--radius-panel);
   }
   .feature-col {
     position: sticky;
@@ -205,7 +201,7 @@ const Heading = page ? 'h1' : 'h2';
     color: var(--faint);
   }
   .glance .group-row th {
-    color: var(--accent);
+    color: var(--ink);
   }
   .row + .row {
     border-top: 1px solid var(--line);
@@ -215,37 +211,31 @@ const Heading = page ? 'h1' : 'h2';
     background-color: var(--hover);
   }
   .row:hover .feature-col {
-    background: color-mix(in srgb, var(--ink) 3%, var(--surface));
+    background: var(--raised);
   }
   .glance .row th {
     font-weight: 600;
   }
+  /* The highlighted column: one surface step, and the accent as a 2px rule over its heading. */
   .hl {
-    background: color-mix(in srgb, var(--accent) 4.5%, transparent);
-    box-shadow:
-      inset 1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent),
-      inset -1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent);
+    background: var(--raised);
   }
   .hl-head {
-    background: color-mix(in srgb, var(--accent) 9%, var(--surface)) !important;
-    box-shadow:
-      inset 0 2px 0 var(--accent),
-      inset 1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent),
-      inset -1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent);
+    background: var(--raised) !important;
+    border-top: 2px solid var(--accent);
   }
   .badge {
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    border-radius: 9999px;
+    border-radius: 0.25rem;
     margin-top: 0.1rem;
   }
   .badge-yes {
     width: 1.05rem;
     height: 1.05rem;
     color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
   }
   .badge-lg {
     width: 1.4rem;
@@ -260,12 +250,11 @@ const Heading = page ? 'h1' : 'h2';
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
   }
   .note-ref {
     margin-left: 0.15rem;
     font-family: var(--font-mono);
-    color: var(--accent);
+    color: var(--muted);
   }
 </style>

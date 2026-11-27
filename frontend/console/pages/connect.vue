@@ -42,7 +42,7 @@ watch(() => scope.organization.value, () => { target.value = null; outcome.value
 useHead({ title: 'Connect a self-hosted server · JoobQUI', meta: [{ name: 'referrer', content: 'no-referrer' }] })
 </script>
 <template>
-  <section class="mx-auto mt-10 max-w-lg rounded-xl border border-base-300 bg-base-100 p-7">
+  <section class="mx-auto mt-10 max-w-lg rounded-lg border border-base-300 bg-base-100 p-7">
     <h1 class="text-xl font-semibold">Connect a self-hosted server</h1>
     <p class="alert alert-warning mt-4 text-xs" role="note" data-testid="phishing-warning"><span><strong>Only approve a code your own server is showing you.</strong> Approving a code that someone sent you, or that appeared in a message or a link you did not expect, connects their server to your organization and lets it use your licence.</span></p>
     <p v-if="!canAdmin" class="alert alert-error mt-4 text-xs" role="alert">Only an organization admin, signed in themselves, can connect a server.</p>

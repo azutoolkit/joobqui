@@ -11,7 +11,7 @@ const path = computed(() => {
 </script>
 
 <template>
-  <svg :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`" class="text-primary" aria-hidden="true" focusable="false">
+  <svg :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`" class="text-muted-foreground" aria-hidden="true" focusable="false">
     <path v-if="path" :d="path" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
   </svg>
 </template>

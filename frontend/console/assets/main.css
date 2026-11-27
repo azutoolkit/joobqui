@@ -1,117 +1,86 @@
 @import '../../assets/css/main.css';
 @source '../';
-/* Source: user-supplied colorize.design Azu GitBook extraction, preserved in
- * docs/previews/azu-extracted-palette.css. Explicit aliases preserve duplicate
- * source colors. Screenshot-driven theme roles separate navigation, actions
- * and decorative cyan/violet instead of treating every accent as primary. */
-:root {
-  --azu-sky-bright: #2fc6f4;
-  --azu-sky: #0ea5e9;
-  --azu-cyan: #22d3ee;
-  --azu-violet-soft: #a78bfa;
-  --azu-violet: #8b5cf6;
-  --azu-violet-strong: #7c3aed;
-  --azu-blue-text: #0067d1;
-  --azu-teal-text: #007c7c;
-  --azu-periwinkle: color-mix(in srgb, #4a5cc6 40%, #9fb3fe);
-  --azu-action: #1e2283;
-  --azu-action-content: #ffffff;
-  --azu-action-hover: color-mix(in srgb, #1e2283 85%, #4a5cc6);
-}
+/* The licence portal's DaisyUI themes carry the Matte Graphite tokens of assets/css/main.css (imported above, which
+ * also sets the --azu-* aliases and the code colours for both themes), so DaisyUI components and the shared shadcn
+ * primitives read one palette. Depth is a 1px border and a surface step: --depth and --noise stay 0. */
 @plugin 'daisyui' { themes: false; logs: false; }
 @plugin 'daisyui/theme' {
   name: 'joobqui-dark'; default: true; prefersdark: true; color-scheme: dark;
-  --color-base-100: #09090a; --color-base-200: #020308;
-  --azu-sidebar: #050506; --azu-muted: #a0a0a0;
-  --azu-nav-active: #292b34; --azu-nav-hover: #17191f;
-  --azu-chart-surface: #0a1016; --azu-input-border: #36404a;
-  --color-base-300: #252a34; --color-base-content: #ffffff;
-  --color-primary: var(--azu-periwinkle); --color-primary-content: #010309;
-  --color-secondary: #a78bfa; --color-secondary-content: #010309;
-  --color-accent: #22d3ee; --color-accent-content: #010309;
-  --color-neutral: #183453; --color-neutral-content: #ffffff;
-  --color-info: #7dbcff; --color-info-content: #010309;
-  --color-success: #8fc990; --color-success-content: #010309;
-  --color-warning: #c7b77c; --color-warning-content: #010309;
-  --color-error: #fb9890; --color-error-content: #010309;
-  --radius-selector: .35rem; --radius-field: .4rem; --radius-box: .65rem;
+  --color-base-100: #121417; --color-base-200: #0b0c0e;
+  --color-base-300: #22252a; --color-base-content: #f4f4f5;
+  --color-primary: #ea580c; --color-primary-content: #0b0c0e;
+  --color-secondary: #a1a1aa; --color-secondary-content: #0b0c0e;
+  --color-accent: #60a5fa; --color-accent-content: #0b0c0e;
+  --color-neutral: #1c1f24; --color-neutral-content: #f4f4f5;
+  --color-info: #60a5fa; --color-info-content: #0b0c0e;
+  --color-success: #22c55e; --color-success-content: #0b0c0e;
+  --color-warning: #f59e0b; --color-warning-content: #0b0c0e;
+  --color-error: #f87171; --color-error-content: #0b0c0e;
+  --radius-selector: .25rem; --radius-field: .375rem; --radius-box: .5rem;
   --size-selector: .25rem; --size-field: .25rem; --border: 1px; --depth: 0; --noise: 0;
 }
 @plugin 'daisyui/theme' {
   name: 'joobqui-light'; color-scheme: light;
-  --color-base-100: #ffffff; --color-base-200: #ededed;
-  --azu-sidebar: #ffffff; --azu-muted: #4c505a;
-  --azu-nav-active: #e9ebf8; --azu-nav-hover: #f2f3f7;
-  --azu-chart-surface: #f8fafc; --azu-input-border: #a0a0a0;
-  --color-base-300: #ccd6dd; --color-base-content: #171717;
-  --color-primary: #4a5cc6; --color-primary-content: #ffffff;
-  --color-secondary: #7c3aed; --color-secondary-content: #ffffff;
-  --color-accent: #007c7c; --color-accent-content: #ffffff;
-  --color-neutral: #183453; --color-neutral-content: #ffffff;
-  --color-info: #0067d1; --color-info-content: #ffffff;
-  --color-success: #064b34; --color-success-content: #ffffff;
-  --color-warning: #7d6700; --color-warning-content: #ffffff;
-  --color-error: #c01d27; --color-error-content: #ffffff;
-  --radius-selector: .35rem; --radius-field: .4rem; --radius-box: .65rem;
+  --color-base-100: #ffffff; --color-base-200: #fafafa;
+  --color-base-300: #e4e4e7; --color-base-content: #09090b;
+  --color-primary: #c2410c; --color-primary-content: #ffffff;
+  --color-secondary: #52525b; --color-secondary-content: #ffffff;
+  --color-accent: #1d4ed8; --color-accent-content: #ffffff;
+  --color-neutral: #09090b; --color-neutral-content: #fafafa;
+  --color-info: #1d4ed8; --color-info-content: #ffffff;
+  --color-success: #166534; --color-success-content: #ffffff;
+  --color-warning: #854d0e; --color-warning-content: #ffffff;
+  --color-error: #b91c1c; --color-error-content: #ffffff;
+  --radius-selector: .25rem; --radius-field: .375rem; --radius-box: .5rem;
   --size-selector: .25rem; --size-field: .25rem; --border: 1px; --depth: 0; --noise: 0;
 }
 @theme { --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; }
-html { background: var(--color-base-200); font-family: var(--font-sans); }
-body { margin: 0; }
+html { background: var(--color-base-200); font-family: var(--font-sans); scrollbar-gutter: stable; }
+body { margin: 0; font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11'; -webkit-font-smoothing: antialiased; }
 button, a, input, select { outline-offset: 4px; }
 :focus-visible { outline: 2px solid var(--color-primary); }
-.console-panel { border: 1px solid var(--color-base-300); background: var(--color-base-100); border-radius: var(--radius-box); }
-.console-muted { color: var(--azu-muted); }
-.console-grid { background-image: linear-gradient(color-mix(in oklch, var(--color-base-content) 5%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklch, var(--color-base-content) 5%, transparent) 1px, transparent 1px); background-size: 28px 28px; }
-
+/* .console-panel, .console-muted, .console-sidebar, .console-shell-header, .console-nav-link and .azu-code-* are the
+ * shared rules of assets/css/main.css; console/assets/operations.css maps their variables onto the DaisyUI theme. */
 .table thead { color: color-mix(in oklch, var(--color-base-content) 82%, var(--color-base-100)); }
-/* Theme swaps keep text and surfaces in sync instead of tweening contrast. */
-.btn { transition-property: transform, box-shadow; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
-/* Shell/dashboard elevation: native DaisyUI colors, stable geometry. */
-.console-panel { box-shadow: 0 1px 2px color-mix(in oklch, var(--color-base-content) 2%, transparent); }
-html { scrollbar-gutter: stable; }
-body { font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11'; -webkit-font-smoothing: antialiased; }
-@supports (backdrop-filter: blur(12px)) { #console-command::backdrop { backdrop-filter: blur(6px); } }
-#console-command::backdrop { background: color-mix(in oklch, var(--color-base-200) 78%, transparent); }
-@property --value { syntax: '<number>'; inherits: true; initial-value: 0; }
-.radial-progress { transition: --value 400ms ease; }
-@media (prefers-reduced-motion: reduce) { .radial-progress { transition: none; } }
-/* Keep theme contrast atomic on custom controls as well as DaisyUI buttons. */
-:where(button, a) { transition-property: border-color, box-shadow, transform; }
+/* Controls change colour only, in 150ms; a theme swap changes nothing gradually (console-theme-changing). */
+.btn { transition: color 150ms, background-color 150ms, border-color 150ms; }
 
-
-/* Quiet documentation surfaces; chart and shell tokens retain native DaisyUI semantics. */
-.console-shell-header { box-shadow: 0 1px 0 color-mix(in srgb, var(--color-base-content) 2%, transparent); }
-.console-nav-link { isolation: isolate; }
-.console-nav-link:hover { background: var(--azu-nav-hover); }
-.console-nav-link[aria-current='page'] { background: var(--azu-nav-active); border-color: transparent; color: var(--color-primary); box-shadow: none; }
-.console-sidebar { background: var(--azu-sidebar); }
 .console-nav-heading { color: var(--color-base-content); }
 .console-search { border-color: var(--azu-input-border); background: transparent; }
-.btn-primary:not(:disabled):not(.btn-disabled) { background-color: var(--azu-action); border-color: var(--azu-action); color: var(--azu-action-content); }
-.btn-primary:not(:disabled):not(.btn-disabled):hover { background-color: var(--azu-action-hover); border-color: var(--azu-action-hover); }
-.azu-ambient-panel { background-image: radial-gradient(ellipse at top left, color-mix(in srgb, var(--azu-cyan) 9%, transparent), transparent 65%), radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--azu-violet-soft) 9%, transparent), transparent 60%); }
-.azu-chart-surface { background-color: var(--azu-chart-surface); }
 .console-eyebrow { font-size: .625rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
-.fleet-chart-grid { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--color-base-content) 7%, transparent) 1px, transparent 1px); background-size: 100% 25%; }
-.fleet-metric { background-image: none; }
-.fleet-metric:focus-within { border-color: var(--color-primary); }
-
-/* HUD interaction: hover movement is fluid; theme changes stay contrast-atomic. */
-.console-shell .btn, .console-shell .console-nav-link { transition: all 200ms ease-out; }
-html.console-theme-changing *, html.console-theme-changing *::before, html.console-theme-changing *::after { transition: none !important; }
-.console-nav-link[aria-current='page'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 16%, transparent), 0 0 18px color-mix(in srgb, var(--color-primary) 8%, transparent); }
-.console-shell-header { background: color-mix(in srgb, var(--color-base-100) 80%, transparent); backdrop-filter: blur(16px); }
-.fleet-dashboard { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.fleet-metric { container-type: inline-size; container-name: metric; }
-.fleet-bento > * { min-width: 0; }
-@container metric (max-width: 215px) {
-  .metric-sparkline { width: 2.25rem; }
-  .metric-value { font-size: 28px; }
+/* The primary action: accent fill, ink-on-accent text; the hover step moves towards the ink in both themes. */
+.btn-primary:not(:disabled):not(.btn-disabled) { background-color: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-content); }
+.btn-primary:not(:disabled):not(.btn-disabled):hover { background-color: color-mix(in srgb, var(--color-primary) 88%, var(--color-base-content)); border-color: color-mix(in srgb, var(--color-primary) 88%, var(--color-base-content)); }
+/* DaisyUI components that ship a shadow, a shimmer or a zoom: flat here, like the rest. */
+.modal, .modal-box { transition: none; }
+.modal-box { border: 1px solid var(--color-base-300); box-shadow: none; }
+.skeleton { background-image: none; @apply animate-pulse; }
+/* No noise layer at all (--noise is 0, so it never showed). Without DaisyUI's second background image the contrast of
+ * the text on a button, a badge or an alert can be measured: axe skips an element that has a background image. */
+.btn, .badge, .alert { background-image: none; }
+/* Checked controls change at once: no drawn tick, no radio pop. Their colour changes in 150ms. */
+.checkbox, .select-ghost, .tab { transition: color 150ms, background-color 150ms, border-color 150ms; }
+.checkbox::before { transition: none; }
+.radio:checked, .radio[aria-checked='true'] { animation: none; }
+/* A state badge is an outlined tint with the state's colour as text, as the operator console's Badge
+ * (components/ui/badge): border 30 %, fill 10 %. The accent is never text on its own tint, so .badge-primary keeps the
+ * ink, and .badge-neutral is the muted chip. .badge-outline, .badge-dash and .badge-soft are DaisyUI's. */
+.badge:is(.badge-success, .badge-warning, .badge-error, .badge-info, .badge-accent, .badge-secondary, .badge-primary):not(.badge-outline, .badge-dash, .badge-soft) {
+  color: var(--badge-color);
+  border-color: color-mix(in oklab, var(--badge-color) 30%, transparent);
+  background-color: color-mix(in oklab, var(--badge-color) 10%, transparent);
 }
-.hud-fade-enter-active, .hud-fade-leave-active, .hud-number-enter-active, .hud-number-leave-active, .hud-row-enter-active, .hud-row-leave-active { transition: transform 140ms ease-out; }
-.hud-fade-enter-from, .hud-fade-leave-to, .hud-number-enter-from, .hud-number-leave-to, .hud-row-enter-from, .hud-row-leave-to { transform: translateY(3px); }
+.badge.badge-primary:not(.badge-outline, .badge-dash, .badge-soft) { color: var(--color-base-content); border-color: color-mix(in oklab, var(--badge-color) 40%, transparent); }
+.badge.badge-neutral:not(.badge-outline, .badge-dash, .badge-soft) { color: var(--azu-muted); border-color: var(--color-base-300); background-color: var(--muted); }
+/* The neutral chip has an edge in both themes (DaisyUI's ghost is a borderless base-200, which is the page colour). */
+.badge.badge-ghost { border-color: var(--color-base-300); background-color: var(--muted); }
+/* A state alert is the operator console's note (border-danger/40 bg-danger/10): a tint with the state's colour as its
+ * edge and ink text, not a filled block. */
+.alert:is(.alert-error, .alert-warning, .alert-success, .alert-info):not(.alert-outline, .alert-dash, .alert-soft) {
+  color: var(--color-base-content);
+  border-color: color-mix(in oklab, var(--alert-color) 40%, transparent);
+  background-color: color-mix(in oklab, var(--alert-color) 10%, transparent);
+}
 
 /* The page fits the desktop viewport. Only bounded data panels may scroll.
  * Narrow/short or zoomed windows use the readable document-flow fallback. */
@@ -136,60 +105,4 @@ html.console-theme-changing *, html.console-theme-changing *::before, html.conso
   .console-hud .console-sidebar-footer a { margin-bottom: 6px; font-size: 10px; }
   .console-hud .console-sidebar-footer p { font-size: 9px; line-height: 12px; }
   .console-hud .console-sidebar-footer > button { height: 28px; min-height: 28px; }
-
-  .console-hud .fleet-dashboard { flex: 1; min-height: 0; display: grid; grid-template-rows: 56px 36px minmax(0, 1.3fr) minmax(170px, 1fr); gap: 10px; }
-  .console-hud .fleet-heading { height: 56px; min-height: 0; flex-wrap: nowrap; align-items: center; }
-  .console-hud .fleet-heading h1 { font-size: 25px; }
-  .console-hud .fleet-eyebrow { display: none; }
-  .console-hud .fleet-status { height: 36px; min-height: 0; padding-top: 4px; padding-bottom: 4px; }
-  .console-hud .fleet-bento { min-height: 0; grid-template-rows: clamp(104px, 14dvh, 148px) minmax(0, 1fr); gap: 10px; }
-  .console-hud .fleet-metric { height: 100%; padding: 12px 14px; }
-  .console-hud .metric-value-row { margin-top: 6px; }
-  .console-hud .metric-description { min-height: 12px; font-size: 9px; }
-  .console-hud .metric-description .skeleton { height: 10px; }
-  .console-hud .fleet-chart, .console-hud .fleet-health { height: 100%; min-height: 0; padding: 12px 14px; overflow: hidden; }
-  .console-hud .fleet-chart-body { margin-top: 10px; }
-  .console-hud .fleet-chart-legend { margin-top: 8px; }
-  .console-hud .fleet-chart-empty > svg { display: none; }
-  .console-hud .fleet-chart-empty > p + p { margin-top: 4px; }
-  .console-hud .fleet-chart-empty > button { margin-top: 4px; }
-  .console-hud .fleet-health { --fleet-health-ring-size: clamp(3.5rem, 8dvh, 6rem); }
-  .console-hud .fleet-health-skeleton { width: var(--fleet-health-ring-size); height: var(--fleet-health-ring-size); }
-  .console-hud .fleet-health-body { flex: 1; gap: 14px; padding: 8px 0 0; }
-  .console-hud .fleet-health .radial-progress > span { font-size: 20px; }
-  .console-hud .fleet-health-counts { font-size: 9px; }
-  .console-hud .fleet-health-counts > div + div { margin-top: 8px; }
-  .console-hud .fleet-trust-note { display: none; }
-  .console-hud .fleet-table-heading { height: 40px; padding-left: 14px; padding-right: 14px; }
-  .console-hud .fleet-table-description { display: none; }
-  .console-hud .fleet-table-viewport { flex: 1; height: auto; }
-  .console-hud .fleet-table-row { height: 40px; }
-  .console-hud .fleet-table-row td { padding-top: 4px; padding-bottom: 4px; }
-  .console-hud .fleet-environment-icon { width: 24px; height: 24px; }
-  .console-hud .fleet-environment-meta { margin-top: 1px; }
-  .console-hud .fleet-table-footer { height: 32px; padding-left: 14px; padding-right: 14px; }
-  .console-hud .fleet-table-empty { height: 100%; }
-  .console-hud .fleet-empty { height: auto; padding-top: 8px; padding-bottom: 8px; }
-  .console-hud .fleet-empty-art { height: 36px; width: 56px; margin-bottom: 6px; }
-  .console-hud .fleet-empty-action { height: 24px; min-height: 24px; margin-top: 6px; }
-  .console-hud .fleet-empty-description { margin-top: 4px; }
 }
-@media (min-width: 1024px) and (min-height: 720px) and (max-height: 820px) {
-  .console-hud .fleet-subtitle, .console-hud .fleet-chart-description, .console-hud .fleet-health-description { display: none; }
-  .console-hud .fleet-chart-empty > p + p { display: none; }
-  .console-hud .fleet-empty-art, .console-hud .fleet-empty-description { display: none; }
-  .console-hud .fleet-empty h3 { font-size: 12px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .console-shell .btn, .console-shell .console-nav-link, .hud-fade-enter-active, .hud-fade-leave-active, .hud-number-enter-active, .hud-number-leave-active, .hud-row-enter-active, .hud-row-leave-active { transition-duration: .01ms !important; }
-}
-
-/* GitBook-style payload surfaces and syntax use opaque, contrast-safe text. */
-[data-theme='joobqui-dark'] { --azu-code-bg: #0a1016; --azu-code-key: #7dbcff; --azu-code-string: #baebd3; --azu-code-number: #cda2f3; --azu-code-literal: #ee95d1; --azu-code-punctuation: #ccd6dd; }
-[data-theme='joobqui-light'] { --azu-code-bg: #f8fafc; --azu-code-key: #0067d1; --azu-code-string: #064b34; --azu-code-number: #873fbb; --azu-code-literal: #ab278b; --azu-code-punctuation: #4c505a; }
-.azu-code-block { background: var(--azu-code-bg, var(--color-base-200)); }
-.azu-code-key { color: var(--azu-code-key); }
-.azu-code-string { color: var(--azu-code-string); }
-.azu-code-number { color: var(--azu-code-number); }
-.azu-code-literal { color: var(--azu-code-literal); }
-.azu-code-punctuation { color: var(--azu-code-punctuation); }

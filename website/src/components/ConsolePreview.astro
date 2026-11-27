@@ -39,18 +39,18 @@ import {
   Copy,
   Calendar,
   CirclePause,
-  Lock,
   FlaskConical,
   Workflow,
   Inbox,
 } from '@lucide/astro';
 import SagaSimulator from './SagaSimulator.astro';
-import { consolePreview as cp, nav, type Tone } from '../data/console-preview';
+import { consolePreview as cp, nav } from '../data/console-preview';
 import { inlineCode, withPeriod } from '../lib/text';
 import '../styles/console-replica.css';
 
-// The #console centrepiece: a replica of the self-hosted JoobQUI console (frontend/) inside the site's window frame.
-// Four views (an accessible tablist, the shared [data-tabs] script) switch the console page, the address bar, the
+// The #console centrepiece: a replica of the self-hosted JoobQUI console (frontend/) inside a plain frame whose title
+// bar is the console's address. Four views (an accessible tablist, the shared [data-tabs] script) switch the console
+// page, the address, the
 // sidebar entry and the text under the frame (data-tabs-sync="console"). The pages are the console's Overview, a
 // workflow run, Dead letters and Audit, with its sidebar, header, columns, badges and button labels; the numbers are
 // sample data. The replica's styles are in src/styles/console-replica.css.
@@ -59,15 +59,6 @@ const viewIcon = { queues: LayoutDashboard, workflows: Workflow, dlq: Inbox, aud
 const navIcon = { LayoutDashboard, Layers, ListChecks, TriangleAlert, Cpu, CalendarClock, Bell, GitBranch, CalendarCheck, Boxes, Archive, KeyRound, ScrollText, ShieldCheck, Settings, BookOpen } as Record<string, typeof Layers>;
 const kpiIcon = { GitBranch, Zap, TriangleAlert, Cpu, Timer } as Record<string, typeof Layers>;
 const tabId = (view: string) => `console-tab-${view}`;
-const toneVar: Record<Tone, string> = {
-  accent: 'var(--accent)',
-  ok: 'var(--ok)',
-  warn: 'var(--warn)',
-  pro: 'var(--pro)',
-  err: 'var(--err)',
-  muted: 'var(--muted)',
-};
-
 /** An SVG path through `values` on a w x h box, `max` at the top (Chart.js's line, without the smoothing). */
 function line(values: number[], w: number, h: number, max: number): string {
   const step = w / (values.length - 1);
@@ -109,18 +100,19 @@ function jobJson(d: (typeof cp.deadLetters)[number]): string {
 interface Props {
   /** On its own page: the heading is the page's h1. */
   page?: boolean;
+  /** On the home page: the section's number in the page's sequence ("02"). */
+  number?: string;
 }
-const { page = false } = Astro.props;
+const { page = false, number } = Astro.props;
 const Heading = page ? 'h1' : 'h2';
 ---
 
-<section id="console" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="console-title">
-  <div class="grid-bg grid-console absolute inset-0 -z-10" aria-hidden="true"></div>
+<section id="console" class="section" aria-labelledby="console-title">
   <div class="container-x">
     <div class="max-w-3xl">
-      <p class="eyebrow eyebrow-ok">{cp.eyebrow}</p>
+      <p class="eyebrow">{number && <Fragment><b>{number}</b> / </Fragment>}{cp.eyebrow}</p>
       <Heading id="console-title" class:list={['h2', page && 'page-title', 'mt-4']}>
-        {heading.text}<span class="text-accent">{heading.period}</span>
+        {heading.text}{heading.period}
       </Heading>
       <p class="lede mt-4" set:html={inlineCode(cp.intro)} />
     </div>
@@ -149,23 +141,11 @@ const Heading = page ? 'h1' : 'h2';
         }
       </div>
 
-      <div class="force-dark relative mt-5 min-w-0">
-        <div class="orb orb-cyan -left-24 top-10 h-80 w-80" aria-hidden="true"></div>
-        <div class="orb orb-indigo -right-20 -bottom-24 h-80 w-96" aria-hidden="true"></div>
-        <div class="frame-back" aria-hidden="true"></div>
-        <figure class="frame card relative m-0 overflow-hidden" aria-label="Replica of the JoobQUI console with sample data">
-          <div class="flex items-center gap-3 border-b border-line bg-surface-2/90 px-3.5 py-2.5">
-            <span class="hidden gap-1.5 sm:flex" aria-hidden="true">
-              <span class="size-2.5 rounded-full bg-[#ff5f57]/85"></span>
-              <span class="size-2.5 rounded-full bg-[#febc2e]/85"></span>
-              <span class="size-2.5 rounded-full bg-[#28c840]/85"></span>
-            </span>
-            <div class="url-bar mx-auto flex min-w-0 max-w-md flex-1 items-center gap-1.5 rounded-md border border-line bg-bg/70 px-2.5 py-1 font-mono text-[0.68rem]">
-              <Lock size={11} class="shrink-0 text-ok" aria-hidden="true" />
-              <span class="truncate text-muted">https://{cp.host}{cp.views.map((view, i) => (<span class="route text-ink" data-tab-sync="console" data-for={tabId(view.id)} data-active={i === 0 ? '' : undefined} data-run-route={view.id === 'workflows' ? '' : undefined}>{view.route}</span>))}</span>
-            </div>
-            <span class="pill pill-warn shrink-0 !text-[0.6rem]">
-              <FlaskConical size={11} aria-hidden="true" />
+      <div class="relative mt-5 min-w-0">
+        <figure class="frame relative m-0 overflow-hidden" aria-label="Replica of the JoobQUI console with sample data">
+          <div class="frame-bar">
+            <span class="one-line">joobqui // {cp.host}{cp.views.map((view, i) => (<span class="route text-ink" data-tab-sync="console" data-for={tabId(view.id)} data-active={i === 0 ? '' : undefined} data-run-route={view.id === 'workflows' ? '' : undefined}>{view.route}</span>))}</span>
+            <span class="pill pill-warn shrink-0">
               <span class="hidden min-[420px]:inline">{cp.sampleNote}</span>
               <span class="min-[420px]:hidden">Sample data</span>
             </span>
@@ -176,10 +156,10 @@ const Heading = page ? 'h1' : 'h2';
             <nav class="jq-side" aria-hidden="true">
               <div class="jq-brand">
                 <svg class="size-8" viewBox="0 0 32 32" fill="none">
-                  <rect width="32" height="32" rx="7" fill="#11161F"></rect>
-                  <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="none" stroke="#2D3642"></rect>
-                  <path d="M8 11h10M8 16h16M8 21h7" stroke="#19CEC6" stroke-width="2.5" stroke-linecap="round"></path>
-                  <circle cx="22" cy="21" r="2.5" fill="#E8EBF1"></circle>
+                  <rect width="32" height="32" rx="6" fill="#0B0C0E"></rect>
+                  <rect x="0.5" y="0.5" width="31" height="31" rx="5.5" fill="none" stroke="#2E3238"></rect>
+                  <path d="M8 11h10M8 16h16M8 21h7" stroke="#F4F4F5" stroke-width="2.5"></path>
+                  <rect x="19.5" y="18.5" width="5" height="5" fill="#EA580C"></rect>
                 </svg>
                 <div class="jq-brand-text">
                   <span class="jq-brand-name">JoobQUI</span>
@@ -267,7 +247,7 @@ const Heading = page ? 'h1' : 'h2';
                               {k.label}
                             </span>
                             {k.spark && (
-                              <svg width="96" height="28" viewBox="0 0 96 28" class="t-primary" aria-hidden="true">
+                              <svg width="96" height="28" viewBox="0 0 96 28" class="muted" aria-hidden="true">
                                 <path d={spark(k.spark)} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
                               </svg>
                             )}
@@ -295,15 +275,15 @@ const Heading = page ? 'h1' : 'h2';
                       </div>
                       <div class="jq-card-body">
                         <div class="jq-chart" role="img" aria-label="Throughput over the last 15 minutes, between 130 and 165 jobs per second">
-                          <div class="jq-legend"><span style="--c: var(--jq-primary)"><i></i>Jobs / s</span></div>
+                          <div class="jq-legend"><span style="--c: var(--jq-active)"><i></i>Jobs / s</span></div>
                           <div class="jq-yaxis">{[180, 160, 140, 120, 100, 80, 60, 40, 20, 0].map((v) => <span>{v}</span>)}</div>
                           <div class="jq-plot">
                             <svg viewBox="0 0 600 240" preserveAspectRatio="none">
                               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
                                 <line x1="0" x2="600" y1={(i * 240) / 9} y2={(i * 240) / 9} stroke="var(--jq-border)" vector-effect="non-scaling-stroke" />
                               ))}
-                              <path d={`${tpLine} L600,240 L0,240 Z`} fill="var(--jq-primary)" opacity="0.14" />
-                              <path d={tpLine} fill="none" stroke="var(--jq-primary)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+                              <path d={`${tpLine} L600,240 L0,240 Z`} fill="var(--jq-active)" opacity="0.14" />
+                              <path d={tpLine} fill="none" stroke="var(--jq-active)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
                             </svg>
                           </div>
                           <div class="jq-xaxis">{cp.times.map((t) => <span>{t}</span>)}</div>
@@ -410,7 +390,7 @@ const Heading = page ? 'h1' : 'h2';
                     </div>
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-2 rounded-[0.9rem] border px-4 py-2" style="background: color-mix(in srgb, var(--jq-accent) 40%, transparent)" role="region" aria-label="Bulk actions" data-dlq-bulk hidden={selected === 0}>
+                  <div class="flex flex-wrap items-center gap-2 rounded-md border px-4 py-2" style="background: color-mix(in srgb, var(--jq-accent) 40%, transparent)" role="region" aria-label="Bulk actions" data-dlq-bulk hidden={selected === 0}>
                     <span class="text-sm font-medium"><span data-dlq-count>{selected}</span> selected</span>
                     <button type="button" class="jq-btn jq-btn-primary jq-btn-sm" data-dlq-redrive><RotateCcw aria-hidden="true" /> Re-drive</button>
                     <span class="jq-btn jq-btn-outline jq-btn-sm" aria-hidden="true"><Trash /> Purge</span>
@@ -531,7 +511,7 @@ const Heading = page ? 'h1' : 'h2';
                     </div>
                   </div>
 
-                  <div class="flex flex-wrap items-end gap-3 rounded-[0.9rem] border p-4" aria-hidden="true">
+                  <div class="flex flex-wrap items-end gap-3 rounded-md border p-4" aria-hidden="true">
                     <div class="flex flex-col gap-1.5"><span class="jq-label">Actor</span><span class="jq-input w-48"><span class="ph">ada@example.com</span></span></div>
                     <div class="flex flex-col gap-1.5"><span class="jq-label">Action</span><span class="jq-input w-48"><span class="ph">token.create</span></span></div>
                     <div class="flex flex-col gap-1.5"><span class="jq-label">Outcome</span><span class="jq-input w-32">Any <ChevronDown /></span></div>
@@ -602,10 +582,8 @@ const Heading = page ? 'h1' : 'h2';
               </div>
               <ul class="grid gap-2.5 sm:grid-cols-3">
                 {view.callouts.map((c) => (
-                  <li class="callout card" style={`--tone:${toneVar[c.tone]}`}>
-                    <span class="font-mono text-[0.68rem] font-semibold uppercase tracking-wider" style={`color:${toneVar[c.tone]}`}>
-                      {c.title}
-                    </span>
+                  <li class="callout">
+                    <span class="label">{c.title}</span>
                     <p class="copy mt-1 text-[0.8rem] leading-snug text-muted" set:html={inlineCode(c.body)} />
                   </li>
                 ))}
@@ -619,10 +597,6 @@ const Heading = page ? 'h1' : 'h2';
 </section>
 
 <style>
-  .grid-console {
-    -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 55%, #000 25%, transparent 75%);
-    mask-image: radial-gradient(ellipse 80% 55% at 50% 55%, #000 25%, transparent 75%);
-  }
   .view-switcher {
     display: flex;
     gap: 0.25rem;
@@ -630,11 +604,9 @@ const Heading = page ? 'h1' : 'h2';
     max-width: 100%;
     width: max-content;
     padding: 0.25rem;
-    border-radius: 0.75rem;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--line);
-    background: var(--card-glass);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: var(--surface);
     scrollbar-width: none;
   }
   .view-tab {
@@ -643,7 +615,7 @@ const Heading = page ? 'h1' : 'h2';
     align-items: center;
     gap: 0.45rem;
     border: 1px solid transparent;
-    border-radius: 0.55rem;
+    border-radius: var(--radius-control);
     padding: 0.45rem 0.8rem;
     font-size: 0.8125rem;
     font-weight: 500;
@@ -665,34 +637,42 @@ const Heading = page ? 'h1' : 'h2';
       padding: 0.45rem 0.2rem;
       font-size: 0.68rem;
     }
-    .frame-back {
-      display: none;
-    }
   }
   .view-tab:hover {
     color: var(--ink);
   }
   .view-tab[aria-selected='true'] {
     color: var(--ink);
-    background: var(--surface);
-    border-color: var(--line-strong);
-    box-shadow: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 6px 18px -10px rgb(0 0 0 / 0.6);
+    background: var(--raised);
+    border-color: var(--line);
   }
   .view-tab[aria-selected='true'] :global(svg) {
     color: var(--accent);
   }
 
   .frame {
-    background: #020308;
-    box-shadow: var(--shadow-frame);
-    border-radius: 1rem;
-  }
-  .frame-back {
-    position: absolute;
-    inset: 1.25rem -0.75rem -0.75rem 0.75rem;
-    border-radius: 1rem;
     border: 1px solid var(--line);
-    background: rgb(19 25 36 / 0.45);
+    border-radius: var(--radius-panel);
+    background: var(--bg);
+  }
+  /* The frame's title bar: the console's address as one mono line, and that the numbers are samples. */
+  .frame-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .one-line {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .route:not([data-active]) {
     display: none;
@@ -701,8 +681,8 @@ const Heading = page ? 'h1' : 'h2';
     display: none;
   }
   .callout {
-    padding: 0.8rem 0.9rem 0.85rem;
-    border-left: 2px solid var(--tone);
+    padding: 0.25rem 0 0.25rem 1rem;
+    border-left: 1px solid var(--line);
   }
 </style>
 

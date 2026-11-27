@@ -12,7 +12,7 @@ useHead({ title: 'License overview · JoobQUI' })
   <section class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <p class="text-[10px] uppercase tracking-wider text-primary">License & Deployment Portal</p>
+        <p class="console-muted text-[10px] uppercase tracking-wider">License & Deployment Portal</p>
         <h1 class="mt-2 text-2xl font-semibold">Organization license overview</h1>
         <p class="console-muted mt-1 text-xs">Manage your self-hosted license, connected deployments, and organization administrators.</p>
       </div>
@@ -23,29 +23,29 @@ useHead({ title: 'License overview · JoobQUI' })
     </div>
 
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <div class="rounded-xl border border-base-300 bg-base-100 p-5">
-        <div class="flex items-center justify-between"><span class="console-muted text-xs">License status</span><ShieldCheck class="size-4 text-primary" /></div>
+      <div class="rounded-lg border border-base-300 bg-base-100 p-5">
+        <div class="flex items-center justify-between"><span class="console-muted text-xs">License status</span><ShieldCheck class="size-4 console-muted" /></div>
         <div class="mt-3 text-xl font-semibold capitalize">{{ licensing.data.value?.status ?? 'unlicensed' }}</div>
         <div class="console-muted mt-1 text-xs">{{ licensing.data.value?.eligible ? 'Operational access enabled' : 'Subscription required' }}</div>
       </div>
-      <div class="rounded-xl border border-base-300 bg-base-100 p-5">
-        <div class="flex items-center justify-between"><span class="console-muted text-xs">Active tier</span><Crown class="size-4 text-secondary" /></div>
+      <div class="rounded-lg border border-base-300 bg-base-100 p-5">
+        <div class="flex items-center justify-between"><span class="console-muted text-xs">Active tier</span><Crown class="size-4 console-muted" /></div>
         <div class="mt-3 text-xl font-semibold uppercase">{{ licensing.data.value?.tier ?? 'none' }}</div>
         <div class="console-muted mt-1 text-xs">{{ licensing.data.value?.sso_allowed ? 'OIDC Single Sign-On included' : 'Local auth + TOTP 2FA' }}</div>
       </div>
-      <div class="rounded-xl border border-base-300 bg-base-100 p-5">
-        <div class="flex items-center justify-between"><span class="console-muted text-xs">Seat usage (reported / max)</span><Users class="size-4 text-primary" /></div>
+      <div class="rounded-lg border border-base-300 bg-base-100 p-5">
+        <div class="flex items-center justify-between"><span class="console-muted text-xs">Seat usage (reported / max)</span><Users class="size-4 console-muted" /></div>
         <div class="mt-3 text-xl font-semibold font-mono">{{ totalReportedUsers }} / {{ (licensing.data.value?.max_users ?? 5) === 0 ? '∞' : (licensing.data.value?.max_users ?? 5) }}</div>
         <div class="console-muted mt-1 text-xs">Active user seats per deployment</div>
       </div>
-      <div class="rounded-xl border border-base-300 bg-base-100 p-5">
-        <div class="flex items-center justify-between"><span class="console-muted text-xs">Connected deployments</span><Server class="size-4 text-success" /></div>
+      <div class="rounded-lg border border-base-300 bg-base-100 p-5">
+        <div class="flex items-center justify-between"><span class="console-muted text-xs">Connected deployments</span><Server class="size-4 console-muted" /></div>
         <div class="mt-3 text-xl font-semibold font-mono">{{ activeDeployments.length }} / {{ licensing.data.value?.max_deployments ?? 1 }}</div>
         <div class="console-muted mt-1 text-xs">Self-hosted instances reporting</div>
       </div>
     </div>
 
-    <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
+    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Connected self-hosted deployments</caption>
         <thead><tr><th>Deployment</th><th>Status</th><th>Active Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Open</span></th></tr></thead>

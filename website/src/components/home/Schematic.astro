@@ -1,0 +1,204 @@
+---
+import { architecture } from '../../data/home';
+import { sdkLanguages } from '../../data/languages';
+import { url } from '../../lib/url';
+
+// The deployment as a 1px schematic, drawn from docs/site/evaluate/architecture.md: who calls what, and where the data
+// is. Monochrome on purpose: boxes are processes and stores, dashed lines are calls, and the labels are the real paths.
+// Under it, the three things the drawing cannot say, as text.
+interface Props {
+  /** The section's number in the page's sequence ("01"). */
+  number: string;
+}
+const { number } = Astro.props;
+// The SDK languages over three lines of the box.
+const names = sdkLanguages.map((language) => language.label);
+const lines = [names.slice(0, 3), names.slice(3, 6), names.slice(6)].map((group) => group.join('  '));
+const summary =
+  'SDK workers and producers call the SDK gateway of the joobqui-selfhosted process over HTTPS; Crystal workers talk to Redis directly. The process holds the console API, the workflow engine and the gateway, and keeps queues, leases and workflow histories in Redis and accounts, tokens and the audit log in PostgreSQL. Operators use the JoobQUI console through the console API, and the workflow engine appends every state change to a per-run history.';
+---
+
+<section id="architecture" class="section container-x" aria-labelledby="architecture-title">
+  <p class="eyebrow"><b>{number}</b> / {architecture.eyebrow}</p>
+  <h2 id="architecture-title" class="h2 mt-4 max-w-[22ch]">{architecture.title}</h2>
+  <p class="lede mt-4 max-w-2xl">{architecture.intro}</p>
+
+  <div class="figure scroll-x mt-12">
+    <svg viewBox="0 0 1136 380" role="img" aria-label={summary}>
+      <defs>
+        <marker id="schematic-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L8 4 L0 8 z" class="head" />
+        </marker>
+      </defs>
+
+      <g class="caption">
+        <text x="0" y="20">YOUR SERVICES</text>
+        <text x="400" y="20">JOOBQUI-SELFHOSTED · ONE OR MORE INSTANCES</text>
+        <text x="864" y="20">WHAT OPERATORS SEE</text>
+      </g>
+
+      <g class="box">
+        <rect x="0.5" y="36.5" width="272" height="216" />
+        <rect x="0.5" y="284.5" width="272" height="80" />
+        <rect x="400.5" y="36.5" width="336" height="216" />
+        <line x1="400.5" y1="108.5" x2="736.5" y2="108.5" />
+        <line x1="400.5" y1="180.5" x2="736.5" y2="180.5" />
+        <rect x="400.5" y="284.5" width="160" height="80" />
+        <rect x="576.5" y="284.5" width="160" height="80" />
+        <line x1="480.5" y1="252.5" x2="480.5" y2="284.5" />
+        <line x1="656.5" y1="252.5" x2="656.5" y2="284.5" />
+        <rect x="864.5" y="40.5" width="271" height="64" />
+        <rect x="864.5" y="112.5" width="271" height="64" />
+      </g>
+
+      <g class="name">
+        <text x="16" y="64">SDK workers and producers</text>
+        <text x="16" y="312">Crystal workers</text>
+        <text x="416" y="68">Console API</text>
+        <text x="416" y="140">Workflow engine</text>
+        <text x="416" y="212">SDK gateway</text>
+        <text x="416" y="312">Redis 6.2+</text>
+        <text x="592" y="312">PostgreSQL</text>
+        <text x="880" y="68">JoobQUI console</text>
+        <text x="880" y="140">Event-sourced saga log</text>
+      </g>
+
+      <g class="detail">
+        {lines.map((line, i) => (<text x="16" y={88 + i * 18}>{line}</text>))}
+        <text x="16" y="232">run inside your own processes</text>
+        <text x="16" y="332">the joobq and joobq_pro shards</text>
+        <text x="16" y="350">no gateway in between</text>
+        <text x="720" y="68" text-anchor="end">/api/v1</text>
+        <text x="416" y="88">roles · audit · alerts · schedules</text>
+        <text x="720" y="140" text-anchor="end">JoobQ Pro</text>
+        <text x="416" y="160">steps · timers · signals · compensations</text>
+        <text x="720" y="212" text-anchor="end">/api/v1/sdk</text>
+        <text x="416" y="232">leased tasks · heartbeats · results</text>
+        <text x="416" y="332">queues · leases</text>
+        <text x="416" y="350">workflow histories</text>
+        <text x="592" y="332">accounts · tokens</text>
+        <text x="592" y="350">audit log</text>
+        <text x="880" y="88">queues · workers · runs · dead letters</text>
+        <text x="880" y="160">one history per run, in your Redis</text>
+        <text x="864" y="332">Outbound: one licence check-in to the</text>
+        <text x="864" y="350">portal every 15 minutes. Nothing else.</text>
+      </g>
+
+      <g class="call">
+        <line x1="273" y1="216.5" x2="399" y2="216.5" marker-end="url(#schematic-arrow)" />
+        <line x1="273" y1="324.5" x2="399" y2="324.5" marker-end="url(#schematic-arrow)" />
+        <line x1="863" y1="72.5" x2="738" y2="72.5" marker-end="url(#schematic-arrow)" />
+        <line x1="737" y1="144.5" x2="863" y2="144.5" marker-end="url(#schematic-arrow)" />
+      </g>
+      <g class="edge">
+        <text x="336" y="206" text-anchor="middle">HTTPS · long poll</text>
+        <text x="336" y="314" text-anchor="middle">Redis protocol</text>
+        <text x="800" y="62" text-anchor="middle">HTTPS · session</text>
+        <text x="800" y="134" text-anchor="middle">append</text>
+      </g>
+    </svg>
+  </div>
+
+  <ol class="points">
+    {
+      architecture.points.map((point, i) => (
+        <li>
+          <p class="label num">{String(i + 1).padStart(2, '0')}</p>
+          <h3>{point.title}</h3>
+          <p>{point.body}</p>
+        </li>
+      ))
+    }
+  </ol>
+  <a class="link-mono mt-8 inline-block" href={url(architecture.more.href)}>{architecture.more.label} →</a>
+</section>
+
+<style>
+  .figure {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    padding: 1.5rem;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 47.5rem;
+    height: auto;
+    font-family: var(--font-mono);
+  }
+  .box rect,
+  .box line {
+    fill: none;
+    stroke: var(--line-strong);
+  }
+  .caption text {
+    fill: var(--muted);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+  }
+  .name text {
+    fill: var(--ink);
+    font-size: 12.5px;
+  }
+  .detail text {
+    fill: var(--muted);
+    font-size: 11px;
+  }
+  .edge text {
+    fill: var(--muted);
+    font-size: 10px;
+  }
+  .call line {
+    fill: none;
+    stroke: var(--muted);
+    stroke-dasharray: 4 4;
+  }
+  .head {
+    fill: var(--muted);
+  }
+
+  .points {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 3rem;
+    border-top: 1px solid var(--line);
+  }
+  .points li {
+    min-width: 0;
+    padding: 1.5rem 1.5rem 0 0;
+  }
+  .points li + li {
+    padding-left: 1.5rem;
+    border-left: 1px solid var(--line);
+  }
+  .points h3 {
+    margin-top: 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .points li > p:last-child {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+  @media (max-width: 48rem) {
+    .figure {
+      padding: 1rem;
+    }
+    .points {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .points li,
+    .points li + li {
+      padding: 1.5rem 0 0;
+      border-left: 0;
+    }
+    .points li + li {
+      margin-top: 1.5rem;
+      border-top: 1px solid var(--line);
+    }
+  }
+</style>

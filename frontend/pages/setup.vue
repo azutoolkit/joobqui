@@ -182,8 +182,8 @@ async function waitForServer() {
 </script>
 
 <template>
-  <main class="console-grid relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
-    <Card class="console-panel w-full max-w-xl shadow-xl">
+  <main class="relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Card class="console-panel w-full max-w-xl">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
           <JoobQBrandMark class="size-8 shrink-0" />
@@ -199,7 +199,7 @@ async function waitForServer() {
 
         <div v-else-if="notSetupMode" class="space-y-4">
           <p class="text-sm text-muted-foreground">This server is already set up.</p>
-          <NuxtLink to="/login" class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">Sign in</NuxtLink>
+          <NuxtLink to="/login" class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover">Sign in</NuxtLink>
         </div>
 
         <div v-else-if="restarting" class="flex items-center gap-3 text-sm" role="status">
@@ -217,12 +217,12 @@ async function waitForServer() {
         </form>
 
         <div v-else-if="status && needsConnect" class="grid gap-5">
-          <p v-if="status.enrollment_error" class="rounded border border-warning/40 p-3 text-sm text-warning" role="alert">{{ status.enrollment_error }}</p>
+          <p v-if="status.enrollment_error" class="rounded-lg border border-warning/40 p-3 text-sm text-warning" role="alert">{{ status.enrollment_error }}</p>
           <template v-if="connectPending && connect">
             <section class="grid gap-3 rounded-lg border p-4 text-center" aria-live="polite" data-testid="device-code">
               <p class="text-sm text-muted-foreground">Open the JoobQ portal, signed in as an admin of your organization, and enter this code:</p>
               <p class="select-all font-mono text-4xl font-bold tracking-[0.2em]" aria-label="Connect code">{{ connect.user_code }}</p>
-              <a :href="connect.verification_uri_complete" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">Open JoobQ</a>
+              <a :href="connect.verification_uri_complete" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover">Open JoobQ</a>
               <p class="text-xs text-muted-foreground">or go to <span class="font-mono">{{ connect.verification_uri }}</span>. The code is also in the server's log, works once and expires in {{ minutesLeft }} minute{{ minutesLeft === 1 ? '' : 's' }}.</p>
               <p class="flex items-center justify-center gap-2 text-xs" role="status"><Loader2 class="size-4 animate-spin" /> Waiting for the code to be approved…</p>
             </section>
@@ -244,17 +244,17 @@ async function waitForServer() {
         </div>
 
         <form v-else-if="status" class="grid gap-5" @submit.prevent="finish">
-          <p v-if="status.connected" class="flex items-center gap-2 rounded border border-success/40 p-3 text-sm" role="status">
-            <CheckCircle2 class="size-4 shrink-0 text-success" /> Connected to JoobQ<template v-if="status.connected.organization_name"> as <strong>{{ status.connected.organization_name }}</strong></template> ({{ status.connected.tier }} licence) for {{ status.connected.origin }}. Not your organization? Disable the server on the JoobQ licensing page and connect again.
+          <p v-if="status.connected" class="flex items-center gap-2 rounded-lg border border-success/40 p-3 text-sm" role="status">
+            <CheckCircle2 class="size-4 shrink-0 text-success" /> <span>Connected to JoobQ<template v-if="status.connected.organization_name"> as <strong>{{ status.connected.organization_name }}</strong></template> ({{ status.connected.tier }} licence) for {{ status.connected.origin }}. Not your organization? Disable the server on the JoobQ licensing page and connect again.</span>
           </p>
-          <p v-if="!status.connected && trial" class="flex items-center gap-2 rounded border border-success/40 p-3 text-sm" role="status" data-testid="trial-accepted">
+          <p v-if="!status.connected && trial" class="flex items-center gap-2 rounded-lg border border-success/40 p-3 text-sm" role="status" data-testid="trial-accepted">
             <CheckCircle2 class="size-4 shrink-0 text-success" /> Trial key accepted: this server runs on it until {{ trialUntil }}.
           </p>
-          <p v-if="!status.data_dir_writable" class="rounded border border-danger/40 p-3 text-sm text-danger" role="alert">
+          <p v-if="!status.data_dir_writable" class="rounded-lg border border-danger/40 p-3 text-sm text-danger" role="alert">
             {{ status.data_dir }} cannot be written. Mount a volume there (or set JOOBQUI_DATA_DIR) and restart the server.
           </p>
 
-          <p v-if="status.data_dir_writable && !status.data_dir_persistent" class="rounded border border-warning/40 p-3 text-sm text-warning" role="alert">
+          <p v-if="status.data_dir_writable && !status.data_dir_persistent" class="rounded-lg border border-warning/40 p-3 text-sm text-warning" role="alert">
             {{ status.data_dir }} is not a mounted volume: these settings, and the secrets the server generates, would be lost when the container is recreated. Mount a volume there before you continue.
           </p>
 

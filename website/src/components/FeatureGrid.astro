@@ -1,23 +1,5 @@
 ---
-import {
-  Layers,
-  Workflow,
-  Monitor,
-  Repeat,
-  Clock,
-  Lock,
-  Gauge,
-  GitBranch,
-  RotateCcwClock,
-  Shield,
-  Bell,
-  Activity,
-  Users,
-  Archive,
-  Search,
-  Server,
-} from '@lucide/astro';
-import type { FeatureSection, IconName } from '../data/features';
+import type { FeatureSection } from '../data/features';
 import { editionLabels } from '../data/features';
 import { inlineCode, withPeriod } from '../lib/text';
 
@@ -28,70 +10,55 @@ interface Props {
 }
 const { section, page = false } = Astro.props;
 
-const ICONS: Record<IconName, typeof Layers> = {
-  layers: Layers,
-  workflow: Workflow,
-  monitor: Monitor,
-  repeat: Repeat,
-  clock: Clock,
-  lock: Lock,
-  gauge: Gauge,
-  'git-branch': GitBranch,
-  history: RotateCcwClock,
-  shield: Shield,
-  bell: Bell,
-  activity: Activity,
-  users: Users,
-  archive: Archive,
-  search: Search,
-  server: Server,
-};
-const tone = { oss: 'var(--accent)', pro: 'var(--pro)', console: 'var(--ok)' } as const;
 const title = withPeriod(section.title);
-const eyebrowTone = section.features.every((f) => f.edition === 'pro') ? 'eyebrow-pro' : '';
 const Heading = page ? 'h1' : 'h2';
 ---
 
 <section id={section.id} class="section container-x" aria-labelledby={`${section.id}-title`}>
-  <p class={`eyebrow ${eyebrowTone}`}>{section.eyebrow}</p>
+  <p class="eyebrow">{section.eyebrow}</p>
   <Heading id={`${section.id}-title`} class:list={['h2', page && 'page-title', 'mt-4 max-w-3xl']}>
-    {title.text}<span class="text-accent">{title.period}</span>
+    {title.text}{title.period}
   </Heading>
   <p class="lede mt-4 max-w-3xl">{section.intro}</p>
   <slot />
-  <ul class="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  {/* Text cells in one bordered grid: the edition that has the feature, its name, what it does. No icons. */}
+  <ul class="cells mt-12">
     {
-      section.features.map((feature) => {
-        const Icon = ICONS[feature.icon];
-        return (
-          <li class="feature card card-hover flex flex-col p-6" style={`--tone:${tone[feature.edition]}`}>
-            <div class="flex items-center justify-between gap-3">
-              <span class="feature-icon">
-                <Icon size={18} aria-hidden="true" />
-              </span>
-              <span class="label inline-flex items-center gap-1.5">
-                <span class="size-1.5 rounded-full" style={`background:${tone[feature.edition]}`} aria-hidden="true" />
-                {editionLabels[feature.edition]}
-              </span>
-            </div>
-            <h3 class="mt-5 font-semibold tracking-tight">{feature.title}</h3>
-            <p class="copy mt-2 text-sm leading-relaxed text-muted" set:html={inlineCode(feature.body)} />
-          </li>
-        );
-      })
+      section.features.map((feature) => (
+        <li>
+          <p class="label">{editionLabels[feature.edition]}</p>
+          <h3 class="mt-3 font-semibold tracking-tight">{feature.title}</h3>
+          <p class="copy mt-2 text-sm leading-relaxed text-muted" set:html={inlineCode(feature.body)} />
+        </li>
+      ))
     }
   </ul>
 </section>
 
 <style>
-  .feature-icon {
+  .cells {
     display: grid;
-    place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.6rem;
-    color: var(--tone);
-    background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 16%, transparent), transparent);
-    border: 1px solid color-mix(in srgb, var(--tone) 24%, transparent);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+  }
+  .cells > li {
+    min-width: 0;
+    padding: 1.5rem;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  @media (max-width: 64rem) {
+    .cells {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 40rem) {
+    .cells {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .cells > li {
+      padding: 1.25rem 1rem;
+    }
   }
 </style>

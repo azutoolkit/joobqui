@@ -59,7 +59,7 @@ const proKeyTtl = computed(() => {
 <template>
   <section class="space-y-5">
     <div>
-      <p class="text-[10px] uppercase tracking-wider text-primary">Self-Hosted License & Deployments</p>
+      <p class="console-muted text-[10px] uppercase tracking-wider">Self-Hosted License & Deployments</p>
       <h1 class="mt-2 text-2xl font-semibold">Deployments & licensing</h1>
       <p class="console-muted mt-2 text-xs">Purchase or upgrade your license (one per server, unlimited accounts), and see the self-hosted servers connected to it.</p>
     </div>
@@ -75,14 +75,14 @@ const proKeyTtl = computed(() => {
       </div>
     </div>
     <div v-if="pending && !data" class="skeleton h-40 w-full" aria-label="Loading license" />
-    <div v-else class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-4">
+    <div v-else class="rounded-lg border border-base-300 bg-base-100 p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
-          <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ data?.eligible ? 'Paid license active' : 'Paid self-hosted license required' }}</span>
+          <span class="rounded-md px-2.5 py-1 text-xs font-medium" :class="data?.eligible ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'">{{ data?.eligible ? 'Paid license active' : 'Paid self-hosted license required' }}</span>
           <span class="badge badge-outline badge-sm uppercase">{{ data?.tier ?? 'none' }} tier</span>
           <span class="badge badge-ghost badge-sm">{{ (data?.max_users ?? 0) === 0 ? 'Unlimited accounts' : `Up to ${data?.max_users} active users` }}</span>
           <span class="badge badge-ghost badge-sm">Up to {{ data?.max_deployments ?? 1 }} deployments</span>
-          <span v-if="data?.sso_allowed" class="badge badge-primary badge-outline badge-sm">SSO included</span>
+          <span v-if="data?.sso_allowed" class="badge badge-outline badge-sm">SSO included</span>
         </div>
         <span v-if="data?.paid_until" class="console-muted font-mono text-xs">Valid until {{ new Date(data.paid_until).toLocaleDateString() }}</span>
       </div>
@@ -121,7 +121,7 @@ const proKeyTtl = computed(() => {
         </div>
       </template>
     </div>
-    <div v-if="data" class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-3" data-testid="pro-key-card">
+    <div v-if="data" class="rounded-lg border border-base-300 bg-base-100 p-5 space-y-3" data-testid="pro-key-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-semibold">Pro entitlement key</h2>
         <span class="badge badge-sm" :class="proActive ? 'badge-success' : 'badge-ghost'">{{ proActive ? 'Active' : 'Off' }}</span>
@@ -147,7 +147,7 @@ const proKeyTtl = computed(() => {
         <button class="btn btn-primary btn-xs" type="button" @click="emit('copyProKey')">Copy Pro key</button>
       </div>
     </div>
-    <div v-if="data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" data-testid="connect-howto">
+    <div v-if="data?.eligible" class="rounded-lg border border-base-300 bg-base-100 p-5" data-testid="connect-howto">
       <h2 class="text-sm font-semibold">Connect a self-hosted server</h2>
       <p class="console-muted mt-2 text-xs">Start the self-hosted image:</p>
       <pre class="mt-2 overflow-x-auto rounded-lg bg-base-200/60 p-3 font-mono text-[11px] select-all" data-testid="connect-docker-command"><code>{{ SELF_HOSTED_RUN }}</code></pre>
@@ -155,7 +155,7 @@ const proKeyTtl = computed(() => {
       <p class="console-muted mt-2 text-xs">Open it in a browser (or run <code>joobqui-selfhosted connect</code>): it shows a short code. Open <NuxtLink to="/connect" class="link">Connect a server</NuxtLink> here as an organization admin and approve the code. The server fetches its licence itself: there is no key to copy. Connecting again from a server at the same address reconnects it. Only approve a code your own server shows you.</p>
       <p v-if="data?.max_instances" class="console-muted mt-2 text-xs">Running more than {{ data.max_instances }} instances under one licence at the same time is flagged here and mailed to the admins, never refused.</p>
     </div>
-    <div v-if="data?.eligible && canAdmin" class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-3" data-testid="enrollment-tokens">
+    <div v-if="data?.eligible && canAdmin" class="rounded-lg border border-base-300 bg-base-100 p-5 space-y-3" data-testid="enrollment-tokens">
       <h2 class="text-sm font-semibold">Enrollment tokens</h2>
       <p class="console-muted text-xs">For unattended installs: a server started with <code>JOOBQUI_ENROLLMENT_TOKEN</code> connects itself, with no sign-in. A token is a secret: it works once by default, for 24 hours (at most 7 days, at most 10 uses), and can only connect servers to this organization. Every use is mailed to the admins.</p>
       <form class="grid gap-2 sm:grid-cols-5" @submit.prevent="createToken">
@@ -184,7 +184,7 @@ const proKeyTtl = computed(() => {
         </tbody>
       </table>
     </div>
-    <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
+    <div class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
         <caption class="p-4 text-left text-sm font-semibold">Connected self-hosted servers</caption>
         <thead><tr><th>Name / Origin</th><th>Status</th><th>Active Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Actions</span></th></tr></thead>
@@ -195,10 +195,10 @@ const proKeyTtl = computed(() => {
             <td class="font-mono text-xs">{{ deployment.reported_users ?? 0 }} / {{ (data?.max_users ?? 5) === 0 ? '∞' : (data?.max_users ?? 5) }}</td>
             <td class="font-mono text-xs">{{ deployment.reported_version || '—' }}</td>
             <td class="font-mono text-xs">{{ deployment.last_heartbeat_at ? new Date(deployment.last_heartbeat_at).toLocaleString() : 'Awaiting heartbeat' }}</td>
-            <td class="flex items-center justify-end gap-2">
+            <td><div class="flex items-center justify-end gap-2">
               <a v-if="!deployment.disabled" :href="`${deployment.origin.replace(/\/$/, '')}/ui/`" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Open console ↗</a>
               <button v-if="canAdmin && !deployment.disabled" class="btn btn-ghost btn-xs text-error" :disabled="pending" @click="emit('disable', deployment.id)">Disable</button>
-            </td>
+            </div></td>
           </tr>
           <tr v-if="!data?.deployments.length"><td colspan="6" class="h-24 text-center text-xs console-muted">No servers connected yet.</td></tr>
         </tbody>

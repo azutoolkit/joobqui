@@ -32,7 +32,7 @@ const off = computed(() => !supports('workflow_archive') || store.notConfigured)
       <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
       <span>Another instance has an archive but this one has none, so retention passes on this instance are skipped: nothing is deleted here. Set JOOBQUI_WORKFLOW_ARCHIVE_DIR on this instance too ({{ archive.skipped_passes }} {{ archive.skipped_passes === 1 ? 'pass' : 'passes' }} skipped so far).</span>
     </p>
-    <section v-if="archive && archive.configured_here" class="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2 lg:grid-cols-4" aria-label="Archive status" data-testid="archive-status">
+    <section v-if="archive && archive.configured_here" class="grid gap-3 rounded-lg border p-4 text-sm sm:grid-cols-2 lg:grid-cols-4" aria-label="Archive status" data-testid="archive-status">
       <div><p class="text-xs text-muted-foreground">Archived by retention</p><p class="text-lg font-semibold tabular-nums">{{ archive.archived_total }}</p></div>
       <div><p class="text-xs text-muted-foreground">Files now</p><p class="text-lg font-semibold tabular-nums">{{ archive.runs ?? 'unknown' }}</p><p class="text-xs text-muted-foreground">at most {{ archive.max_runs ?? '?' }}; the oldest go first</p></div>
       <div><p class="text-xs text-muted-foreground">Largest run kept</p><p class="text-lg font-semibold tabular-nums">{{ archive.max_bytes === null ? 'unknown' : formatByteSize(archive.max_bytes) }}</p><p class="text-xs text-muted-foreground">a larger run stays in Redis</p></div>

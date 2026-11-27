@@ -1,0 +1,99 @@
+---
+import { editions } from '../../data/home';
+import type { Cell } from '../../data/comparison';
+import { inlineCode } from '../../lib/text';
+import { url } from '../../lib/url';
+
+// A few rows of the comparison page's table (data/comparison.ts), as plain hairline rows. JoobQ's own parts only:
+// the site makes no claims about other products.
+interface Props {
+  number: string;
+}
+const { number } = Astro.props;
+const shown = (cell: Cell) => {
+  if (typeof cell === 'boolean') return { text: cell ? 'Yes' : '—', has: cell, partial: false };
+  if (typeof cell === 'string') return { text: cell, has: true, partial: false };
+  return { text: cell.text, has: true, partial: Boolean(cell.partial) };
+};
+---
+
+<section id="editions" class="section container-x" aria-labelledby="editions-title">
+  <p class="eyebrow"><b>{number}</b> / {editions.eyebrow}</p>
+  <h2 id="editions-title" class="h2 mt-4 max-w-[24ch]">{editions.title}</h2>
+  <p class="lede mt-4 max-w-2xl">{editions.intro}</p>
+
+  <div class="scroll-x mt-12">
+    <table class="table-hairline editions">
+      <thead>
+        <tr>
+          <th scope="col">Capability</th>
+          {editions.columns.map((column) => (
+            <th scope="col">
+              {column.name}
+              <span>{column.sub}</span>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {
+          editions.rows.map((row) => (
+            <tr>
+              <th scope="row">{row.feature}</th>
+              {editions.columns.map((column) => {
+                const cell = shown(row[column.key]);
+                return (
+                  <td class:list={['copy', !cell.has && 'none']}>
+                    <span set:html={inlineCode(cell.text)} />
+                    {cell.partial && <span class="pill pill-warn ml-2">partial</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+  <a class="link-mono mt-8 inline-block" href={url(editions.more.href)}>{editions.more.label} →</a>
+</section>
+
+<style>
+  .editions {
+    min-width: 46rem;
+    font-size: 0.875rem;
+  }
+  .editions thead th {
+    vertical-align: bottom;
+    padding-right: 1.5rem;
+    color: var(--ink);
+  }
+  .editions thead th:first-child {
+    width: 30%;
+    color: var(--muted);
+  }
+  .editions thead th span {
+    display: block;
+    margin-top: 0.25rem;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    text-transform: none;
+    color: var(--muted);
+  }
+  .editions tbody th,
+  .editions tbody td {
+    padding: 0.875rem 1.5rem 0.875rem 0;
+    vertical-align: top;
+    line-height: 1.45;
+  }
+  .editions tbody th {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .editions tbody td {
+    color: var(--ink);
+  }
+  .editions tbody td.none {
+    color: var(--muted);
+  }
+</style>

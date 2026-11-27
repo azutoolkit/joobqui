@@ -34,7 +34,7 @@ const utilisation = computed(() => Math.min(100, (props.queue.processing / Math.
             v-for="t in ownership.teams"
             :key="t"
             type="button"
-            class="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary hover:bg-primary/20"
+            class="inline-flex items-center gap-1 rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground hover:bg-muted"
             @click="ns.setTeam(ns.selectedTeam.value === t ? null : t)"
           >
             <Users class="size-2.5" /> {{ t }}

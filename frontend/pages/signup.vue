@@ -67,8 +67,8 @@ async function submit() {
 </script>
 
 <template>
-  <main class="console-grid grid min-h-dvh place-items-center bg-background p-4 text-foreground">
-    <Card class="console-panel w-full max-w-md shadow-xl">
+  <main class="grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Card class="console-panel w-full max-w-md">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
           <JoobQBrandMark class="size-8 shrink-0" />
@@ -110,7 +110,7 @@ async function submit() {
           </div>
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
           <Button type="submit" :disabled="busy">Create account</Button>
-          <p class="text-center text-sm text-muted-foreground">Already have an account? <NuxtLink to="/login" class="text-foreground hover:underline">Sign in</NuxtLink></p>
+          <p class="text-center text-sm text-muted-foreground">Already have an account? <NuxtLink to="/login" class="text-foreground underline underline-offset-2">Sign in</NuxtLink></p>
         </form>
       </CardContent>
     </Card>

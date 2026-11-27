@@ -23,7 +23,7 @@ const pageTitle = title ? `${title} · ${site.name}` : site.title;
 const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, '$1'), Astro.site).toString();
 // The picture a link to any page shows in chats and feeds: public/og.png (scripts/og-image.mjs), as an absolute address.
 const socialImage = new URL(url('/og.png'), Astro.site).toString();
-const socialImageAlt = 'JoobQ: job queues and durable workflows, first-class in Crystal';
+const socialImageAlt = 'JoobQ: background jobs and durable sagas, self-hosted';
 // Who publishes the site, for search engines: only facts the legal pages state (no address, no profiles).
 const organization = {
   '@context': 'https://schema.org',
@@ -44,20 +44,9 @@ const organization = {
 ---
 
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <script is:inline>
-      // Before first paint: the saved theme, else dark (the site is designed dark first; the navbar toggles it).
-      (function () {
-        var theme = null;
-        try {
-          theme = localStorage.getItem('joobq-theme');
-        } catch (e) {}
-        if (theme !== 'light' && theme !== 'dark') theme = 'dark';
-        document.documentElement.setAttribute('data-theme', theme);
-      })();
-    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
@@ -67,7 +56,7 @@ const organization = {
     <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={monoLatin} as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href={url('/favicon.svg')} />
-    <meta name="theme-color" content="#07090e" />
+    <meta name="theme-color" content="#0b0c0e" />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
@@ -89,41 +78,22 @@ const organization = {
       >Skip to content</a
     >
     <Navbar />
-    <main id="main">
-      <slot />
-    </main>
-    <Footer />
+    <!-- One column with a rail on each side (.rails), from under the header to the end of the footer. -->
+    <div class="rails">
+      <main id="main">
+        <slot />
+      </main>
+      <Footer />
+    </div>
 
     <script>
-      // Theme toggle ([data-theme-toggle] in the Navbar). Hidden without JavaScript.
-      const themeColor = { dark: '#07090e', light: '#f7f8fa' } as const;
-      function applyTheme(theme: 'dark' | 'light') {
-        document.documentElement.setAttribute('data-theme', theme);
-        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor[theme]);
-        document.querySelectorAll<HTMLElement>('[data-theme-toggle]').forEach((button) => {
-          const label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-          button.setAttribute('aria-label', label);
-          button.title = label;
-        });
-      }
-      applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-      document.querySelectorAll<HTMLElement>('[data-theme-toggle]').forEach((button) => {
-        button.hidden = false;
-        button.addEventListener('click', () => {
-          const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-          applyTheme(next);
-          try {
-            localStorage.setItem('joobq-theme', next);
-          } catch {
-            // Storage unavailable (private mode, blocked): the choice lasts for this page only.
-          }
-        });
-      });
-
       // Accessible tabs for every [data-tabs] group (hero workbench, SDK switcher, console views).
       // Markup: [role=tablist] > [role=tab][aria-controls=<panel id>], and [role=tabpanel] panels. Arrow keys move
       // and select (automatic activation), Home and End jump to the ends. A group may set data-tabs-sync="<name>":
       // elements with [data-tab-sync="<name>"][data-for="<tab id>"] get data-active on the matching tab.
+      // A group with data-tabs-stack keeps every panel laid out in one grid cell and marks the others `inert`
+      // instead of `hidden` (its CSS hides them with visibility), so the group is as tall as its tallest panel and
+      // changing tab moves nothing on the page.
       function select(group: HTMLElement, tab: HTMLElement) {
         group.querySelectorAll<HTMLElement>('[role="tab"]').forEach((t) => {
           if (t.closest('[data-tabs]') !== group) return;
@@ -131,7 +101,8 @@ const organization = {
           t.setAttribute('aria-selected', String(on));
           t.tabIndex = on ? 0 : -1;
           const panel = document.getElementById(t.getAttribute('aria-controls') ?? '');
-          if (panel) panel.hidden = !on;
+          if (panel && group.hasAttribute('data-tabs-stack')) panel.inert = !on;
+          else if (panel) panel.hidden = !on;
         });
         const sync = group.dataset.tabsSync;
         if (sync) {
@@ -178,7 +149,7 @@ const organization = {
         button.hidden = false;
         button.addEventListener('click', async () => {
           const scope = button.closest('[data-copy-scope]');
-          const panel = scope?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])') ?? scope;
+          const panel = scope?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden]):not([inert])') ?? scope;
           const text = Array.from(panel?.querySelectorAll('pre') ?? [])
             .map((pre) => pre.textContent ?? '')
             .join('\n\n');

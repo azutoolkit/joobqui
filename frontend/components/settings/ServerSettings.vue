@@ -144,7 +144,7 @@ async function restart() {
   <div v-else class="space-y-4">
     <p v-if="failed" class="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm" role="alert">{{ failed }} <Button size="sm" variant="outline" class="ml-2" @click="load">Retry</Button></p>
 
-    <div v-if="list && list.pending_restart.length" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4" role="status" data-testid="restart-banner">
+    <div v-if="list && list.pending_restart.length" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4" role="status" data-testid="restart-banner">
       <div class="space-y-1 text-sm">
         <p class="font-medium">Restart to apply</p>
         <p class="text-muted-foreground">Saved, but this instance still runs with the earlier values of: {{ list.pending_restart.map((p) => p.label).join(', ') }}. Other instances show this too until they restart.</p>
@@ -160,7 +160,7 @@ async function restart() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
-    <div v-if="list && list.not_applied.length" class="space-y-1 rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm" role="alert" data-testid="not-applied-banner">
+    <div v-if="list && list.not_applied.length" class="space-y-1 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm" role="alert" data-testid="not-applied-banner">
       <p class="font-medium">Saved settings this start left out</p>
       <p class="text-muted-foreground">With them the server would not have started, so it runs without them. Fix them below, then restart.</p>
       <ul class="list-disc pl-5">

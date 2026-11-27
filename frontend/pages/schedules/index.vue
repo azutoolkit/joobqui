@@ -57,7 +57,7 @@ const nextText = (s: Schedule) => {
       :title="ns.isFiltered.value ? 'No schedules match the active filter' : 'No schedules configured'"
       :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all schedules.' : 'Add a schedulers section to the JoobQ configuration file (cron_jobs or recurring_jobs) and restart the workers; the schedules show up here.'"
     />
-    <div v-else class="rounded-xl border">
+    <div v-else class="rounded-lg border">
       <Table>
         <TableHeader>
           <TableRow>

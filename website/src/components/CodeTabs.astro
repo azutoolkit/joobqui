@@ -12,7 +12,6 @@ interface Props {
   label?: string;
 }
 const { examples, id, label = 'Code examples' } = Astro.props;
-const tone = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as const;
 ---
 
 <div data-tabs class="panel overflow-hidden">
@@ -27,7 +26,7 @@ const tone = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as
             aria-controls={`${id}-panel-${example.id}`}
             aria-selected={i === 0 ? 'true' : 'false'}
             tabindex={i === 0 ? 0 : -1}
-            class="shrink-0 whitespace-nowrap rounded-[0.4rem] border border-transparent px-2.5 py-1.5 font-mono text-xs text-muted hover:text-ink"
+            class="shrink-0 whitespace-nowrap rounded border border-transparent px-2.5 py-1.5 font-mono text-xs text-muted hover:text-ink"
           >
             {example.label}
           </button>
@@ -45,16 +44,16 @@ const tone = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as
         tabindex="0"
       >
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-4 py-2 font-mono text-[0.72rem]">
-          <span class="text-faint">{example.files.map((file) => file.filename).join(' · ')}</span>
+          <span class="text-muted">{example.files.map((file) => file.filename).join(' · ')}</span>
           {example.product ? (
-            <span class={`pill pill-dot font-sans ${tone[example.product]}`}>{editionLabels[example.product]}</span>
+            <span class="pill">{editionLabels[example.product]}</span>
           ) : (
-            example.badge && <span class="pill pill-neutral font-sans">{example.badge}</span>
+            example.badge && <span class="pill">{example.badge}</span>
           )}
         </div>
         {example.files.map((file) => (
           <div class="code-block max-h-[30rem] overflow-y-auto">
-            <Code code={file.code} lang={file.lang} themes={{ light: 'github-light', dark: 'github-dark-dimmed' }} defaultColor={false} />
+            <Code code={file.code} lang={file.lang} theme="vesper" />
           </div>
         ))}
         <p class="copy border-t border-line bg-surface px-4 py-3 text-xs text-muted" set:html={inlineCode(example.caption)} />

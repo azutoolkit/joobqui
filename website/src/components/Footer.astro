@@ -1,26 +1,22 @@
 ---
-import { ShieldCheck } from '@lucide/astro';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
+
+const { versions } = site;
+// The releases this build of the site describes (src/lib/versions.mjs reads them from shard.yml and shard.lock).
+const stamp = [`joobq ${versions.core}`, `joobq_pro ${versions.pro}`, `joobqui ${versions.sdk}`];
 ---
 
-<footer class="mt-24 border-t border-line bg-surface">
-  <div class="container-x grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-5">
-    <div class="lg:col-span-2">
-      <a href={url('/')} class="flex items-center gap-2 font-semibold">
-        <img src={url('/favicon.svg')} alt="" width="22" height="22" />
-        {site.name}
-      </a>
-      <p class="mt-3 max-w-sm text-sm text-muted">{site.description}</p>
-    </div>
+<footer class="border-t border-line">
+  <div class="container-x grid grid-cols-2 gap-x-8 gap-y-10 py-12 md:grid-cols-4">
     {
       site.footer.map((column) => (
-        <div>
+        <div class="min-w-0">
           <h2 class="label">{column.heading}</h2>
-          <ul class="mt-3 space-y-2 text-sm">
+          <ul class="mt-4 space-y-2 text-sm">
             {column.links.map((link) => (
               <li>
-                <a href={url(link.href)} class="text-muted hover:text-ink">
+                <a href={url(link.href)} class="footer-link break-words">
                   {link.label}
                 </a>
               </li>
@@ -31,15 +27,23 @@ import { url } from '../lib/url';
     }
   </div>
   <div class="border-t border-line">
-    <div class="container-x flex flex-col gap-3 py-5 text-xs sm:flex-row sm:items-center sm:justify-between">
-      <p class="font-mono uppercase tracking-wider text-faint">
-        {site.name}<span class="mx-2.5 text-line-strong" aria-hidden="true">/</span><span class="normal-case tracking-normal">{site.footerTagline}</span>
-        <span class="mx-2.5 text-line-strong" aria-hidden="true">/</span><span class="normal-case tracking-normal" data-company>{site.copyrightLine}</span>
+    <div class="container-x flex flex-col gap-2 py-4 font-mono text-[0.75rem] text-muted md:flex-row md:items-center md:justify-between">
+      <p>
+        <span data-company>{site.copyrightLine}</span>
+        <span class="mx-2 text-line-strong" aria-hidden="true">/</span>
+        <span>{site.copyright}</span>
       </p>
-      <p class="flex items-center gap-1.5 text-muted">
-        <ShieldCheck size={14} class="shrink-0 text-accent" aria-hidden="true" />
-        {site.copyright}
-      </p>
+      <p class="num shrink-0">{stamp.join(' · ')}</p>
     </div>
   </div>
 </footer>
+
+<style>
+  .footer-link {
+    color: var(--muted);
+    transition: color 0.15s;
+  }
+  .footer-link:hover {
+    color: var(--ink);
+  }
+</style>

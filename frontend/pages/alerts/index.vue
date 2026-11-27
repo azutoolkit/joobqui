@@ -85,7 +85,8 @@ const metricLabel = (id: string) => store.options?.metrics.find((m) => m.id === 
 
 <template>
   <PageHeader title="Alerts" :description="store.overview ? `${store.overview.summary.active} firing, ${store.overview.summary.pending} pending, ${store.overview.summary.enabled_rules} of ${store.overview.summary.total_rules} rules on` : 'Rules on the system metrics, and who hears about them.'">
-    <Button :disabled="!canOperate" :title="operatorTitle" @click="ruleOpen = true"><Plus /> New rule</Button>
+    <!-- One accent button per view: on the Channels tab the primary action is "New channel". -->
+    <Button :variant="tab === 'channels' && isAdmin ? 'outline' : 'default'" :disabled="!canOperate" :title="operatorTitle" @click="ruleOpen = true"><Plus /> New rule</Button>
   </PageHeader>
   <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
 

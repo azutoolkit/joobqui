@@ -9,22 +9,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Shared Azu GitBook palette — unified across Control Plane and Self-Hosted Console */
+/* Matte Graphite: one token set for the self-hosted console and the licence portal (console/assets/main.css
+   imports this file and repeats the values in its DaisyUI themes). Depth is a 1px border and a surface step: no
+   gradients, glows, blur or shadows. Accent-coloured text is only safe on the canvas, surface and muted steps. */
 :root {
-  --azu-sky-bright: #2fc6f4;
-  --azu-sky: #0ea5e9;
-  --azu-cyan: #22d3ee;
-  --azu-violet-soft: #a78bfa;
-  --azu-violet: #8b5cf6;
-  --azu-violet-strong: #7c3aed;
-  --azu-blue-text: #0067d1;
-  --azu-teal-text: #007c7c;
-  --azu-periwinkle: color-mix(in srgb, #4a5cc6 40%, #9fb3fe);
-  --azu-action: #1e2283;
-  --azu-action-content: #ffffff;
-  --azu-action-hover: color-mix(in srgb, #1e2283 85%, #4a5cc6);
-
-  --radius: 0.65rem;
+  --radius: 0.5rem;
 }
 
 /* Light theme (joobqui-light) */
@@ -33,93 +22,97 @@ html.light,
 [data-theme='joobqui-light'] {
   color-scheme: light;
   --color-base-100: #ffffff;
-  --color-base-200: #ededed;
-  --color-base-300: #ccd6dd;
-  --color-base-content: #171717;
-  --azu-sidebar: #ffffff;
-  --azu-muted: #4c505a;
-  --azu-nav-active: #e9ebf8;
-  --azu-nav-hover: #f2f3f7;
-  --azu-chart-surface: #f8fafc;
-  --azu-input-border: #a0a0a0;
+  --color-base-200: #fafafa;
+  --color-base-300: #e4e4e7;
+  --color-base-content: #09090b;
 
-  --background: #ededed;
-  --foreground: #171717;
+  --background: #fafafa;
+  --foreground: #09090b;
   --card: #ffffff;
-  --card-foreground: #171717;
+  --card-foreground: #09090b;
   --popover: #ffffff;
-  --popover-foreground: #171717;
-  --primary: #3e4da6;
+  --popover-foreground: #09090b;
+  --primary: #c2410c;
   --primary-foreground: #ffffff;
-  --secondary: #f2effd;
-  --secondary-foreground: #7c3aed;
-  --muted: #f2f3f7;
-  --muted-foreground: #4c505a;
-  --accent: #e9ebf8;
-  --accent-foreground: #171717;
-  --ui-border: #ccd6dd;
-  --input: #ccd6dd;
-  --ring: #4a5cc6;
+  --secondary: #efeff1;
+  --secondary-foreground: #09090b;
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --accent: #efeff1;
+  --accent-foreground: #09090b;
+  --ui-border: #e4e4e7;
+  --input: #a1a1aa;
+  --ring: #c2410c;
 
-  --success: #064b34;
-  --warning: #6b5900;
-  --danger: #af1a23;
-  --active: #3e4da6;
-  --compensated: #6d33d1;
+  --success: #166534;
+  --warning: #854d0e;
+  --danger: #b91c1c;
+  --active: #1d4ed8;
+  --compensated: #6d28d9;
 
-  --azu-code-bg: #f8fafc;
-  --azu-code-key: #0067d1;
-  --azu-code-string: #064b34;
-  --azu-code-number: #873fbb;
-  --azu-code-literal: #ab278b;
-  --azu-code-punctuation: #4c505a;
+  --azu-sidebar: #fafafa;
+  --azu-muted: #52525b;
+  --azu-nav-active: #efeff1;
+  --azu-nav-hover: #f4f4f5;
+  --azu-chart-surface: #ffffff;
+  --azu-input-border: #a1a1aa;
+
+  --azu-code-bg: #fafafa;
+  --azu-code-key: #09090b;
+  --azu-code-string: #166534;
+  --azu-code-number: #9a3412;
+  --azu-code-literal: #1d4ed8;
+  --azu-code-punctuation: #52525b;
+  --azu-code-comment: #52525b;
 }
 
 /* Dark theme (joobqui-dark) */
 .dark,
 [data-theme='joobqui-dark'] {
   color-scheme: dark;
-  --color-base-100: #09090a;
-  --color-base-200: #020308;
-  --color-base-300: #252a34;
-  --color-base-content: #ffffff;
-  --azu-sidebar: #050506;
-  --azu-muted: #a0a0a0;
-  --azu-nav-active: #292b34;
-  --azu-nav-hover: #17191f;
-  --azu-chart-surface: #0a1016;
-  --azu-input-border: #36404a;
+  --color-base-100: #121417;
+  --color-base-200: #0b0c0e;
+  --color-base-300: #22252a;
+  --color-base-content: #f4f4f5;
 
-  --background: #020308;
-  --foreground: #ffffff;
-  --card: #09090a;
-  --card-foreground: #ffffff;
-  --popover: #09090a;
-  --popover-foreground: #ffffff;
-  --primary: var(--azu-periwinkle);
-  --primary-foreground: #010309;
-  --secondary: #1b1729;
-  --secondary-foreground: #a78bfa;
-  --muted: #17191f;
-  --muted-foreground: #a0a0a0;
-  --accent: #292b34;
-  --accent-foreground: #ffffff;
-  --ui-border: #252a34;
-  --input: #36404a;
-  --ring: var(--azu-periwinkle);
+  --background: #0b0c0e;
+  --foreground: #f4f4f5;
+  --card: #121417;
+  --card-foreground: #f4f4f5;
+  --popover: #121417;
+  --popover-foreground: #f4f4f5;
+  --primary: #ea580c;
+  --primary-foreground: #0b0c0e;
+  --secondary: #1c1f24;
+  --secondary-foreground: #f4f4f5;
+  --muted: #171a1e;
+  --muted-foreground: #8e95a2;
+  --accent: #1c1f24;
+  --accent-foreground: #f4f4f5;
+  --ui-border: #22252a;
+  --input: #3f444c;
+  --ring: #ea580c;
 
-  --success: #8fc990;
-  --warning: #c7b77c;
-  --danger: #fb9890;
-  --active: var(--azu-periwinkle);
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --danger: #f87171;
+  --active: #60a5fa;
   --compensated: #a78bfa;
 
-  --azu-code-bg: #0a1016;
-  --azu-code-key: #7dbcff;
-  --azu-code-string: #baebd3;
-  --azu-code-number: #cda2f3;
-  --azu-code-literal: #ee95d1;
-  --azu-code-punctuation: #ccd6dd;
+  --azu-sidebar: #0b0c0e;
+  --azu-muted: #8e95a2;
+  --azu-nav-active: #1c1f24;
+  --azu-nav-hover: #171a1e;
+  --azu-chart-surface: #121417;
+  --azu-input-border: #3f444c;
+
+  --azu-code-bg: #0b0c0e;
+  --azu-code-key: #f4f4f5;
+  --azu-code-string: #7dd3a8;
+  --azu-code-number: #fdba74;
+  --azu-code-literal: #93c5fd;
+  --azu-code-punctuation: #8e95a2;
+  --azu-code-comment: #8e95a2;
 }
 
 @theme inline {
@@ -128,7 +121,10 @@ html.light,
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* No surface is rounder than a panel (8px): the larger steps are capped. */
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -137,6 +133,8 @@ html.light,
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  /* The filled accent on hover moves towards the ink, so ink-on-accent text gains contrast in both themes. */
+  --color-primary-hover: color-mix(in srgb, var(--primary) 88%, var(--foreground));
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -171,6 +169,11 @@ html.light,
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
   }
+  /* Native checkboxes and radios (the setup page, the schedule form) are checked in the accent, like Checkbox and Switch. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--primary);
+  }
 }
 
 html.console-theme-changing *,
@@ -179,33 +182,25 @@ html.console-theme-changing *::after {
   transition: none !important;
 }
 
-/* Control Plane matching surface utilities */
+/* Shell surfaces shared with the licence portal */
 .console-panel {
   border: 1px solid var(--ui-border);
   background: var(--card);
   border-radius: var(--radius);
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 2%, transparent);
 }
 .console-muted {
   color: var(--azu-muted);
-}
-.console-grid {
-  background-image:
-    linear-gradient(color-mix(in oklch, var(--foreground) 5%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in oklch, var(--foreground) 5%, transparent) 1px, transparent 1px);
-  background-size: 28px 28px;
 }
 .console-sidebar {
   background: var(--azu-sidebar);
 }
 .console-shell-header {
-  background: color-mix(in srgb, var(--card) 82%, transparent);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--foreground) 2%, transparent);
+  background: var(--background);
+  border-bottom: 1px solid var(--ui-border);
 }
 .console-nav-link {
-  isolation: isolate;
-  transition: all 200ms ease-out;
+  position: relative;
+  transition: color 150ms, background-color 150ms, border-color 150ms;
 }
 .console-nav-link:hover {
   background: var(--azu-nav-hover);
@@ -213,18 +208,16 @@ html.console-theme-changing *::after {
 .console-nav-link[aria-current='page'] {
   background: var(--azu-nav-active);
   border-color: transparent;
-  color: var(--primary);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent),
-    0 0 18px color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--foreground);
 }
-.azu-ambient-panel {
-  background-image:
-    radial-gradient(ellipse at top left, color-mix(in srgb, var(--azu-cyan) 9%, transparent), transparent 65%),
-    radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--azu-violet-soft) 9%, transparent), transparent 60%);
-}
-.azu-chart-surface {
-  background-color: var(--azu-chart-surface);
+/* The current page: a 2px accent edge on the inline-start side. */
+.console-nav-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.375rem;
+  inset-inline-start: 0;
+  width: 2px;
+  background: var(--primary);
 }
 .azu-code-block {
   background: var(--azu-code-bg, var(--background));
@@ -244,10 +237,14 @@ html.console-theme-changing *::after {
 .azu-code-punctuation {
   color: var(--azu-code-punctuation);
 }
+.azu-code-comment {
+  color: var(--azu-code-comment);
+  font-style: italic;
+}
 
-/* Frosted-glass surface used for cards, drawers and the sidebar. */
+/* A solid bordered surface for cards, drawers and menus (the name is kept from the frosted-glass days). */
 @utility app-glass {
-  @apply bg-card backdrop-blur-md border border-border;
+  @apply bg-card border border-border;
 }
 
 @utility mono {
@@ -262,11 +259,55 @@ html.console-theme-changing *::after {
   }
 }
 
+/* Toasts (vue-sonner) are a bordered surface on the theme tokens, without the library's shadow; the status is the
+   text and border colour. The leading :root outranks the library's own theme selectors whatever the stylesheet order. */
+:root [data-sonner-toaster][data-sonner-theme] {
+  --normal-bg: var(--popover);
+  --normal-bg-hover: var(--accent);
+  --normal-border: var(--ui-border);
+  --normal-border-hover: var(--input);
+  --normal-text: var(--popover-foreground);
+  --success-bg: var(--popover);
+  --success-border: color-mix(in srgb, var(--success) 45%, var(--ui-border));
+  --success-text: var(--success);
+  --info-bg: var(--popover);
+  --info-border: color-mix(in srgb, var(--active) 45%, var(--ui-border));
+  --info-text: var(--active);
+  --warning-bg: var(--popover);
+  --warning-border: color-mix(in srgb, var(--warning) 45%, var(--ui-border));
+  --warning-text: var(--warning);
+  --error-bg: var(--popover);
+  --error-border: color-mix(in srgb, var(--danger) 45%, var(--ui-border));
+  --error-text: var(--danger);
+  --border-radius: var(--radius);
+}
+:root [data-sonner-toaster] [data-sonner-toast][data-styled='true'] { box-shadow: none; }
+:root [data-sonner-toaster] [data-sonner-toast][data-styled='true']:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Motion: a toast fades in and out where it sits, in 150ms. The library slides it in over 400ms; here its transform is
+   only layout (the place in the stack, applied at once), so entering and leaving keep the resting offset. The last
+   selector of each rule repeats the library's most specific one (a removed toast behind the front one). */
+:root [data-sonner-toaster] [data-sonner-toast],
+:root [data-sonner-toaster] [data-sonner-toast] > *,
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-swipe-out='false'][data-expanded='false'] {
+  transition: opacity 150ms;
+}
+:root [data-sonner-toaster] [data-sonner-toast]:not([data-mounted='true']),
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-swipe-out='false'][data-front='true'],
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-swipe-out='false'][data-front='false'][data-expanded='true'] {
+  --y: translateY(calc(var(--lift) * var(--offset, 0px)));
+}
+:root [data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-swipe-out='false'][data-expanded='false'] {
+  --y: translateY(calc(var(--lift-amount) * var(--toasts-before))) scale(calc(-1 * var(--toasts-before) * 0.05 + 1));
+}
+/* A toast dragged away follows the pointer; the release is as short as the fade. */
+:root [data-sonner-toaster] [data-sonner-toast][data-swipe-out='true'] { animation-duration: 150ms; }
+
 /* Vue Flow ships light-only chrome; map it onto the theme tokens. The `.vue-flow` prefix
    outranks the library's own selectors regardless of stylesheet order. */
 .vue-flow .vue-flow__minimap { background: var(--card); border: 1px solid var(--ui-border); border-radius: var(--radius-md); }
 .vue-flow .vue-flow__minimap-mask { fill: color-mix(in oklch, var(--background) 70%, transparent); }
 .vue-flow .vue-flow__minimap-node { fill: var(--muted-foreground); stroke: none; }
+.vue-flow .vue-flow__controls { box-shadow: none; border: 1px solid var(--ui-border); }
 .vue-flow .vue-flow__controls-button { background: var(--card); color: var(--foreground); border-bottom-color: var(--ui-border); }
 .vue-flow .vue-flow__controls-button:hover { background: var(--accent); }
 .vue-flow .vue-flow__controls-button svg { fill: currentColor; }

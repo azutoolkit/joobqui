@@ -151,7 +151,7 @@ const statusVariant = (s: ApiToken['status']) => (s === 'active' ? 'success' : s
 
     <section aria-labelledby="tokens-h" class="space-y-2">
       <h2 id="tokens-h" class="flex items-center gap-2 text-base font-semibold"><KeyRound class="size-4" aria-hidden="true" /> API tokens</h2>
-      <form class="flex flex-wrap items-end gap-3 rounded-xl border p-4" @submit.prevent="canCreate && create()">
+      <form class="flex flex-wrap items-end gap-3 rounded-lg border p-4" @submit.prevent="canCreate && create()">
         <div class="space-y-1.5"><Label for="token-name">Name</Label><Input id="token-name" v-model="name" class="w-56" maxlength="100" placeholder="ci-deploys" autocomplete="off" /></div>
         <div class="space-y-1.5">
           <Label for="token-role">Role</Label>

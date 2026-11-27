@@ -1,19 +1,22 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import Hero from '../components/Hero.astro';
-import TrustBar from '../components/TrustBar.astro';
-import EcosystemPillars from '../components/EcosystemPillars.astro';
-import HomeTeasers from '../components/HomeTeasers.astro';
-import FAQ from '../components/FAQ.astro';
+import HomeHero from '../components/home/HomeHero.astro';
+import NumbersStrip from '../components/home/NumbersStrip.astro';
+import Schematic from '../components/home/Schematic.astro';
+import ConsolePreview from '../components/ConsolePreview.astro';
+import HomeEditions from '../components/home/HomeEditions.astro';
+import HomePricing from '../components/home/HomePricing.astro';
 
-// The home page is an overview: each part of the product has its own page (src/data/pages.ts), which the cards of
-// HomeTeasers link to.
+// The home page: each section shows one real thing. The same saga in every language, the measured figures, the
+// deployment as a schematic, the console, what each edition gives you and what it costs. The copy and the picks are in
+// src/data/home.ts; the sections are numbered in the order they appear.
 ---
 
 <BaseLayout>
-  <Hero />
-  <TrustBar />
-  <EcosystemPillars />
-  <HomeTeasers />
-  <FAQ />
+  <HomeHero />
+  <NumbersStrip />
+  <Schematic number="01" />
+  <ConsolePreview number="02" />
+  <HomeEditions number="03" />
+  <HomePricing number="04" />
 </BaseLayout>

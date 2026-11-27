@@ -53,12 +53,12 @@ const inspectedTrace = computed(() => (inspected.value ? traceOf(inspected.value
     <Button variant="outline" :disabled="visibleDlq.length === 0 || store.bulk !== null || !canOperate" :title="operatorTitle" @click="purgeOpen = true"><Trash2 /> Purge all</Button>
   </PageHeader>
 
-  <div v-if="store.bulk" class="space-y-1.5 rounded-xl border p-4" role="status" aria-live="polite">
+  <div v-if="store.bulk" class="space-y-1.5 rounded-lg border p-4" role="status" aria-live="polite">
     <div class="flex justify-between text-sm"><span>{{ store.bulk.label }}…</span><span class="tabular-nums">{{ store.bulk.done }} / {{ store.bulk.total }}</span></div>
     <Progress :model-value="(store.bulk.done / Math.max(store.bulk.total, 1)) * 100" aria-label="Bulk operation progress" />
   </div>
 
-  <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-xl border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
+  <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-lg border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
     <span class="text-sm font-medium">{{ store.selected.size }} selected</span>
     <Button size="sm" :disabled="store.bulk !== null || !canOperate" :title="operatorTitle" @click="run('re-driven', () => store.redrive(ids))"><RotateCcw /> Re-drive</Button>
     <AlertDialog>

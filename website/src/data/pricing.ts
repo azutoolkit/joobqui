@@ -33,6 +33,7 @@ export interface PricingTier {
   cta: { label: string; href: string };
   /** A second, quieter link under the button, e.g. the yearly sign-up. */
   secondaryCta?: { label: string; href: string };
+  /** The tier whose button is the page's primary action. No badge and no raised card: the plans are drawn as equals. */
   highlighted?: boolean;
   /** Which products the tier is: shown as the card's kicker. */
   product: string;
@@ -47,8 +48,6 @@ export const pricingHeading = {
   title: 'Free to start, licensed when you run the console',
   intro:
     'JoobQ is open source and free. A paid plan licenses the self-hosted JoobQUI server for your deployments, and every one of them includes JoobQ Pro: there is no separate Pro price.',
-  // Shown on the highlighted tier. Not "Most popular": there are no sales figures to back that.
-  popularBadge: 'Recommended',
 };
 
 export const pricing: PricingTier[] = [

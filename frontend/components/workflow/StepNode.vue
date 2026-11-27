@@ -11,11 +11,12 @@ const props = defineProps<{ data: { step: StepView; selected: boolean; direction
 const vertical = computed(() => (props.data.direction ?? DEFAULT_GRAPH_DIRECTION) === 'TB')
 
 const ICONS: Record<string, Component> = { activity: Activity, signal: Radio, timer: Clock, child_workflow: GitBranch, compensation: Undo2 }
-// Emerald = done, amber = in flight or waiting, rose = failed or undone, slate = not started.
+// Green = done, blue = running (as in the timeline and the Steps view), amber = waiting on something, red = failed or
+// undone, grey = not started.
 const TONE: Record<StepDisplayStatus, string> = {
   pending: 'border-border text-muted-foreground',
-  scheduled: 'border-warning/50',
-  running: 'border-warning shadow-[0_0_0_3px_color-mix(in_oklch,var(--warning)_22%,transparent)]',
+  scheduled: 'border-active/50',
+  running: 'border-active',
   waiting: 'border-warning border-dashed',
   retry_wait: 'border-warning',
   completed: 'border-success/60',
@@ -25,7 +26,8 @@ const TONE: Record<StepDisplayStatus, string> = {
   compensated: 'border-danger border-dashed',
   timed_out: 'border-danger border-dashed',
 }
-const TONE_BADGE: Partial<Record<StepDisplayStatus, 'warning' | 'danger'>> = { running: 'warning', scheduled: 'warning', compensated: 'danger' }
+// The badge takes StatusBadge's own colour, except a compensated step: undone reads as red here, like its border.
+const TONE_BADGE: Partial<Record<StepDisplayStatus, 'danger'>> = { compensated: 'danger' }
 const display = computed<StepDisplayStatus>(() => {
   const s = props.data.step
   if (s.compensated) return 'compensated'
@@ -35,8 +37,8 @@ const display = computed<StepDisplayStatus>(() => {
 
 <template>
   <div
-    class="app-glass rounded-lg border-2 px-3 py-2 text-left text-sm transition-shadow"
-    :class="[TONE[display], data.selected && 'ring-2 ring-ring']"
+    class="app-glass rounded-lg border-2 px-3 py-2 text-left text-sm transition-colors"
+    :class="[TONE[display], data.selected && 'ring-2 ring-foreground/60']"
     :style="{ width: `${NODE_WIDTH}px`, minHeight: `${NODE_HEIGHT}px` }"
     :data-testid="`step-${data.step.id}`"
     :data-status="display"

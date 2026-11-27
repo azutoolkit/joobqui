@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ status }} {{ title|e }} · JoobQ Console</title>
   <style>
-    :root { color-scheme: light dark; --bg: #f6f7fb; --fg: #1b1e2b; --muted: #636a80; --accent: #5b5bd6; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #070a14; --fg: #e8eaf2; --muted: #8b92a8; --accent: #8c8cf0; } }
+    /* The console's tokens (frontend/assets/css/main.css): paper in light, graphite in dark, the orange for the link. */
+    :root { color-scheme: light dark; --bg: #fafafa; --fg: #09090b; --muted: #52525b; --line: #e4e4e7; --accent: #c2410c; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0b0c0e; --fg: #f4f4f5; --muted: #8e95a2; --line: #22252a; --accent: #ea580c; } }
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
-           font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+           font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
     main { max-width: 28rem; padding: 1.5rem; }
-    .code { margin: 0; font-size: 3rem; font-weight: 700; color: var(--accent); }
-    h1 { margin: 0 0 .5rem; font-size: 1.25rem; }
+    .code { margin: 0 0 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); color: var(--fg);
+            font: 600 3rem/1 ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
+            font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+    h1 { margin: 0 0 .5rem; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
     p { margin: .5rem 0; color: var(--muted); }
     a { color: var(--accent); }
   </style>

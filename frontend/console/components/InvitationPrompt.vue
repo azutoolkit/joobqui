@@ -34,7 +34,7 @@ watch(token, () => { void load() }, { immediate: true })
 <template>
   <section v-if="token && (preview || error || joined)" class="console-panel mb-5 p-5" aria-label="Invitation" data-testid="invitation">
     <template v-if="preview">
-      <h2 class="flex items-center gap-2 text-sm font-semibold"><MailCheck class="size-4 text-primary" />You are invited to join {{ preview.organization }}</h2>
+      <h2 class="flex items-center gap-2 text-sm font-semibold"><MailCheck class="size-4 console-muted" />You are invited to join {{ preview.organization }}</h2>
       <p class="console-muted mt-2 text-xs">Role: <strong>{{ preview.role }}</strong>. You become a member only if you accept. The invitation expires {{ new Date(preview.expires_at).toLocaleString() }}.</p>
       <div class="mt-4 flex gap-2"><button class="btn btn-primary btn-sm" :disabled="busy" @click="accept">Accept invitation</button><button class="btn btn-ghost btn-sm" :disabled="busy" @click="dismiss">Not now</button></div>
     </template>

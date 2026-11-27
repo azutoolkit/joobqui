@@ -80,7 +80,7 @@ const rows = computed(() => {
   <p v-else-if="problem" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm" role="alert">{{ problem }}</p>
   <template v-else-if="job">
     <Card>
-      <CardContent class="pt-6">
+      <CardContent>
         <dl class="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           <div v-for="[label, value] in rows" :key="label"><dt class="text-xs text-muted-foreground">{{ label }}</dt><dd class="font-mono text-sm">{{ value }}</dd></div>
         </dl>

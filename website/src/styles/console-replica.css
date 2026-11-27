@@ -2,7 +2,8 @@
  * The JoobQUI console replica inside #console (ConsolePreview.astro, SagaSimulator.astro's console variant and the rows
  * src/lib/audit-feed.ts adds). Everything is under .jq and copies the self-hosted console's dark theme
  * (frontend/assets/css/main.css, "joobqui-dark") and its shadcn components (frontend/components/ui/*): the same tokens,
- * radii, sizes and type scale, so the frame reads as a screenshot of the console.
+ * radii, sizes and type scale, so the frame reads as a screenshot of the console. The copy is made by hand: when a
+ * token of that file changes, change the --jq-* value of the same name here.
  *
  * The console is laid out at its own size and scaled down with `zoom`, like a screenshot: the frame shows the layout a
  * 1400px wide browser gets on a desktop, a collapsed sidebar on tablets and the phone layout (no sidebar) on phones.
@@ -12,26 +13,27 @@
 
 @layer components {
 .jq {
-  --jq-bg: #020308;
-  --jq-fg: #ffffff;
-  --jq-card: #09090a;
-  --jq-primary: color-mix(in srgb, #4a5cc6 40%, #9fb3fe);
-  --jq-primary-fg: #010309;
-  --jq-secondary: #1b1729;
-  --jq-muted: #17191f;
-  --jq-muted-fg: #a0a0a0;
-  --jq-accent: #292b34;
-  --jq-border: #252a34;
-  --jq-input: #36404a;
-  --jq-success: #8fc990;
-  --jq-warning: #c7b77c;
-  --jq-danger: #fb9890;
+  --jq-bg: #0b0c0e;
+  --jq-fg: #f4f4f5;
+  --jq-card: #121417;
+  --jq-primary: #ea580c;
+  --jq-primary-fg: #0b0c0e;
+  --jq-secondary: #1c1f24;
+  --jq-muted: #171a1e;
+  --jq-muted-fg: #8e95a2;
+  --jq-accent: #1c1f24;
+  --jq-border: #22252a;
+  --jq-input: #3f444c;
+  --jq-success: #22c55e;
+  --jq-warning: #f59e0b;
+  --jq-danger: #f87171;
+  --jq-active: #60a5fa;
   --jq-compensated: #a78bfa;
-  --jq-sidebar: #050506;
-  --jq-nav-active: #292b34;
-  --jq-nav-hover: #17191f;
-  --jq-code-bg: #0a1016;
-  --jq-radius: 0.65rem;
+  --jq-sidebar: #0b0c0e;
+  --jq-nav-active: #1c1f24;
+  --jq-nav-hover: #171a1e;
+  --jq-code-bg: #121417;
+  --jq-radius: 0.5rem;
 
   position: relative;
   display: flex;
@@ -188,11 +190,9 @@ button.jq-navlink:hover {
 }
 .jq-navlink[data-active] {
   font-weight: 500;
-  color: var(--jq-primary);
+  color: var(--jq-fg);
   background: var(--jq-nav-active);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--jq-primary) 16%, transparent),
-    0 0 18px color-mix(in srgb, var(--jq-primary) 8%, transparent);
+  border-left: 2px solid var(--jq-primary);
 }
 .jq-navlink .jq-badge {
   display: none;
@@ -241,8 +241,7 @@ button.jq-navlink:hover {
   gap: 0.625rem;
   border-bottom: 1px solid var(--jq-border);
   padding: 0.5rem 1rem;
-  background: color-mix(in srgb, var(--jq-card) 82%, transparent);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--jq-fg) 2%, transparent);
+  background: var(--jq-bg);
 }
 .jq-search {
   display: flex;
@@ -253,7 +252,7 @@ button.jq-navlink:hover {
   align-items: center;
   gap: 0.5rem;
   border: 1px solid var(--jq-input);
-  border-radius: calc(var(--jq-radius) + 4px);
+  border-radius: var(--jq-radius);
   padding: 0 0.75rem;
   font-size: 12px;
   color: var(--jq-muted-fg);
@@ -273,7 +272,7 @@ button.jq-navlink:hover {
   align-items: center;
   gap: 0.375rem;
   border: 1px solid var(--jq-input);
-  border-radius: calc(var(--jq-radius) + 4px);
+  border-radius: var(--jq-radius);
   padding: 0 0.75rem;
   font-size: 12px;
   white-space: nowrap;
@@ -296,7 +295,7 @@ button.jq-navlink:hover {
   align-items: center;
   gap: 0.5rem;
   border: 1px solid var(--jq-border);
-  border-radius: 9999px;
+  border-radius: calc(var(--jq-radius) - 2px);
   padding: 0.25rem 0.625rem;
   font-size: 12px;
   font-weight: 500;
@@ -307,24 +306,13 @@ button.jq-navlink:hover {
   width: 0.5rem;
   height: 0.5rem;
 }
-.jq-live-dot::before,
+/* A still dot: the console's connection mark does not pulse. */
 .jq-live-dot::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 9999px;
   background: var(--jq-success);
-}
-.jq-live-dot::before {
-  opacity: 0.6;
-  animation: jq-ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-@keyframes jq-ping {
-  75%,
-  100% {
-    transform: scale(2);
-    opacity: 0;
-  }
 }
 .jq-icon-btn {
   display: inline-grid;
@@ -468,10 +456,9 @@ button.jq-navlink:hover {
   flex-direction: column;
   gap: 1rem;
   border: 1px solid var(--jq-border);
-  border-radius: calc(var(--jq-radius) + 4px);
+  border-radius: var(--jq-radius);
   background: var(--jq-card);
   padding: 1.25rem 0;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
 }
 .jq-card-flat {
   padding: 0;
@@ -570,8 +557,9 @@ button.jq-btn-ghost:hover:not(:disabled) {
   height: 0.75rem;
 }
 .jq-b-default {
-  background: color-mix(in srgb, var(--jq-primary) 15%, transparent);
-  color: var(--jq-primary);
+  border-color: color-mix(in srgb, var(--jq-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--jq-primary) 10%, transparent);
+  color: var(--jq-fg);
 }
 .jq-b-success {
   border-color: color-mix(in srgb, var(--jq-success) 30%, transparent);
@@ -589,9 +577,9 @@ button.jq-btn-ghost:hover:not(:disabled) {
   color: var(--jq-danger);
 }
 .jq-b-active {
-  border-color: color-mix(in srgb, var(--jq-primary) 30%, transparent);
-  background: color-mix(in srgb, var(--jq-primary) 10%, transparent);
-  color: var(--jq-primary);
+  border-color: color-mix(in srgb, var(--jq-active) 30%, transparent);
+  background: color-mix(in srgb, var(--jq-active) 10%, transparent);
+  color: var(--jq-active);
 }
 .jq-b-compensated {
   border-color: color-mix(in srgb, var(--jq-compensated) 30%, transparent);
@@ -631,9 +619,9 @@ button.jq-btn-ghost:hover:not(:disabled) {
   height: 0.625rem;
 }
 .jq-chip-team {
-  border-color: color-mix(in srgb, var(--jq-primary) 30%, transparent);
+  border-color: color-mix(in srgb, var(--jq-primary) 40%, transparent);
   background: color-mix(in srgb, var(--jq-primary) 10%, transparent);
-  color: var(--jq-primary);
+  color: var(--jq-fg);
 }
 .jq-input {
   display: flex;
@@ -681,7 +669,6 @@ button.jq-btn-ghost:hover:not(:disabled) {
 .jq-toggle .on {
   background: var(--jq-bg);
   color: var(--jq-fg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 .jq-progress {
   position: relative;
@@ -694,7 +681,7 @@ button.jq-btn-ghost:hover:not(:disabled) {
 .jq-progress > span {
   display: block;
   height: 100%;
-  background: var(--jq-primary);
+  background: color-mix(in srgb, var(--jq-fg) 70%, transparent);
 }
 .jq-check {
   display: inline-grid;
@@ -787,7 +774,6 @@ button.jq-btn-ghost:hover:not(:disabled) {
 .jq-tab[aria-selected='true'] {
   background: var(--jq-bg);
   color: var(--jq-fg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 button.jq-tab:hover {
   color: var(--jq-fg);
@@ -821,20 +807,19 @@ button.jq-tab:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  border: 1px solid #003d1c;
-  border-radius: 8px;
-  background: #001f0f;
+  /* The console's success toast: a bordered surface, the status in the text and border colour, a 150 ms fade. */
+  border: 1px solid color-mix(in srgb, var(--jq-success) 45%, var(--jq-border));
+  border-radius: var(--jq-radius);
+  background: var(--jq-card);
   padding: 1rem;
   font-size: 13px;
   font-weight: 500;
-  color: #59f3a6;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.1);
-  animation: jq-toast-in 0.4s ease-out;
+  color: var(--jq-success);
+  animation: jq-toast-in 0.15s ease-out;
 }
 @keyframes jq-toast-in {
   from {
     opacity: 0;
-    transform: translateY(100%);
   }
 }
 
@@ -900,7 +885,7 @@ button.jq-tab:hover {
   min-height: 20rem;
   overflow-x: auto;
   border: 1px solid var(--jq-border);
-  border-radius: calc(var(--jq-radius) + 4px);
+  border-radius: var(--jq-radius);
   background: var(--jq-card);
 }
 .jq-graph-canvas {
@@ -919,9 +904,7 @@ button.jq-tab:hover {
   background: var(--jq-card);
   padding: 0.5rem 0.75rem;
   font-size: 14px;
-  transition:
-    border-color 0.3s,
-    box-shadow 0.3s;
+  transition: border-color 0.15s;
 }
 .jq-node-row2 {
   grid-row: 2;
@@ -954,10 +937,11 @@ button.jq-tab:hover {
 .jq-node[data-state='pending'] {
   color: var(--jq-muted-fg);
 }
-.jq-node[data-state='running'],
+.jq-node[data-state='running'] {
+  border-color: var(--jq-active);
+}
 .jq-node[data-kind='compensation'][data-state='compensating'] {
   border-color: var(--jq-warning);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--jq-warning) 22%, transparent);
 }
 .jq-node[data-state='waiting'] {
   border-color: var(--jq-warning);
@@ -1038,7 +1022,6 @@ button.jq-tab:hover {
   overflow-y: auto;
   border-left: 1px solid var(--jq-border);
   background: var(--jq-bg);
-  box-shadow: -10px 0 30px rgb(0 0 0 / 0.4);
 }
 .jq-trace {
   overflow: hidden;
@@ -1077,30 +1060,30 @@ button.jq-tab:hover {
   font-size: 12px;
   line-height: 1.6;
   white-space: pre;
-  color: #ccd6dd;
+  color: var(--jq-muted-fg);
 }
 .jq-json .k {
-  color: #7dbcff;
+  color: var(--jq-fg);
 }
 .jq-json .s {
-  color: #baebd3;
+  color: #7dd3a8;
 }
 .jq-json .n {
-  color: #cda2f3;
+  color: #fdba74;
 }
 
-/* The demo controls are the website's, not the console's: they sit on a dashed strip in the site's accent. */
+/* The demo controls are the website's, not the console's: they sit on a dashed strip, with the site's accent on the
+   one button that starts something. */
 .jq-demo {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.75rem;
-  border: 1px dashed color-mix(in srgb, #22d3ee 45%, transparent);
+  border: 1px dashed var(--jq-input);
   border-radius: var(--jq-radius);
-  background: color-mix(in srgb, #22d3ee 6%, transparent);
   padding: 0.6rem 0.75rem;
   font-size: 13px;
-  color: #b8c3d1;
+  color: var(--jq-muted-fg);
 }
 .jq-demo-label {
   display: inline-flex;
@@ -1108,60 +1091,54 @@ button.jq-tab:hover {
   gap: 0.375rem;
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #22d3ee;
+  color: var(--jq-fg);
 }
 .jq-demo-btn {
   display: inline-flex;
   height: 2rem;
   align-items: center;
   gap: 0.375rem;
-  border: 1px solid color-mix(in srgb, #22d3ee 40%, transparent);
-  border-radius: 0.5rem;
+  border: 1px solid var(--jq-input);
+  border-radius: 0.375rem;
   padding: 0 0.75rem;
   font-size: 13px;
   font-weight: 500;
-  color: #e6f9fc;
+  color: var(--jq-fg);
 }
 .jq-demo-btn svg {
   width: 0.9rem;
   height: 0.9rem;
 }
 .jq-demo-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, #22d3ee 14%, transparent);
+  background: var(--jq-muted);
 }
 .jq-demo-btn[aria-pressed='true'] {
-  background: color-mix(in srgb, #22d3ee 18%, transparent);
-  border-color: #22d3ee;
+  background: var(--jq-accent);
+  border-color: var(--jq-muted-fg);
 }
 .jq-demo-btn-solid {
-  border-color: transparent;
-  background: #22d3ee;
-  color: #031418;
+  border-color: var(--jq-primary);
+  background: var(--jq-primary);
+  color: var(--jq-primary-fg);
 }
 .jq-demo-btn-solid:hover:not(:disabled) {
-  background: #67e8f9;
+  background: #f97316;
 }
 .jq-demo-btn:disabled {
   opacity: 0.5;
 }
 
-.jq .audit-new {
-  animation: jq-row-in 2.4s ease-out;
-}
-@keyframes jq-row-in {
-  from {
-    background: color-mix(in srgb, var(--jq-success) 18%, transparent);
-  }
+/* A row the visitor's own action just added: marked, not animated. */
+.jq .audit-new > td:first-child {
+  border-left: 2px solid var(--jq-success);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .jq-live-dot::before,
   .jq-spin,
-  .jq-toast,
-  .jq .audit-new {
+  .jq-toast {
     animation: none !important;
   }
 }

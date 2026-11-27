@@ -10,7 +10,7 @@ const groups = LAYERS.map((layer) => ({ layer, codes: errorCodes.filter((e) => e
 <BaseLayout title="Error codes" description="Every JQ error code JoobQ, the server and the SDKs print: what it means and how to fix it.">
   <section class="container-x max-w-4xl py-16 sm:py-24">
     <p class="eyebrow">Reference</p>
-    <h1 class="page-title h2 mt-4">Error codes<span class="text-accent">.</span></h1>
+    <h1 class="page-title h2 mt-4">Error codes.</h1>
     <p class="lede mt-4">
       An error from JoobQ carries a code such as <code class="font-mono text-ink">JQ-101</code> and the address of its page here. Each page says what
       the code means and how to fix it.
@@ -37,7 +37,7 @@ const groups = LAYERS.map((layer) => ({ layer, codes: errorCodes.filter((e) => e
             {codes.map((error) => (
               <li class="error-row" data-text={`${error.code} ${error.title} ${error.summary} ${error.apiCode ?? ''}`.toLowerCase()}>
                 <a href={url(`/errors/${error.code}`)} class="flex flex-col gap-1 px-4 py-3 hover:bg-surface-2 sm:flex-row sm:items-baseline sm:gap-4">
-                  <span class="w-20 shrink-0 font-mono text-sm font-semibold text-accent">{error.code}</span>
+                  <span class="w-20 shrink-0 font-mono text-sm font-semibold text-ink">{error.code}</span>
                   <span class="text-sm text-ink">
                     {error.title}
                     {error.retired && <span class="ml-2 text-xs text-faint">retired</span>}

@@ -5,7 +5,7 @@ import { titleCase } from '~/utils/format'
 
 type Variant = 'success' | 'warning' | 'danger' | 'active' | 'compensated' | 'muted'
 
-const props = defineProps<{ status: string; /** Overrides the colour, e.g. the graph shows running steps in amber. */ tone?: Variant }>()
+const props = defineProps<{ status: string; /** Overrides the colour, e.g. the graph shows a compensated step in red. */ tone?: Variant }>()
 
 // Colour never carries the meaning alone: every status also has an icon and a word.
 interface View { variant: Variant; icon: Component; spin?: boolean }

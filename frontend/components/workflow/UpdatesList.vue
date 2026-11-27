@@ -11,7 +11,7 @@ defineProps<{ updates: WorkflowUpdate[] }>()
 <template>
   <EmptyState v-if="updates.length === 0" :icon="MessageSquareReply" title="No updates" description="Updates sent to this run, and their outcomes, are listed here." />
   <ol v-else class="grid gap-3" data-testid="updates-list">
-    <li v-for="u in updates" :key="u.id" class="rounded-xl border p-3" :data-testid="`update-${u.id}`" :data-status="u.status">
+    <li v-for="u in updates" :key="u.id" class="rounded-lg border p-3" :data-testid="`update-${u.id}`" :data-status="u.status">
       <div class="flex flex-wrap items-center gap-2">
         <StatusBadge :status="u.status" />
         <span class="font-medium">{{ u.name }}</span>

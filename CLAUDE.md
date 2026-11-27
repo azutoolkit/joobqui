@@ -142,7 +142,7 @@ src/
 ├── jobs/               # Job definitions (JoobQ::Job): email_job.cr, fail_job.cr, sealed_email_job.cr, test_job.cr
 ├── workflows/          # smoke_test.cr and demo/ (ledger_close.cr, order_fulfilment.cr)
 ├── cli/                # self_hosted_cli.cr (accounts/invites tasks) and control_plane_cli.cr (ControlPlane::CLI)
-└── utils/              # account_tokens.cr, bounded_ttl_cache.cr, lease.cr (Lease, Leader, Leaders), session_revocations.cr
+└── utils/              # account_tokens.cr, bounded_ttl_cache.cr, lease.cr (Lease, Leader, Leaders), mail_palette.cr (the colours of every mail), session_revocations.cr
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
 script/e2e              # End to end run against the real stack (also dev-console, polyglot-demo, sdk-conformance, docs-check)

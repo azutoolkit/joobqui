@@ -1,4 +1,5 @@
 require "html"
+require "../../utils/mail_palette"
 
 module JoobQUI::ControlPlane
   # The two account emails of the control plane (email verification and password reset), as a subject, an HTML body and
@@ -8,19 +9,20 @@ module JoobQUI::ControlPlane
   module RecoveryMail
     record Message, subject : String, html : String, text : String
 
-    # The website's light palette; a later mail (billing, licence) reuses it with `layout`.
-    BG      = "#f6f7f9"
-    SURFACE = "#ffffff"
-    LINE    = "#dfe3e8"
-    INK     = "#171717"
-    MUTED   = "#4c505a"
-    FAINT   = "#5d626c"
-    ACCENT  = "#006d6d"
-    TINT    = "#e6f4f4"
-    MARK    = "#11161F"
-    TEAL    = "#19CEC6"
-    FONT    = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-    MONO    = "'JetBrains Mono',SFMono-Regular,Menlo,Consolas,monospace"
+    # The palette and typefaces are the product's one set for mail (`MailPalette`); a later mail (billing, licence)
+    # reuses them through these names and `layout`.
+    BG      = MailPalette::BG
+    SURFACE = MailPalette::SURFACE
+    LINE    = MailPalette::LINE
+    INK     = MailPalette::INK
+    MUTED   = MailPalette::MUTED
+    FAINT   = MailPalette::FAINT
+    ACCENT  = MailPalette::ACCENT
+    TINT    = MailPalette::TINT
+    MARK    = MailPalette::MARK
+    BAR     = MailPalette::BAR
+    FONT    = MailPalette::FONT
+    MONO    = MailPalette::MONO
 
     HOME    = "https://app.joobq.io"
     TAGLINE = "JoobQ · Type-safe job queues & durable workflows"
@@ -111,7 +113,7 @@ module JoobQUI::ControlPlane
       expiry = HTML.escape(copy.expiry).sub(HTML.escape(copy.bold), "<strong>#{HTML.escape(copy.bold)}</strong>")
       security = %(<strong style="color:#{INK}">Didn't request this?</strong> #{HTML.escape(copy.security)})
       layout(copy.subject, copy.preheader, <<-HTML, security, support, postal)
-         <p style="margin:0 0 10px;font:600 12px/1.4 #{FONT};letter-spacing:.08em;text-transform:uppercase;color:#{ACCENT}">#{HTML.escape(copy.eyebrow)}</p>
+         <p style="margin:0 0 10px;font:600 12px/1.4 #{FONT};letter-spacing:.08em;text-transform:uppercase;color:#{MUTED}">#{HTML.escape(copy.eyebrow)}</p>
          <h1 style="margin:0 0 14px;font:700 24px/1.3 #{FONT};color:#{INK};letter-spacing:-0.015em">#{HTML.escape(copy.title)}</h1>
          <p style="margin:0 0 24px;font:400 15px/1.6 #{FONT};color:#{MUTED}">#{intro}</p>
          #{button(link, copy.button, copy.button_width)}
@@ -123,7 +125,8 @@ module JoobQUI::ControlPlane
         HTML
     end
 
-    # A teal button: a VML roundrect for Outlook on Windows (which ignores padding on links), a padded link elsewhere.
+    # The button, in the accent: a VML roundrect for Outlook on Windows (which ignores padding on links), a padded link
+    # elsewhere.
     def self.button(link : String, label : String, width : Int32) : String
       href = HTML.escape(link)
       text = HTML.escape(label)
@@ -159,13 +162,13 @@ module JoobQUI::ControlPlane
         HTML
     end
 
-    # The brand mark (a dark rounded square with three teal bars) and the wordmark, in table cells so it shows with
+    # The brand mark (a dark square with three light bars) and the wordmark, in table cells so it shows with
     # images off.
     private def self.mark : String
-      bars = {10, 16, 7}.join { |width| %(<tr><td style="padding:0 0 3px 0;line-height:0;font-size:0"><div style="width:#{width}px;height:3px;border-radius:2px;background:#{TEAL}"></div></td></tr>) }
+      bars = {10, 16, 7}.join { |width| %(<tr><td style="padding:0 0 3px 0;line-height:0;font-size:0"><div style="width:#{width}px;height:3px;background:#{BAR}"></div></td></tr>) }
       <<-HTML.chomp
         <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td style="width:30px;height:30px;background:#{MARK};border-radius:7px;vertical-align:middle;padding:0 0 0 7px">
+            <td style="width:30px;height:30px;background:#{MARK};border-radius:6px;vertical-align:middle;padding:0 0 0 7px">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">#{bars}</table></td>
             <td style="padding-left:10px;font:600 18px/1 #{FONT};color:#{INK};letter-spacing:-0.01em">JoobQ</td></tr></table>
         HTML
