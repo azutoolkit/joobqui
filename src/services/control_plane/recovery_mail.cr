@@ -8,17 +8,19 @@ module JoobQUI::ControlPlane
   module RecoveryMail
     record Message, subject : String, html : String, text : String
 
-    # The website's light palette; a later mail (billing, licence) reuses it with `layout`.
-    BG      = "#f6f7f9"
+    # The light ("paper") palette of the console, the portal and the docs (frontend/assets/css/main.css); a later mail
+    # (billing, licence) reuses it with `layout`. ACCENT is the brand's orange at the shade that carries white text and
+    # reads on white (4.5:1 or more both ways).
+    BG      = "#fafafa"
     SURFACE = "#ffffff"
-    LINE    = "#dfe3e8"
+    LINE    = "#e4e4e7"
     INK     = "#171717"
-    MUTED   = "#4c505a"
+    MUTED   = "#52525b"
     FAINT   = "#5d626c"
-    ACCENT  = "#006d6d"
-    TINT    = "#e6f4f4"
-    MARK    = "#11161F"
-    TEAL    = "#19CEC6"
+    ACCENT  = "#c2410c"
+    TINT    = "#f4f4f5"
+    MARK    = "#0b0c0e"
+    BAR     = "#f4f4f5"
     FONT    = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
     MONO    = "'JetBrains Mono',SFMono-Regular,Menlo,Consolas,monospace"
 
@@ -123,7 +125,8 @@ module JoobQUI::ControlPlane
         HTML
     end
 
-    # A teal button: a VML roundrect for Outlook on Windows (which ignores padding on links), a padded link elsewhere.
+    # The button, in the accent: a VML roundrect for Outlook on Windows (which ignores padding on links), a padded link
+    # elsewhere.
     def self.button(link : String, label : String, width : Int32) : String
       href = HTML.escape(link)
       text = HTML.escape(label)
@@ -159,10 +162,10 @@ module JoobQUI::ControlPlane
         HTML
     end
 
-    # The brand mark (a dark rounded square with three teal bars) and the wordmark, in table cells so it shows with
+    # The brand mark (a dark square with three light bars) and the wordmark, in table cells so it shows with
     # images off.
     private def self.mark : String
-      bars = {10, 16, 7}.join { |width| %(<tr><td style="padding:0 0 3px 0;line-height:0;font-size:0"><div style="width:#{width}px;height:3px;border-radius:2px;background:#{TEAL}"></div></td></tr>) }
+      bars = {10, 16, 7}.join { |width| %(<tr><td style="padding:0 0 3px 0;line-height:0;font-size:0"><div style="width:#{width}px;height:3px;background:#{BAR}"></div></td></tr>) }
       <<-HTML.chomp
         <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
             <td style="width:30px;height:30px;background:#{MARK};border-radius:7px;vertical-align:middle;padding:0 0 0 7px">
