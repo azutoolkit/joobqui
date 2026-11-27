@@ -61,7 +61,7 @@ export interface SiteConfig {
   /** The open-source repository: the navbar's plain link. */
   github: { label: string; href: string };
   versions: { core: string; pro: string; crystal: string; sdk: string };
-  /** The four links of the header. */
+  /** The links of the header, in order. */
   nav: NavLink[];
   /** The pages the header leaves out; the phone menu lists them after `nav`. */
   navMore: NavLink[];
@@ -103,18 +103,20 @@ export const site: SiteConfig = {
   versions: { ...repositoryVersions, crystal: '1.22.0' },
   // The open-source queue. Plain text in the header: the site is static, so it shows no star count.
   github: { label: 'GitHub', href: 'https://github.com/azutoolkit/joobq' },
+  // The product first (one page each: src/pages/<name>.astro, headed by src/data/pages.ts), then the price and the
+  // documentation.
   nav: [
+    { label: 'Features', href: '/features' },
+    { label: 'Workflows', href: '/workflows' },
+    { label: 'Console', href: '/console' },
+    { label: 'Pricing', href: '/pricing' },
     { label: 'Docs', href: '/docs/' },
     // The published measurements (docs/site/operate/scale/benchmarks.md), the source of the home page's figures.
     { label: 'Benchmarks', href: '/docs/operate/scale/benchmarks.html' },
-    { label: 'Console', href: '/console' },
-    { label: 'Pricing', href: '/pricing' },
   ],
-  // One page each (src/pages/<name>.astro, headed by src/data/pages.ts); also in the footer's Product column.
+  // The two pages the header has no room for; the phone menu lists them after `nav`, and the footer's Product column too.
   navMore: [
-    { label: 'Features', href: '/features' },
     { label: 'Languages', href: '/languages' },
-    { label: 'Workflows', href: '/workflows' },
     { label: 'Comparison', href: '/comparison' },
   ],
   navCta: { label: 'Get Started', href: '/docs/quickstart.html' },

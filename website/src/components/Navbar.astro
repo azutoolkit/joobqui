@@ -47,10 +47,10 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
   <nav class="container-x flex h-14 items-center gap-6" aria-label="Main">
     <a href={url('/')} class="flex shrink-0 items-center gap-2.5 font-mono text-[0.9375rem] font-medium" aria-label={`${site.name} home`}>
       <img src={url('/favicon.svg')} alt="" width="20" height="20" />
-      <span>{site.name.toLowerCase()}</span>
+      <span>{site.name}</span>
     </a>
 
-    <ul class="mx-auto hidden items-center gap-7 text-sm text-muted md:flex">
+    <ul class="mx-auto hidden items-center gap-7 text-sm text-muted lg:flex">
       {
         nav.map((link) => (
           <li>
@@ -62,12 +62,12 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
       }
     </ul>
 
-    <div class="ml-auto flex items-center gap-5 md:ml-0">
+    <div class="ml-auto flex items-center gap-5 lg:ml-0">
       <a href={github.href} class="link-quiet hidden font-mono text-[0.8125rem] lg:inline">{github.label}</a>
       <a href={site.controlPlaneUrl} class="link-quiet hidden text-sm sm:inline">{site.controlPlaneLogin}</a>
       <a href={url(navCta.href)} class="btn btn-primary !py-1.5">{navCta.label}</a>
 
-      <details class="relative md:hidden">
+      <details class="relative lg:hidden">
         <summary class="icon-btn cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Open menu">
           <Menu size={18} aria-hidden="true" />
         </summary>

@@ -29,7 +29,7 @@ body { width: 1200px; height: 630px; box-sizing: border-box; padding: 80px 96px;
 h1 { margin: 0; font-size: 76px; line-height: 1.06; font-weight: 600; letter-spacing: -2.4px; max-width: 880px; white-space: nowrap; }
 p { margin: 0; padding-top: 28px; border-top: 1px solid #22252a; font-family: Mono, monospace; font-size: 24px; color: #8e95a2; }
 </style></head><body>
-<div class="brand">${mark}<span>joobq</span></div>
+<div class="brand">${mark}<span>JoobQ</span></div>
 <h1>Background jobs and<br>durable sagas.<br>Self-hosted.</h1>
 <p>Crystal on Redis · ten languages · operator console</p>
 </body></html>`
