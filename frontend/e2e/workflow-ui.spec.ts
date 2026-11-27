@@ -20,7 +20,9 @@ test('list: status summary chips filter, and ?status= is honoured', async ({ pag
 })
 
 test('detail: header shows ids and duration; four tabs switch and persist in the URL', async ({ page }) => {
-  await openFirst(page)
+  // A run the mock builds under a fixed id on every load. The first row of the list can be a run the mock started a
+  // moment ago: it lives in the page's memory, so after the reload below it is gone and the page cannot load it.
+  await visit(page, '/workflows/order-fulfilment-c4b7')
   await expect(page.getByTestId('workflow-meta')).toContainText('Execution ID')
   await expect(page.getByTestId('workflow-meta')).toContainText('Duration')
 
