@@ -439,9 +439,6 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     --c: var(--run);
     border-color: var(--run);
   }
-  .node[data-state='running'] .node-dot {
-    animation: blink 0.9s ease-in-out infinite;
-  }
   .node[data-state='completed'] {
     --c: var(--ok);
     border-color: color-mix(in srgb, var(--ok) 45%, transparent);
@@ -451,10 +448,6 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
     --c: var(--warn);
     border-color: var(--warn);
   }
-  .node[data-state='waiting'] .node-dot,
-  .node[data-state='compensating'] .node-dot {
-    animation: blink 1.2s ease-in-out infinite;
-  }
   .node[data-state='failed'],
   .node[data-state='timed_out'] {
     --c: var(--err);
@@ -463,11 +456,6 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
   .node[data-state='compensated'] {
     --c: var(--ok);
     border-color: color-mix(in srgb, var(--ok) 45%, transparent);
-  }
-  @keyframes blink {
-    50% {
-      opacity: 0.35;
-    }
   }
 
   /* The one button that moves the run on: amber, the colour of the wait it ends. */
@@ -546,12 +534,6 @@ const activity: Record<string, string> = { before: 'before', after: 'approved', 
       top: auto;
       bottom: -0.68rem;
       transform: translateX(-50%) rotate(90deg);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .signal-btn,
-    .node .node-dot {
-      animation: none !important;
     }
   }
 </style>

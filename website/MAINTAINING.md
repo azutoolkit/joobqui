@@ -139,6 +139,8 @@ all of them.
 - Building blocks: `.panel` and `.card` (the same solid surface; `.card-hover` strengthens the border), `.pill` (a
   mono tag in a hairline box, `.pill-{ok,warn,err}` colour its text, `.pill-dot` adds a square marker), `.marker`,
   `.kpi`, `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.link-mono`, `.table-hairline`, `.scroll-x`.
+- Motion: colour transitions of 150 ms and nothing else. Nothing pulses, pings, counts up or slides; a spinner turns
+  only while something is loading or running. The same rule holds in the console (`../frontend/README.md`).
 - No icon tiles: a list of features is text cells in one bordered grid (`FeatureGrid.astro`), numbered in mono where
   the order means something. Icons stay only where they are a control (the menu, the copy state, print).
 - Code blocks use one Shiki theme, `vesper` (the components pass it), on `--code-bg`.

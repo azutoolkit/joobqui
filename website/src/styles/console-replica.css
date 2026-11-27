@@ -306,24 +306,13 @@ button.jq-navlink:hover {
   width: 0.5rem;
   height: 0.5rem;
 }
-.jq-live-dot::before,
+/* A still dot: the console's connection mark does not pulse. */
 .jq-live-dot::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 9999px;
   background: var(--jq-success);
-}
-.jq-live-dot::before {
-  opacity: 0.6;
-  animation: jq-ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-@keyframes jq-ping {
-  75%,
-  100% {
-    transform: scale(2);
-    opacity: 0;
-  }
 }
 .jq-icon-btn {
   display: inline-grid;
@@ -818,19 +807,19 @@ button.jq-tab:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  border: 1px solid #003d1c;
-  border-radius: 8px;
-  background: #001f0f;
+  /* The console's success toast: a bordered surface, the status in the text and border colour, a 150 ms fade. */
+  border: 1px solid color-mix(in srgb, var(--jq-success) 45%, var(--jq-border));
+  border-radius: var(--jq-radius);
+  background: var(--jq-card);
   padding: 1rem;
   font-size: 13px;
   font-weight: 500;
-  color: #59f3a6;
-  animation: jq-toast-in 0.4s ease-out;
+  color: var(--jq-success);
+  animation: jq-toast-in 0.15s ease-out;
 }
 @keyframes jq-toast-in {
   from {
     opacity: 0;
-    transform: translateY(100%);
   }
 }
 
@@ -1142,20 +1131,14 @@ button.jq-tab:hover {
   opacity: 0.5;
 }
 
-.jq .audit-new {
-  animation: jq-row-in 2.4s ease-out;
-}
-@keyframes jq-row-in {
-  from {
-    background: color-mix(in srgb, var(--jq-success) 18%, transparent);
-  }
+/* A row the visitor's own action just added: marked, not animated. */
+.jq .audit-new > td:first-child {
+  border-left: 2px solid var(--jq-success);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .jq-live-dot::before,
   .jq-spin,
-  .jq-toast,
-  .jq .audit-new {
+  .jq-toast {
     animation: none !important;
   }
 }
