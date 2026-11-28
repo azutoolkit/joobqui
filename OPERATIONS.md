@@ -1025,6 +1025,25 @@ pg_dump --format=custom --file=portal-$(date -u +%Y%m%dT%H%MZ).dump "$DATABASE_U
 A failed run of the workflow is the "backup failed" signal, and `.github/workflows/portal-uptime.yml` fails once a day
 when the newest successful run is older than 36 hours.
 
+**The weekly funnel report**: `.github/workflows/funnel.yml`, every Monday at 06:23 UTC. It counts the customer
+organizations that reached each stage of the marketing funnel in the week that just ended (`script/funnel.sql`: signed
+up, started the trial, connected a server, ran workers, paid, and who is still paying), adds the package registries'
+download counts and the repository's stars (`script/funnel.mjs`), and posts the report as a comment on the weekly review
+issue (#174), with the week's ledger line as JSON. The plan it belongs to is `docs/strategy/marketing-factory-plan.md`.
+
+- It reads the same database as the backup, so it needs the same access (the paragraph above), and does nothing until
+  secret `PORTAL_DATABASE_URL` exists. Better: make a role that can only read (`CREATE ROLE funnel LOGIN PASSWORD ...;
+  GRANT pg_read_all_data TO funnel;`) and put its URL in secret `FUNNEL_DATABASE_URL`, which is used first.
+- Its session is opened read-only (`default_transaction_read_only`) and the query selects counts: no organization's
+  name or slug and no account's address leaves the database. The counts themselves do reach GitHub.
+- An organization a platform admin belongs to is never counted. Name test organizations in variable
+  `FUNNEL_EXCLUDE_SLUGS` (comma-separated slugs).
+- Secret `FUNNEL_GITHUB_TOKEN` (a token that may read `azutoolkit/joobq`'s traffic) adds clones and views, which GitHub
+  keeps for 14 days only. Variable `FUNNEL_ISSUE` posts somewhere other than #174.
+- `spec/control_plane/funnel_sql_spec.cr` runs the query against the migrated schema: a migration that renames a column
+  the report reads fails that spec. A week can be reported again by hand (`week_start`, a Monday); a manual run posts
+  only when `post` is ticked.
+
 **Keys and secrets the database cannot be read without.** Keep each in two places outside Render and outside the
 repository, `[OWNER: place 1]` and `[OWNER: place 2]`, and note the date each copy was last checked against Render's value
 `[OWNER]`:
