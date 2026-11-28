@@ -1,0 +1,115 @@
+name: Funnel report
+
+# The weekly funnel report of the marketing plan (docs/strategy/marketing-factory-plan.md, section 5). Every Monday:
+# count the customer organizations that reached each stage in the week that just ended (script/funnel.sql: stages 3
+# to 8, counts only), collect the package registries' download counts and the repository's stars, and post the report
+# as a comment on the weekly review issue (#174). The comment carries the week's ledger line as JSON.
+#
+# It reads and never writes: the database session is opened read-only, and the query selects counts, so no name, slug
+# or address leaves the database. The numbers do reach GitHub (the comment, the run summary, an artifact): keep the
+# repository private while they are meant to be.
+#
+# Needs, and skips with a notice until it exists:
+#   secret   PORTAL_DATABASE_URL   the one portal-backup.yml uses. A read-only role made for this report is better:
+#                                  put its URL in FUNNEL_DATABASE_URL and that one is used instead
+# Optional:
+#   secret   FUNNEL_GITHUB_TOKEN   a token that may read azutoolkit/joobq's traffic: adds clones and views (GitHub
+#                                  keeps them 14 days). Without it the report has stars and forks only
+#   variable FUNNEL_EXCLUDE_SLUGS  comma-separated slugs of test organizations to leave out. An organization a
+#                                  platform admin belongs to is always left out
+#   variable FUNNEL_ISSUE          the issue the report is posted on (default 174)
+#
+# A failed run is the alert: GitHub notifies whoever last changed this schedule. Run it by hand for any past week with
+# the `week_start` input; a manual run posts only when `post` is ticked.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      week_start:
+        description: "The Monday (UTC) the week starts on, YYYY-MM-DD. Empty: the last complete week"
+        default: ""
+      post:
+        description: "Post the report on the review issue"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: funnel-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: count, collect, post
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      POSTGRES_IMAGE: postgres:17.9 # the same major version as the database, or newer (as portal-backup.yml)
+      HAS_URL: ${{ secrets.FUNNEL_DATABASE_URL != '' || secrets.PORTAL_DATABASE_URL != '' }}
+    steps:
+      - id: ready
+        name: Configured?
+        run: |
+          if [ "$HAS_URL" = true ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::FUNNEL_DATABASE_URL or PORTAL_DATABASE_URL (secret) is not set: no report was made"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.ready.outputs.ready == 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          node-version: 22
+      - id: week
+        name: Which week
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          WEEK_INPUT: ${{ inputs.week_start }}
+        # The input reaches the script as an argument and is refused unless it is a Monday written YYYY-MM-DD.
+        run: echo "start=$(node script/funnel.mjs week "$WEEK_INPUT")" >> "$GITHUB_OUTPUT"
+      - name: Count
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.FUNNEL_DATABASE_URL || secrets.PORTAL_DATABASE_URL }}
+          WEEK_START: ${{ steps.week.outputs.start }}
+          EXCLUDE_SLUGS: ${{ vars.FUNNEL_EXCLUDE_SLUGS }}
+        run: |
+          umask 077
+          # The URL reaches psql through the environment, never a command line. The session cannot write.
+          docker run --rm -e DATABASE_URL -e WEEK_START -e EXCLUDE_SLUGS \
+            -e PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=60000" \
+            -v "$PWD/script/funnel.sql:/funnel.sql:ro" "$POSTGRES_IMAGE" \
+            sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -v week_start="$WEEK_START" -v exclude_slugs="$EXCLUDE_SLUGS" -f /funnel.sql' \
+            > "$RUNNER_TEMP/counts.json"
+          test -s "$RUNNER_TEMP/counts.json"
+      - name: Collect downloads and stars
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          FUNNEL_GITHUB_TOKEN: ${{ secrets.FUNNEL_GITHUB_TOKEN }}
+        # Best effort: a registry that does not answer is named in the report, and the report is still made.
+        run: node script/funnel.mjs collect > "$RUNNER_TEMP/extra.json"
+      - name: Report
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          node script/funnel.mjs report "$RUNNER_TEMP/counts.json" "$RUNNER_TEMP/extra.json" > "$RUNNER_TEMP/funnel.md"
+          cat "$RUNNER_TEMP/funnel.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Post on the review issue
+        if: steps.ready.outputs.ready == 'true' && (github.event_name == 'schedule' || inputs.post)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ vars.FUNNEL_ISSUE || '174' }}
+        run: gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/funnel.md"
+      - name: Keep the report with the run
+        if: steps.ready.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: funnel-${{ steps.week.outputs.start }}
+          path: ${{ runner.temp }}/funnel.md
+          retention-days: 90
+          if-no-files-found: error
