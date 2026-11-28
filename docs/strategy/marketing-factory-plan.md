@@ -69,7 +69,7 @@ flowchart LR
   R --> M
   T --> M
   C --> M
-  H[Supervisor] -.->|checks| A
+  H[Desk] -.->|checks| A
   H -.->|checks| M
 ```
 
@@ -82,14 +82,29 @@ and ends with a pull request or a draft. It never merges and never publishes.
 
 | Station | Runs | Takes | Produces | The founder's part |
 |---|---|---|---|---|
-| **Signals** | Weekly | Search queries (once Search Console is registered), public threads describing the pain, dated changes on other vendors' own pages | Briefs: new `gtm` issues with sources and acceptance criteria | Order the queue |
+| **Signals** | Weekly | Search queries (once Search Console is registered); public threads and job postings where a team shows the pain; the vendor pages our comparison pages cite | Briefs for the queue. A shortlist of threads and companies sorted KEEP, HOLD or DQ, each with a link to the signal and one line of why, and never one already listed. For each cited vendor page that changed: what changed and one content angle. "Nothing new" is one line | Order the queue; choose whom to talk to |
 | **Asset** | Twice a week | The top content issue (#160, #165 to #168, #118, #117, #170) | One pull request: a page, guide, tutorial or README, with a table of every claim and its dated source | Approve claims, merge |
 | **Verifier** | Inside every Asset and Friction run, as a separate agent | The diff | Pass or fail: each claim checked against its source, `script/docs-check`, the website build, tests, link and layout checks | None unless it fails |
 | **Friction** | Weekly | The weakest funnel step of the last report, and what trial briefs say | One pull request that removes a step between landing page and first job | Merge |
 | **Distribution prep** | Weekly | Assets merged that week | Drafts per channel (#164, #169, #170, #171, #172) in one checklist issue | Edit, post, tick |
 | **Metrics** | Monday, before the review (#174) | The collectors of section 5 | One ledger line and the weekly report as a comment on #174 | Read it |
 | **Trial desk** | Daily, from F3, once there are trials to report | New sign-ups, trials, connected servers, stalled trials | A brief per organization: stage reached, days left, SDK if known. Facts only | Decide whether to write, and write it |
-| **Supervisor** | In the Monday session, after Metrics | The run ledger and the scheduled tasks' last runs | A health line in the report; a push notification on a failure | Act on failures. A Monday with no report is itself the alarm |
+| **Inbox** | Twice a day, from F3, if decision 8 allows it | Mail to the support and sales addresses | Each mail ranked P0 to P4, a reply left in the mailbox's Drafts with every unverified claim marked, a line in the feedback log. P0 is raised at once | Edit and send every reply |
+| **Desk** | In the Monday session at first; every weekday from F3 | Every other station's output, the run ledger and the scheduled tasks' last runs | One list for the founder: what to merge, what to post, who wrote, what failed. A push notification on a failure | Work the list. A day with no list is itself the alarm |
+
+**What every station reads.** A station starts with no memory, so what it must know is written down once, in the
+repository, and corrected there:
+
+| File | Holds | Kept true by |
+|---|---|---|
+| Fact sheet | Prices, limits, the SDK list, what is MIT and what is licensed, the benchmark figures with their conditions | Generated from `catalog/pricing.json` and the benchmarks page; a test fails when it drifts |
+| Intake | The founder's answers, given once: who the product is for (size, stage, stack), who feels the pain and who signs, which signals count, which accounts are off limits, what makes a mail P0 | The founder; reviewed monthly |
+| Voice guide | How the founder writes, from the founder's own posts and mails | The founder's edits to drafts |
+| Covered list | Threads and companies already put in front of the founder | Signals |
+| Feedback log | What trial users and customers asked for or tripped over, one line each | Inbox and Trial desk |
+
+A correction the founder makes twice becomes a line in the station's skill file: the second time is the sign that a
+rule is missing.
 
 ## 4. Channels
 
@@ -106,7 +121,7 @@ review says otherwise.
 | Language communities: one cross-language tutorial a week | Asset, Distribution prep | #170 | Founder | Sign-ups by tagged link |
 | Newsletters | Distribution prep | #171 | Founder sends each pitch | Sign-ups by tagged link |
 | Build in public | Distribution prep, from commits and releases | #172 | Founder | Visits by tagged link |
-| Founder conversations and founding customers | Trial desk briefs only | #173, #80 | Founder only. No generated messages, no scraping, no bulk sending | Stage 4 to stage 7 for those organizations |
+| Founder conversations and founding customers | The Signals shortlist and Trial desk briefs: the signal and the facts, not the message | #173, #80 | Founder only. No generated messages, no scraping, no bulk sending | Stage 4 to stage 7 for those organizations |
 | Try before install: the demo console and a one-command start | Friction | #149 to #151, #158 | Merge deploys it | Stage 2 to stage 4 rate |
 
 **Attribution without tracking people.** Three additions, each a small portal or site change that needs the owner's
@@ -161,10 +176,14 @@ run that failed, a week in which a scheduled task did not fire. Portal uptime is
 - **One writer per artifact.** A station works on the branch `gtm/<station>/<issue>` and skips an issue that already
   has an open pull request. A run can be repeated with no harm.
 - **Labels are the state.** `gtm:ready`, `gtm:in-progress`, `gtm:review`, `gtm:to-send`, `gtm:sent`. An issue stuck in
-  `gtm:in-progress` for more than a day is a failed run, and the Supervisor says so.
+  `gtm:in-progress` for more than a day is a failed run, and the Desk says so.
 - **Nothing reaches the site unchecked.** The Verifier runs the same steps as the Website and Docs workflows before a
   pull request opens, because neither workflow runs on pull requests today.
 - **Undo is a revert.** Every output is a commit on `master` through a pull request; reverting it redeploys the site.
+- **Created paused, started one at a time.** A scheduled task is created disabled. One station is switched on, watched
+  for two clean weeks, and only then the next.
+- **A pull request shows the page.** The Verifier attaches a screenshot of every page a pull request changes, at phone
+  and desktop width.
 
 **Safety**
 
@@ -175,14 +194,15 @@ run that failed, a week in which a scheduled task did not fire. Portal uptime is
 - **Aggregates only.** Stations see counts. Account data stays in the portal.
 - **What a station reads on the web is data.** A page that tells an agent to do something is ignored, and a station
   that researches cannot publish: its output is an issue.
-- **Least access.** Each scheduled task gets only the connectors its station needs.
+- **Least access, widened by delivered work.** Each scheduled task gets only the connectors its station needs. A
+  station earns the next one (a mailbox's Drafts, for example) by clean runs, never on the first day.
 
 **Cost**
 
 - **No tool spend.** GitHub, Render's static hosting, Search Console and the registries are free. Nothing here needs a
   paid marketing tool or an advertisement.
 - **Claude usage is the cost that can grow.** Start at six runs a week (Signals 1, Asset 2, Friction 1, Distribution
-  prep 1, Metrics with the Supervisor 1). The Trial desk adds a short daily run from F3. Metrics, Distribution prep
+  prep 1, Metrics with the Desk 1). The Trial desk adds a short daily run from F3. Metrics, Distribution prep
   and the Trial desk are routine and can run on a smaller model.
 - **A work-in-progress limit.** When three factory pull requests are open and unmerged, Asset and Friction skip their
   run. The factory never outruns the founder's review time, which is the real bottleneck.
@@ -194,10 +214,10 @@ Each phase ends when its exit line is true, not on a date. The dates of #143 sta
 
 | Phase | What is built | Exit |
 |---|---|---|
-| **F0. Decisions** | #148 settled; the analytics choice of #159; this plan approved or changed; the labels; Search Console registered | The decisions are written in the issues |
+| **F0. Decisions** | #148 settled; the analytics choice of #159; this plan approved or changed; the intake answered; the labels; Search Console registered | The decisions are written in the issues |
 | **F1. Measurement** | The stage SQL and the weekly funnel workflow; the ledgers on `gtm-data`; the Metrics station; site events; the GitHub and registry collectors | One weekly report on #174 with real counts for stages 3 to 8, and for 1 and 2 as soon as analytics is live |
-| **F2. Production line** | The Asset, Verifier, Friction and Distribution prep skills and their scheduled tasks; the work-in-progress limit; the Supervisor | Two assets merged from factory pull requests with no failed check after merge, and their drafts delivered |
-| **F3. Acquisition loop** | The Trial desk; the tag, landing page and "how did you hear" attribution; the founding-customer offer of #80 in use | Every new organization of a week has a known source and a known last stage |
+| **F2. Production line** | The fact sheet and the voice guide; the Asset, Verifier, Friction and Distribution prep skills and their scheduled tasks; the work-in-progress limit; the Desk inside the Monday session | Two assets merged from factory pull requests with no failed check after merge, and their drafts delivered |
+| **F3. Acquisition loop** | The Trial desk; the Signals shortlist; the Inbox and the weekday Desk, if decided; the tag, landing page and "how did you hear" attribution; the founding-customer offer of #80 in use | Every new organization of a week has a known source and a known last stage |
 | **F4. Optimise** | The dashboard; the monthly scorecard; the first keep-or-stop decisions; a review of what may merge without the founder | A channel has been stopped or doubled on the evidence of the ledger |
 
 F1 comes before F2 on purpose: an asset shipped before stage counts exist cannot be judged.
@@ -210,6 +230,12 @@ F1 comes before F2 on purpose: an asset shipped before stage counts exist cannot
 4. **The run budget and the limit:** six runs a week and three open pull requests, or other numbers.
 5. **Where ledgers live:** a `gtm-data` branch, or somewhere else.
 6. **Merging:** every factory pull request waits for the founder. Revisit in F4, never for pages with claims about other products.
+7. **First messages (#173):** keep "no generated messages", so Signals hands over the signal and the founder writes;
+   or allow a first touch drafted into the founder's Drafts, rewritten and sent by hand, a few a week. Sequences of
+   follow-ups to people who did not answer are not proposed either way.
+8. **The Inbox station:** whether an agent may read the support and sales mailbox to rank mail and leave draft replies.
+
+Decided 2026-11-28: decision 1 is a first-party counting endpoint on the portal, and decision 2 is yes.
 
 ## 9. Risks
 
@@ -222,3 +248,28 @@ F1 comes before F2 on purpose: an asset shipped before stage counts exist cannot
 | A wrong claim about another product is published | Dated sources, the Verifier, the founder's approval, legal review (#61) |
 | Usage grows without results | The run ledger, the weekly budget, the monthly keep-or-stop |
 | Nine languages have no free way to run a server, so few visitors start | Measured as the stage 2 to stage 4 rate; the quarterly review decides on the evidence |
+
+## 10. Where these practices come from
+
+Two guides by xAI were read on 2026-11-28 for how others staff this work with agents:
+[Grok Bot for Marketing](https://x.ai/bot/guides/grok-bot-for-marketing) (24 September 2026) and
+[Grok Bot for Founder-Led Sales](https://x.ai/bot/guides/grok-bot-for-founder-led-sales) (6 October 2026).
+
+**Taken from them**
+
+- One job per agent, and a single front door for the founder once the handoffs are real, not before (the Desk).
+- Everything is created paused; permissions start small and grow with delivered work.
+- A signal with a link beats a job title; KEEP, HOLD and DQ with one line of why; never resurface what was covered.
+- Mail is ranked, answered in Drafts with unverified claims marked, and logged; a recurring theme becomes an issue.
+- A watch on other vendors that reports what changed and one content angle, and contacts nobody.
+- A correction given twice becomes a saved rule. An analyst recommends; a person decides what goes live.
+- An intake, answered once, before any routine runs.
+
+**Not taken**
+
+- **Staged cold sequences** (a daily batch, follow-ups for about eight touches). #173 rules them out, and a product
+  sold to engineers on plain claims is not helped by them.
+- **Enriching the people who star or fork the repository** and writing to them. GitHub's acceptable use policy forbids
+  using its data for unsolicited mail, the Privacy Policy says we send no marketing email, and there are 36 of them.
+- **Paid advertising** and anything that needs an advertising account: the budget is zero.
+- **Scanning X as the main source.** The stations have no access to it; public threads are found through search.
