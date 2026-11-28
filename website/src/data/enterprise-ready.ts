@@ -1,7 +1,7 @@
 import { pricingFacts } from '../lib/pricing-facts.mjs';
 import catalog from './catalog.generated.mjs';
 import { licenceTerms, sovereignty } from './pricing';
-import { controlPlaneUrl, site } from './site.config';
+import { site, trialUrl } from './site.config';
 
 // The brief an engineer sends to whoever signs off (/enterprise-ready). Amounts come from catalog/pricing.json through
 // pricingFacts; the data and licence statements are the ones the pricing page already makes (`sovereignty`,
@@ -49,7 +49,7 @@ export const enterpriseReady = {
   trial: {
     title: 'Try it in staging first',
     body: 'A 14-day trial, once per organization, with JoobQ Pro and no card. No sales call: an admin starts it in the portal and connects one server, the same way a paid one connects.',
-    primary: { label: 'Start the trial', href: controlPlaneUrl },
+    primary: { label: 'Start the trial', href: trialUrl },
     secondary: { label: 'Talk to us', href: site.contactUrl },
   },
 };

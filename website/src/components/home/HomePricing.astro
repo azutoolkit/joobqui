@@ -37,7 +37,11 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
           </ul>
           <div class="actions">
             <a class:list={['btn', tier.highlighted ? 'btn-primary' : 'btn-secondary']} href={ctaHref(tier.cta.href)}>{tier.cta.label}</a>
-            {tier.secondaryCta && (<a class="link-mono" href={ctaHref(tier.secondaryCta.href)}>{tier.secondaryCta.label} →</a>)}
+            {tier.secondaryCtas && (
+              <span class="more">
+                {tier.secondaryCtas.map((link) => (<a class="link-mono" href={ctaHref(link.href)}>{link.label} →</a>))}
+              </span>
+            )}
           </div>
         </li>
       ))
@@ -112,6 +116,13 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
     align-items: center;
     gap: 0.75rem 1.25rem;
     margin-top: auto;
+  }
+
+  /* The quieter links beside the button, one per line: a second one never wraps under the button on its own. */
+  .more {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
   }
 
   .questions {
