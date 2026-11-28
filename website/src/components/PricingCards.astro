@@ -99,11 +99,11 @@ const Heading = page ? 'h1' : 'h2';
             <a href={ctaHref(tier.cta.href)} class:list={['btn mt-7 justify-center', tier.highlighted ? 'btn-primary' : 'btn-secondary']}>
               {tier.cta.label}
             </a>
-            {tier.secondaryCta && (
-              <a href={ctaHref(tier.secondaryCta.href)} class="link-mono mt-3 text-center">
-                {tier.secondaryCta.label} →
+            {tier.secondaryCtas?.map((link) => (
+              <a href={ctaHref(link.href)} class="link-mono mt-3 text-center">
+                {link.label} →
               </a>
-            )}
+            ))}
           </li>
         ))
       }

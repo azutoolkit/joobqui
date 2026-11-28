@@ -54,6 +54,9 @@ export default defineConfig({
   lastUpdated: false,
   srcExclude: ['snippets/**'],
   base: process.env.DOCS_BASE || '/',
+  // <base>sitemap.xml lists every page; the website's robots.txt names it beside its own sitemap, which leaves the
+  // documentation out. VitePress does not put `base` in the addresses, so the hostname carries it.
+  sitemap: { hostname: new URL(process.env.DOCS_BASE || '/', home).toString() },
   markdown: {
     lineNumbers: false,
     // A ```mermaid fence is drawn in the browser by theme/Mermaid.vue (themed for light and dark); the source travels

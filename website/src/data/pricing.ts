@@ -1,6 +1,6 @@
 import { pricingFacts } from '../lib/pricing-facts.mjs';
 import catalog from './catalog.generated.mjs';
-import { signUpUrl } from './site.config';
+import { signUpUrl, trialUrl } from './site.config';
 import { languages, languageCount, type Language } from './languages';
 
 // Amounts and limits come from catalog/pricing.json (edit it, then `node script/catalog.mjs generate`), never typed here.
@@ -11,7 +11,9 @@ const facts = pricingFacts(catalog);
 // `default_max_instances`: Pro 2 instances per deployment at once, Enterprise unlimited).
 // Pro is a monthly or a yearly Stripe price the portal sells (the catalog holds the amounts and the lookup keys);
 // extra Pro deployments are added by hand. Enterprise is billed annually and sold by contact (`self_serve: false` in the
-// catalog; its button writes to sales). Pro's buttons open the portal's sign-up with the plan and billing period chosen.
+// catalog; its button writes to sales). Pro's button starts the 14-day trial (the portal's sign-up, then Start 14-day
+// trial on Deployments & licensing: no card), so a visitor runs a job before paying; the two links under it open the
+// sign-up with the plan and billing period chosen, for a visitor who has decided.
 // JoobQ Pro with a tier: every eligible deployment's heartbeat returns a paid Pro key (Licensing::Ledger, `mint_paid`,
 // `servers` = the tier's deployments), whatever the tier. Free is JoobQ Core only: the self-hosted server (and with it
 // the SDK gateway) serves only its setup page until an organization admin connects it (Sign in with JoobQ), and
@@ -31,8 +33,8 @@ export interface PricingTier {
   blurb: string;
   features: string[];
   cta: { label: string; href: string };
-  /** A second, quieter link under the button, e.g. the yearly sign-up. */
-  secondaryCta?: { label: string; href: string };
+  /** Quieter links under the button, in order, e.g. the two ways to buy. */
+  secondaryCtas?: { label: string; href: string }[];
   /** The tier whose button is the page's primary action. No badge and no raised card: the plans are drawn as equals. */
   highlighted?: boolean;
   /** Which products the tier is: shown as the card's kicker. */
@@ -70,7 +72,7 @@ export const pricing: PricingTier[] = [
     ],
     // The SDK install guide (docs/site/develop/index.md): every language's install line, Crystal's shards included.
     cta: { label: 'Install an SDK', href: '/docs/develop/' },
-    secondaryCta: { label: 'JoobQ on GitHub', href: 'https://github.com/azutoolkit/joobq' },
+    secondaryCtas: [{ label: 'JoobQ on GitHub', href: 'https://github.com/azutoolkit/joobq' }],
     product: 'JoobQ Open Source · MIT',
   },
   {
@@ -90,9 +92,13 @@ export const pricing: PricingTier[] = [
       'Unlimited workers',
       'Email support',
     ],
-    // Yearly is the primary choice: twelve months for the price of ten (the catalog check keeps yearly below 12 x monthly).
-    cta: { label: `Get Pro yearly, ${facts.pro.yearly}`, href: signUpUrl('pro', 'yearly') },
-    secondaryCta: { label: `Or ${facts.pro.monthly} month to month`, href: signUpUrl('pro', 'monthly') },
+    // The trial is the button: licenceTerms below says what it is (14 days, one server, JoobQ Pro, no card). Of the two
+    // ways to buy, yearly comes first: twelve months for the price of ten (the catalog check keeps yearly below 12 x monthly).
+    cta: { label: 'Start 14-day trial, no card', href: trialUrl },
+    secondaryCtas: [
+      { label: `Buy Pro yearly, ${facts.pro.yearly}`, href: signUpUrl('pro', 'yearly') },
+      { label: `Or ${facts.pro.monthly} month to month`, href: signUpUrl('pro', 'monthly') },
+    ],
     highlighted: true,
     product: 'JoobQUI Self-Hosted + JoobQ Pro',
     scope: { seats: facts.pro.seats, deployments: facts.pro.deployments, sso: facts.pro.sso },

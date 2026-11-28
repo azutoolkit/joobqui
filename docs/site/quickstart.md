@@ -1,4 +1,4 @@
-# Quickstart: from purchase to your first job
+# Quickstart: from a 14-day trial to your first job
 
 This page takes you the whole way: from an empty browser tab to a job that your own code has run, on a JoobQ server you
 host yourself. Follow it from top to bottom, in one sitting. Every step ends with what you should see, so you always
@@ -6,7 +6,7 @@ know you are on track.
 
 When you finish you will have:
 
-- an organization on the JoobQ portal, with a licence;
+- an organization on the JoobQ portal, on its 14-day trial: no card, nothing to buy;
 - a JoobQ server on your own host, with its own PostgreSQL and Redis, served over HTTPS;
 - a worker in your own language that has run its first job.
 
@@ -15,7 +15,7 @@ When you finish you will have:
     <p class="jq-journey-where"><strong>On the portal</strong><span>app.joobq.io</span></p>
     <ol aria-label="On the portal">
       <li><a href="#_1-create-your-account"><span class="jq-journey-n" aria-hidden="true">1</span>Create your account</a></li>
-      <li><a href="#_2-buy-your-licence"><span class="jq-journey-n" aria-hidden="true">2</span>Buy your licence</a></li>
+      <li><a href="#_2-start-your-trial"><span class="jq-journey-n" aria-hidden="true">2</span>Start your trial</a></li>
     </ol>
   </div>
   <div class="jq-journey-group">
@@ -50,37 +50,36 @@ You need three things:
   [Trying it on a laptop](#trying-it-on-a-laptop).
 - **An email address** for your account on the portal.
 
-::: info The licence comes first
-A self-hosted server needs a licence: until it has one, it serves only its setup page. That is why this guide buys the
-licence in step 2, before anything is installed.
+::: info The trial comes first
+A self-hosted server needs a licence: until it has one, it serves only its setup page. The 14-day trial is that
+licence: one server, with JoobQ Pro, and no card. That is why this guide starts it in step 2, before anything is
+installed. [What the trial includes](/licensing/pro-keys#run-a-server-on-the-trial).
 
-**Only trying JoobQ?** In step 2, choose **Start 14-day trial** on the portal's **Deployments & licensing** page instead
-of buying. The rest is the same: the server connects in step 5 and runs for 14 days with JoobQ Pro, no card. See
-[Run a server on the trial](/licensing/pro-keys#run-a-server-on-the-trial) for what the trial includes and how to continue afterwards.
+**Already decided?** [Buy a licence](/licensing/manage#buy-a-licence) in step 2 instead. The rest is the same.
 :::
 
 ## 1. Create your account
 
 Everything about your licence lives on the JoobQ portal, so that is where you start.
 
-1. Open [app.joobq.io/ui/](https://app.joobq.io/ui/) and choose to sign up.
+1. Open [the portal's sign-up form](https://app.joobq.io/ui/?signup=1) at app.joobq.io.
 2. Enter your email, a user name, a password of 12 characters or more, and the name of your organization.
 3. Open the verification mail and follow its link. The link is valid for 24 hours, and you cannot sign in before
    you have followed it.
 
 **You should see:** the portal, signed in, with your new organization at the top of the sidebar. You are its admin.
 
-## 2. Buy your licence
+## 2. Start your trial
 
 1. Open **Deployments & licensing**.
-2. Choose a tier. Pro licenses one server; Enterprise licenses 100 and adds single sign-on.
-   [What each tier includes](/licensing/manage#buy-a-licence).
-3. Choose **Purchase Pro license** and pay in the Stripe checkout that opens. Enterprise is sold through
-   **Contact sales**.
+2. Choose **Start 14-day trial**.
 
-<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the Pro entitlement key; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers." caption="Deployments & licensing on the portal: your licence, and soon your server (local test data)." />
+Your organization is now licensed for one server, with JoobQ Pro, until the date the page shows. There is no card to
+enter and no key to copy. An organization gets one trial.
 
-**You should see:** **Paid license active** on the page, once the payment is confirmed.
+<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the Pro entitlement key; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers." caption="Deployments & licensing on the portal, shown here with a paid licence: on the trial it shows the date the trial runs until (local test data)." />
+
+**You should see:** "Your trial runs until" with its date, and **Connect a self-hosted server** below it.
 
 ## 3. Get JoobQ
 
@@ -398,7 +397,68 @@ The server answers `201` with the job's id, and hands the job to your worker.
 **Queues** page. The **Jobs** page lists jobs that are waiting, delayed, retrying or processing, so a job that finishes
 this quickly has already left it.
 
-That is the whole journey. You have a licensed JoobQ server on your own host, and your code is running jobs on it.
+That is the whole journey. You have a JoobQ server on your own host, on its trial, and your code is running jobs on it.
+
+## Show it to your team
+
+Three things worth showing on the first day, with the server and the worker you have just set up. Each uses the
+`JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN` of step 9.
+
+**Throughput and latency.** Enqueue a few hundred jobs and open the console's **Overview** page:
+
+```sh
+for i in $(seq 1 300); do
+  curl -sS -o /dev/null -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
+    -H "Authorization: Bearer $JOOBQ_SDK_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d "{\"queue\":\"default\",\"job_type\":\"welcome.email\",\"payload\":{\"to\":\"user$i@example.com\"}}"
+done
+```
+
+The page charts completed jobs per second and the p50, p95 and p99 latency while your worker drains the queue.
+
+**A failed job, found and re-driven.** Enqueue a job that your worker has no handler for:
+
+```sh
+curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
+  -H "Authorization: Bearer $JOOBQ_SDK_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"queue":"default","job_type":"invoice.send","payload":{"invoice":1042}}'
+```
+
+The worker takes it, finds no handler named `invoice.send` and reports a failure that is not retried
+([JQ-901](https://joobq.io/errors/JQ-901)). Open **Dead letters**: the job is there with its error class and
+message, and its row opens the stack trace. This is where a failure is diagnosed. Once the fix is deployed (here, a
+worker that handles `invoice.send`), **Re-drive** puts the job back on its queue. See
+[Dead letters](/develop/dead-letters).
+
+**A sealed field.** Enqueue a job with one field encrypted, delayed by ten minutes so that it stays where you can look
+at it:
+
+```sh
+curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
+  -H "Authorization: Bearer $JOOBQ_SDK_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"queue":"default","job_type":"welcome.email","payload":{"to":"ada@example.com","plan":"pro"},"encrypt_fields":["to"],"delay_ms":600000}'
+```
+
+Copy the job's id from the answer and paste it into **Find a job by jid** on the **Jobs** page: `to` reads
+`[encrypted]`, `plan` is plain. The value is sealed with AES-256-GCM, under a key the setup page generated, in Redis, in
+backups and in the console. Ten minutes later your worker runs the job and prints the address: only the handler sees
+the plain value. See [Payload encryption](/develop/encryption).
+
+## When the trial ends
+
+The trial runs for 14 days from step 2, and the console shows the days left. When it ends, nothing is deleted and
+nothing needs a restart:
+
+- the console answers `402 paid_license_required`; its Settings page stays reachable;
+- your workers keep running plain jobs through the SDK gateway;
+- JoobQ Pro takes no new work: workflow runs in flight finish, and starting a new one answers `402 pro_required`.
+
+**To continue,** [buy a licence](/licensing/manage#buy-a-licence) on the portal's **Deployments & licensing** page,
+before or after the trial ends. The server is already connected: it picks the paid licence up at its next check-in, and
+your data, accounts and settings stay. [The trial in detail](/licensing/pro-keys#run-a-server-on-the-trial).
 
 ## Trying it on a laptop
 
@@ -418,14 +478,14 @@ No domain to hand? The same nine steps work on your own machine, with three diff
    **Sign in with JoobQ** returns to it. A worker on the same machine can use `http://localhost:4000` as its
    `JOOBQ_GATEWAY_URL`.
 3. **Keep the address.** To the portal, a server is its address. A tunnel that hands out a new address each time it
-   starts makes a new server each time, and each one needs a free slot on your licence. Keep the tunnel running while
+   starts makes a new server each time, and each one needs a free slot on your licence (a trial has one). Keep the tunnel running while
    you test, and disable the servers you no longer use on **Deployments & licensing**.
 
 ## If something is not right
 
 | What you see | Where to look |
 |---|---|
-| The portal will not approve the server: the organization needs a paid licence | [Step 2](#_2-buy-your-licence), or [start the trial](/licensing/pro-keys#run-a-server-on-the-trial) there. A trial covers one server |
+| The portal will not approve the server: the organization needs a paid licence | Start the trial in [step 2](#_2-start-your-trial), or [buy a licence](/licensing/manage#buy-a-licence). A trial covers one server |
 | `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
 | The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
 | The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |

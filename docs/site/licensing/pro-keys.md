@@ -52,7 +52,7 @@ and when it ends.
 
 A trial server is connected like a paid one, and that is all there is to do:
 
-1. Install the server as the [Quickstart](/quickstart) describes, skipping the purchase.
+1. Install the server as the [Quickstart](/quickstart) describes: it starts from the trial.
 2. On the setup page choose **Sign in with JoobQ** and approve the code on the portal, as in
    [Register a server](/licensing/register).
 3. Finish the setup page as usual.

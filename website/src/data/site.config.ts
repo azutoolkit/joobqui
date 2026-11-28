@@ -87,6 +87,11 @@ export interface SiteConfig {
 export const controlPlaneUrl = 'https://app.joobq.io/ui/';
 /** Opens the portal's sign-up form with a plan and a billing period chosen (frontend/console/app.vue reads `signup`, `plan` and `billing`). */
 export const signUpUrl = (plan: 'pro', billing: 'monthly' | 'yearly'): string => `${controlPlaneUrl}?signup=1&plan=${plan}&billing=${billing}`;
+/**
+ * Opens the portal's sign-up form with no plan chosen: the way into the 14-day trial, which an admin then starts on the
+ * portal's Deployments & licensing page (docs/site/quickstart.md, steps 1 and 2). A signed-in visitor lands in the portal.
+ */
+export const trialUrl = `${controlPlaneUrl}?signup=1`;
 
 export const site: SiteConfig = {
   name: 'JoobQ',
