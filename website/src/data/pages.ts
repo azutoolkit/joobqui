@@ -42,12 +42,12 @@ export const pages: SitePage[] = [
   {
     slug: 'workflows',
     label: 'Workflows',
-    title: 'Workflows: sagas, signals and deterministic replay',
-    description: 'JoobQ Pro is an event-sourced workflow engine on the same queues: sagas with compensation, signals, timers, queries, child workflows, replay and worker build ids.',
+    title: 'Workflows: sagas with compensation, signals and replay',
+    description: 'JoobQ Pro runs durable workflows on your own Redis: sagas that undo finished steps when a later one fails, signals, timers, queries, child workflows, replay and worker build ids.',
     anchor: 'workflows',
     teaser: {
-      title: 'Durable workflows that replay',
-      body: 'JoobQ Pro keeps every state change in an append-only history: sagas with compensation, signals, timers and replay.',
+      title: 'Sagas that undo what they started',
+      body: 'When a step fails for good, JoobQ Pro undoes the steps that already finished. Every run is an event history in your own Redis.',
       link: 'See how workflows run',
     },
   },
@@ -78,12 +78,12 @@ export const pages: SitePage[] = [
   {
     slug: 'pricing',
     label: 'Pricing',
-    title: 'Pricing: free open-source core, licensed console',
-    description: 'JoobQ is free and MIT licensed. Pro and Enterprise license the self-hosted JoobQUI server per deployment, and include JoobQ Pro.',
+    title: 'Pricing: free to start, one price per deployment',
+    description: 'JoobQ is free and MIT licensed. Pro and Enterprise license the self-hosted JoobQUI server per deployment, with unlimited seats and workers, and include JoobQ Pro.',
     anchor: 'pricing',
     teaser: {
-      title: 'Free to start, licensed per deployment',
-      body: 'The queue and the SDKs are free. A paid plan licenses the JoobQUI server and includes JoobQ Pro.',
+      title: 'One price per deployment',
+      body: 'The queue and the SDKs are free. A paid plan licenses the JoobQUI server and JoobQ Pro, with unlimited seats and workers.',
       link: 'See the plans',
     },
   },
