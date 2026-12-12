@@ -47,9 +47,9 @@ export interface PricingTier {
 
 export const pricingHeading = {
   eyebrow: 'Pricing',
-  title: 'Free to start, licensed when you run the console',
+  title: 'Free to start. One price per deployment',
   intro:
-    'JoobQ is open source and free. A paid plan licenses the self-hosted JoobQUI server for your deployments, and every one of them includes JoobQ Pro: there is no separate Pro price.',
+    'No seat fees, no per-job fees, no metered workers. JoobQ is open source and free; a paid plan licenses the self-hosted JoobQUI server for each deployment, and every one of them includes JoobQ Pro: there is no separate Pro price.',
 };
 
 export const pricing: PricingTier[] = [
@@ -57,7 +57,7 @@ export const pricing: PricingTier[] = [
     id: 'free',
     name: 'Free Forever',
     price: '$0',
-    blurb: `The open-source JoobQ queue for Crystal, and MIT worker SDKs for ${languageCount.sdks} more languages. No key, no limits we enforce.`,
+    blurb: `The queue, free for good: open-source JoobQ for Crystal, and MIT worker SDKs for ${languageCount.sdks} more languages. No key, no limits we enforce.`,
     languages: {
       native: { caption: 'Native: runs on your Redis, no server', items: languages.filter((l) => l.native) },
       sdk: { caption: 'MIT SDKs: workers connect to a JoobQUI server', items: languages.filter((l) => !l.native) },
@@ -80,7 +80,7 @@ export const pricing: PricingTier[] = [
     name: 'Pro',
     price: facts.pro.monthly,
     period: '/ month',
-    blurb: `One licence per deployment, unlimited accounts. ${facts.pro.yearly} a year, or month to month.`,
+    blurb: `Workflows and the console for one flat fee per deployment, unlimited accounts. ${facts.pro.yearly} a year, or month to month.`,
     features: [
       'Everything in Free',
       `Self-hosted JoobQUI: unlimited console accounts, ${facts.pro.deploymentsLabel}`,
@@ -108,7 +108,7 @@ export const pricing: PricingTier[] = [
     name: 'Enterprise',
     price: 'Contact us for a quote',
     period: '',
-    blurb: `${facts.enterprise.deploymentsLabel} and single sign-on, for organisations with many operators.`,
+    blurb: `For security reviews and many environments: ${facts.enterprise.deploymentsLabel} and single sign-on.`,
     features: [
       'Everything in Pro',
       `${facts.enterprise.deploymentsLabel}, against ${facts.pro.deploymentsLabel} in Pro`,
