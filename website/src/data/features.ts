@@ -76,9 +76,9 @@ export const featureSections: FeatureSection[] = [
   {
     id: 'workflows',
     eyebrow: 'Workflows · JoobQ Pro',
-    title: 'Durable workflows that replay, not just retry',
+    title: 'Sagas that undo what they started',
     intro:
-      `A workflow is a declared graph of steps. Every state change is an event appended to its history in Redis by one Lua script, so a crashed worker loses nothing Redis kept. Crystal workflows run on the engine directly; workflows written with the SDKs are conducted by the same engine on the server, which sends each step to a worker as its own leased task. ${jobsOnlyNote}`.trim(),
+      `When a step fails for good, JoobQ Pro undoes the steps that already finished, newest first. A workflow is a declared graph of steps. Every state change is an event appended to its history in Redis by one Lua script, so a crashed worker loses nothing Redis kept. Crystal workflows run on the engine directly; workflows written with the SDKs are conducted by the same engine on the server, which sends each step to a worker as its own leased task. ${jobsOnlyNote}`.trim(),
     features: [
       {
         edition: 'pro',
