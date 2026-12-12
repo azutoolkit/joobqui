@@ -63,7 +63,7 @@ const rowNamed = (feature: string): ComparisonRow => {
 
 export const editions = {
   eyebrow: 'Editions',
-  title: 'What is open source, and what a licence adds.',
+  title: 'Free where it counts. Licensed where it saves you time.',
   intro: 'JoobQ Pro builds on the open-source queue. JoobQUI is the self-hosted server that operates both and runs the SDK gateway; every paid licence includes a Pro key.',
   columns: comparisonColumns,
   rows: EDITION_ROWS.map(rowNamed),

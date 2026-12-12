@@ -97,7 +97,7 @@ export const site: SiteConfig = {
   name: 'JoobQ',
   title: `JoobQ: job queues and durable workflows for ${languageCount.total} languages, first-class in Crystal`,
   description:
-    `Open-source Redis job queues for Crystal, worker SDKs for ${languageCount.sdks} more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.`,
+    `Background jobs and durable sagas on your own Redis: open-source queues for Crystal, worker SDKs for ${languageCount.sdks} more languages, and a self-hosted console, for one flat price per deployment.`,
   controlPlaneUrl,
   controlPlaneLogin: 'Licence portal',
   // An alias of support@joobq.io (confirmed by the owner, 2026-11-18); the console's NUXT_PUBLIC_SALES_URL uses the same address.
@@ -139,9 +139,11 @@ export const site: SiteConfig = {
     // The languages are languages.ts: Crystal (the joobq / joobq_pro shards) plus the SDKs in joobqui's sdks/, which
     // talk to the JoobQUI SDK gateway (/api/v1/sdk). No number in the headline: the measured ones are in the strip
     // under the hero, each with its conditions (src/data/benchmarks.ts).
-    headline: 'Background jobs and durable sagas. Self-hosted.',
-    subheadline: `Built in Crystal on Redis. Native Crystal plus ${languageCount.sdks} SDKs, sagas with compensations and an operator console, on your own servers.`,
-    primary: { label: 'Read the Docs', href: '/docs/' },
+    headline: 'Background jobs and durable sagas. On your servers.',
+    // The trial is the hero's one button: the portal's sign-up, then Start 14-day trial (pricing.ts licenceTerms: one
+    // server, JoobQ Pro, no card). The docs stay one click away in the header and the command link below.
+    subheadline: `JoobQ runs queues, retries and sagas with compensations on your own Redis. Write workers in Crystal or ${languageCount.sdks} other languages, and watch every run from a console you host.`,
+    primary: { label: 'Start 14-day trial, no card', href: trialUrl },
     // frontend/utils/links.ts SELF_HOSTED_RUN: the one-container trial the console's own pages name. The server
     // starts on its setup page, which asks for the Redis and PostgreSQL to use (docs/site/quickstart.md).
     command: 'docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest',
