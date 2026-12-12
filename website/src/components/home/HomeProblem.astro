@@ -1,0 +1,18 @@
+---
+import { problem } from '../../data/home';
+import { url } from '../../lib/url';
+
+// Section 01: the problem the rest of the page answers, in two short paragraphs (data/home.ts). No picture: the
+// sections after it show the parts.
+interface Props {
+  number: string;
+}
+const { number } = Astro.props;
+---
+
+<section id="why" class="section container-x" aria-labelledby="why-title">
+  <p class="eyebrow"><b>{number}</b> / {problem.eyebrow}</p>
+  <h2 id="why-title" class="h2 mt-4 max-w-[24ch]">{problem.title}</h2>
+  {problem.body.map((paragraph) => <p class="lede mt-4 max-w-2xl">{paragraph}</p>)}
+  <a class="link-mono mt-8 inline-block" href={url(problem.more.href)}>{problem.more.label} →</a>
+</section>

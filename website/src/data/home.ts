@@ -1,11 +1,14 @@
 // The home page's own copy: the headings of its sections and what each one picks from the data files of the other
 // pages. Nothing here states a fact of its own: every claim is a row of comparison.ts, an answer of faq.ts, a term of
-// pricing.ts or a figure of benchmarks.ts, so the home page cannot disagree with the page it links to.
+// pricing.ts or a figure of benchmarks.ts, so the home page cannot disagree with the page it links to. The problem
+// section and the closing band are words around those facts (the saga's compensations, the 14-day trial on one
+// server) and name no other product.
 import { comparison, comparisonColumns, type ComparisonRow } from './comparison';
 import { faq } from './faq';
 import { languageCount } from './languages';
 import { licenceTerms, pricing, type PricingTier } from './pricing';
 import { retry } from './retry';
+import { trialUrl } from './site.config';
 
 export const switcher = {
   /** The right end of the code frame's title bar: what every tab shows. */
@@ -13,12 +16,23 @@ export const switcher = {
   more: { label: `All ${languageCount.totalWord} languages`, href: '/languages' },
 };
 
+/** Section 01: why a job queue stops being enough. Words only; the sections after it show each part. */
+export const problem = {
+  eyebrow: 'Why JoobQ',
+  title: 'Background work outgrows the job queue.',
+  body: [
+    'It starts with an email send and a nightly report. Then it is a checkout that charges a card, books inventory and ships a label, and a failure at step three leaves the first two half done.',
+    'A job queue retries the failed step, but it cannot undo the two before it. JoobQ Pro records every run as events in your own Redis and, when a step fails for good, runs the compensations for the steps that already finished.',
+  ],
+  more: { label: 'How a saga undoes its steps', href: '/workflows' },
+};
+
 export const architecture = {
   eyebrow: 'Architecture',
-  title: 'One server process, Redis and PostgreSQL.',
+  title: 'One server process, your Redis, your PostgreSQL.',
   // docs/site/evaluate/architecture.md: the processes of a self-hosted deployment and what each one talks to.
   intro:
-    'Workers run inside your services and long-poll the gateway over HTTPS; they never hold Redis credentials. Queues, leases and workflow histories live in your Redis, accounts and the audit log in your PostgreSQL.',
+    'Your workers run inside your own services and long-poll the SDK gateway over HTTPS, so they never hold Redis credentials. Queues, leases and workflow histories live in your Redis; accounts and the audit log live in your PostgreSQL.',
   more: { label: 'Architecture and deployment', href: '/docs/evaluate/architecture.html' },
   points: [
     {
@@ -64,7 +78,7 @@ const rowNamed = (feature: string): ComparisonRow => {
 export const editions = {
   eyebrow: 'Editions',
   title: 'Free where it counts. Licensed where it saves you time.',
-  intro: 'JoobQ Pro builds on the open-source queue. JoobQUI is the self-hosted server that operates both and runs the SDK gateway; every paid licence includes a Pro key.',
+  intro: 'The Crystal queue is MIT and runs with no key and no limits we enforce. A licence adds JoobQUI, the self-hosted server that runs the console and the SDK gateway your other languages connect through, and a Pro key for durable workflows. Everything runs on your servers either way.',
   columns: comparisonColumns,
   rows: EDITION_ROWS.map(rowNamed),
   more: { label: 'Full feature matrix', href: '/comparison' },
@@ -88,7 +102,8 @@ const term = (start: string): string => {
 
 export const homePricing = {
   eyebrow: 'Pricing',
-  title: 'Free to start. One price per deployment.',
+  title: 'One price per deployment. Unlimited seats and workers.',
+  intro: 'Start free with the open-source queue. Add Pro when you need workflows and the console, for a flat fee that does not count jobs, users or workers.',
   tiers: [tier('free'), tier('pro')],
   /** How many of a tier's features the home card lists; the pricing page lists all. */
   featureCount: 6,
@@ -100,4 +115,12 @@ export const homePricing = {
     { question: 'What does one licence cover?', answer: answer('What does one licence cover?') },
   ],
   more: { label: 'All questions', href: '/pricing#faq' },
+};
+
+/** The band that closes the home page: the trial, and the Quickstart for anyone who wants to read first. */
+export const closing = {
+  title: 'Run your first saga this afternoon.',
+  body: 'Fourteen days of Pro on one server. No card, and your data stays where it is.',
+  primary: { label: 'Start free trial', href: trialUrl },
+  secondary: { label: 'Read the quickstart', href: '/docs/quickstart.html' },
 };

@@ -18,6 +18,7 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
 <section id="pricing" class="section container-x" aria-labelledby="pricing-title">
   <p class="eyebrow"><b>{number}</b> / {homePricing.eyebrow}</p>
   <h2 id="pricing-title" class="h2 mt-4">{homePricing.title}</h2>
+  <p class="lede mt-4 max-w-2xl">{homePricing.intro}</p>
 
   <ul class="plans panel mt-12">
     {
