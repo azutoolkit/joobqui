@@ -139,10 +139,12 @@ export const site: SiteConfig = {
     // The languages are languages.ts: Crystal (the joobq / joobq_pro shards) plus the SDKs in joobqui's sdks/, which
     // talk to the JoobQUI SDK gateway (/api/v1/sdk). No number in the headline: the measured ones are in the strip
     // under the hero, each with its conditions (src/data/benchmarks.ts).
-    headline: 'Background jobs and durable sagas. On your servers.',
+    // The pitch of the competitor scan (2026-12-12): the edge is every language under one licence at a flat price.
+    // "Any language": the SDKs above, and the gateway's HTTP API (/api/v1/sdk) for the rest.
+    headline: 'Background jobs and sagas in any language. One flat price.',
     // The trial is the hero's one button: the portal's sign-up, then Start 14-day trial (pricing.ts licenceTerms: one
     // server, JoobQ Pro, no card). The docs stay one click away in the header and the command link below.
-    subheadline: `JoobQ runs queues, retries and sagas with compensations on your own Redis. Write workers in Crystal or ${languageCount.sdks} other languages, and watch every run from a console you host.`,
+    subheadline: `JoobQ runs queues, retries and sagas with compensations on your own Redis. Write workers in Crystal or ${languageCount.sdks} other languages, watch every run from a console you host, and pay one flat price per deployment.`,
     primary: { label: 'Start 14-day trial, no card', href: trialUrl },
     // frontend/utils/links.ts SELF_HOSTED_RUN: the one-container trial the console's own pages name. The server
     // starts on its setup page, which asks for the Redis and PostgreSQL to use (docs/site/quickstart.md).
