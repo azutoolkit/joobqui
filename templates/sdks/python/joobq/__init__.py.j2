@@ -1647,7 +1647,7 @@ class JoobQWorker:
         return {"status": "completed", "output": output}
 
     def _report_refusal(self, what: str, exc: BaseException) -> None:
-        """Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes
+        """Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token): it goes
         on retrying, and without this line it would sit idle with nothing in its output."""
         status = getattr(exc, "status", None)
         if not isinstance(status, int) or status < 400 or status >= 500 or status in (408, 429):

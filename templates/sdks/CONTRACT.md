@@ -19,12 +19,12 @@ declined:
   workflow rules one, the joobq-pro engine's, checked by one conformance suite;
 - joobq-pro's storage format stays private;
 - SDK workers never hold the Redis credentials or the sealing keys (`JOOBQUI_PAYLOAD_KEYS`);
-- licence and audit control stay possible (enqueues and starts are audited; queue pauses and concurrency limits apply).
+- audit control stays possible (enqueues and starts are audited; queue pauses and concurrency limits apply).
 
 More throughput comes from more `joobqui-selfhosted` instances behind a load balancer (every instance runs the
 sweeper; each change is claimed atomically), not from a separate gateway image. One shared `JOOBQUI_SDK_TOKEN`
-(operator role, `/api/v1/sdk/*` only) serves every worker; there are no per-worker tokens. The gateway is checked
-before the licence, so SDK workers keep running when a licence lapses. Customer-facing explanation:
+(operator role, `/api/v1/sdk/*` only) serves every worker; there are no per-worker tokens. Every gateway
+route is available on every server: there is no licence and no Pro key. Customer-facing explanation:
 `docs/explanation/how-workers-run-your-code.md`; measured throughput: `bench/BASELINE.md`.
 
 ## Running workers
@@ -80,9 +80,9 @@ throws. Without ext-pcntl or ext-posix the worker runs one task at a time in its
   `ExpiresMs`/`TimeoutMs`).
 - **Idempotent enqueue:** `unique_key` deduplicates for `unique_ttl_ms` (a job with a live key answers
   `status: "deduplicated"` and the duplicate is dropped). Every SDK exposes both. `unique_mode` chooses when the lock
-  frees: `while_locked` (default, Core — the lock lives for its TTL), `until_executing` (Pro — freed when the job is
-  claimed, so an identical job may be enqueued while this one runs) or `until_executed` (Pro — freed when the job
-  completes successfully). The two release modes answer `402 pro_required` without a Pro licence.
+  frees: `while_locked` (default — the lock lives for its TTL), `until_executing` (freed when the job is
+  claimed, so an identical job may be enqueued while this one runs) or `until_executed` (freed when the job
+  completes successfully). All three modes are available on every server.
 - **Sealed fields** (`encrypt_fields`) are sealed by the gateway with `JOOBQUI_PAYLOAD_KEYS` before the job is stored and
   opened again when it is leased. The handler sees plain values; Redis never holds them.
 - **Outcome:** a returned value completes the job. An exception is reported with `fail`: retried while retries remain,
@@ -94,8 +94,8 @@ throws. Without ext-pcntl or ext-posix the worker runs one task at a time in its
 - **Reserve** a slot of a sliding-window limit with `POST /sdk/rate-limit` (`rate_limit` / `rateLimit` / `RateLimit`):
   send `{key, limit, period_ms}` and the gateway answers `{allowed, retry_after_ms}` — `allowed=true` means a slot was
   granted (consumed), `allowed=false` gives the milliseconds until one frees up. `key` is caller-owned (a tenant, a job
-  class, anything). The call is atomic (check + consume in one step). It is a Pro feature: a deployment without a valid
-  Pro licence answers `402 pro_required`. Developers call it to pace their own enqueues; it does not itself enqueue or
+  class, anything). The call is atomic (check + consume in one step). It is available on every
+  server. Developers call it to pace their own enqueues; it does not itself enqueue or
   block.
 
 ## Batches (Pro)
@@ -137,9 +137,7 @@ is the Core bulk enqueue, a different thing.)
 - **Read** the progress with `GET /sdk/batches/:id` (`get_batch` / `getBatch` / `GetBatch`): `{batch_id, description,
   status, total, pending, succeeded, failed, created_at, finished_at}`; `status` is `pending`, then `success` (none
   dead) or `complete`. It is a read and writes nothing. An id that is not a UUID, or an unknown batch, answers 404.
-- Both routes are Pro: without a licence that covers batches they answer `402 pro_required`. A batch created under a
-  licence still counts its members and fires its callbacks if the licence lapses before it finishes (they are written
-  by the gateway); only the two routes answer 402 then.
+- Both routes are available on every server. A batch's members are counted and its callbacks written by the gateway.
 - **Go:** `EnqueueJobInput.MaxRetries` is `omitempty`, so `0` is not sent and the server's default (3) applies. For a
   job that must not be retried, return `joobq.NewNonRetryableError` from its handler.
 - **Limits:** a batch is kept at least 30 days after its creation and after its last outcome; when a member is due
@@ -159,7 +157,7 @@ is the Core bulk enqueue, a different thing.)
   gateway answers `{id, name, kind, created}`.
 - The schedule fires server-side (the web process runs the runner), enqueuing the job onto `queue` on each tick; a
   worker subscribed to that queue runs it. Editing, pausing and deleting schedules are console/admin operations and are
-  **not** part of the SDKs. Workflow schedules (`kind: "workflow"`) are a Pro feature and not exposed by the SDK clients.
+  **not** part of the SDKs. Workflow schedules (`kind: "workflow"`) are not exposed by the SDK clients.
 
 ## Workflows
 
@@ -287,8 +285,8 @@ waiting run does not have.
 
 ### Client reads (Pro)
 
-A producer reads and annotates its runs through the gateway; every route is Pro (`402 pro_required` without a
-licence), answers 404 for an unknown run, and masks secret-looking payload fields like the console:
+A producer reads and annotates its runs through the gateway; every route is available on every
+server, answers 404 for an unknown run, and masks secret-looking payload fields like the console:
 
 | SDK call | Route | Answer |
 |----------|-------|--------|

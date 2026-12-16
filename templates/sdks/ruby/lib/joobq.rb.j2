@@ -1441,7 +1441,7 @@ module JoobQ
       self
     end
 
-    # Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes on
+    # Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token): it goes on
     # retrying, and without this line it would sit idle with nothing in its output.
     def report_refusal(what, error)
       status = error.respond_to?(:status) ? error.status : nil

@@ -1645,7 +1645,7 @@ export class JoobQWorker {
   }
 
   /**
-   * Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes on
+   * Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token): it goes on
    * retrying, and without this line it would sit idle with nothing in its output.
    */
   private reportRefusal(what: string, err: unknown): void {

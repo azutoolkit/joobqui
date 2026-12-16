@@ -3,9 +3,10 @@
   @moduledoc """
   A gateway call that did not succeed: the gateway answered an error status, or it could not be reached.
 
-  `reason` is the kind of failure to match on: `:pro_required` (402, the call needs a JoobQ Pro licence),
-  `:unauthorized` (401, a wrong SDK token), `:invalid` (422, the gateway refused the request; also a body Jason cannot
-  encode, never sent: `status` is nil), `:unavailable` (5xx), `:transport` (no answer: `status` is nil),
+  `reason` is the kind of failure to match on: `:pro_required` (402, answered by servers before 0.9.0, which needed
+  a JoobQ Pro licence), `:unauthorized` (401, a wrong SDK token), `:invalid` (422, the gateway refused the request;
+  also a body Jason cannot encode, never sent: `status` is nil), `:unavailable` (5xx), `:transport` (no answer:
+  `status` is nil),
   `:bad_response` (a 2xx answer that is not JSON) or `:gateway` (any other status). `code`, `message`, `details` and
   `request_id` are the gateway's error envelope; `message` is cut to 300 characters.
 

@@ -1224,8 +1224,8 @@ final class JoobQClient
     }
 
     /**
-     * Sets (`$set`, name => value) and/or removes (`$remove`, names) search attributes of the workflow's open run (Pro;
-     * 402 without a licence). Answers `['id', 'attributes']`.
+     * Sets (`$set`, name => value) and/or removes (`$remove`, names) search attributes of the workflow's open run.
+     * Answers `['id', 'attributes']`.
      */
     public function upsertWorkflowAttributes(string $id, ?array $set = null, ?array $remove = null): array
     {

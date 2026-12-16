@@ -1544,8 +1544,8 @@ func (c *Client) QueryWorkflow(ctx context.Context, workflowID, name string) (an
 	return out.Result, err
 }
 
-// UpsertWorkflowAttributes sets and/or removes search attributes of the workflow's open run; a nil set or remove is sent as
-// null. Returns {id, attributes}.
+// UpsertWorkflowAttributes sets and/or removes search attributes of the workflow's open run; a nil set or
+// remove is sent as null. Returns {id, attributes}.
 func (c *Client) UpsertWorkflowAttributes(ctx context.Context, workflowID string, set map[string]any, remove []string) (map[string]any, error) {
 	var out map[string]any
 	err := c.post(ctx, workflowPath(workflowID, "/search-attributes"), map[string]any{"set": set, "remove": remove}, &out)
@@ -2356,7 +2356,7 @@ func (w *Worker) register(ctx context.Context, concurrency int) error {
 	return w.Client.RegisterWorker(ctx, w.WorkerID, w.TaskQueues, concurrency)
 }
 
-// reportRefusal says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it
+// reportRefusal says once, on stderr, that the gateway refuses this worker (a wrong or rotated token): it
 // goes on retrying, and without this line it would sit idle with nothing in its output.
 func (w *Worker) reportRefusal(what string, err error) {
 	var gw *GatewayError
