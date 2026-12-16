@@ -26,7 +26,7 @@ shards:
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
-    version: 0.9.0+git.commit.828ae4ac5c99e534663125fff3e7598e31dac292
+    version: 0.9.0+git.commit.04cb8209c21adb0fbe23745a863626287d69257c
 
   openssl_ext:
     git: https://github.com/spider-gazelle/openssl_ext.git
