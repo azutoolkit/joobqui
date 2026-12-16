@@ -5,7 +5,7 @@ defmodule JoobQ.Batches do
   `POST /sdk/batches`), with callback jobs the gateway enqueues when the batch gets there: `:on_failure` at the first
   dead member, `:on_complete` once every member is counted, and `:on_success` then too when none is dead. A
   callback is written by the gateway only, exactly once, with `"batch" => %{"id", "kind", "total", "succeeded",
-  "failed"}` in its payload. Without a Pro licence the gateway answers `402` (`:pro_required`).
+  "failed"}` in its payload.
 
   A member or a callback is a job as `JoobQ.enqueue_many/2` takes it: `{queue, job_type}`, `{queue, job_type,
   payload}` or `{queue, job_type, payload, opts}`. A member takes the options of `JoobQ.Job` but `:unique_key` and

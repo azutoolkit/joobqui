@@ -80,7 +80,7 @@ defmodule JoobQTest do
     assert_received {:body, %{"key" => "t1", "limit" => 5, "period_ms" => 1_000}}
   end
 
-  test "rate_limit on a server without Pro answers pro_required", %{bypass: bypass, name: name} do
+  test "rate_limit on a server before 0.9.0 without Pro answers pro_required", %{bypass: bypass, name: name} do
     expect_post(bypass, "/rate-limit", 402, @refusal)
 
     assert {:error, %JoobQ.Error{reason: :pro_required}} =

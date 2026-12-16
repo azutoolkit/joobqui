@@ -1733,72 +1733,6 @@
         ],
         "type": "object"
       },
-      "JoobQUI.Api.Views.Licence": {
-        "properties": {
-          "connected": {
-            "type": "boolean"
-          },
-          "deployment_id": {
-            "type": "string"
-          },
-          "eligible": {
-            "type": "boolean"
-          },
-          "last_check_in": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "organization_id": {
-            "type": "string"
-          },
-          "organization_name": {
-            "type": "string"
-          },
-          "origin": {
-            "type": "string"
-          },
-          "reconnect": {
-            "$ref": "#/components/schemas/JoobQUI.Api.Views.Reconnect"
-          },
-          "restart_pending": {
-            "type": "boolean"
-          },
-          "signed_check_ins": {
-            "type": "boolean"
-          },
-          "status": {
-            "type": "string"
-          },
-          "tier": {
-            "type": "string"
-          },
-          "trial": {
-            "$ref": "#/components/schemas/JoobQUI.Api.Views.LicenceTrial"
-          }
-        },
-        "required": [
-          "connected",
-          "signed_check_ins",
-          "restart_pending"
-        ],
-        "type": "object"
-      },
-      "JoobQUI.Api.Views.LicenceTrial": {
-        "properties": {
-          "ended": {
-            "type": "boolean"
-          },
-          "expires_at": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "expires_at",
-          "ended"
-        ],
-        "type": "object"
-      },
       "JoobQUI.Api.Views.MigrationView": {
         "properties": {
           "from": {
@@ -2115,37 +2049,6 @@
           "concurrency",
           "paused",
           "throughput"
-        ],
-        "type": "object"
-      },
-      "JoobQUI.Api.Views.Reconnect": {
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "expires_in": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "status": {
-            "type": "string"
-          },
-          "user_code": {
-            "type": "string"
-          },
-          "verification_uri": {
-            "type": "string"
-          },
-          "verification_uri_complete": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "user_code",
-          "verification_uri",
-          "verification_uri_complete",
-          "expires_in"
         ],
         "type": "object"
       },
@@ -3962,12 +3865,6 @@
       },
       "JoobQUI.Api.WorkerJoin.Bundle": {
         "properties": {
-          "licence": {
-            "type": "string"
-          },
-          "pro": {
-            "type": "string"
-          },
           "v": {
             "format": "int32",
             "type": "integer"
@@ -8682,199 +8579,6 @@
         "x-required-role": "admin"
       }
     },
-    "/api/v1/settings/licence": {
-      "get": {
-        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.LicenceEndpoint",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Licence"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": [
-              "role:admin"
-            ]
-          }
-        ],
-        "summary": "Show the licence this server is connected with (never the key)",
-        "tags": [
-          "ServerSettings"
-        ],
-        "x-required-role": "admin"
-      }
-    },
-    "/api/v1/settings/licence/disconnect": {
-      "post": {
-        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.DisconnectEndpoint",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "force": {}
-                },
-                "type": "object"
-              }
-            }
-          },
-          "required": false
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Licence"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": [
-              "role:admin"
-            ]
-          }
-        ],
-        "summary": "Disconnect this server from JoobQ: disable it on the portal and remove its licence here",
-        "tags": [
-          "ServerSettings"
-        ],
-        "x-required-role": "admin"
-      }
-    },
-    "/api/v1/settings/licence/reconnect": {
-      "get": {
-        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.ReconnectStatusEndpoint",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Reconnect"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": [
-              "role:admin"
-            ]
-          }
-        ],
-        "summary": "Show how the reconnect started on this instance is going",
-        "tags": [
-          "ServerSettings"
-        ],
-        "x-required-role": "admin"
-      },
-      "post": {
-        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.ReconnectEndpoint",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Reconnect"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": [
-              "role:admin"
-            ]
-          }
-        ],
-        "summary": "Connect this server to JoobQ again: answers a code to approve on the portal",
-        "tags": [
-          "ServerSettings"
-        ],
-        "x-required-role": "admin"
-      }
-    },
     "/api/v1/settings/restart": {
       "post": {
         "operationId": "JoobQUI.Api.Endpoints.ServerSettings.RestartEndpoint",
@@ -9369,7 +9073,7 @@
         "x-required-role": "admin"
       },
       "post": {
-        "description": "A worker started with JOOBQUI_URL and this token fetches the Redis connection, the job payload keys and the licence from this server. At most 50 tokens are active at once (409).",
+        "description": "A worker started with JOOBQUI_URL and this token fetches the Redis connection, the job payload keys and the settings a worker reads from this server. At most 50 tokens are active at once (409).",
         "operationId": "JoobQUI.Api.Endpoints.WorkerJoin.CreateEndpoint",
         "requestBody": {
           "content": {
@@ -9520,7 +9224,7 @@
           }
         },
         "security": [],
-        "summary": "What a worker that joined by token needs: the Redis connection, the job payload keys, the licence and the Pro key",
+        "summary": "What a worker that joined by token needs: the Redis connection and the job payload keys",
         "tags": [
           "WorkerJoin"
         ]

@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.joobq</groupId>
   <artifactId>joobq</artifactId>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
   <packaging>jar</packaging>
   <name>JoobQ SDK</name>
   <description>JoobQ worker and producer SDK for the JoobQUI SDK gateway</description>
@@ -63,7 +63,7 @@
   </build>
   <profiles>
     <!-- `mvn -P release deploy`: signs the artifacts and uploads them to the Central Portal (server id `central`).
-         Used by .github/workflows/sdks-publish.yml; see docs/control-plane/sdk-publishing.md. -->
+         Used by .github/workflows/sdks-publish.yml; see docs/runbooks/sdk-publishing.md. -->
     <profile>
       <id>release</id>
       <build>

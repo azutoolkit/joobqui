@@ -13,7 +13,7 @@ JoobQUI console of your self-hosted server.
 A worker, as a complete program:
 
 ```elixir
-Mix.install([{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.8.0"}])
+Mix.install([{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.9.0"}])
 
 defmodule WelcomeEmail do
   use JoobQ.Worker, queue: "default", job_type: "welcome.email"
@@ -54,10 +54,10 @@ to 500 in one call (`enqueue_many/2`), and run them in the application with `use
 `:queues` and `:workers` options (`JoobQ.Config`); register job schedules, use JoobQ Pro batches and rate limits, and
 start and talk to workflow runs, and build workflows whose steps the worker runs (`JoobQ.Workflow`, the
 instance's `:workflows` option).
-JoobQUI version 0.8.0; an SDK talks to a server of its own version or later.
+JoobQUI version 0.9.0; an SDK talks to a server of its own version or later.
 
 - Requirements: Elixir 1.16 or newer; depends on `finch`, `jason` and `telemetry`.
-- Install: from the repository until the first Hex release, `{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.8.0"}` in `mix.exs`; the Hex package `{:joobq_ex, "~> 0.8.0"}` follows the first release (the name is not published yet).
+- Install: from the repository until the first Hex release, `{:joobq_ex, git: "https://github.com/azutoolkit/joobq-sdks.git", sparse: "elixir", tag: "v0.9.0"}` in `mix.exs`; the Hex package `{:joobq_ex, "~> 0.9.0"}` follows the first release (the name is not published yet).
 - Use: the module `JoobQ`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
 - Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
@@ -168,7 +168,7 @@ dead), each exactly once; the SDK never does. See `JoobQ.Batches` for what a mem
 
 `JoobQ.rate_limit("tenant-1", 10, 60_000)` reserves one of 10 slots a minute for the key `"tenant-1"` on the gateway,
 in one step: `{:ok, %{"allowed" => true}}`, or `"allowed" => false` with `"retry_after_ms"`. It paces your own code
-and never waits; without a Pro licence it answers `{:error, %JoobQ.Error{reason: :pro_required}}`.
+and never waits.
 
 ## Telemetry
 
