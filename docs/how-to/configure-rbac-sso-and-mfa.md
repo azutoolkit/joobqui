@@ -118,10 +118,6 @@ Resetting 2FA automatically ends all active sessions and revokes every API token
 
 ## 4. Connect OpenID Connect (OIDC) Single Sign-On
 
-{% hint style="info" %}
-Single sign-on is part of the Enterprise licence tier. On a Pro licence the sign-on routes answer `402 sso_upgrade_required`.
-{% endhint %}
-
 JoobQUI supports standard OIDC Authorization Code flow with PKCE (`RS256` or `ES256` ID tokens with `email_verified: true`).
 
 ### 1. Register Redirect URI at Your Provider (Okta, Google, Auth0, Entra ID)

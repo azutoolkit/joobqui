@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# One SaaS console, its private operations service, Redis, and workers.
+# The local self-hosted stack: the console, Redis, a queue worker and a demo workflow worker.
 set -euo pipefail
 exec "$(dirname "$0")/dev-console" "$@"

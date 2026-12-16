@@ -13,10 +13,9 @@ language reach it over HTTPS with one SDK token and never hold the Redis credent
 ## Stand it up
 
 <CardGrid>
-<Card title="Quickstart" link="/quickstart" icon="rocket">The licence, the Compose file, the setup page, the first admin, a first job.</Card>
+<Card title="Quickstart" link="/quickstart" icon="rocket">The Compose file, the setup page, the first admin, a first job.</Card>
 <Card title="Self-hosted server" link="/operate/" icon="server">What it needs, how to start, check and stop it, health checks.</Card>
 <Card title="Configuration" link="/reference/configuration" icon="terminal">Every environment variable, from the example env file.</Card>
-<Card title="Licensing" link="/licensing/" icon="key">Register the server with the portal; manage licences, servers and Pro keys.</Card>
 </CardGrid>
 
 ## Run it
@@ -35,5 +34,5 @@ language reach it over HTTPS with one SDK token and never hold the Redis credent
 
 The processes, what lives in Redis and in PostgreSQL, and how instances share work are in
 [Architecture and deployment](/evaluate/architecture). The [Command line](/reference/cli) lists the tasks
-(`migrate`, `doctor`, `accounts:create`, `license:status`, ...), and [Troubleshooting](/troubleshooting/) the answers you
-are most likely to meet (`402`, `503 sdk_token_not_configured`, `LeaseExpired`, jobs that are not picked up).
+(`migrate`, `doctor`, `accounts:create`, ...), and [Troubleshooting](/troubleshooting/) the answers you
+are most likely to meet (`503 sdk_token_not_configured`, `LeaseExpired`, jobs that are not picked up).

@@ -3,10 +3,9 @@
 //   site/reference/configuration.md   from docs/reference-data/settings.json, deploy/selfhosted.env.example and docs/reference-data.yml
 //   site/reference/rest-api.md         from spec/golden/openapi.json
 //   site/reference/cli.md              from src/cli/self_hosted_cli.cr and docs/reference-data.yml
-//   site/reference/errors.md           from frontend/docs/api-contract.md and src/handlers/licensed_gate.cr
+//   site/reference/errors.md           from frontend/docs/api-contract.md
 //   site/reference/roles.md            from the x-required-role of every operation (require_role in the endpoints)
 //   site/reference/feature-matrix.md   from docs/features.yml and script/sdk-conformance
-//   site/reference/pro-index.md        from the code: the gateway routes that answer 402 and the routes that need a licence
 // Run: node scripts/generate.mjs (npm run generate). The outputs are git-ignored: every build makes them again.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -67,7 +66,7 @@ function writeConfiguration() {
   const extra = S.referenceData().config_extra;
   const sections = [...new Set(rows.map((r) => r.section))];
   let text = `---\ntitle: Configuration\noutline: [2, 2]\n---\n${GENERATED('docs/reference-data/settings.json (the settings catalogue), deploy/selfhosted.env.example and docs/reference-data.yml')}`;
-  text += `# Configuration\n\nA self-hosted JoobQUI server needs no environment variables. Started with a volume at \`/data\`, it serves a setup page that connects its licence, asks for Redis and PostgreSQL and generates its own secrets; after that an admin changes the settings below on the console's **Settings** page. See [Settings in the console](/operate/configuration).\n\n`;
+  text += `# Configuration\n\nA self-hosted JoobQUI server needs no environment variables. Started with a volume at \`/data\`, it serves a setup page that asks for PostgreSQL, Redis and the public address and generates its own secrets; after that an admin changes the settings below on the console's **Settings** page. See [Settings in the console](/operate/configuration).\n\n`;
   text += `Each setting is also an environment variable of the same name. One set in the environment always wins over the saved value and shows on the Settings page as set by the environment (locked). Secrets can be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
   text += `In the tables, **Applies** says when a change takes effect, **Saved in** where the console keeps it, and a setting marked *sent to joined workers* reaches worker processes that joined with a token.\n\n`;
   for (const group of catalog.groups) {
@@ -106,7 +105,7 @@ function schemaOf(doc, schema) {
 }
 const typeOf = (p) => (p ? (p.type ? (p.type === 'array' ? `array of ${p.items?.type || 'object'}` : p.type) : p.$ref ? 'object' : 'any') : 'any');
 
-function writeRestApi(pro) {
+function writeRestApi() {
   const { doc, ops } = S.operations();
   const groups = {};
   for (const o of ops) {
@@ -115,19 +114,17 @@ function writeRestApi(pro) {
     (groups[key] ||= []).push(o);
   }
   let text = `---\ntitle: REST API\noutline: [2, 3]\n---\n${GENERATED('spec/golden/openapi.json')}`;
-  text += `# REST API\n\nEvery operation of \`/api/v1\`, from the OpenAPI document the server serves at \`GET /api/v1/openapi.json\` (this page lists the Pro routes too; a server without a Pro key leaves them out of its document). The SDK gateway has its own document at \`GET /api/v1/sdk/openapi.json\`.\n\n`;
+  text += `# REST API\n\nEvery operation of \`/api/v1\`, from the OpenAPI document the server serves at \`GET /api/v1/openapi.json\`. The SDK gateway has its own document at \`GET /api/v1/sdk/openapi.json\`.\n\n`;
   text += `- **Authentication.** \`Authorization: Bearer <token>\`, or the console's session cookie plus \`X-Requested-With: joobqui\` on state-changing calls. The \`/api/v1/sdk/*\` routes take \`Authorization: Bearer $JOOBQUI_SDK_TOKEN\` instead.\n`;
   text += `- **Role.** The least role of each operation (\`viewer\` < \`operator\` < \`admin\`); too low a role answers \`403 forbidden_role\`. See [Roles and permissions](./roles.md).\n`;
-  text += `- **Errors.** Always \`{"error": {code, message, details, request_id}}\`; see [Error codes](./errors.md).\n`;
-  text += `- **Pro.** <Badge type="warning" text="Pro" /> marks an operation that answers \`402 pro_required\` without a JoobQ Pro key, or that the server registers only with one; see the [Pro features index](./pro-index.md).\n\n`;
+  text += `- **Errors.** Always \`{"error": {code, message, details, request_id}}\`; see [Error codes](./errors.md).\n\n`;
   const order = Object.keys(groups).sort((a, b) => (a === 'sdk') - (b === 'sdk') || a.localeCompare(b));
   for (const key of order) {
     text += `## ${key === 'sdk' ? 'SDK gateway (/api/v1/sdk)' : '/' + key}\n\n`;
     for (const o of groups[key]) {
       const role = o.op['x-required-role'] || 'none (public)';
       const success = Object.keys(o.op.responses || {}).find((s) => s.startsWith('2'));
-      const badge = pro.has(`${o.method} ${o.colon}`) ? ' <Badge type="warning" text="Pro" />' : '';
-      text += `### ${o.method} ${S.md(o.colon)}${badge}\n\n${S.md(o.op.summary || '')}\n\n- Role: \`${role}\`${o.op['x-enrolment-exempt'] ? ' (allowed before a required second factor is enrolled)' : ''}\n- Success: \`${success}\`\n`;
+      text += `### ${o.method} ${S.md(o.colon)}\n\n${S.md(o.op.summary || '')}\n\n- Role: \`${role}\`${o.op['x-enrolment-exempt'] ? ' (allowed before a required second factor is enrolled)' : ''}\n- Success: \`${success}\`\n`;
       const body = schemaOf(doc, o.op.requestBody?.content?.['application/json']?.schema);
       if (body?.properties) {
         const req = new Set(body.required || []);
@@ -185,8 +182,8 @@ function writeErrors() {
     if (same) same.text = [same.text, c.text].filter(Boolean).join('; ');
     else merged.push({ ...c });
   }
-  let text = `---\ntitle: Error codes\n---\n${GENERATED('frontend/docs/api-contract.md (Errors) and src/handlers/licensed_gate.cr')}`;
-  text += `# Error codes\n\nEvery error of \`/api/v1\` is \`{"error": {"code", "message", "details", "request_id"}}\`, and \`X-Request-Id\` is echoed on every response. The licence gate of a self-hosted server answers \`{"error": {"code", "message"}}\`.\n\n| Status | Code | When |\n|---|---|---|\n`;
+  let text = `---\ntitle: Error codes\n---\n${GENERATED('frontend/docs/api-contract.md (Errors)')}`;
+  text += `# Error codes\n\nEvery error of \`/api/v1\` is \`{"error": {"code", "message", "details", "request_id"}}\`, and \`X-Request-Id\` is echoed on every response.\n\n| Status | Code | When |\n|---|---|---|\n`;
   for (const c of merged.sort((a, b) => a.status - b.status || a.code.localeCompare(b.code))) {
     text += `| ${c.status} | \`${c.code}\` | ${S.cell(c.text)} |\n`;
   }
@@ -200,8 +197,8 @@ function writeMatrix() {
   const { nativeNa, gaps } = S.conformance();
   const head = S.LANGS.map((l) => S.LABEL[l]).join(' | ');
   let text = `---\ntitle: Feature matrix\n---\n${GENERATED('docs/features.yml and script/sdk-conformance')}`;
-  text += `# Feature matrix\n\nWhat each feature is, which edition it needs and where it is available. **Core** runs without a key; **Pro** needs a JoobQ Pro key (see ${pageLink('evaluate/licensing.md', 'Licensing')}). In the language columns, ✓ means the SDK (or the Crystal library) has it and it is tested against a real server in that language; ○ means it is there but not tested in that language yet; – means not available; n/a means the test does not apply to Crystal, which uses the JoobQ libraries directly.\n\n`;
-  text += `| Feature | Edition | Status | ${head} | Page |\n|---|---|---|${S.LANGS.map(() => ':-:').join('|')}|---|\n`;
+  text += `# Feature matrix\n\nWhat each feature is, which library provides it and where it is available. **JoobQ** is the job queue library and **JoobQ Pro** the workflow library that builds on it; both are free, MIT-licensed software, need no key, and every feature is on in every JoobQUI server. In the language columns, ✓ means the SDK (or the Crystal library) has it and it is tested against a real server in that language; ○ means it is there but not tested in that language yet; – means not available; n/a means the test does not apply to Crystal, which uses the JoobQ libraries directly.\n\n`;
+  text += `| Feature | Library | Status | ${head} | Page |\n|---|---|---|${S.LANGS.map(() => ':-:').join('|')}|---|\n`;
   for (const r of rows) {
     const langs = new Set(S.languagesOf(r));
     const cells = S.LANGS.map((l) => {
@@ -215,43 +212,15 @@ function writeMatrix() {
       return checked ? '✓' : '○';
     });
     const status = r.status === 'coming' ? 'coming' : 'shipped';
-    text += `| ${S.cell(r.name)} | ${r.tier === 'pro' ? 'Pro' : 'Core'} | ${status} | ${cells.join(' | ')} | ${pageLink(r.page)} |\n`;
+    text += `| ${S.cell(r.name)} | ${r.tier === 'pro' ? 'JoobQ Pro' : 'JoobQ'} | ${status} | ${cells.join(' | ')} | ${pageLink(r.page)} |\n`;
   }
   text += `\n"console" means the feature is used through the JoobQUI console and its API, "server" that it is configured on the server, whatever language the workers are written in.\n`;
   out('reference/feature-matrix.md', text);
 }
 
-// --- Pro index -------------------------------------------------------------------------------------------------------------
-function writeProIndex() {
-  const notes = S.referenceData().pro_gateway_routes;
-  const gated = S.gatedGatewayRoutes();
-  const golden = S.operations().ops;
-  const norm = (r) => r.replace(/:\w+/g, ':_');
-  const consoleRoutes = S.proOnlyConsoleRoutes().map((r) => {
-    const g = golden.find((o) => norm(`${o.method} ${o.colon}`) === norm(`${r.verb} ${r.path}`));
-    return g ? { ...r, path: g.colon } : r;
-  });
-  const rows = S.features().filter((r) => r.tier === 'pro');
-  let text = `---\ntitle: Pro features index\n---\n${GENERATED('src/services/api/resources/sdk_gateway.cr, src/services/api/server.cr and docs/features.yml')}`;
-  text += `# Pro features index\n\nEverything that needs a JoobQ Pro key, found in the code. Without a key the server still boots and every Core route keeps working; see ${pageLink('evaluate/licensing.md', 'Licensing: Core and Pro')} for how a key is given and what happens when it expires.\n\n`;
-  text += `## SDK gateway routes that answer 402\n\nThese routes always exist. They answer \`402 Payment Required\` with the error code \`pro_required\` in the usual envelope (\`{"error": {"code": "pro_required", ...}}\`) when the table says so: most need a valid Pro key, and a few keep working on a key that has lapsed. The Core routes beside them are never gated.\n\n`;
-  text += `| Route | When it answers 402 |\n|---|---|\n`;
-  for (const g of gated) text += `| \`${g.route}\` | ${S.cell(notes[g.route] || '')} |\n`;
-  text += `\n## Console and API routes that exist only with a key\n\nThe server registers these routes when it starts with a valid Pro key. Started without one, they are not there: they answer like any unknown path (\`401\` to a caller that is not signed in, \`404 not_found\` otherwise) and \`GET /api/v1/capabilities\` reports \`features.pro: false\`, so the console hides them.\n\n| Route |\n|---|\n`;
-  for (const r of consoleRoutes) text += `| \`${r.verb} ${r.path}\` |\n`;
-  text += `\n## Pro fields and values\n\n| Field | Where | Pro when |\n|---|---|---|\n`;
-  text += `| \`unique_mode\` | \`POST /api/v1/sdk/jobs\`, each job of \`POST /api/v1/sdk/jobs/batch\` | \`until_executing\` or \`until_executed\` together with a \`unique_key\`; \`while_locked\` (the default) is Core |\n`;
-  text += `| \`kind\` | \`POST /api/v1/sdk/schedules\` | \`workflow\`; \`job\` is Core. The SDKs register \`job\` schedules only |\n`;
-  text += `\n## Pro features\n\n| Feature | Status | Page |\n|---|---|---|\n`;
-  for (const r of rows) text += `| ${S.cell(r.name)} | ${r.status} | ${pageLink(r.page)} |\n`;
-  out('reference/pro-index.md', text);
-  return new Set([...gated.map((g) => g.route), ...consoleRoutes.map((r) => `${r.verb} ${r.path}`)]);
-}
-
-const pro = writeProIndex();
 writeSnippets();
 writeConfiguration();
-writeRestApi(pro);
+writeRestApi();
 writeRoles();
 writeCli();
 writeErrors();

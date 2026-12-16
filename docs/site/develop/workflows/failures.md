@@ -1,6 +1,5 @@
 # Retries, timeouts, heartbeats
 
-<ProNote feature="Step options" />
 
 The engine enforces these options; they are part of the blueprint.
 

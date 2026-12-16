@@ -1,46 +1,47 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import catalog from '../src/data/catalog.generated.mjs';
 
-// Source scans: the cards are data in pricing.ts and comparison.ts, so these pin the claims they must (not) make.
+// Source scans: the cards are data in pricing.ts and comparison.ts. JoobQ, JoobQ Pro and JoobQUI are free and open
+// source (MIT), so these pin what the copy must say and the commercial claims it must never bring back.
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const pricing = read('../src/data/pricing.ts');
-const enterprise = pricing.slice(pricing.indexOf("id: 'enterprise'"));
+const copy = ['pricing.ts', 'comparison.ts', 'faq.ts', 'home.ts', 'enterprise-ready.ts', 'site.config.ts', 'pages.ts', 'benchmarks.ts', 'sdks.ts', 'showcase.ts', 'console-preview.ts', 'features.ts']
+  .map((file) => [file, read(`../src/data/${file}`)]);
 
-test('the Enterprise blurb says what Enterprise adds (deployments, single sign-on), not seats Pro already has', () => {
-  const blurb = enterprise.match(/blurb: (.*),\n/)?.[1] ?? '';
-  assert.match(blurb, /facts\.enterprise\.deploymentsLabel/);
-  assert.match(blurb, /single sign-on/i);
-  assert.doesNotMatch(blurb, /unlimited accounts/i);
+test('the pricing page says the software is free and MIT licensed', () => {
+  assert.match(pricing, /title: 'Free and open source'/);
+  assert.match(pricing, /MIT License/);
 });
 
-test('no Enterprise bullet lists seats as an addition to Pro, and the terms do not send Enterprise through checkout', () => {
-  assert.doesNotMatch(enterprise.slice(0, enterprise.indexOf('cta:')), /unlimited accounts/i);
-  assert.match(pricing, /Enterprise yearly by contract/);
+test('every card is free: no amount but $0', () => {
+  const prices = [...pricing.matchAll(/\n    price: '([^']*)'/g)].map((m) => m[1]);
+  assert.ok(prices.length >= 3);
+  assert.deepEqual([...new Set(prices)], ['$0']);
+  for (const [file, text] of copy) assert.doesNotMatch(text.replace(/\$0\b/g, ''), /\$\d/, `${file} prints an amount`);
 });
 
-test('Enterprise is contact-only exactly when the catalog says it is not self-serve', () => {
-  const contact = /cta: \{ label: 'Contact sales', href: 'contact' \}/.test(enterprise);
-  assert.equal(contact, catalog.tiers.enterprise.self_serve === false);
-});
-
-test('the comparison does not call the tiers flat monthly', () => {
-  assert.doesNotMatch(read('../src/data/comparison.ts'), /flat monthly/i);
-});
-
-test('each paid card says what support it includes', () => {
-  assert.doesNotMatch(pricing, /TODO\(#61\)/);
-  const pro = pricing.slice(pricing.indexOf("id: 'pro'"), pricing.indexOf("id: 'enterprise'"));
-  assert.match(pro, /'Email support'/);
-  assert.match(pro, /'Unlimited workers'/);
-  for (const line of ['Priority live support', 'Multi-year licences', 'Payment by invoice or purchase order', 'procurement process']) {
-    assert.ok(enterprise.includes(line), line);
+test('no copy sells anything: no trial, tiers, sales contact or licence portal', () => {
+  const sold = /\btrial\b|Enterprise (?:tier|plan|licen[cs]e)|Contact sales|sales@|app\.joobq\.io|Pro key|licence check-in|license check-in|paid (?:plan|licen[cs]e|subscription)|per deployment|Stripe/i;
+  for (const [file, text] of copy) {
+    const said = text.split('\n').filter((line) => sold.test(line) && !/\bno (?:licence key, no )?trial\b|no key|No key|no Pro key/i.test(line));
+    assert.deepEqual(said, [], file);
   }
 });
 
+test('the price catalog, the ROI calculator and the refund policy are gone', () => {
+  for (const path of ['../src/data/catalog.generated.mjs', '../src/lib/pricing-facts.mjs', '../src/lib/roi.mjs', '../src/components/RoiCalculator.astro', '../src/legal/refund-policy.md', '../../catalog/pricing.json']) {
+    assert.ok(!existsSync(new URL(path, import.meta.url)), path);
+  }
+});
+
+test('the comparison has no footnote behind a key, a tier or a licence', () => {
+  const comparison = read('../src/data/comparison.ts');
+  assert.doesNotMatch(comparison, /note: \d/);
+  assert.match(comparison, /feature: 'Licence', oss: 'MIT, free', pro: 'MIT, free', console: 'MIT, free'/);
+});
+
 test('the pricing page links the security and reliability brief, and the page exists', () => {
-  const data = readFileSync(new URL('../src/data/pricing.ts', import.meta.url), 'utf8');
-  assert.match(data, /href: '\/docs\/evaluate\/security-and-reliability\.html'/);
+  assert.match(pricing, /href: '\/docs\/evaluate\/security-and-reliability\.html'/);
   readFileSync(new URL('../../docs/site/evaluate/security-and-reliability.md', import.meta.url), 'utf8');
 });

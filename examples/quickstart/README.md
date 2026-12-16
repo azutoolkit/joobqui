@@ -1,6 +1,6 @@
 # The Quickstart's first worker
 
-One short, complete worker per SDK language: the program step 8 of the documentation's Quickstart shows
+One short, complete worker per SDK language: the program step 5 of the documentation's Quickstart shows
 (`docs/site/quickstart.md`, snippet group `first-worker` in `docs/snippets.yml`). Each one handles the job type
 `welcome.email` on the queue `default`, prints `Welcome email sent to <address>` and returns the address.
 

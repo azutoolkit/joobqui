@@ -23,7 +23,7 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
-  # A setting that waits for a restart (`name` is `licence` for a licence connected since the start).
+  # A setting that waits for a restart.
   record PendingSetting, name : String, label : String do
     include JSON::Serializable
   end
@@ -41,32 +41,6 @@ module JoobQUI::Api::Views
   end
 
   record Restarting, restarting : Bool do
-    include JSON::Serializable
-  end
-
-  # A device-code reconnect started from the console: the code to approve on the portal, and how it is going
-  # (`pending`, `connected`, `denied`, `expired`, `failed`, `cancelled`).
-  @[JSON::Serializable::Options(emit_nulls: true)]
-  record Reconnect, status : String, user_code : String, verification_uri : String, verification_uri_complete : String,
-    expires_in : Int32, error : String? do
-    include JSON::Serializable
-  end
-
-  # The licence this server is connected with (never the key). `last_check_in` is this process's last successful
-  # check-in; `signed_check_ins` whether it signs them with its installation key; `restart_pending` that the saved
-  # licence differs from the one this process runs under.
-  #
-  # `trial`: the server is not connected and runs on its organization's 14-day trial Pro key (trial mode); `status`
-  # is then `trial` or `expired`, and connecting a paid licence replaces it.
-  @[JSON::Serializable::Options(emit_nulls: true)]
-  record Licence, connected : Bool, organization_id : String?, organization_name : String?, deployment_id : String?,
-    tier : String?, status : String?, eligible : Bool?, origin : String?, last_check_in : Int64?,
-    signed_check_ins : Bool, restart_pending : Bool, reconnect : Reconnect?, trial : LicenceTrial? = nil do
-    include JSON::Serializable
-  end
-
-  # When the trial key ends (Unix ms) and whether it has.
-  record LicenceTrial, expires_at : Int64, ended : Bool do
     include JSON::Serializable
   end
 end

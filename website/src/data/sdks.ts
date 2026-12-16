@@ -1,6 +1,6 @@
 // How to add JoobQ to a project, in each language of languages.ts. Shown as tabs on the Languages page (the docs
 // site's SDK page is docs/site/develop/index.md). Every line is checked against the joobqui repository:
-// - Crystal: the shards joobq (MIT) and joobq_pro (commercial, private repository), as in joobqui's shard.yml.
+// - Crystal: the shards joobq (MIT) and joobq_pro (MIT), as in joobqui's shard.yml.
 // - The others: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
 //   (`joobqui-selfhosted sdk:generate [--lang LANG]`). One version for all (site.versions.sdk); published (checked against the
 //   registries' own APIs on 2026-11-17): Python on PyPI (`joobq`), TypeScript on npm (`joobq`), Ruby on RubyGems (`joobq`),
@@ -21,7 +21,7 @@ import { languages, languageCount, sdkNames, sdkNamesDotted, jobsOnlyNote } from
 export const sdkHeading = {
   eyebrow: `${languageCount.TotalWord} languages`,
   title: 'Workers in the language your service is written in',
-  intro: `Crystal jobs and workflows run natively on the JoobQ shards. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.`,
+  intro: `Crystal jobs and workflows run natively on the JoobQ shards. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs and workflows both work out of the box.`,
   note: `Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io, Packagist). Java and .NET are not on Maven Central or NuGet yet: copy the SDK folder from the public repository github.com/azutoolkit/joobq-sdks and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
 };
 
@@ -36,7 +36,7 @@ export const sdkInstall: CodeExample[] = [
     id: 'crystal',
     label: 'Crystal',
     badge: 'Native shard',
-    caption: 'JoobQ is a shard; JoobQ Pro (workflows) is a commercial shard in a private repository and brings the joobq revision it was tested with, so list one or the other.',
+    caption: 'JoobQ is a shard; JoobQ Pro (workflows) is an MIT shard too and brings the joobq revision it was tested with, so list one or the other.',
     files: [
       {
         filename: 'shard.yml',
@@ -279,7 +279,7 @@ export const sdkGlyphs = languages;
 
 // The data flow under the tabs, as docs/site/evaluate/architecture.md draws it: SDK workers reach only the gateway
 // (HTTPS, SDK token, long-poll), Crystal workers use Redis directly, the console API keeps accounts, tokens and the
-// audit trail in PostgreSQL, and the only call out of the network is the licence check-in every 15 minutes.
+// audit trail in PostgreSQL, and the server makes no call out of the network of its own.
 export const sdkFlow = {
   eyebrow: 'Data flow',
   title: 'SDK workers talk to the gateway, never to Redis',
@@ -295,7 +295,7 @@ export const sdkFlow = {
       { name: 'Console API', path: '/api/v1', tone: 'ok' },
       { name: 'Workflow engine', path: 'conducts SDK runs · Pro', tone: 'pro' },
     ],
-    checkin: 'Only outbound call: licence check-in every 15 min → app.joobq.io',
+    checkin: 'No outbound call: no licence check, nothing calls home',
   },
   redis: { title: 'Redis 6.2+', detail: 'queues · leases · workflow histories' },
   postgres: { title: 'PostgreSQL', detail: 'accounts · token hashes · audit' },

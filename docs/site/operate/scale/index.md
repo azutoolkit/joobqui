@@ -9,7 +9,7 @@ flowchart TB
   lb["Load balancer<br/>no sticky sessions"] --> i1["Instance 1"] & i2["Instance 2"] & i3["Instance 3"]
   i1 & i2 & i3 --> redis[("Redis<br/>queues · leases · run-once locks")]
   i1 & i2 & i3 --> pg[("PostgreSQL<br/>accounts · audit · settings")]
-  i1 & i2 & i3 -.- data[("One /data volume<br/>licence · secrets")]
+  i1 & i2 & i3 -.- data[("One /data volume<br/>connections · secrets")]
   redis -. "alerts lease" .-> i2
 ```
 
@@ -29,8 +29,8 @@ More instances do not make Redis faster. If Redis is the limit, see [Capacity](.
 
 Every instance needs the same three things:
 
-1. **The same `/data` volume.** It holds the licence, the connections and the
-   generated secrets; instances with different session secrets would sign each other's users out.
+1. **The same `/data` volume** (or the same connections and secrets in the environment). The volume holds the
+   connections and the generated secrets; instances with different session secrets would sign each other's users out.
 2. **The same PostgreSQL and Redis.**
 3. **A load balancer in front** that checks `GET /readyz` and overwrites the client address header: see
    [TLS and proxies](../deploy/proxy.md).
@@ -44,8 +44,8 @@ JOOBQUI_SELF_HOSTED_REPLICAS=3
 Elsewhere, start more containers with the volume mounted. Instances that start together do not race: the first takes
 the migration lock in PostgreSQL and the others wait for it.
 
-Replicas must share the volume. Each volume is its own installation on the licence, and each would generate its own
-secrets: see [Several instances of one server](../licence.md#several-instances-of-one-server).
+Replicas must share the volume: each volume would generate its own secrets. There is no limit on the number of
+instances.
 
 ## What runs once
 

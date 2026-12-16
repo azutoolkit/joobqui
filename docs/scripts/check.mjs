@@ -1,8 +1,6 @@
 // The documentation gates. Run after generate.mjs (npm run check, or script/docs-check from the repository root):
-//   features   every docs/features.yml row has a page; a Pro row's page carries <ProNote />; a "coming" row's page says so;
+//   features   every docs/features.yml row has a page; a "coming" row's page says so;
 //              every conformance scenario a row names exists, and every scenario is named by a row
-//   pro        the SDK gateway routes that raise ProRequired are exactly those docs/reference-data.yml explains, and every
-//              console route registered only with a licence is in the OpenAPI document
 //   snippets   every group's region exists in every worker that is not marked missing; every include names a group
 //   drift      every variable read in src/ is documented; every CLI task and command is documented; every documented
 //              error code is in src/; every SDK gateway route and every public method of the reference SDK is mentioned
@@ -20,7 +18,7 @@ const fail = (gate, message) => failures.push(`[${gate}] ${message}`);
 
 const pages = S.walk(S.SITE, (p) => p.endsWith('.md'));
 const generated = new Set(['reference/configuration.md', 'reference/rest-api.md', 'reference/cli.md', 'reference/errors.md',
-  'reference/roles.md', 'reference/feature-matrix.md', 'reference/pro-index.md'].map((p) => join(S.SITE, p)));
+  'reference/roles.md', 'reference/feature-matrix.md'].map((p) => join(S.SITE, p)));
 const handWritten = pages.filter((p) => !generated.has(p) && !p.startsWith(join(S.SITE, 'snippets')));
 const text = (p) => readFileSync(p, 'utf8');
 const allText = handWritten.map(text).join('\n');
@@ -30,7 +28,7 @@ const { scenarios } = S.conformance();
 const named = new Set();
 for (const row of S.features()) {
   for (const key of ['id', 'name', 'tier', 'page', 'status', 'languages']) if (row[key] === undefined) fail('features', `${row.id}: no ${key}`);
-  if (!['core', 'pro'].includes(row.tier)) fail('features', `${row.id}: tier must be core or pro`);
+  if (!['core', 'pro'].includes(row.tier)) fail('features', `${row.id}: tier must be core (the JoobQ library) or pro (the JoobQ Pro library)`);
   if (!['shipped', 'coming'].includes(row.status)) fail('features', `${row.id}: status must be shipped or coming`);
   const page = join(S.SITE, row.page);
   if (!existsSync(page)) {
@@ -38,9 +36,6 @@ for (const row of S.features()) {
     continue;
   }
   const body = text(page);
-  if (row.tier === 'pro' && !body.includes('<ProNote') && !/<Badge type="warning" text="Pro"/.test(body)) {
-    fail('features', `${row.id}: ${row.page} is a Pro feature's page but has no <ProNote /> badge`);
-  }
   if (row.status === 'coming' && !/coming|not released|Not released/i.test(body)) fail('features', `${row.id}: ${row.page} does not say it is coming`);
   for (const s of row.conformance || []) {
     if (!scenarios.includes(s)) fail('features', `${row.id}: no conformance scenario ${s}`);
@@ -48,19 +43,6 @@ for (const row of S.features()) {
   }
 }
 for (const s of scenarios) if (!named.has(s)) fail('features', `conformance scenario ${s} is named by no docs/features.yml row`);
-
-// --- pro ------------------------------------------------------------------------------------------------------------------
-const notes = S.referenceData().pro_gateway_routes || {};
-const gated = new Set(S.gatedGatewayRoutes().map((g) => g.route));
-for (const r of gated) if (!notes[r]) fail('pro', `${r} answers 402 pro_required but docs/reference-data.yml (pro_gateway_routes) does not explain when`);
-for (const r of Object.keys(notes)) if (!gated.has(r)) fail('pro', `docs/reference-data.yml explains ${r}, which the code no longer gates`);
-const golden = S.operations().ops.map((o) => `${o.method} ${o.colon}`.replace(/:\w+/g, ':_'));
-for (const r of S.proOnlyConsoleRoutes()) {
-  if (!golden.includes(`${r.verb} ${r.path}`.replace(/:\w+/g, ':_'))) fail('pro', `${r.verb} ${r.path} (${r.resource}) is not in spec/golden/openapi.json`);
-}
-const proIndex = join(S.SITE, 'reference/pro-index.md');
-if (!existsSync(proIndex)) fail('pro', 'reference/pro-index.md was not generated');
-else for (const r of gated) if (!text(proIndex).includes(r)) fail('pro', `${r} is missing from the Pro features index`);
 
 // --- snippets ---------------------------------------------------------------------------------------------------------------
 const cfg = S.snippets();
@@ -213,4 +195,4 @@ if (failures.length) {
   console.error(`\ndocs check: ${failures.length} failure(s)`);
   process.exit(1);
 }
-console.log(`docs check: ${S.features().length} features, ${cfg.groups.length} snippet groups, ${gated.size} gated gateway routes, ${handWritten.length} pages: all gates pass`);
+console.log(`docs check: ${S.features().length} features, ${cfg.groups.length} snippet groups, ${handWritten.length} pages: all gates pass`);

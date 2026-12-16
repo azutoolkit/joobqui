@@ -41,7 +41,7 @@ module JoobQUI::Api
         if stream && route.method.web_socket?
           raise Unavailable.new("Too many live connections; try again shortly.") if stream.full?
 
-          context.joobqui_stream_session = stream.session((principal.as?(Principal) || raise Unauthenticated.new), context.joobqui_licence)
+          context.joobqui_stream_session = stream.session(principal.as?(Principal) || raise Unauthenticated.new)
         end
       end
       # An unknown path or verb is the API's own 404/405 in the envelope; Azu lists the verbs the path does answer.

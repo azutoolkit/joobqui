@@ -1,6 +1,6 @@
 # Changelog
 
-Releases of JoobQUI (the self-hosted server, the control plane that serves the portal, and the nine SDKs, which share one
+Releases of JoobQUI (the self-hosted server and the nine SDKs, which share one
 version). Newest first. The docs site shows this file at [Changelog](https://www.joobq.io/docs/operate/changelog).
 Before 0.7.2 there were no tagged releases: see the Git history.
 
@@ -9,36 +9,27 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ## Unreleased
 
+### Free and open source (MIT)
+
+- JoobQUI is MIT-licensed and free. The server needs no licence and no outside service: it starts with PostgreSQL and Redis, and every feature (workflows, batches, rate limits, single sign-on, audit streaming) is on for everyone. It requires JoobQ Pro 0.9.0, which is MIT-licensed too and has no licence key.
+- Removed: the licence portal and its control plane (`joobqui-control-plane`, the root `Dockerfile`, `render.yaml`, organizations, billing), connecting a server to the portal (`connect`, `disconnect`, `setup:import-license`, enrollment tokens, check-ins, the trial), `license:status` and `license:refresh`, the Licence card in Settings, `GET /api/v1/license`, "Sign in with JoobQ", the Enterprise condition on audit streaming, the seat limit and the instance limit.
+- The setup page asks only for PostgreSQL and Redis. A settings file saved by an earlier version still opens; the licence and installation key in it are ignored and dropped at the next save. Upgrading needs no step: remove the variables below when convenient.
+- No longer read: `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`), `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_LICENSE_DEV_BYPASS` (and the `-Ddev_bypass` build flag), `JOOBQ_PRO_LICENSE` (`_FILE`), `JOOBQ_PRO_PUBLIC_KEYS`, and every control-plane variable (`JOOBQUI_STRIPE_*`, `JOOBQUI_AUTH_*`, `JOOBQUI_SIGNUP_POLICY`, `JOOBQUI_CHECKOUT_MODE`, ...).
+- API: capabilities no longer carry `pro` and `pro_lapsed`, and `siem_streaming` is always true; the worker join bundle holds settings only; `402 pro_required`, `402 paid_license_required`, `enterprise_required` and the other licence answers are gone. Their error codes (JQ-601 to JQ-605 and 28 API codes) stay in `errors/codes.json` as retired in 0.9.0 and are never reused.
+- `/api/v1/sdk/*` is unchanged: it still needs `JOOBQUI_SDK_TOKEN` and honours `JOOBQUI_SDK_MIN_VERSION`.
+- Migration `20261216000001` drops the unused `authly_request_replays` table.
+
+
 ### Changed
 
-- Portal members join by invitation. An admin enters an email and a role; an address that is not a member is mailed a one-use link (7 days), and the person becomes a member only by accepting it while signed in to the account that owns the address. `PUT /v1/tenant/access/:id` answers `{"invited": true|false}` and no longer `422 account_not_found`: the answer is the same whether or not the address has an account. New routes: `GET /v1/tenant/invitations`, `DELETE /v1/tenant/invitations/:id`, `POST /v1/invitations/preview`, `POST /v1/invitations/accept`. Changing a member's role is unchanged. Migration `20261123000001_organization_invitations`.
-
-- The consoles' content security policy no longer allows inline scripts or `eval`: `script-src` is `'self'` plus the SHA-256 of each inline script of the build being served (the self-hosted console, the setup page and the portal). A console directory replaced while the server runs needs a restart for its new hashes.
-- The portal never links a single sign-on identity to an existing account by email: `link_by_email` in the providers file is ignored (a warning at start), and an address that already has an account answers `403 sso_link_required`. The self-hosted setting `JOOBQUI_OIDC_LINK_BY_EMAIL` is unchanged.
-- The portal sends a mail again, up to two more times, when the mail server's refusal is temporary; a permanent refusal is not retried.
-- The serving portal cancels a database statement that runs longer than 30 seconds (`statement_timeout` on its connections; a value in `DATABASE_URL` wins), and stops its trial sweeps at shutdown.
+- The console's content security policy no longer allows inline scripts or `eval`: `script-src` is `'self'` plus the SHA-256 of each inline script of the build being served (the console and the setup page). A console directory replaced while the server runs needs a restart for its new hashes.
 - Logs: session ids are cut to 8 characters and the per-request session lines moved to debug; mail log lines carry no address.
-- Portal console: the sign-in form shows the organization field only when single sign-on is on, and the licence text says one licence per server with unlimited accounts.
 - Website: link previews (Open Graph and Twitter tags with an image), and a Changelog link in the footer. The privacy policy's storage table lists `nuxt-color-mode` and `joobqui.billing`.
 
 - Release images (`:vX.Y.Z`) are signed with cosign (keyless, by digest) and carry an SBOM and build provenance; the release run prints a vulnerability scan of both images. `release-image.yml` shows the `cosign verify` command.
 - Every workflow action is pinned to a commit, and Dependabot proposes updates to them and to the JavaScript packages weekly.
-- Portal operations: a nightly encrypted backup of the licence database that is restored and checked before it is kept (`portal-backup.yml`), and a 15-minute check of the portal and the website with a daily check of certificates and backup age (`portal-uptime.yml`). Both are described in `OPERATIONS.md`.
-- The hosted portal's sign-up is open (`JOOBQUI_SIGNUP_POLICY: open` in `render.yaml`).
-- The control plane's Fly.io instructions use a configuration file of their own: the repository's `fly.toml` is the self-hosted server's.
 
-- The 14-day trial is a licence, not a key: **Start 14-day trial** licenses the organization for one server until the trial ends, and that server connects (Sign in with JoobQ) and checks in like a paid one. Its Pro key is bound to it, lasts a day, is renewed at each check-in and never outlives the trial. The portal no longer hands out a trial key to paste; a key issued before this keeps working until it expires. `POST /v1/licensing/pro-token` answers `token: null`, and the licensing status carries `trial_until` and `trial_used`. Checkout is open during a trial, and a paid subscription ends it. An organization that already has a licence gets `409 subscription_already_active` instead of a trial.
-- A trial Pro key that names a server is refused on any other server.
-- An invoice settled in full from the customer's credit balance (no card charge) now counts as paid, so a credit note or a plan change no longer locks a paying customer out. An invoice for nothing still licenses nothing.
-- The portal mails an organization's admins once when a renewal payment fails (with the date the grace ends) and once when the licence stops being active. The trial mails say they are one-time notices.
 - SDK packages name the public repository `azutoolkit/joobq-sdks` for source and issues, and Java, .NET and Elixir install from it until their registries carry them. The publish workflow copies `sdks/` there at each release once its deploy key exists.
-- The portal process drops the build's `GITHUB_TOKEN` from its environment at start.
-
-- A self-hosted server keeps its 7-day offline grace across a restart: a process that starts while the portal is unreachable resumes the grace from the last licence the portal renewed (what is left of the 7 days, never a new week), instead of locking the console at its first failed check-in. Failed check-ins are logged with the hours of grace left.
-- Instance limits are enforced by default: the portal withholds the Pro key from instances above a licence's limit (Pro: 2 per deployment) from the second check-in in a row. The licence itself still renews. `JOOBQUI_INSTANCE_LIMIT_ENFORCE=false` leaves only the flag and the mail; `platform:instance-limit` raises a customer's limit.
-- Checkout sells one subscription per customer: it answers `409 subscription_exists` while Stripe holds a subscription that is not cancelled, hands back the session already open for the same plan and expires one open for another plan. Enterprise is never sold through Checkout, whatever prices are configured.
-- The portal sends security headers on every answer (a content security policy, `X-Frame-Options: DENY`, `nosniff`, a referrer policy, HSTS in production) and logs an unexpected failure with its request id and exception class. The website sends `X-Frame-Options`, `frame-ancestors` and HSTS.
-- With a live Stripe key the portal refuses to start without a usable Pro signing key, `SMTP_HOST`, `SMTP_FROM` and `JOOBQUI_MAIL_POSTAL_ADDRESS`. Portal mail no longer falls back to a placeholder sender.
 
 - JoobQ 0.8.2: the server pins it. JoobQ now fires the YAML `schedulers:` entries itself when a worker forges; the
   `--worker` process turns that off (`Schedules::Runner.take_over_yaml_schedules!`) because its own runner fires them and
@@ -49,7 +40,6 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
   `JoobQ.config.fire_yaml_schedulers = false` too, or its schedules run beside the worker's.
 
 - The SDK gateway refuses a named workflow namespace's engine queues (`<namespace>.wf_activities`, `...~<set>`, `...:<task queue>`) for jobs, schedules and polls, as it already did for `wf_activities` (#130). A queue of an SDK that happens to use such a name stops working: rename it.
-- The control plane deletes Pro usage reports (`pro_usage_reports`) older than 90 days, in batches of 500 by its maintenance sweep, so the table no longer grows without bound (#127); migration `20261121000001` adds the `reported_at` index the delete uses (a plain `CREATE INDEX`: check-ins that write a usage report wait while it builds). The Privacy Policy's retention section says so
 
 ## 0.8.0
 

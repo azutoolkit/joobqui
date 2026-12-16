@@ -13,16 +13,15 @@ ensure
   before ? (ENV["JOOBQUI_PUBLIC_URL"] = before) : ENV.delete("JOOBQUI_PUBLIC_URL")
 end
 
-private ALLOWED = ["https://www.joobq.io/terms", "https://www.joobq.io/privacy", "https://www.joobq.io/docs/quickstart.html",
-                   "https://www.joobq.io/pricing", JoobQUI::EmailService::PORTAL, JoobQUI::EmailService::CONTACT]
+private ALLOWED = ["https://www.joobq.io", "https://www.joobq.io/docs/quickstart.html"]
 
 private def bodies : Array(String)
   service = JoobQUI::EmailService.new
-  [service.build_welcome_body("ada"), service.build_beta_invite_body("ada"), service.build_subscription_body("ada", "team")]
+  [service.build_welcome_body("ada")]
 end
 
 describe JoobQUI::EmailService do
-  it "links only to pages that exist: the website, the licence portal, the contact address and this server's console" do
+  it "links only to pages that exist: the website and this server's console" do
     with_public_url("https://queues.example.com/") do
       links = bodies.flat_map { |body| hrefs(body) }
       links.should_not be_empty
@@ -43,6 +42,7 @@ describe JoobQUI::EmailService do
         fail "unexpected link #{link}" unless ALLOWED.includes?(link)
       end
       bodies.join.includes?("Open the console").should be_false
+      bodies.join.downcase.should_not contain("pricing")
     end
   end
 

@@ -876,7 +876,7 @@ module JoobQ
     # `unique_key`) and callback jobs (the same shapes). `on_failure` is enqueued at the first dead member,
     # `on_complete` once every member completed or was dead-lettered, `on_success` then too when none was dead; each
     # once, with `{"batch" => {id, kind, total, succeeded, failed}}` merged into its payload. Answers
-    # `{"batch_id", "total", "jobs"}`; 402 pro_required without a Pro licence.
+    # `{"batch_id", "total", "jobs"}`.
     def create_batch(jobs, on_complete: nil, on_success: nil, on_failure: nil, description: nil, context: {})
       body = { description: description, jobs: jobs.map { |item| batch_item_body(item, context) } }
       { on_complete: on_complete, on_success: on_success, on_failure: on_failure }.each do |kind, callback|
@@ -1025,7 +1025,7 @@ module JoobQ
       })
     end
 
-    # Sends an update to a running workflow's update handler `name` (Pro; 402 without a licence) with
+    # Sends an update to a running workflow's update handler `name` with
     # POST /sdk/workflows/:id/updates and waits up to `wait_ms` (100 to 30000, default 10000) for its outcome. Answers
     # `{"update_id", "name", "status", "result", "error", "reason", "message"}`: `status` is completed, rejected
     # (validate failed: `reason`, `message`), failed, or accepted (a 202) when the handler had not answered in time
@@ -1037,34 +1037,34 @@ module JoobQ
       post("/api/v1/sdk/workflows/#{segment(id)}/updates", body)
     end
 
-    # One run (Pro; 402 without a licence) with GET /sdk/workflows/:id. Answers `{"id", "name", "status", "closed",
+    # One run with GET /sdk/workflows/:id. Answers `{"id", "name", "status", "closed",
     # "run", "started_at", "closed_at", "continued_to", "output", "failure", "attributes", "queries"}`; payload fields
     # with secret-looking names are masked, as in the console.
     def describe_workflow(id)
       get("/api/v1/sdk/workflows/#{segment(id)}")
     end
 
-    # The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence) with
+    # The run at the end of the workflow's continue-as-new chain with
     # GET /sdk/workflows/:id/result, waiting up to `wait_ms` (at most 25000) for it to close. Same shape as
     # `describe_workflow`; `"closed" => false` means it was still open when the wait ended.
     def workflow_result(id, wait_ms: 0)
       get("/api/v1/sdk/workflows/#{segment(id)}/result?wait_ms=#{Integer(wait_ms)}")
     end
 
-    # The run's events after `after_seq`, at most `limit`, oldest first (Pro; 402 without a licence), with
+    # The run's events after `after_seq`, at most `limit`, oldest first, with
     # GET /sdk/workflows/:id/history. Answers the array of events.
     def workflow_history(id, after_seq: 0, limit: 200)
       res = get("/api/v1/sdk/workflows/#{segment(id)}/history?after_seq=#{Integer(after_seq)}&limit=#{Integer(limit)}")
       res["items"] || []
     end
 
-    # Asks the run a read-only question (Pro; 402 without a licence) with POST /sdk/workflows/:id/query. Answers the
+    # Asks the run a read-only question with POST /sdk/workflows/:id/query. Answers the
     # query's result (any JSON value).
     def query_workflow(id, name)
       post("/api/v1/sdk/workflows/#{segment(id)}/query", { name: name })["result"]
     end
 
-    # Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence) with
+    # Sets and/or removes search attributes of the workflow's open run with
     # POST /sdk/workflows/:id/search-attributes. Answers `{"id", "attributes"}`.
     def upsert_workflow_attributes(id, set: nil, remove: nil)
       post("/api/v1/sdk/workflows/#{segment(id)}/search-attributes", { set: set, remove: remove })
@@ -1449,7 +1449,7 @@ module JoobQ
       return if @refused == status
 
       @refused = status
-      warn "joobq: the gateway refuses this worker (#{what}): #{error.message}. Retrying; check the SDK token and the server's licence."
+      warn "joobq: the gateway refuses this worker (#{what}): #{error.message}. Retrying; check the SDK token."
     end
 
     def process_task(task)

@@ -1,6 +1,5 @@
 # Queries and client reads
 
-<ProNote feature="Queries and client reads" />
 
 ## Queries
 
@@ -31,5 +30,3 @@ secret-looking payload fields like the console.
 segment (percent-encoded).
 
 <!--@include: ../../snippets/client-reads.md-->
-
-Without a Pro key every one of these routes answers `402 pro_required`.

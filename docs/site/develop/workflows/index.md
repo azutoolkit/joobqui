@@ -1,9 +1,8 @@
 # Durable workflows
 
-<ProNote feature="Workflows" />
 
 A workflow is code: a **blueprint** of nodes (steps, parallel groups, sequences, signal waits, timers) and the queries it
-answers. With a Pro key **the joobq-pro engine conducts every run**, as it does a Crystal workflow's: it decides each step
+answers. **The joobq-pro engine conducts every run**, as it does a Crystal workflow's: it decides each step
 (dependencies, retries with backoff, compensation, waits, the workflow timeout) and keeps the run's history in Redis, so a
 run survives any worker crash.
 
@@ -79,8 +78,3 @@ restarting it: the finished step is not run again and the interrupted one comple
 Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run **joobq-pro 0.4.1 or
 later**. The engine's queue names (`wf_activities` and
 `<namespace>.wf_activities`, each with any `~<set>` or `:<task queue>` suffix) are refused for jobs, schedules and polls.
-
-## Without a Pro key
-
-`POST /sdk/blueprints`, `POST /sdk/workflows`, the signal and the client reads answer `402 pro_required`; the console's
-workflow pages and routes are not served. Jobs keep running.

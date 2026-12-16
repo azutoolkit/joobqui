@@ -12,11 +12,6 @@ module JoobQUI::Api::Endpoints::ServerSettings
     AdminBody.fields values, to
   end
 
-  struct DisconnectRequest
-    include Contract
-    AdminBody.fields force
-  end
-
   # The `values` object of a body, empty when absent.
   def self.values(value : JSON::Any?) : Hash(String, JSON::Any)
     return {} of String => JSON::Any if value.nil? || value.raw.nil?

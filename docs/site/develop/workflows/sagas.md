@@ -1,6 +1,5 @@
 # Sagas and compensation
 
-<ProNote feature="Sagas" />
 
 A step can name a **compensation**: the handler that undoes it. When a later step fails for good, the compensations of the
 steps that completed run, newest first; then the run is `failed`. A compensation's input is the step's output, unless the

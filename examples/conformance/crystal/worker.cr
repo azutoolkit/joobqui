@@ -4,21 +4,12 @@
 #   worker           run the queues and the workflow worker until SIGTERM/SIGINT
 #   produce TYPE JSON MAX_RETRIES   enqueue a job (prints its jid): JoobQ jobs are enqueued by Crystal code
 require "http/client"
-require "base64"
 require "json"
 require "digest/sha256"
 # region sdk-install
 require "joobq"
 require "joobq_pro"
 # endregion sdk-install
-
-# The harness runs the stack on a Pro key it mints for the run (script/fixtures/mint_pro_key.cr) and hands the key
-# that verifies it in JOOBQ_PRO_PUBLIC_KEYS. The server trusts it through its own licensing code; this worker is plain
-# joobq_pro, which knows only its embedded keys, so it is told here. joobq_pro refuses the replacement in production.
-if keys = ENV["JOOBQ_PRO_PUBLIC_KEYS"]?.try(&.strip.presence)
-  JoobQPro::Licensing.trusted_keys = Hash(String, String).from_json(keys).transform_values { |key| Base64.decode(key) }
-  JoobQPro::Licensing.validate_license!
-end
 
 # region wf-non-retryable-error
 # A failure the `nonretry` workflow lists as non-retryable (top level: its class name is the error type, as the SDKs').

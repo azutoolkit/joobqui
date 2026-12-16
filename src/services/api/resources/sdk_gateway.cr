@@ -114,9 +114,6 @@ module JoobQUI::Api::Resources
     getter batches : SdkBatches
     getter schedule_store : JoobQUI::Schedules::SdkStore
 
-    # `client` and `workflow_schedules` are present only with a valid Pro licence; without one the gateway still serves
-    # the Core job routes (enqueue, poll, ack of non-workflow jobs) and answers `402 pro_required` on the workflow and
-    # workflow-schedule routes (see `client!`).
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
                    @client : JoobQPro::Workflows::Client?, @version : String = ::JoobQUI::VERSION, blueprints : SdkBlueprints? = nil,
                    notifier : SdkNotify? = nil, schedule_store : JoobQUI::Schedules::SdkStore? = nil,
@@ -132,10 +129,9 @@ module JoobQUI::Api::Resources
       @queue_throttles = QueueThrottles.new(@redis)
     end
 
-    # The workflow engine client for a Pro-backed path; raises `402 pro_required` when the deployment has no valid Pro
-    # licence. Core job routes never call this.
+    # The workflow engine client.
     private def client! : JoobQPro::Workflows::Client
-      @client || raise ProRequired.new
+      @client || raise Unavailable.new("Workflows are not available on this deployment")
     end
 
     DESCRIPTION = "Producer and Worker Execution API for polyglot JoobQ & JoobQ Pro SDKs. Management operations (pause, resume, redrive, cancel, terminate) are intentionally excluded and performed exclusively in the JoobQUI operator console."
@@ -158,7 +154,7 @@ module JoobQUI::Api::Resources
     SDK_HEADER_PARAMETER = Doc::Map{"name" => SdkVersion::HEADER, "in" => "header", "required" => false, "schema" => Doc::Map{"type" => "string"},
                                     "description" => "The calling SDK, <lang>/<X.Y.Z> (e.g. python/0.7.0). Optional: a call without it is served."}
 
-    # The licence gate's 426 body: `{error: {code, jq_code, docs_url, message, details: {min, server, sdk}}}`.
+    # The SDK gate's 426 body: `{error: {code, jq_code, docs_url, message, details: {min, server, sdk}}}`.
     def self.sdk_too_old_response : Doc::Map
       text = Doc::Map{"type" => "string"}
       object = ->(properties : Doc::Map) { Doc::Map{"type" => "object", "properties" => properties}.as(Doc::Value) }
@@ -168,7 +164,7 @@ module JoobQUI::Api::Resources
                "content"     => Doc::Map{"application/json" => Doc::Map{"schema" => body}}}
     end
 
-    # The licence gate reads `X-JoobQ-SDK` on every SDK call (not this document) and, with `JOOBQUI_SDK_MIN_VERSION`
+    # The SDK gate (`Handlers::SdkGate`) reads `X-JoobQ-SDK` on every SDK call (not this document) and, with `JOOBQUI_SDK_MIN_VERSION`
     # set, refuses an older SDK with 426: neither is an endpoint's contract, so both are added here.
     private def describe_sdk_version!(root : Doc::Map) : Nil
       components = root["components"].as(Doc::Map)
@@ -214,24 +210,14 @@ module JoobQUI::Api::Resources
     end
 
     # Reserves one slot of a sliding-window rate limit (Pro). Answers whether the slot was granted and, if not, how
-    # long until one frees up, so the caller can pace its own enqueues. 402 pro_required without a valid licence.
+    # long until one frees up, so the caller can pace its own enqueues.
     def rate_limit(req : Endpoints::Sdk::RateLimitRequest, api_req : Request) : Views::SdkRateLimit
-      Pro.permit! # a protection: it keeps working on a lapsed key
       permit = begin
         JoobQPro::RateLimiter.reserve(req.key, JoobQPro::RateLimit.new(req.limit, req.period_ms.milliseconds), @redis)
-      rescue ex : JoobQPro::LicenseError
-        raise Pro.refusal(ex)
       rescue ex : ArgumentError
         raise Invalid.new(ex.message.to_s)
       end
       Views::SdkRateLimit.new(permit.allowed, permit.retry_after_ms)
-    end
-
-    # Pro batches need a licence that covers them (402 pro_required otherwise).
-    private def require_batches! : Nil
-      Pro.require!
-      return if JoobQPro::Licensing.feature_available?("batches")
-      raise ProRequired.new("This JoobQ Pro licence does not cover batches. Get a key that does at https://app.joobq.io")
     end
 
     # Creates a Pro batch: validates every member and callback (all or nothing, as `enqueue_jobs`), then writes the
@@ -240,7 +226,6 @@ module JoobQUI::Api::Resources
     # counts the outcome, so it may not seal fields (it waits in the record, in plain text), be unique (the script
     # takes no lock) or be delayed (it runs when the batch gets there).
     def create_batch(req : Endpoints::Sdk::CreateBatchRequest, api_req : Request) : Views::SdkBatchCreated
-      require_batches!
       unless 1 <= req.jobs.size <= SdkBatches::MAX_MEMBERS
         raise Invalid.new("jobs must hold 1 to #{SdkBatches::MAX_MEMBERS} jobs")
       end
@@ -287,15 +272,13 @@ module JoobQUI::Api::Resources
 
     # A Pro batch's progress; 404 for an id that is not a UUID or an unknown batch. A read: it writes nothing.
     def batch_status(id : String) : Views::SdkBatchStatus
-      require_batches!
       not_found = NotFound.new("Batch #{Api.clean(id, 64).inspect} does not exist")
       raise not_found unless SdkBatches.normalize(id)
       @batches.status(id) || raise not_found
     end
 
     # Counts a batch member that just ended (`completed` or `dead`) in its batch. Raises when Redis does: the caller keeps
-    # the job's outcome retryable, and the count is idempotent (a jid counts once). No licence check: a batch created
-    # under a licence still counts its members and fires its callbacks if the licence lapses before it finishes.
+    # the job's outcome retryable, and the count is idempotent (a jid counts once).
     private def count_in_batch(doc : Hash(String, JSON::Any)?, outcome : String) : Nil
       return unless doc
       batch_id = doc["batch_id"]?.try(&.as_s?) || return
@@ -303,12 +286,11 @@ module JoobQUI::Api::Resources
       @batches.record(batch_id, jid, outcome)
     end
 
-    # Validates `unique_mode` and gates the two release modes behind a Pro licence (basic `while_locked` dedup is Core).
+    # Validates `unique_mode`.
     private def guard_unique_mode(req : Endpoints::Sdk::EnqueueJobRequest) : Nil
       unless Endpoints::Sdk::EnqueueJobRequest::UNIQUE_MODES.includes?(req.unique_mode)
         raise Invalid.new("unique_mode must be one of: #{Endpoints::Sdk::EnqueueJobRequest::UNIQUE_MODES.join(", ")}")
       end
-      Pro.permit! if req.unique_key.try(&.strip.presence) && req.unique_mode != "while_locked"
     end
 
     def enqueue_job(req : Endpoints::Sdk::EnqueueJobRequest, api_req : Request) : Views::SdkJobEnqueued
@@ -345,8 +327,6 @@ module JoobQUI::Api::Resources
     end
 
     def start_workflow(req : Endpoints::Sdk::StartWorkflowRequest, api_req : Request) : Views::SdkWorkflowStarted
-      # Starting a workflow run drives the joobq-pro engine, a Pro feature: fail closed (402) before auditing a start
-      # that cannot happen.
       engine = client!
       wf_id = req.id.try(&.strip.presence) || UUID.random.to_s
       raise Invalid.new("Invalid workflow id") unless JoobQPro::Workflows::Definition.valid_id?(wf_id)
@@ -493,9 +473,6 @@ module JoobQUI::Api::Resources
 
     # Creates or updates the engine workflow schedule; true when it was new.
     private def register_workflow_schedule(name : String, workflow : String, cron : String?, seconds : Int64?, req : Endpoints::Sdk::RegisterScheduleRequest) : Bool
-      # Workflow schedules run on the joobq-pro engine, a Pro feature: a deployment with no valid Pro licence has no
-      # engine schedule store, so answer 402 before writing anything.
-      Pro.require!
       schedules = @workflow_schedules || raise Unavailable.new("Workflow schedules are not available on this deployment")
       @schedule_store.register(JoobQUI::Schedules::SdkStore::Entry.new(
         name: name, kind: "workflow", cron: cron, interval_seconds: seconds, timezone: req.timezone,
@@ -532,7 +509,7 @@ module JoobQUI::Api::Resources
     # Sends an update to a run's update handler and waits up to `wait_ms` for its outcome: `{outcome, 200}`, or the
     # accepted outcome and 202 when the handler has not answered in time (the console's update route, same rules).
     def update_workflow(id : String, req : Endpoints::Sdk::UpdateWorkflowRequest, api_req : Request) : {Views::UpdateOutcome, Int32}
-      lifecycle = @workflow_lifecycle || raise ProRequired.new
+      lifecycle = @workflow_lifecycle || raise Unavailable.new("Workflows are not available on this deployment")
       if (ms = req.wait_ms) && !(100_i64..30_000_i64).includes?(ms)
         raise Invalid.new("wait_ms must be from 100 to 30000")
       end
@@ -549,10 +526,9 @@ module JoobQUI::Api::Resources
     MAX_RESULT_WAIT_MS = 25_000
     RESULT_POLL        = 200.milliseconds
 
-    # The client read surface reuses the console's workflow resources, so 404s and payload masking are the same; both
-    # exist only with a Pro licence (402 otherwise).
+    # The client read surface reuses the console's workflow resources, so 404s and payload masking are the same.
     private def workflow_reads! : Workflows
-      @workflow_reads || raise ProRequired.new
+      @workflow_reads || raise Unavailable.new("Workflows are not available on this deployment")
     end
 
     def describe_workflow(id : String) : Views::SdkWorkflowRun
@@ -584,7 +560,7 @@ module JoobQUI::Api::Resources
     end
 
     def upsert_workflow_attributes(id : String, set : JSON::Any?, remove : JSON::Any?, api_req : Request) : Views::AttributesChanged
-      routes = @attribute_routes || raise ProRequired.new
+      routes = @attribute_routes || raise Unavailable.new("Workflows are not available on this deployment")
       routes.upsert(id, set, remove, api_req)
     end
 

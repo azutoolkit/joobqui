@@ -1,9 +1,8 @@
 module JoobQUI
-  # The colours and typefaces of every mail the product sends: the portal's account and licence mails
-  # (`ControlPlane::RecoveryMail`) and the self-hosted server's own (`EmailService`). It is the light ("paper") palette of
-  # the console, the portal and the docs (frontend/assets/css/main.css): mail is read on white. ACCENT is the brand's
+  # The colours and typefaces of every mail the product sends (`EmailService`). It is the light ("paper") palette of
+  # the console and the docs (frontend/assets/css/main.css): mail is read on white. ACCENT is the brand's
   # orange at the shade that carries white text and reads on white (4.5:1 or more both ways). Standard library only,
-  # so either product can require it alone.
+  # so it can be required alone.
   module MailPalette
     BG      = "#fafafa"
     SURFACE = "#ffffff"

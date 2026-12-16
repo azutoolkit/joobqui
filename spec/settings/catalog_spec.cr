@@ -20,7 +20,7 @@ end
 # The code a `--worker` process runs before it forges its queues: every name it reads is sent to a worker that joined
 # by token (flagged `worker`, or a bundle extra), or is listed in `NOT_SENT_TO_WORKERS` with why it is not.
 WORKER_PATH = %w[initializers/joobq.cr initializers/redis/config.cr initializers/redis/store.cr initializers/payload_keys.cr
-  initializers/boot.cr initializers/secret_check.cr services/licensing/pro_key_binding.cr services/licensing/pro_token.cr
+  initializers/boot.cr initializers/secret_check.cr
   services/api/pro.cr services/schedules.cr services/schedules/*.cr services/bootstrap/join.cr]
 
 NOT_SENT_TO_WORKERS = {
@@ -32,9 +32,6 @@ NOT_SENT_TO_WORKERS = {
   "paths" => %w[REDIS_CA_FILE],
   # Secrets of the web process, which a worker does not need.
   "web secrets" => %w[SESSION_SECRET DATABASE_URL],
-  # Keys and trust roots: never from the server (a worker trusts only what it was built or started with).
-  "trust" => %w[JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE_SIGNING_KEY
-    JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE JOOBQ_PRO_LICENSE_SIGNING_KID],
 }
 
 private def names_read_on_the_worker_path : Set(String)
@@ -97,10 +94,9 @@ describe JoobQUI::Settings::Catalog do
 
   it "keeps what the server needs before PostgreSQL in the bootstrap file, the rest in the database" do
     Catalog.names(JoobQUI::Settings::Storage::File).sort.should eq(%w[DATABASE_URL JOOBQUI_PUBLIC_URL REDIS_CA_FILE REDIS_HOST REDIS_PASS REDIS_PORT REDIS_TLS REDIS_TLS_VERIFY REDIS_URL REDIS_USER])
-    # Nothing is shown read-only: what the process decides, the paths on the server's disk and the name sent to the
-    # portal are not the console's to manage, so they are not catalogued at all.
+    # Nothing is shown read-only: what the process decides and the paths on the server's disk are not the console's to manage, so they are not catalogued at all.
     Catalog.names(JoobQUI::Settings::Storage::None).should be_empty
-    %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR JOOBQUI_DEPLOYMENT_NAME].each do |name|
+    %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR].each do |name|
       Catalog[name]?.should be_nil
       Catalog.exempt?(name).should be_true
     end

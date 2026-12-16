@@ -1,14 +1,11 @@
 # First sign-in
 
-The server is up and connected. Three things remain before it is useful: someone who can sign in, a token for
+The server is up. Three things remain before it is useful: someone who can sign in, a token for
 workers, and a check.
 
 ## 1. Sign in
 
-Members of the organization the server is connected to choose **Sign in with JoobQ** at `https://jobs.example.com/ui/`
-and get their portal role (viewer, operator or admin). No account has to be made for them.
-
-Local accounts work beside it. Sign-up is closed by default, so the first local account is made from the command line,
+Sign-up is closed by default, so the first account is made from the command line,
 with the server's environment. The first account is an admin:
 
 ```sh
@@ -19,7 +16,7 @@ with the server's environment. The first account is an admin:
 In Compose, run them in the server's container:
 `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create ...`.
 
-Keep one local admin even when everyone signs in with JoobQ or single sign-on: it is the way in when the provider is
+Keep one local admin even when everyone signs in with single sign-on: it is the way in when the provider is
 down. See [Accounts, SSO, 2FA, roles](../access.md).
 
 ## 2. Set the SDK token
@@ -38,8 +35,7 @@ Until it is set the gateway answers `503 sdk_token_not_configured`. A token shor
 ## 3. Check
 
 ```sh
-./joobqui doctor            # database, Redis, session secret, licence
-./joobqui license:status    # eligible, status, tier, seats, paid_until
+./joobqui doctor            # database, Redis, session secret
 ```
 
 ## Next

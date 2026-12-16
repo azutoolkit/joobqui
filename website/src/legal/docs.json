@@ -16,14 +16,6 @@
     "footer": true
   },
   {
-    "slug": "refund",
-    "file": "refund-policy",
-    "title": "Refund Policy",
-    "short": "Refunds",
-    "description": "When JoobQ refunds fees for Pro and Enterprise, how cancellation at the end of a monthly or yearly period works, and what a refund or a payment dispute does to your license.",
-    "footer": true
-  },
-  {
     "slug": "dpa",
     "file": "data-processing-addendum",
     "title": "Data Processing Addendum",

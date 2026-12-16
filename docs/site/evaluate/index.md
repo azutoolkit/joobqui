@@ -1,12 +1,13 @@
 # Understanding JoobQ
 
-JoobQ is three things that work together:
+JoobQ is three things that work together. All three are free, open source software under the MIT License: no licence
+key, no paid plan, no limit on seats, servers or workers.
 
-| Part | What it is | Licence |
-|---|---|---|
-| **JoobQ Core** (`azutoolkit/joobq`, a Crystal shard) | Redis-backed queues and jobs: retries with backoff, a dead letter queue, delayed and scheduled jobs, cron schedules, throttling, middleware, field encryption | MIT |
-| **JoobQ Pro** (`azutoolkit/joobq-pro`, a Crystal shard) | A durable workflow engine (event-sourced histories in Redis), workflow schedules, rate limiting, unique jobs, batches, timeouts, metrics and alerting | Needs a licence key |
-| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the nine non-Crystal SDKs talk to | Self-hosted with a deployment licence |
+| Part | What it is |
+|---|---|
+| **JoobQ Core** (`azutoolkit/joobq`, a Crystal shard) | Redis-backed queues and jobs: retries with backoff, a dead letter queue, delayed and scheduled jobs, cron schedules, throttling, middleware, field encryption |
+| **JoobQ Pro** (`azutoolkit/joobq-pro`, a Crystal shard) | A durable workflow engine (event-sourced histories in Redis), workflow schedules, rate limiting, unique jobs, batches, timeouts, metrics and alerting (0.9.0 and later need no key) |
+| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the nine non-Crystal SDKs talk to. You host it yourself |
 
 ## How a job runs
 
@@ -26,12 +27,11 @@ workers never hold the Redis credentials or the sealing keys.
 ## Workflows
 
 A workflow is code: a blueprint of steps, parallel groups, signal waits, timers and queries. The SDK worker registers
-the blueprint when it starts (`POST /api/v1/sdk/blueprints`); with a Pro key **the joobq-pro engine conducts each run**:
+the blueprint when it starts (`POST /api/v1/sdk/blueprints`); **the joobq-pro engine conducts each run**:
 it decides every step (dependencies, retries, compensation, waits, timeouts) and sends each step to the workers of the
 blueprint's task queue as a task of its own. See [Durable workflows](/develop/workflows/).
 
 ## Where to go next
 
 - [Architecture and deployment](./architecture.md): the processes, what lives in Redis and PostgreSQL, several instances.
-- [Licensing: Core and Pro](./licensing.md): what needs a key, and what happens without one.
-- [Feature matrix](/reference/feature-matrix): every feature, its edition and its languages.
+- [Feature matrix](/reference/feature-matrix): every feature, its library and its languages.

@@ -32,12 +32,12 @@ const tracks = [
   {
     icon: 'briefcase',
     who: 'Tech directors and managers',
-    lead: 'What JoobQ is, what it costs to run, and who controls what.',
+    lead: 'What JoobQ is, what it takes to run, and who controls what.',
     start: '/start/leaders',
     links: [
       ['Understanding JoobQ', '/evaluate/'],
       ['Architecture at a glance', '/evaluate/architecture'],
-      ['Core and Pro', '/evaluate/licensing'],
+      ['Feature matrix', '/reference/feature-matrix'],
       ['Security model', '/evaluate/security'],
     ],
   },

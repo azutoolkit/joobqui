@@ -1,6 +1,5 @@
 # Scopes, updates and change gates
 
-<ProNote feature="Workflows" />
 
 The engine conducts every run, so these constructs work in every SDK: the worker only runs the steps it is sent.
 

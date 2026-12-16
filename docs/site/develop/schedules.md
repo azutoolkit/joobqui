@@ -4,7 +4,7 @@ Two kinds, with different routes and engines:
 
 | | Job schedules | Workflow schedules |
 |---|---|---|
-| Edition | Core | Pro |
+| Library | JoobQ | JoobQ Pro |
 | Starts | a job on a queue | a run of a workflow |
 | Declared | from SDK code (`register_schedule`), or YAML (`schedulers:`, `sdk_schedules:`) | in the console or `POST /api/v1/workflow-schedules` (admin) |
 | Managed | `/api/v1/schedules` (pause, resume, run now) | `/api/v1/workflow-schedules` (create, change, delete, pause, resume, trigger, backfill) |
@@ -46,9 +46,8 @@ sdk_schedules:            # a sibling of joobq:, for jobs an SDK worker runs
 **Who fires them.** The web process and every `--worker` process run the schedule runner; whichever claims a tick in Redis
 first enqueues it, so several runners never double a job. Pausing skips ticks (they are not made up on resume).
 
-## Workflow schedules (Pro) {#workflow-schedules}
+## Workflow schedules {#workflow-schedules}
 
-<ProNote feature="Workflow schedules" />
 
 A workflow schedule starts a run with the id `sched-<schedule>-<fire time ms>`, once per fire time whatever the number
 of processes. Exactly one of `cron` (five fields, evaluated in `timezone`) and `interval_ms` (1000 to 366 days);
@@ -62,4 +61,4 @@ on, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`. Creating schedule
 
 **From SDK code.** The SDK clients register job schedules only (their `register_schedule` sends `kind: "job"`). The gateway
 route itself accepts `kind: "workflow"` with `workflow` and `input`, and creates an engine workflow schedule whose runs
-reach the SDK workers (the engine sends their steps to the blueprint's task queue); without a Pro key that call answers `402 pro_required`.
+reach the SDK workers (the engine sends their steps to the blueprint's task queue).

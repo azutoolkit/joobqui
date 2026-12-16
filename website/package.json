@@ -18,7 +18,6 @@
     "check:legal": "node scripts/check-legal.mjs",
     "check:banner": "node scripts/check-banner.mjs",
     "check:errors": "node scripts/check-errors.mjs",
-    "check:pricing": "node scripts/check-pricing-layout.mjs",
     "check:layout": "node scripts/check-layout.mjs"
   },
   "dependencies": {

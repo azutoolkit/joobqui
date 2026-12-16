@@ -35,19 +35,13 @@ module JoobQUI
       run(steps)
     end
 
-    # A worker that joined by token follows its server's bundle: a new licence or Pro key is applied in place; any
-    # other change drains the worker and starts it again with its original environment (`Settings::Restart.exec!`); a
+    # A worker that joined by token follows its server's bundle: a
+    # change drains the worker and starts it again with its original environment (`Settings::Restart.exec!`); a
     # refused token drains it and exits 1.
     def self.follow_join(join : Bootstrap::Join, drain : -> Bool = -> { drain_worker },
                          restart : -> Nil = -> { Settings::Restart.exec! },
                          stop : -> Nil = -> { exit 1 }, every : Time::Span = Bootstrap::Join::REFRESH) : Nil
       join.follow(
-        on_pro: ->(bundle : Bootstrap::Join::Bundle) {
-          Licensing::ProKeyBinding.join(bundle.licence, bundle.pro)
-          Licensing::ProKeyBinding.apply!
-          Pro.start_metrics
-          nil
-        },
         on_restart: -> { drain.call; restart.call; nil },
         on_revoked: -> { drain.call; stop.call; nil }, every: every)
     end

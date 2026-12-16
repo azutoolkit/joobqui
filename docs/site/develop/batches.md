@@ -4,11 +4,10 @@ Two different things share the word:
 
 | | Batch enqueue | Batches |
 |---|---|---|
-| Edition | Core | Pro |
 | What it is | One call that stores up to 500 jobs | A group of jobs with callbacks when the group finishes |
 | Where | All 9 SDKs (`enqueue_many`), `POST /api/v1/sdk/jobs/batch` | All 9 SDKs (`create_batch`), `POST /api/v1/sdk/batches`; Crystal (`JoobQPro::Batch`) |
 
-## Batch enqueue (Core)
+## Batch enqueue
 
 `enqueue_many` (`enqueueMany`, `EnqueueMany`, `EnqueueManyAsync`) sends jobs with `POST /sdk/jobs/batch`
 `{jobs: [...]}`, each what `POST /sdk/jobs` takes, 1 to 500 per call (the Python client splits longer lists into calls of
@@ -17,13 +16,12 @@ answers `deduplicated`), in one pipeline, with **one** audit row (`sdk.job.enque
 
 - The answer is `201 {jobs: [{jid, queue, status}]}`, one per job, in order.
 - **All or nothing on validation**: one invalid job refuses the whole batch with `422` naming it (`jobs[3]: ...`), and no
-  job is stored. So does one job that needs Pro (a unique release mode) on a deployment without a key (`402`).
+  job is stored.
 
-## Batches with completion callbacks (Pro) {#pro-batches}
+## Batches with completion callbacks {#pro-batches}
 
-<ProNote feature="Batches" />
 
-A Pro batch groups jobs and enqueues **callback jobs** when the group reaches a point. One call creates, fills and seals
+A batch groups jobs and enqueues **callback jobs** when the group reaches a point. One call creates, fills and seals
 it: `create_batch(jobs, on_complete=, on_success=, on_failure=, description=)` (`createBatch`, `CreateBatch`,
 `CreateBatchAsync`) sends `POST /api/v1/sdk/batches` with 1 to 1000 members, each what `POST /sdk/jobs` takes, and the
 callbacks, each a job of the same shape. The answer is `201 {batch_id, total, jobs: [{jid, queue, status}]}`.
@@ -65,8 +63,6 @@ failed: 1`), when `get_batch` already answers `complete`.
 - A callback may not set `encrypt_fields` (it waits in the batch record, unsealed, until it fires), a `unique_key` or a
   `unique_mode`, a `delay_ms` or a `run_at_ms` (it runs when the batch gets there). Its `expires_ms` counts from when it
   is enqueued.
-- Without a Pro key, or with one that does not cover batches, both routes answer `402 pro_required`. A batch created
-  under a licence still counts its members and fires its callbacks if the licence lapses before it finishes.
 - In Go, `MaxRetries: 0` is not sent (the field is `omitempty`), so the server's default of 3 applies; for a member that
   must not be retried, return `joobq.NewNonRetryableError` from its handler.
 
@@ -85,6 +81,5 @@ failed: 1`), when `get_batch` already answers `complete`.
 JoobQ Pro's `JoobQPro::Batch` groups Crystal jobs and runs callback jobs when the group is done: `on_complete`,
 `on_success` and `on_failure` take a `BatchCallback` class. Members are added with `add_job` inside `jobs { ... }`, which
 seals the batch when the block ends; `status` answers `Pending` (not sealed yet), `Running`, then `Success` (no member
-failed) or `Complete`. It needs a `Durable::Batches` service, whose construction checks the Pro licence
-(`JoobQPro::LicenseError` without one). See the JoobQ Pro documentation for the full API. The SDK batches above are the
+failed) or `Complete`. It needs a `Durable::Batches` service. See the JoobQ Pro documentation for the full API. The SDK batches above are the
 gateway's own: a Crystal batch and an SDK batch do not see each other.

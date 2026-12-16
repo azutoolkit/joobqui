@@ -118,7 +118,7 @@ module JoobQUI::Settings
       Entry.new("REDIS_CA_FILE", Group::Connections, "Redis CA file", Kind::String, Storage::File, Apply::Restart,
         "Path of a PEM file with authorities to trust in addition to the system's. Needs TLS on."),
       Entry.new("JOOBQUI_PUBLIC_URL", Group::Connections, "Public address", Kind::Url, Storage::File, Apply::Restart,
-        "The https address people open the console at, without a path. The licence is issued for it: to move the server to another address, disconnect it, change this, restart, and connect again.",
+        "The https address people open the console at, without a path.",
         schemes: %w[https]),
       Entry.new("REDIS_POOL_SIZE", Group::Connections, "Redis pool size", Kind::Int, Storage::Database, Apply::Restart,
         "Connections per process to Redis.", default: "500", min: 1_i64, max: 5000_i64, worker: true),
@@ -219,7 +219,7 @@ module JoobQUI::Settings
 
       # --- Audit streaming ----------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_SIEM_URL", Group::Audit, "SIEM address", Kind::Url, Storage::Database, Apply::Live,
-        "The https address the audit log is streamed to, one JSON object per line. Enterprise only." + LIVE_WEB,
+        "The https address the audit log is streamed to, one JSON object per line." + LIVE_WEB,
         schemes: %w[https]),
       Entry.new("JOOBQUI_SIEM_TOKEN", Group::Audit, "SIEM token", Kind::Secret, Storage::Database, Apply::Live,
         "The bearer token sent to the SIEM address. Write-only: it is never shown again." + LIVE_WEB),
@@ -237,34 +237,17 @@ module JoobQUI::Settings
     EXEMPT = {
       # What the server makes or needs before anything else: changing them here would lock the data out.
       "bootstrap" => %w[JOOBQUI_DATA_DIR JOOBQUI_BOOTSTRAP_KEY JOOBQUI_SETUP JOOBQUI_SETUP_SUGGEST_REDIS_URL JOOBQUI_SETUP_SUGGEST_DATABASE_URL
-        JOOBQUI_ENROLLMENT_TOKEN JOOBQUI_URL JOOBQUI_JOIN_TOKEN SESSION_SECRET
+        JOOBQUI_URL JOOBQUI_JOIN_TOKEN SESSION_SECRET
         JOOBQUI_SECRETS_KEY JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY],
       # Development and CI only, never offered in the console.
-      "development" => %w[JOOBQUI_PORTAL_URL JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS
-        JOOBQUI_LICENSE_DEV_BYPASS JOOBQUI_LICENSE_PUBLIC_KEYS JOOBQUI_LICENSE_PUBLIC_KEYS_FILE JOOBQ_PRO_PUBLIC_KEYS
-        JOOBQUI_POLL_PEEK],
+      "development" => %w[JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS JOOBQUI_POLL_PEEK],
       # Read by a command-line task, the runtime, a library, or only meaningful in the environment.
       "environment" => %w[JOOBQUI_ACCOUNT_PASSWORD USER LOGNAME FLY_APP_NAME JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH
-        JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE JOOBQ_PRO_BUILD_ID REDIS_POOL_TIMEOUT JOOBQUI_DB_CHECKOUT_TIMEOUT
+        JOOBQ_PRO_BUILD_ID REDIS_POOL_TIMEOUT JOOBQUI_DB_CHECKOUT_TIMEOUT
         JOOBQUI_API_TOKEN JOOBQUI_API_TOKEN_ROLE JOOBQUI_SESSION_IDLE SSL_CERT SSL_KEY CRYSTAL_WORKERS],
       # Decided by the process, the image or the disk it runs on, so not shown in the console: the listen address, the
       # environment names, the log level, and the two directories (from a browser a path could point at the data volume).
       "process" => %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR],
-      # Sent to the portal when the server connects (the setup page, the enrollment): the portal's list of servers, not a
-      # setting of this one.
-      "portal" => %w[JOOBQUI_DEPLOYMENT_NAME],
-      # The SaaS control plane and the licence portal, not a self-hosted server.
-      "control_plane" => %w[JOOBQUI_AUTH_MODE JOOBQUI_AUTH_ISSUE JOOBQUI_AUTH_ISSUER JOOBQUI_AUTH_KEY_ID
-        JOOBQUI_AUTH_PUBLIC_KEYS JOOBQUI_AUTH_SIGNING_KEY JOOBQUI_BOOTSTRAP_PASSWORD JOOBQUI_ENCRYPTION_KEYS
-        JOOBQUI_METRICS_TOKEN JOOBQUI_RESET_PASSWORD JOOBQUI_REVOKE_TOKEN JOOBQUI_BILLING_GRACE_DAYS
-        JOOBQUI_INSTANCE_LIMIT_ENFORCE JOOBQUI_PRO_KEY_TTL_DAYS JOOBQUI_PUBLIC_ORIGIN JOOBQUI_REQUEST_LOG
-        JOOBQUI_SLOW_REQUEST_MS JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS JOOBQUI_SIGNUP_POLICY JOOBQUI_CHECKOUT_MODE JOOBQUI_SSO_PROVIDERS_FILE
-        JOOBQUI_MAIL_POSTAL_ADDRESS
-        JOOBQUI_STRIPE_PRO_MONTHLY_PRICE JOOBQUI_STRIPE_PRO_YEARLY_PRICE JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE
-        JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE
-        JOOBQUI_STRIPE_LIVE_MODE JOOBQUI_STRIPE_HOSTED_DOMAIN JOOBQUI_STRIPE_TERMS_CONSENT JOOBQUI_STRIPE_SECRET_KEY JOOBQUI_STRIPE_WEBHOOK_SECRET
-        JOOBQUI_STRIPE_SELF_HOSTED_PRICE JOOBQUI_STRIPE_STARTER_PRICE JOOBQUI_STRIPE_TEAM_PRICE JOOBQUI_STRIPE_ENTERPRISE_PRICE
-        JOOBQ_PRO_LICENSE_SIGNING_KEY JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE JOOBQ_PRO_LICENSE_SIGNING_KID],
     }
 
     BY_NAME = ENTRIES.to_h { |entry| {entry.name, entry} }
@@ -286,9 +269,8 @@ module JoobQUI::Settings
     WORKER_EXTRA = %w[JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY REDIS_POOL_TIMEOUT]
 
     # Names a join bundle must never hold: the keys of sessions and sealed secrets, the database, the bootstrap file's key.
-    NEVER_TO_WORKERS = %w[SESSION_SECRET JOOBQUI_SECRETS_KEY DATABASE_URL JOOBQUI_BOOTSTRAP_KEY JOOBQUI_ENROLLMENT_TOKEN
-      JOOBQUI_JOIN_TOKEN JOOBQUI_SDK_TOKEN JOOBQUI_API_TOKENS JOOBQUI_LICENSE_PUBLIC_KEYS JOOBQUI_LICENSE_PUBLIC_KEYS_FILE
-      JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE JOOBQ_PRO_LICENSE_FILE JOOBQUI_SIEM_TOKEN]
+    NEVER_TO_WORKERS = %w[SESSION_SECRET JOOBQUI_SECRETS_KEY DATABASE_URL JOOBQUI_BOOTSTRAP_KEY
+      JOOBQUI_JOIN_TOKEN JOOBQUI_SDK_TOKEN JOOBQUI_API_TOKENS JOOBQUI_SIEM_TOKEN]
 
     # Every name a join bundle may carry, in the order it is sent; a worker applies no other name from it.
     def self.worker_names : Array(String)

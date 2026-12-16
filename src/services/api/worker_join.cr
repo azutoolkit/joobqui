@@ -40,20 +40,19 @@ module JoobQUI::Api::WorkerJoin
   end
 
   # What a worker is sent (`GET /api/v1/worker-join/config`), version 1: the settings it reads (the Redis connection,
-  # the job payload keys, `Settings::Catalog.worker_names`), the licence's signed part (the JWT, never the deployment's
-  # check-in secret) and the JoobQ Pro key the web process runs on. Nothing else.
+  # the job payload keys, `Settings::Catalog.worker_names`). Nothing else.
   @[JSON::Serializable::Options(emit_nulls: true)]
-  record Bundle, v : Int32, values : Hash(String, String), licence : String?, pro : String? do
+  record Bundle, v : Int32, values : Hash(String, String) do
     include JSON::Serializable
 
     VERSION = 1
 
-    def self.build(values : Hash(String, String), licence : String?, pro : String?) : Bundle
+    def self.build(values : Hash(String, String)) : Bundle
       allowed = ::JoobQUI::Settings::Catalog.worker_names
-      new(VERSION, values.select { |name, value| allowed.includes?(name) && !value.strip.empty? }, licence.try(&.presence), pro.try(&.presence))
+      new(VERSION, values.select { |name, value| allowed.includes?(name) && !value.strip.empty? })
     end
 
-    # A strong validator of the whole bundle, so any change in it (a setting, a renewed licence or Pro key) is seen.
+    # A strong validator of the whole bundle, so any change in it (any setting) is seen.
     def etag : String
       %("#{Digest::SHA256.hexdigest(canonical)[0, 32]}")
     end
@@ -63,8 +62,6 @@ module JoobQUI::Api::WorkerJoin
         json.object do
           json.field "v", v
           json.field "values" { json.object { values.keys.sort!.each { |name| json.field name, values[name] } } }
-          json.field "licence", licence
-          json.field "pro", pro
         end
       end
     end

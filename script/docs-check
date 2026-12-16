@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Builds the documentation site and runs its gates (docs/scripts/check.mjs): features.yml rows have pages, Pro pages carry
-# the badge, every 402 route is in the Pro index, snippets come from regions that exist, configuration, CLI, error codes,
+# Builds the documentation site and runs its gates (docs/scripts/check.mjs): features.yml rows have pages, snippets come from regions that exist, configuration, CLI, error codes,
 # SDK routes and methods are documented, links resolve, and the site builds. Needs Node 20+; no server, Redis or Crystal.
 #   script/docs-check            install (npm ci), generate, check, build
 #   script/docs-check --no-build generate and check only
 set -euo pipefail
-node "$(dirname "$0")/catalog.mjs" check # prices: the catalog, its generated copies and the docs' price markers agree
 cd "$(dirname "$0")/../docs"
 [ -d node_modules ] || npm ci --no-audit --no-fund
 node scripts/generate.mjs

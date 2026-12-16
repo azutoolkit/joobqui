@@ -32,7 +32,7 @@ export function shardVersion(shardYml) {
  * @param {string} shardLock @param {string} name
  */
 export function lockedVersion(shardLock, name) {
-  const block = shardLock.match(new RegExp(`^  ${name}:\\n((?:    .*\\n)+)`, 'm'))?.[1];
+  const block = shardLock.match(new RegExp(`^  ${name}:(?: #.*)?\\n((?:    .*\\n)+)`, 'm'))?.[1];
   const found = block?.match(/^    version:\s*(\S+)\s*$/m)?.[1];
   if (!found || !VERSION.test(found)) throw new Error(`versions: no release of ${name} in shard.lock`);
   return found;

@@ -164,7 +164,7 @@
       "secret": false,
       "worker": false,
       "default": null,
-      "help": "The https address people open the console at, without a path. The licence is issued for it: to move the server to another address, disconnect it, change this, restart, and connect again."
+      "help": "The https address people open the console at, without a path."
     },
     {
       "name": "REDIS_POOL_SIZE",
@@ -732,7 +732,7 @@
       "secret": false,
       "worker": false,
       "default": null,
-      "help": "The https address the audit log is streamed to, one JSON object per line. Enterprise only. Applies within seconds on every web instance; --worker processes pick it up when they restart."
+      "help": "The https address the audit log is streamed to, one JSON object per line. Applies within seconds on every web instance; --worker processes pick it up when they restart."
     },
     {
       "name": "JOOBQUI_SIEM_TOKEN",

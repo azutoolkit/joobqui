@@ -3,15 +3,14 @@
 # one runtime thread (CRYSTAL_WORKERS=1) and removed.
 #
 #   script/ci-specs                          # all groups
-#   script/ci-specs GROUP...                 # only the named groups (api-a-l, api-m-z, golden, control, rest, boot-smoke)
+#   script/ci-specs GROUP...                 # only the named groups (api-a-l, api-m-z, golden, db, rest, boot-smoke)
 #   CI_SPECS_WORKERS=4 script/ci-specs       # with four runtime threads: the setting that finds races
 #   CI_SPECS_WORKERS="1 4" script/ci-specs   # one run per worker count, on the same binary
 #   CI_SPECS_COMPILE_ONLY=1 script/ci-specs  # compile and report each program's peak memory, run nothing
 #
 # Why programs: one binary for the whole suite needs more memory than any runner has. A group is cut into programs of
 # at most CI_SPECS_MAX_FILES spec files (default 15), in sorted order so the cut is stable. Measured: a program that
-# loads the API alone compiles in about 5 GiB whatever its size; one that also loads the whole application or the
-# control plane needs 9 to 11 GiB, and cutting it smaller does not help. The standard CI runner has 7.7 GiB and
+# loads the API alone compiles in about 5 GiB whatever its size; one that also loads the whole application needs 9 to 11 GiB, and cutting it smaller does not help. The standard CI runner has 7.7 GiB and
 # killed the compiler on those, with no test failing, so CI runs the groups one at a time, each on the
 # larger runner ubuntu-latest-m, and this script frees the binary, entry file and compiler cache after each program. Each compile prints its peak
 # memory: a program that grows towards the runner's limit shows in the log before it is killed.
@@ -29,8 +28,8 @@ files_of() { # the spec files of a group, one per line
     api-a-l) ls spec/api/[a-l]*_spec.cr ;;
     api-m-z) ls spec/api/[m-z]*_spec.cr ;;
     golden) find spec/golden -name '*_spec.cr' ;;
-    control) find spec/control_plane spec/identity spec/db -name '*_spec.cr' ;;
-    rest) ls spec/*_spec.cr; find spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/scripts spec/services spec/settings spec/utils spec/workflows -name '*_spec.cr' ;;
+    db) find spec/db -name '*_spec.cr' ;;
+    rest) ls spec/*_spec.cr; find spec/bootstrap spec/crypto spec/handlers spec/schedules spec/scripts spec/services spec/settings spec/utils spec/workflows -name '*_spec.cr' ;;
     # Its own program: it compiles a second whole program when it runs, which beside a running suite is too much memory.
     boot-smoke) echo spec/settings/boot_smoke_spec.cr ;;
     *) echo "unknown group $1" >&2; return 1 ;;
@@ -64,7 +63,7 @@ resources() {
 }
 
 groups=("$@")
-[ ${#groups[@]} -gt 0 ] || groups=(api-a-l api-m-z golden control rest boot-smoke)
+[ ${#groups[@]} -gt 0 ] || groups=(api-a-l api-m-z golden db rest boot-smoke)
 
 status=0
 for group in "${groups[@]}"; do

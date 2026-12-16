@@ -9,33 +9,32 @@ flowchart LR
     subgraph server["joobqui-selfhosted · one or more instances"]
       api["Console API<br/>/api/v1"]
       gateway["SDK gateway<br/>/api/v1/sdk"]
-      engine["Workflow engine<br/>conducts SDK runs · Pro"]
-      background["Schedule runner · retention<br/>alerts · licence heartbeat"]
+      engine["Workflow engine<br/>conducts SDK runs"]
+      background["Schedule runner · retention<br/>alerts"]
     end
     redis[("Redis 6.2+<br/>queues · leases · histories")]
     postgres[("PostgreSQL<br/>accounts · tokens · audit")]
   end
-  portal["JoobQ portal<br/>app.joobq.io"]
   browser -- "HTTPS · session cookie" --> api
   sdk -- "HTTPS · SDK token · long-poll" --> gateway
   api --> postgres
   api --> redis
   gateway --> redis
   engine --> redis
-  background -- "every 15 min" --> portal
+  background --> redis
 ```
 
-<p class="diagram-caption">The processes of a self-hosted deployment and what each one talks to. Only the server reaches
-the portal, and only to renew its licence and Pro key.</p>
+<p class="diagram-caption">The processes of a self-hosted deployment and what each one talks to. Nothing leaves your
+network: the server contacts no service of ours.</p>
 
 ## Processes
 
 | Process | Command | What it does |
 |---|---|---|
-| Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications (with a Pro key), the licence heartbeat. Applies the database migrations at start. With a Pro key it also conducts the SDK workflows. |
+| Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications. Applies the database migrations at start. It also conducts the SDK workflows. |
 | Your workers | your own process | Register job and workflow handlers and long-poll the gateway with `JOOBQUI_SDK_TOKEN`. |
 
-The command-line tasks (`accounts:create`, `license:status`, `doctor`, ...) run instead of the server: see
+The command-line tasks (`accounts:create`, `invites:create`, `doctor`, ...) run instead of the server: see
 [Command line](/reference/cli).
 
 ## What lives where
@@ -62,11 +61,12 @@ sessions are needed. Per instance: the telemetry history, the request counters o
 
 Direct Redis access for the SDKs was considered and declined: the rules for retries,
 dead letters, leases and delayed jobs have one implementation, the workflow rules another (the joobq-pro engine's); joobq-pro's storage format
-stays private; workers never hold the Redis credentials or the sealing keys; enqueues and starts are audited and queue
+stays an implementation detail; workers never hold the Redis credentials or the sealing keys; enqueues and starts are audited and queue
 pauses and concurrency limits apply. More throughput comes from more server instances, not a separate gateway image.
 
 ## Deployment model
 
 You run one product: the self-hosted server, `joobqui-selfhosted` (`./joobqui` inside its container image). It serves
-the console, its API and the SDK gateway behind the deployment licence gate, and keeps accounts in your PostgreSQL.
+the console, its API and the SDK gateway, and keeps accounts in your PostgreSQL. It is free, MIT-licensed software and
+needs no licence key.
 This site documents it.

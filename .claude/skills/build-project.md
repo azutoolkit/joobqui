@@ -15,7 +15,7 @@ Build JoobQUI (the server and the console) for development or production.
 ```bash
 shards build joobqui-selfhosted                  # bin/joobqui-selfhosted
 # the same as: crystal build src/self_hosted.cr -o bin/joobqui-selfhosted
-shards build                            # both targets: bin/joobqui-control-plane and bin/joobqui-selfhosted
+shards build                            # every target in shard.yml (bin/joobqui-selfhosted)
 ```
 
 ### Production Build
@@ -40,7 +40,7 @@ The image builds the console and the server (not the demo worker). `azutoolkit/j
 
 ```bash
 export GITHUB_TOKEN=...
-docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
+docker build -f Dockerfile.selfhosted --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 ```
 
 ## Pre-Build Steps

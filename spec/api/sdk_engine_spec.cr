@@ -625,14 +625,9 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
     bad.json["error"]["message"].as_s.should contain("wait_ms")
   end
 
-  it "answers 402 pro_required on the update route with no Pro licence" do
-    ProLicense.without do
-      server = AccessSpec.server
-      reply = ApiSpec.post("/api/v1/sdk/workflows/x/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: server)
-      reply.status.should eq(402)
-      reply.json["error"]["code"].as_s.should eq("pro_required")
-    end
-  ensure
-    ProLicense.install
+  it "serves the update route with no licence key of any kind (an unknown run is a 404, never a 402)" do
+    ENV.has_key?("JOOBQ_PRO_LICENSE").should be_false
+    reply = ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: AccessSpec.server)
+    reply.status.should eq(404)
   end
 end

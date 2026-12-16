@@ -1,6 +1,6 @@
 # SDKs: install and connect
 
-Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other nine languages use a
+Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for workflows and the other JoobQ Pro features). The other nine languages use a
 thin SDK, MIT, with its source in the public repository [azutoolkit/joobq-sdks](https://github.com/azutoolkit/joobq-sdks) (one folder per
 language; report SDK issues there). Python, TypeScript, Ruby, Go, Rust and PHP install from
 their package registries; Java and .NET are **not on Maven Central or NuGet yet**: copy the SDK from that repository
@@ -9,7 +9,7 @@ server's release tag.
 
 | Language | Needs | Install | Use |
 |---|---|---|---|
-| [Crystal](#crystal) | Crystal 1.22 or newer | `shard.yml` dependencies `joobq` (MIT) and, for Pro, `joobq_pro` (private repository) | `require "joobq"` / `require "joobq_pro"` |
+| [Crystal](#crystal) | Crystal 1.22 or newer | `shard.yml` dependencies `joobq` and, for workflows, `joobq_pro` (both MIT, public) | `require "joobq"` / `require "joobq_pro"` |
 | [Python](#python) | Python 3.9 or newer | `pip install joobq` (PyPI) | `from joobq import JoobQClient, JoobQWorker, Job` |
 | [TypeScript](#typescript) | Node.js 22 or newer | `npm install joobq` (npm) | `import { JoobQClient, JoobQWorker } from 'joobq'` |
 | [Ruby](#ruby) | Ruby 3.0 or newer | `gem install joobq`, or `gem "joobq"` in a Gemfile (RubyGems) | `require "joobq"` |
@@ -27,8 +27,8 @@ connects to Redis or to your database.
 
 ### Crystal
 
-Crystal 1.22 or newer. Add the shards to `shard.yml` and run `shards install`. `joobq` is MIT and public; `joobq_pro` is
-a private repository your licence gives access to, and only Pro features need it.
+Crystal 1.22 or newer. Add the shards to `shard.yml` and run `shards install`. Both are public and MIT-licensed; `joobq_pro` (0.9.0 or later, which needs no key) adds workflows, batches, rate limiting and the
+unique-job release modes, and only those features need it.
 
 ```yaml
 dependencies:

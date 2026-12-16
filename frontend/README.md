@@ -61,7 +61,7 @@ The Dockerfile builds it the same way and copies `.output/public` to `public/ui`
 | Access | `/access` | admin | Accounts (role, active, Reset 2FA) and API tokens (create, shown once; revoke) |
 | Audit | `/audit` | admin | Filters, CSV/JSON export |
 | Security | `/security` | any signed-in account | Two-factor authentication: QR code (drawn in the browser), recovery codes. An account whose role must have it is kept here until it has (`middleware/mfa-enrol.global.ts`) |
-| Settings | `/settings` | any; admin for the server's settings | One category at a time, chosen in the tab list on the left (`?tab=<id>`): Licence, Workers, the server's setting groups, Appearance. Only settings the console manages are listed |
+| Settings | `/settings` | any; admin for the server's settings | One category at a time, chosen in the tab list on the left (`?tab=<id>`): Workers, the server's setting groups, Appearance. Only settings the console manages are listed |
 | Documentation | outside link | any | Opens `https://www.joobq.io/docs/` (`utils/links.ts`) in a new tab; the console has no documentation pages |
 | Sign in, Create account, Forgot password, Reset password, Confirm email | `/login`, `/signup`, `/forgot`, `/reset`, `/verify` | public (`utils/publicPaths.ts`) | Sign-in shows "Sign in with …" when `GET /capabilities` has `sso.enabled`, and a second step for an account with two-factor authentication. Reset and confirmation links carry the token in the URL fragment |
 
@@ -81,12 +81,11 @@ Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whethe
 
 ## Look and feel
 
-The console, the licence portal (`console/`), the website and the docs share one system ("Matte Graphite"): solid
+The console, the website and the docs share one system ("Matte Graphite"): solid
 surfaces, 1px borders, a surface step for depth, 6px controls and 8px panels, Inter and JetBrains Mono. Dark is graphite,
 light is paper; both themes and the toggle stay.
 
-- The tokens are `assets/css/main.css` (shadcn variables, both themes). The portal's DaisyUI themes in
-  `console/assets/main.css` repeat the values, and `console/assets/operations.css` maps the shadcn names onto them.
+- The tokens are `assets/css/main.css` (shadcn variables, both themes).
   The website holds the dark values in `../website/src/styles/global.css` and a hand-made copy for its console replica
   in `../website/src/styles/console-replica.css`: change a value in all of them.
 - No gradients, glows, blur or drop shadows (focus rings stay). Radii above `rounded-lg` are capped at the panel radius.
@@ -97,16 +96,12 @@ light is paper; both themes and the toggle stay.
   spinner keeps turning: in a button or a panel it is the only sign that work is in progress. A spin that is
   decoration (the "running" status mark) opts out with `motion-reduce:animate-none`.
 - Every control answers the pointer with a colour step and never moves or resizes; keyboard focus is the accent ring.
-  In the portal a button without a colour class is the console's outline button (a control border, the hover surface):
-  DaisyUI's own neutral button has no edge on a card and loses its outline on hover.
 - No page scrolls sideways at 360 px. A wide table sits in an `overflow-x-auto` wrapper, a row of badges wraps, and a
-  field beside a button may shrink (`min-w-0 flex-1`). The e2e suites check every page of both products at that width.
+  field beside a button may shrink (`min-w-0 flex-1`). The e2e suites check every page at that width.
 - A box that scrolls must be reachable with the keyboard. `ScrollRegion` (`components/common`) is the wrapper: while
   its content overflows it takes focus and has a name, and while everything fits it adds no tab stop. The `Table`
   primitive uses it; a command in a `<pre>` that may scroll carries `tabindex="0"`, `role="region"` and a label. The
   suites run axe at 360 px too, where a block that fits a desktop becomes a scrolling one.
-- A secret the portal shows once (a Pro key, an enrollment token, a client secret, recovery codes) is a
-  `.console-secret` block: the whole value, wrapped, with a copy button under it. A one-line field hides most of a key.
 - Orange (`primary`) is the brand: the primary action, the 2px edge of the current nav item, focus rings, checked
   controls, and the border and tint of the default badge and of a pressed filter (`Button` variant `selected`). It is
   never a data mark: sparklines and meters are neutral, chart series use the state colours.
@@ -114,11 +109,7 @@ light is paper; both themes and the toggle stay.
   `danger`, `active` (running: the same blue in the graph, the timeline and the Steps view) and `compensated`.
 - Orange text is only safe on the canvas, a card or the muted step. On a tint or a hover surface use `text-foreground`
   and keep the orange as the border: the e2e suite runs axe colour contrast in both themes and fails otherwise.
-- In the portal, DaisyUI's state badges and alerts are restyled in `console/assets/main.css` as the console's outlined
-  tints (state-coloured edge, 10 % fill), and its buttons, badges and alerts carry no background image, so axe can
-  measure their contrast.
-- `tests/design-guardrails.test.ts` fails, with file and line, on what a search can find in the sources of both
-  products: a raw Tailwind palette colour, a gradient, blur, a shadow, a radius above the panel's, a decorative
+- `tests/design-guardrails.test.ts` fails, with file and line, on what a search can find in the sources: a raw Tailwind palette colour, a gradient, blur, a shadow, a radius above the panel's, a decorative
   animation, an overlay that zooms or slides, and the colours of the previous brand.
 - `components/common/JoobQBrandMark.vue` is the mark; the favicon in `nuxt.config.ts`, the website and the docs draw
   the same one.

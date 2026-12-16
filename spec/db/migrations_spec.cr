@@ -17,12 +17,13 @@ private def with_migration_database(& : DB::Connection ->)
 end
 
 describe "CQL migrations" do
-  it "builds a fresh self-hosted database once and excludes control-plane migrations" do
+  it "builds a fresh database once, and leaves no table of the removed sign-in flow" do
     with_migration_database do |db|
       2.times { JoobQUI::Migrations.run(db) }
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(13)
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(14)
       db.query_one("SELECT to_regclass('joobqui_migrations')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organizations')::text", as: String?).should be_nil
+      db.query_one("SELECT to_regclass('authly_request_replays')::text", as: String?).should be_nil
       db.query_one("SELECT column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='accounts' AND column_name='role'", as: String).should contain("viewer")
       db.exec("INSERT INTO accounts (email,password_hash,username) VALUES ('a@example.test','hash','a')")
       db.exec("INSERT INTO mfa_recovery_codes (account_id,code_hash) SELECT id,'hash' FROM accounts")
@@ -53,61 +54,24 @@ describe "CQL migrations" do
       db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(0)
       db.exec("DROP TABLE tokens")
       JoobQUI::Migrations.run(db)
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(13)
-    end
-  end
-
-  it "builds the control-plane profile without self-hosted tables" do
-    with_migration_database do |db|
-      2.times { JoobQUI::ControlPlane::Migrations.run(db) }
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(29)
-      db.query_one("SELECT to_regclass('pro_usage_reports_reported_at')::text", as: String?).should eq("pro_usage_reports_reported_at")
-      db.query_one("SELECT to_regclass('tokens')::text", as: String?).should be_nil
-      db.query_one("SELECT to_regclass('organization_memberships')::text", as: String?).should eq("organization_memberships")
-    end
-  end
-
-  it "upgrades a control-plane database left at an earlier version, in a new process, and rolls back again" do
-    mapping = JoobQUI::ControlPlane::Records::SCHEMA
-    config = CQL::MigratorConfig.new(auto_sync: false, migration_namespace: "JoobQUI::ControlPlane::Migrations::")
-    {20261108000002_i64, 20261108000003_i64}.each do |version|
-      with_migration_database do |db|
-        CQL::Migrator.new(mapping.bind(db), config).up_to(version)
-        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should eq("licensed_enrollment_codes")
-        # Each step runs in a migrator of its own, as a new release does: no migration may rely on a table the mapping
-        # no longer declares.
-        CQL::Migrator.new(mapping.bind(db), config).up
-        # Kept (unused) for the replicas of the previous release during a rolling deploy.
-        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should eq("licensed_enrollment_codes")
-        db.query_one("SELECT to_regclass('licensed_device_requests')::text", as: String?).should eq("licensed_device_requests")
-        CQL::Migrator.new(mapping.bind(db), config).down_to(version)
-        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should eq("licensed_enrollment_codes")
-        db.query_one("SELECT to_regclass('licensed_device_requests')::text", as: String?).should be_nil
-        CQL::Migrator.new(mapping.bind(db), config).down
-        db.query_one("SELECT to_regclass('licensed_enrollment_codes')::text", as: String?).should be_nil
-      end
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(14)
     end
   end
 
   it "checks readiness without creating a ledger and rejects missing intermediate versions" do
     with_migration_database do |db|
-      JoobQUI::ControlPlane::Migrations.ready?(db).should be_false
+      JoobQUI::Migrations.ready?(db).should be_false
       db.query_one("SELECT to_regclass('cql_schema_migrations')::text", as: String?).should be_nil
       JoobQUI::Migrations.run(db)
-      JoobQUI::ControlPlane::Migrations.ready?(db).should be_false
-    end
-    with_migration_database do |db|
-      JoobQUI::ControlPlane::Migrations.run(db)
-      JoobQUI::ControlPlane::Migrations.ready?(db).should be_true
-      db.exec("DELETE FROM cql_schema_migrations WHERE version=20261031000002")
-      JoobQUI::ControlPlane::Migrations.ready?(db).should be_false
+      JoobQUI::Migrations.ready?(db).should be_true
+      db.exec("DELETE FROM cql_schema_migrations WHERE version=20261031000009")
+      JoobQUI::Migrations.ready?(db).should be_false
     end
   end
 
-  it "rolls each profile down from a new migrator and reapplies it without changing model mappings" do
+  it "rolls the database down from a new migrator and reapplies it without changing model mappings" do
     profiles = {
-      {JOOBQ_DB, "JoobQUI::Migrations::", 13},
-      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 29},
+      {JOOBQ_DB, "JoobQUI::Migrations::", 14},
     }
     profiles.each do |mapping, namespace, count|
       with_migration_database do |db|
@@ -131,10 +95,10 @@ describe "native transaction bindings" do
   it "checks readiness and migrates inside the caller transaction without committing it" do
     with_migration_database do |connection|
       connection.transaction do |transaction|
-        JoobQUI::ControlPlane::Migrations.ready?(transaction).should be_false
+        JoobQUI::Migrations.ready?(transaction).should be_false
         connection.scalar("SELECT 1").should eq(1)
-        JoobQUI::ControlPlane::Migrations.run(transaction)
-        JoobQUI::ControlPlane::Migrations.ready?(transaction).should be_true
+        JoobQUI::Migrations.run(transaction)
+        JoobQUI::Migrations.ready?(transaction).should be_true
         transaction.rollback
       end
       connection.query_one("SELECT to_regclass('cql_schema_migrations')::text", as: String?).should be_nil

@@ -91,12 +91,8 @@ Sent invoice 1001 (attempt 1)
 | `concurrency` | integer | `4` in the Python SDK | Tasks a worker runs at once |
 | `drain_timeout_sec` | number | `30` in the Python SDK | On SIGTERM, how long running tasks may finish before the worker stops |
 
-{% hint style="info" %}
-**Licence.** The gateway is checked before the licence: if a self-hosted licence lapses, the queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required`, but `/api/v1/sdk/*` keeps serving, so your workers keep running jobs.
-{% endhint %}
-
 {% hint style="warning" %}
-With a JoobQ Pro key, SDK workflows are conducted by the joobq-pro engine on the server: it sends each step to a worker as its own leased task and retries it only if the step declares retries. Each run keeps the blueprint version it started on: a changed blueprint (a new content hash) applies to runs started after a worker registers it.
+SDK workflows are conducted by the joobq-pro engine on the server: it sends each step to a worker as its own leased task and retries it only if the step declares retries. Each run keeps the blueprint version it started on: a changed blueprint (a new content hash) applies to runs started after a worker registers it.
 {% endhint %}
 
 ## Next steps

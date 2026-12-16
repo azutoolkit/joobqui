@@ -4,25 +4,20 @@
 // Entity name: the owner's decision of 2026-11-19 (no comma; it must match the certificate of formation). The site
 // footer, the docs footer and the pages' Organization metadata read it from here too: change it here only.
 
-import catalog from '../data/catalog.generated.mjs';
-import { pricingFacts } from '../lib/pricing-facts.mjs';
-
-/** @typedef {{ companyName: string, entityType: string, formationState: string, governingState: string, websiteUrl: string, portalUrl: string, contactEmail: string, privacyEmail: string, supportEmail: string, billingEmail: string, securityEmail: string, abuseEmail: string, postalAddress: { street: string, city: string, region: string, postalCode: string, country: string, countryName: string }, mailingAddress: string, effectiveDate: string, lastUpdated: string, reviewed: boolean }} LegalConfig */
-
-// Prices and deployment limits the terms quote, from catalog/pricing.json: {{priceProMonthly}} ... in the Markdown, never typed there.
-const { pro, enterprise } = pricingFacts(catalog);
-
 const postalAddress = { street: '111 Town Square Pl Ste 1238 PMB 739610', city: 'Jersey City', region: 'New Jersey', postalCode: '07310-1810', country: 'US', countryName: 'United States' };
 
 /** @type {LegalConfig & Record<string, string | boolean>} */
 export const legalConfig = {
-  priceProMonthly: pro.monthly,
-  priceProYearly: pro.yearly,
-  priceExtraMonthly: pro.extraMonthly,
-  priceExtraYearly: pro.extraYearly,
-  // Deployment limits, from the same catalog: Pro's own, the most extras Pro sells and the total, Enterprise's.
-  deploymentsPro: pro.deployments,
-  deploymentsEnterprise: enterprise.deployments,
+  // FROZEN, PENDING THE OWNER'S REVIEW OF THE LEGAL TEXTS. JoobQ is now free, MIT-licensed software and nothing is sold,
+  // but terms-of-service.md still quotes these tokens in its sections on subscriptions and fees. They are the last
+  // commercial values (the former catalog/pricing.json), kept only so those pages keep building word for word until
+  // the owner rewrites them. Remove them with the passages that use them.
+  priceProMonthly: '$149',
+  priceProYearly: '$1,490',
+  priceExtraMonthly: '$75',
+  priceExtraYearly: '$750',
+  deploymentsPro: '1',
+  deploymentsEnterprise: '100',
   companyName: 'JoobQ LLC',
   entityType: 'limited liability company',
   formationState: 'New Jersey',

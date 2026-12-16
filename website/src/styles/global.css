@@ -3,7 +3,7 @@
 @import '@fontsource-variable/jetbrains-mono';
 
 /*
- * "Matte Graphite": the design tokens of the site, shared with the docs, the self-hosted console and the licence portal
+ * "Matte Graphite": the design tokens of the site, shared with the docs and the self-hosted console
  * (frontend/assets/css/main.css holds the same values for the product). One dark theme. Components use the Tailwind
  * names mapped in @theme below (bg-surface, text-muted, text-accent, border-line, ...) or the classes in
  * @layer components, never raw colours.
@@ -392,7 +392,7 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  /* A language monogram: the SDK data flow, the Free pricing card. */
+  /* A language monogram: the SDK data flow, the JoobQ pricing card. */
   .mini-glyph {
     display: inline-grid;
     place-items: center;

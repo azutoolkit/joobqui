@@ -146,13 +146,6 @@ if ! console_curl "${CONSOLE_URL}/api/v1/workers" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Workflows are a JoobQ Pro feature: without a Pro key on the stack the workers still run their jobs, and every
-# workflow call is refused (402 pro_required), which their logs repeat.
-PRO_NOTICE=""
-if ! curl -fsS --cacert "$CA_FILE" "${CONSOLE_URL}/api/v1/capabilities" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("features", {}).get("pro") else 1)'; then
-  PRO_NOTICE="Jobs only: the stack has no JoobQ Pro key, so the workflows are refused (402 pro_required)."
-fi
-
 # Stop any prior demo processes so worker IDs are clean
 stop_demo >/dev/null 2>&1 || true
 if lsof -ti :"$RELAY_PORT" >/dev/null 2>&1; then
@@ -216,7 +209,6 @@ echo "  Sign-in Email:   developer@example.test"
 echo "  Password:        $(cat "$PASSWORD_FILE" 2>/dev/null || echo "see the output of script/dev-console")"
 echo "  SDK Gateway:     ${JOOBQ_GATEWAY_URL} (relay to ${CONSOLE_URL})"
 echo "  SDK OpenAPI:     ${JOOBQ_GATEWAY_URL}/api/v1/sdk/openapi.json"
-if [[ -n "$PRO_NOTICE" ]]; then echo "  Workflows:       $PRO_NOTICE"; fi
 echo "  Logs Directory:  $STATE_DIR/"
 echo "  Check Status:    ./script/polyglot-demo --status"
 echo "  Stop Demo:       ./script/polyglot-demo --stop"

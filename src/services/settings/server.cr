@@ -37,16 +37,11 @@ module JoobQUI::Settings
     end
   end
 
-  # The Settings page of the self-hosted web process, wired to the bootstrap file, the `settings` table, the portal
-  # and this process's licence check-ins.
-  def self.self_hosted(verifier : Licensing::DeploymentVerifier, connector : Bootstrap::Connector,
-                       redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Admin
+  # The Settings page of the self-hosted web process, wired to the bootstrap file and the `settings` table.
+  def self.self_hosted(redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Admin
     admin = Admin.new(Boot.bootstrap_store || Bootstrap::Store.default, PgStore.new, BoxSealer.new,
-      connector: connector,
-      runtime: -> { Runtime.new(verifier.status, verifier.eligible?, verifier.tier, verifier.last_successful_heartbeat, verifier.settings.trial.try(&.expires_at)).as(Runtime?) },
       notify: -> { redis.incr(Live::VERSION_KEY); nil },
-      restart: -> { Restart.request },
-      board: RedisBoard.new(redis))
+      restart: -> { Restart.request })
     admin.reload = -> { Live.replace(admin.live_values) }
     admin
   end

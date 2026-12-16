@@ -54,7 +54,6 @@ A failed attempt returns to the sign-in page with a message. The provider's conf
 hour and an old copy is used for up to a day, so a short outage often goes unnoticed.
 
 - With **single sign-on only** on, only admins can use their passwords meanwhile. Keep one local admin for this.
-- `402 sso_upgrade_required`: the licence's tier does not include single sign-on.
 - Do not switch single sign-on off to get people in: accounts made through it have a password nobody knows, and can
   only come back through "Forgot password" or an admin's reset.
 

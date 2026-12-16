@@ -1,6 +1,5 @@
 # Parallel, sequence and after
 
-<ProNote feature="Workflows" />
 
 | Node | Behaviour |
 |---|---|

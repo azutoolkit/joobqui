@@ -15,17 +15,17 @@ const setting = (over: Partial<Setting>): Setting => ({
 
 describe('settings navigation', () => {
   it('shows the category asked for when it exists, else the first one', () => {
-    const tabs = [{ id: 'licence', label: 'Licence', section: 'Instance' }, { id: 'mail', label: 'Mail', section: 'Server' }]
+    const tabs = [{ id: 'workers', label: 'Workers', section: 'Instance' }, { id: 'mail', label: 'Mail', section: 'Server' }]
     expect(activeTab(tabs, 'mail')).toBe('mail')
-    expect(activeTab(tabs, 'billing')).toBe('licence')
-    expect(activeTab(tabs, null)).toBe('licence')
+    expect(activeTab(tabs, 'billing')).toBe('workers')
+    expect(activeTab(tabs, null)).toBe('workers')
     expect(activeTab([], 'mail')).toBe('')
   })
 
-  it('offers only what the server manages: no read-only process settings, no portal names', () => {
+  it('offers only what the server manages: no read-only process settings', () => {
     const list = new MockSettings(() => 0).list()
     expect(list.items.every((i) => i.store !== 'none')).toBe(true)
-    for (const name of ['HOST', 'PORT', 'CRYSTAL_ENV', 'JOOBQ_ENV', 'LOG_LEVEL', 'JOOBQUI_UI_DIR', 'JOOBQUI_DEPLOYMENT_NAME']) {
+    for (const name of ['HOST', 'PORT', 'CRYSTAL_ENV', 'JOOBQ_ENV', 'LOG_LEVEL', 'JOOBQUI_UI_DIR']) {
       expect(list.items.find((i) => i.name === name)).toBeUndefined()
     }
     expect(groupSettings(list).map((g) => g.id)).toContain('runtime')
@@ -107,18 +107,6 @@ describe('mock settings', () => {
     await api.restart()
     expect((await api.list()).boot_id).not.toBe(before)
   })
-
-  it('disconnects and reconnects the licence by code', async () => {
-    let t = 1_000_000
-    const api = createMockDriver({ latencyMs: [0, 0], failureRate: 0, now: () => t }).settings
-    expect((await api.licence()).connected).toBe(true)
-    expect((await api.disconnect()).connected).toBe(false)
-    const started = await api.reconnect()
-    expect([started.status, started.user_code]).toEqual(['pending', 'WDJB-MJHT'])
-    t += 3_000
-    expect((await api.reconnectStatus()).status).toBe('connected')
-    expect((await api.licence()).connected).toBe(true)
-  })
 })
 
 describe('live settings driver', () => {
@@ -134,20 +122,12 @@ describe('live settings driver', () => {
     await api.update({ DATABASE_URL: 'postgres://x' }, true)
     await api.test('smtp', { SMTP_HOST: 'mail' }, 'ada@example.com')
     await api.restart()
-    await api.licence()
-    await api.disconnect(true)
-    await api.reconnect()
-    await api.reconnectStatus()
     expect(calls).toEqual([
       'GET /api/v1/settings null',
       'PUT /api/v1/settings {"values":{"SMTP_HOST":"mail","JOOBQUI_SIGNUP":null}}',
       'PUT /api/v1/settings {"values":{"DATABASE_URL":"postgres://x"},"confirm":true}',
       'POST /api/v1/settings/test/smtp {"values":{"SMTP_HOST":"mail"},"to":"ada@example.com"}',
       'POST /api/v1/settings/restart null',
-      'GET /api/v1/settings/licence null',
-      'POST /api/v1/settings/licence/disconnect {"force":true}',
-      'POST /api/v1/settings/licence/reconnect null',
-      'GET /api/v1/settings/licence/reconnect null',
     ])
   })
 })

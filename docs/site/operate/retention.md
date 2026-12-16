@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   subgraph stores["What the server keeps, and where"]
-    data[("/data volume<br/>licence · connections<br/>generated secrets and their key")]
+    data[("/data volume<br/>connections<br/>generated secrets and their key")]
     pg[("PostgreSQL<br/>accounts · tokens · audit<br/>channels · settings")]
     redis[("Redis<br/>queues · dead letters<br/>workflow histories")]
     archive[("Workflow archive<br/>optional directory")]
@@ -24,7 +24,7 @@ Three stores, backed up together and from the same time if you can:
 
 | Store | Holds | How |
 |---|---|---|
-| The `/data` volume | The licence, the connections, the generated secrets (`joobqui.conf`) and the file's key (`joobqui.key`) | Copy the directory. If you set `JOOBQUI_BOOTSTRAP_KEY` instead of keeping `joobqui.key`, keep a copy of the variable too: the file cannot be opened without it |
+| The `/data` volume | The connections, the generated secrets (`joobqui.conf`) and the file's key (`joobqui.key`) | Copy the directory. If you set `JOOBQUI_BOOTSTRAP_KEY` instead of keeping `joobqui.key`, keep a copy of the variable too: the file cannot be opened without it |
 | PostgreSQL | Accounts, tokens, the audit trail, notification channels, saved settings | `pg_dump`, or your provider's snapshots, while the server runs |
 | Redis | Queues, dead letters, workflow histories | Its own persistence files (AOF or RDB), or a managed Redis with persistence. The server does not configure it |
 
@@ -53,15 +53,15 @@ tokens that were revoked since. What to do when a store is lost and there is no 
 |---|---|---|
 | Audit events | `JOOBQUI_AUDIT_RETENTION_DAYS` (whole days from 1) | 365 days; purged at start and then daily, recorded as `audit.purge` |
 | Dead letters | `JOOBQUI_DLQ_RETENTION_DAYS` (1 to 36500; unset or 0 keeps them) | kept for ever |
-| Finished workflows (Pro) | `JOOBQUI_WORKFLOW_RETENTION_DAYS` (1 to 36500; unset or 0 keeps them) | kept for ever. Deleted runs, their history and search indexes cannot be restored; open runs are never deleted |
-| SDK batches (Pro) | none: a Redis expiry on the batch record | at least 30 days after the batch was created and after its last outcome; when a member is due later or lives longer, until its due time plus its lifetime plus 7 days. An outcome after that is not counted |
+| Finished workflows | `JOOBQUI_WORKFLOW_RETENTION_DAYS` (1 to 36500; unset or 0 keeps them) | kept for ever. Deleted runs, their history and search indexes cannot be restored; open runs are never deleted |
+| SDK batches | none: a Redis expiry on the batch record | at least 30 days after the batch was created and after its last outcome; when a member is due later or lives longer, until its due time plus its lifetime plus 7 days. An outcome after that is not counted |
 | Pacing | `JOOBQUI_RETENTION_BATCH` (1 to 5000), `JOOBQUI_RETENTION_INTERVAL_MINUTES` (1 to 1440) | 500, 60 |
 | Sessions | `JOOBQUI_SESSION_TTL_MINUTES` (5 to 1440, from sign-in) | 60 |
 
-Audit and dead-letter retention run without a Pro key; pruning workflows needs the engine. `GET /api/v1/workflow-retention`
+`GET /api/v1/workflow-retention`
 shows whether finished workflows are pruned and what the last pass removed.
 
-## The workflow archive <Badge type="warning" text="Pro" />
+## The workflow archive
 
 With `JOOBQUI_WORKFLOW_ARCHIVE_DIR` set, retention writes each finished run to a gzip JSON file there **before** deleting
 it; a run that cannot be archived stays in Redis and is reported (`GET /api/v1/workflow-retention`,

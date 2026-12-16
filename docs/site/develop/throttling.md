@@ -50,5 +50,4 @@ slot. The throttle comes from one of two places, shown as the throttle's `source
   claim, on every instance: a change also drops the slot the old rate was holding.
 
 A `console` throttle is applied by the SDK gateway only: Crystal workers read their throttle from their own JoobQ
-configuration. For a rate your code controls, per key rather than per queue, use [rate limiting](./rate-limiting.md)
-(Pro).
+configuration. For a rate your code controls, per key rather than per queue, use [rate limiting](./rate-limiting.md).

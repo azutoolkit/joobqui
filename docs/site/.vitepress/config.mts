@@ -47,7 +47,7 @@ const companyLine = `© ${new Date().getFullYear()} ${legalConfig.companyName}`
 
 export default defineConfig({
   title: 'JoobQ',
-  description: 'Background jobs and durable workflows for ten languages: JoobQ Core, JoobQ Pro and the JoobQUI console.',
+  description: 'Background jobs and durable workflows for ten languages: JoobQ, JoobQ Pro and the JoobQUI console. Free and open source (MIT).',
   // Pages are built as page.html and linked so: Render static sites serve no extensionless page.html. Extensionless URLs
   // (and the old /docs URLs) are redirect stubs written by website/scripts/build-docs.mjs.
   cleanUrls: false,
@@ -83,7 +83,6 @@ export default defineConfig({
       { text: 'Evaluate', link: '/evaluate/' },
       { text: 'Server', link: '/operate/' },
       { text: 'Workers', link: '/workers/' },
-      { text: 'Licensing', link: '/licensing/' },
       { text: 'Develop', link: '/develop/' },
       { text: 'Reference', link: '/reference/' },
       { text: 'Troubleshooting', link: '/troubleshooting/' },
@@ -106,7 +105,6 @@ export default defineConfig({
           { text: 'Architecture and deployment', link: '/evaluate/architecture' },
           { text: 'Security model', link: '/evaluate/security' },
           { text: 'Security and reliability brief', link: '/evaluate/security-and-reliability' },
-          { text: 'Licensing: Core and Pro', link: '/evaluate/licensing' },
           { text: 'Feature matrix', link: '/reference/feature-matrix' },
         ],
       },
@@ -141,7 +139,6 @@ export default defineConfig({
             items: [
               { text: 'Start, check, stop', link: '/operate/lifecycle' },
               { text: 'Settings in the console', link: '/operate/configuration' },
-              { text: 'Licence and Pro key', link: '/operate/licence' },
               { text: 'Accounts, SSO, 2FA, roles', link: '/operate/access' },
               { text: 'Monitoring', link: '/operate/monitoring' },
               { text: 'Backups and retention', link: '/operate/retention' },
@@ -157,7 +154,6 @@ export default defineConfig({
             collapsed: false,
             items: [
               { text: 'The server will not start', link: '/troubleshooting/server-start' },
-              { text: 'Setup and licensing', link: '/troubleshooting/licence' },
               { text: 'Sign-in and access', link: '/troubleshooting/access' },
               { text: 'Slow, or out of capacity', link: '/troubleshooting/capacity' },
               { text: 'Recovery', link: '/troubleshooting/recovery' },
@@ -175,19 +171,8 @@ export default defineConfig({
           { text: 'Troubleshoot', link: '/troubleshooting/workers' },
         ],
       },
-      {
-        text: 'Licensing',
-        items: [
-          { text: 'How licensing works', link: '/licensing/' },
-          { text: 'Access the portal', link: '/licensing/access' },
-          { text: 'Register a server', link: '/licensing/register' },
-          { text: 'Manage licences and servers', link: '/licensing/manage' },
-          { text: 'JoobQ Pro keys', link: '/licensing/pro-keys' },
-          { text: 'Troubleshoot', link: '/troubleshooting/licence' },
-        ],
-      },
       { text: 'Develop', items: develop },
-      { text: 'Workflows', badge: 'Pro', items: workflows },
+      { text: 'Workflows', items: workflows },
       {
         text: 'Guides',
         items: [
@@ -206,13 +191,12 @@ export default defineConfig({
           { text: 'Error codes', link: '/reference/errors' },
           { text: 'Roles and permissions', link: '/reference/roles' },
           { text: 'Feature matrix', link: '/reference/feature-matrix' },
-          { text: 'Pro features index', link: '/reference/pro-index' },
         ],
       },
     ],
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     socialLinks: [{ icon: 'github', link: 'https://github.com/azutoolkit/joobqui' }],
-    footer: { message: 'JoobQ Core is MIT licensed. JoobQ Pro needs a licence key.', copyright: `${companyLine} · ${legalLinks}` },
+    footer: { message: 'JoobQ, JoobQ Pro and JoobQUI are free and open source software, released under the MIT License.', copyright: `${companyLine} · ${legalLinks}` },
   },
 })

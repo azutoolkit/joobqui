@@ -5,8 +5,6 @@ import type { MfaSetup, MfaStatus } from '~/types/security'
 import { groupSecret, recoveryCodesFile } from '~/utils/mfa'
 import { encodeQr, qrCapacity, qrPath } from '~/utils/qr'
 
-const sharedIdentity = useSharedIdentity()
-
 useHead({ title: 'Security · JoobQ Console' })
 const api = () => useJoobqApi()
 const ui = useUiStore()
@@ -17,7 +15,6 @@ const failed = ref<string | null>(null)
 const busy = ref(false)
 
 async function load() {
-  if (sharedIdentity.live) return
   failed.value = null
   try {
     status.value = await api().mfa.status()
@@ -26,7 +23,6 @@ async function load() {
   }
 }
 onMounted(load)
-watch(() => sharedIdentity.live, (live) => !live && load())
 
 // Enrolling: ask for a secret, put it in an app, prove the app shows the right codes.
 const setup = ref<MfaSetup | null>(null)
@@ -128,8 +124,6 @@ function download() {
 </script>
 
 <template>
-  <SharedIdentityPanel v-if="sharedIdentity.live" title="Security" :issuer="sharedIdentity.issuer.value" :error="sharedIdentity.error.value" />
-  <template v-else>
   <PageHeader title="Security" description="Two-factor authentication for your account." />
 
   <p v-if="failed" class="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm" role="alert">{{ failed }} <Button size="sm" variant="outline" class="ml-2" @click="load">Retry</Button></p>
@@ -233,5 +227,4 @@ function download() {
       </form>
     </DialogContent>
   </Dialog>
-  </template>
 </template>

@@ -2,15 +2,12 @@
 
 **An Operator Console for JoobQ Job Queues and Workflows**
 
-JoobQUI is a **Self-Hosted Operator Console** (`joobqui-selfhosted`, `Dockerfile.selfhosted`) for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) background job queues and [joobq-pro](https://github.com/azutoolkit/joobq-pro) durable workflows inside your own infrastructure, backed by a dedicated **Control Plane License & Deployment Portal** (`joobqui-control-plane`, `Dockerfile`) where customers purchase and renew seat-based licences; a self-hosted server connects itself to its organization with a **device code** an organization admin approves on the portal, or unattended with an **enrollment token** (no licence key to copy).
-
-### Two-Binary Architecture
-
-| Binary | Entrypoint | Dockerfile | Purpose |
-| :--- | :--- | :--- | :--- |
-| `bin/joobqui-selfhosted` | `src/self_hosted.cr` | `Dockerfile.selfhosted` | **Customer-managed Self-Hosted Console, Worker & CLI**: serves the operator console (`/ui/`), REST/WebSocket API (`/api/v1`), Prometheus metrics (`/metrics`), background queue/workflow workers (`--worker`, `--demo-worker`), and local account/license CLI (`accounts:*`, `invites:*`, `license:*`, `doctor`, `migrate`). |
-| `bin/joobqui-control-plane` | `src/control.cr` | `Dockerfile` | **Creator-managed Control Plane License & Deployment Portal**: customer self-service sign-up, Stripe subscriptions (`Pro` monthly or yearly, `Enterprise` yearly; up to 3 extra Pro deployments added by an operator), connecting self-hosted servers by device code (`/ui/connect`, `/v1/licensing/device*`) or enrollment token (`/v1/licensing/enrollment-tokens`, `/v1/licensing/enroll`), deployment heartbeat & auto-renewal (`/v1/licensing/heartbeat`), and Platform Creator administration (`/v1/platform/*`). |
-
+JoobQUI is free and open source software, released under the [MIT License](#-license). One binary
+(`bin/joobqui-selfhosted`, built from `src/self_hosted.cr`, image `Dockerfile.selfhosted`) serves the operator console
+(`/ui/`), the REST and WebSocket API (`/api/v1`) and Prometheus metrics (`/metrics`), runs the queue and workflow workers
+(`--worker`, `--demo-worker`) and carries the command-line tasks (`accounts:*`, `invites:*`, `doctor`, `migrate`). It runs
+in your own infrastructure with your PostgreSQL and Redis. There is no licence key, no account to create with anyone and
+no call home: every feature is on for every installation.
 
 JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
 
@@ -23,17 +20,17 @@ Explore the [**JoobQUI Documentation Hub (`docs/README.md`)**](docs/README.md), 
 | Quadrant | Focus | Key Guides |
 | :--- | :--- | :--- |
 | **🎓 [Tutorials](docs/README.md#-tutorials--learn-by-doing)** | *Learn by doing* | [Your First 10 Minutes](docs/tutorials/01-first-10-minutes.md) · [Your First Durable Workflow](docs/tutorials/02-your-first-durable-workflow.md) · [Schedules & Alerts](docs/tutorials/03-schedules-and-alerts.md) |
-| **🛠️ [How-To Guides](docs/README.md#%EF%B8%8F-how-to-guides--accomplish-a-goal)** | *Solve a task* | [Connect Your Environment](docs/how-to/connect-your-environment.md) · [Triage & Redrive Dead Letters](docs/how-to/triage-and-redrive-dead-letters.md) · [Operate Workflows in Production](docs/how-to/operate-workflows-in-production.md) · [Zero-Downtime Worker Builds](docs/how-to/zero-downtime-worker-builds.md) · [Seal Sensitive Payloads](docs/how-to/seal-sensitive-job-payloads.md) · [Configure RBAC, SSO & MFA](docs/how-to/configure-rbac-sso-and-mfa.md) · [Deploy Licensed Self-Hosted](docs/how-to/deploy-licensed-self-hosted.md) |
-| **📖 [Reference](docs/README.md#-reference--look-up-the-facts)** | *Exact facts* | [Console & RBAC Matrix](docs/reference/console-and-rbac-matrix.md) · [Configuration & Env Vars](docs/reference/configuration-and-env-vars.md) · [CLI & Worker SDK](docs/reference/cli-and-worker-sdk.md) · [API, Webhooks & Metrics](docs/reference/api-and-webhooks.md) |
+| **🛠️ [How-To Guides](docs/README.md#%EF%B8%8F-how-to-guides--accomplish-a-goal)** | *Solve a task* | [Connect Your Environment](docs/how-to/connect-your-environment.md) · [Triage & Redrive Dead Letters](docs/how-to/triage-and-redrive-dead-letters.md) · [Operate Workflows in Production](docs/how-to/operate-workflows-in-production.md) · [Zero-Downtime Worker Builds](docs/how-to/zero-downtime-worker-builds.md) · [Seal Sensitive Payloads](docs/how-to/seal-sensitive-job-payloads.md) · [Configure RBAC, SSO & MFA](docs/how-to/configure-rbac-sso-and-mfa.md) |
+| **📖 [Reference](docs/README.md#-reference--look-up-the-facts)** | *Exact facts* | [Console & RBAC Matrix](docs/reference/console-and-rbac-matrix.md) · [Configuration & Env Vars](docs/reference/configuration-and-env-vars.md) · [CLI Commands](docs/reference/cli-commands.md) · [Worker SDK](docs/reference/worker-sdk.md) · [API, Webhooks & Metrics](docs/reference/api-and-webhooks.md) |
 | **💡 [Explanation](docs/README.md#-explanation--understand-how--why)** | *How & why* | [Security model](docs/explanation/security-audit-and-redaction.md) · [Polyglot SDKs and the gateway](docs/explanation/how-workers-run-your-code.md) |
 
 ---
 
 ## 🌟 Overview
 
-JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console uses SaaS `/v1` APIs. Operational JSON, downloads and WebSockets are scoped under `/v1/environments/:id/console/api/v1`; the private service preserves the existing `/api/v1` contract. SaaS Prometheus metrics are at `/metrics`.
+JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console talks to a JSON and WebSocket API at `/api/v1`; Prometheus metrics are at `/metrics`.
 
-The server-rendered HTML app that used to live in `src/` (Crinja page templates, the old dashboard, pricing and Stripe checkout, onboarding, legal and password pages) has been removed. `GET /` now redirects to `/ui/` and `GET /accounts/new` to `/ui/signup`.
+The server-rendered HTML app that used to live in `src/` (Crinja page templates, the old dashboard, onboarding and password pages) has been removed. `GET /` now redirects to `/ui/` and `GET /accounts/new` to `/ui/signup`.
 
 ### Why JoobQUI?
 
@@ -88,7 +85,7 @@ the producer's request context from `ctx.context` (`ec.Meta` in Go).
 
 - **Core**: jobs (`enqueue`, and `enqueue_many` for up to 500 in one call) with delays, retries, unique keys, sealed
   fields, lifetimes and timeouts; code-declared schedules; worker middleware
-- **Pro**: workflows written in the SDKs and conducted by the joobq-pro engine (steps, signals, timers, queries, children,
+- **JoobQ Pro** (the MIT-licensed [joobq-pro](https://github.com/azutoolkit/joobq-pro) library, built in, no key): workflows written in the SDKs and conducted by its engine (steps, signals, timers, queries, children,
   continue-as-new, scopes, updates, change gates), client reads of a run, `rate_limit`, and batches with completion
   callbacks (`create_batch`, `get_batch`)
 
@@ -131,7 +128,7 @@ A route that names no role needs `viewer` for a `GET` and `operator` for anythin
 
 ### Prerequisites
 
-- Crystal 1.22.2 and access to the private `azutoolkit/joobq-pro` shard.
+- Crystal 1.22.2.
 - PostgreSQL on localhost:5432 and Redis tools.
 - Node 20.19+ or 22.12+, pnpm, Python 3 and OpenSSL.
 
@@ -141,21 +138,12 @@ shards install
 script/dev
 ```
 
-Open **https://localhost:4443/ui/**. The launcher builds SaaS, the private API,
-and the workers, provisions the local account/environment, and prints the
-password-file location. Use `script/dev --build` after source changes.
-See [local development](docs/local-development.md) for data, TLS and test details.
+The launcher builds the server and the console, starts them with a local PostgreSQL database and Redis, makes a local
+account and prints where its password is. Use `script/dev --build` after source changes.
+See [local development](docs/local-development.md) for the address, data, TLS and test details.
 
-For deployment, follow [control-plane operations](docs/control-plane/control-plane-operations.md)
-for the portal and [Docker Deployment](#docker-deployment) for the self-hosted server. `shards build` makes the two
-binaries of `shard.yml`: `bin/joobqui-control-plane` (from `src/control.cr`) and `bin/joobqui-selfhosted` (from
-`src/self_hosted.cr`), whose queue workers run as `bin/joobqui-selfhosted --worker`.
-
-The sections below document the retained operational runtime and compatibility
-console. Apply their Redis/worker/archive/notification settings to the private
-service. Their local account/OAuth/MFA commands and `/api/v1` examples are for
-legacy standalone deployments; SaaS identity and scoped URLs replace those in
-the main console.
+`shards build` makes `bin/joobqui-selfhosted` (from `src/self_hosted.cr`); its queue workers run as
+`bin/joobqui-selfhosted --worker`. For deployment see [Docker Deployment](#docker-deployment).
 
 ---
 
@@ -167,8 +155,7 @@ Server settings come from environment variables ([table below](#environment-vari
 
 ### Running in Development
 
-Run `script/dev` and open <https://localhost:4443/ui/>. See
-[local development](docs/local-development.md) for the single-console setup.
+Run `script/dev` and open the address it prints. See [local development](docs/local-development.md).
 For the UI-only synthetic demo, run `cd frontend && pnpm dev` and visit `/?demo=1`.
 
 ### Running in Production
@@ -183,20 +170,19 @@ The Docker build also passes `--static`.
 
 ### Docker Deployment
 
-The self-hosted product is the image built from `Dockerfile.selfhosted` (published as
+The server is the image built from `Dockerfile.selfhosted` (published as
 `ghcr.io/azutoolkit/joobqui-selfhosted`: CI's `publish-selfhosted-image` job pushes `:latest`, `:master` and
 `:sha-<12 characters>` after every green master build, and `release-image.yml` pushes `:vX.Y.Z` for a `v*` tag). It needs nothing but a volume at `/data`: started without configuration, it
-prints a one-time setup code in its log and serves a setup page that connects its licence (**Sign in with JoobQ**), asks
-for Redis and PostgreSQL, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`),
+prints a one-time setup code in its log and serves a setup page that asks
+for PostgreSQL, Redis and the public address, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`),
 keeps everything encrypted on the volume and restarts into the console. Everything else is set on the console's Settings
 page; an environment variable still wins over a saved value. The image runs `./joobqui-selfhosted` (also `./joobqui`) as
 UID 10001 in `/app`, sets `TZ=UTC` and `CRYSTAL_ENV=production`, listens on `PORT` (4000), and its health check
 (`/joobq/health/check`) passes in setup mode too. For an orchestrator, `GET /healthz` says the process is up and `GET /readyz` says Redis, PostgreSQL and the migrations are ready; both are public.
 
 ```bash
-# Build (azutoolkit/joobq-pro is private: the token is a BuildKit secret, never stored in the image)
-export GITHUB_TOKEN=...   # read access to azutoolkit/joobq-pro
-docker build -f Dockerfile.selfhosted --secret id=github_token,env=GITHUB_TOKEN -t joobqui-selfhosted .
+# Build
+docker build -f Dockerfile.selfhosted -t joobqui-selfhosted .
 
 # Run it alone (bring your own Redis and PostgreSQL; the setup page asks for them)
 docker run -d -p 4000:4000 -v joobqui-data:/data joobqui-selfhosted
@@ -211,18 +197,14 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app 
 (`JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL`, without a password); profiles add Caddy for
 HTTPS (`https`), an example SDK worker (`worker`) and a Crystal `--worker` that joined by token (`join-worker`).
 `deploy/selfhosted.env.example` lists every optional override. The walkthrough is
-[docs/how-to/deploy-licensed-self-hosted.md](docs/how-to/deploy-licensed-self-hosted.md); backups and secret rotation are
+in the documentation ([Deploy](https://www.joobq.io/docs/operate/deploy/), source `docs/site/operate/deploy/`); backups and secret rotation are
 in [OPERATIONS.md](OPERATIONS.md).
 
-Members of the organization the server is connected to sign in with **Sign in with JoobQ**. Local accounts work beside
-it; sign-up is closed by default, and the first account made from the command line is an admin:
+Sign-up is closed by default, and the first account made from the command line is an admin:
 
 ```bash
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create you@example.com yourname
 ```
-
-The SaaS control plane has its own image (`Dockerfile`, `joobqui-control-plane serve`) and configuration:
-[docs/control-plane/deployment.md](docs/control-plane/deployment.md).
 
 ### Fly.io Deployment
 
@@ -235,8 +217,8 @@ fly auth login
 # Secrets are not in the file
 fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(openssl rand -hex 32) DATABASE_URL=... REDIS_PASS=...
 
-# Deploy (the build needs read access to the private joobq-pro repository)
-fly deploy --build-secret github_token="$GITHUB_TOKEN"
+# Deploy
+fly deploy
 ```
 
 `fly.toml` defines a `web` and a `worker` process (`./joobqui --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
@@ -380,19 +362,19 @@ Several web instances can run behind a load balancer: sessions are cookies, and 
 ```
 joobqui/
 ├── src/
-│   ├── joobqui.cr  app.cr  self_hosted.cr  control.cr  demo_worker.cr
-│   ├── initializers/       # api, authly, azu, boot, boot_checks, control_plane, cookies, database, joobq, payload_keys, secret_check, session, shutdown, redis/{config,store}
-│   ├── db/                 # CQL schema.cr, control_plane_schema.cr, identity_schema.cr, migrations/ (plus migrations/control_plane/)
-│   ├── models/             # AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord, UserSession, control_plane/
-│   ├── requests/           # NoInput, Api::Contract, api/ (*_requests.cr), control_plane/ (*_requests.cr)
-│   ├── responses/          # Api::Json(T), Api::Request & Api::Redirect, api/ (*views.cr), control_plane/ (json_response.cr)
-│   ├── endpoints/          # web/ (main, account), api/ (/api/v1 endpoints), control_plane/ (SaaS control-plane endpoints)
+│   ├── joobqui.cr  app.cr  self_hosted.cr  demo_worker.cr
+│   ├── initializers/       # Start-up: api, azu, boot checks, cookies, database, joobq, payload keys, session, shutdown, redis/
+│   ├── db/                 # CQL schema.cr (the migrations are in the root db/migrations/)
+│   ├── models/             # AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord, UserSession
+│   ├── requests/           # NoInput, Api::Contract, api/ (*_requests.cr)
+│   ├── responses/          # Api::Json(T), Api::Request & Api::Redirect, api/ (*views.cr)
+│   ├── endpoints/          # web/ (main, account), api/ (/api/v1 endpoints)
 │   ├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel)
-│   ├── handlers/           # stack, session_handlers, joobq_guard, static_ui_handler, licensed_gate, api/, control_plane/
-│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit, mail, api.cr & api/, bootstrap/ (setup page), settings/, control_plane/, identity/, licensing/, schedules.cr & schedules/, joobqui/
+│   ├── handlers/           # stack, session_handlers, probes, joobq_guard, static_ui_handler, sdk_gate, api/
+│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit, mail, api.cr & api/, bootstrap/ (setup page), settings/, schedules.cr & schedules/, joobqui/
 │   ├── jobs/               # Job definitions (email_job, fail_job, sealed_email_job, test_job)
 │   ├── workflows/          # smoke_test.cr and demo/ (ledger_close, order_fulfilment)
-│   ├── cli/                # self_hosted_cli.cr and control_plane_cli.cr
+│   ├── cli/                # self_hosted_cli.cr, keyspace_migrate.cr
 │   └── utils/              # AccountTokens, BoundedTtlCache, Lease (leaders), SessionRevocations
 ├── frontend/               # The Nuxt console (see frontend/README.md)
 ├── config/                 # JoobQ YAML configuration (joobq.production.yml)
@@ -411,11 +393,10 @@ export JOOBQ_ENV=test
 export REDIS_HOST=localhost REDIS_PORT=6391                     # a Redis meant for tests
 export DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test
 export SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef
-export CONTROL_TEST_DATABASE_URL=postgres://postgres@localhost:5432/control_test   # the control-plane and identity specs
 # One binary for the whole suite needs more memory than a CI runner has: CI compiles four, one after the other
 crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
 crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
-crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
+crystal spec --no-debug --threads 2 spec/db
 crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/utils spec/workflows
 ```
 
@@ -423,7 +404,7 @@ A new spec directory must be added to one of the four lines (in `.github/workflo
 
 On macOS, four examples in `spec/api/static_ui_spec.cr` fail because the temp directory is a symlink; run with `TMPDIR=/private/tmp` to avoid it.
 
-`.github/workflows/ci.yml` sets this up with service containers (one job, once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, the four spec runs and the settings start-order smoke (`spec/settings/boot_smoke_spec.cr`, a step of its own), and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`), the real stack (`script/e2e`), the SDK conformance suite (`sdk:generate` must leave `sdks/` unchanged, then `script/sdk-conformance`), the Docker build, and on master the publish of the self-hosted image. CI runs on pushes to master and by hand, never on pull requests, and only the jobs the push's git diff calls for (the `plan` job classifies it: documentation-only pushes start nothing here, a console-only push runs the console, the real stack and the images, an SDK-only push runs the SDK conformance suite). The control plane's checks (migrations, OpenAPI, TLS Redis, identity) are the `foundation` job of the same workflow. The documentation site's gates run in `.github/workflows/docs.yml` (`script/docs-check` runs them by hand).
+`.github/workflows/ci.yml` sets this up with service containers (one job, once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, the four spec runs and the settings start-order smoke (`spec/settings/boot_smoke_spec.cr`, a step of its own), and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`), the real stack (`script/e2e`), the SDK conformance suite (`sdk:generate` must leave `sdks/` unchanged, then `script/sdk-conformance`), the Docker build, and on master the publish of the self-hosted image. CI runs on pushes to master and by hand, never on pull requests, and only the jobs the push's git diff calls for (the `plan` job classifies it: documentation-only pushes start nothing here, a console-only push runs the console, the real stack and the images, an SDK-only push runs the SDK conformance suite). The OpenAPI document's checks are the `contract` job of the same workflow. The documentation site's gates run in `.github/workflows/docs.yml` (`script/docs-check` runs them by hand).
 
 `script/e2e` builds everything and drives the built console in a real browser against a real joobqui, Redis, Postgres and a workflow worker. It starts its own Redis (port 6390 by default) and refuses to run against one that is not empty; see [`frontend/docs/e2e.md`](frontend/docs/e2e.md).
 
@@ -436,16 +417,15 @@ crystal tool format
 
 ### Contributing
 
-This repository is private and its code is proprietary, so it takes no outside pull requests. Customers report a
-problem or ask for a change at support@joobq.io; the SDKs are MIT and public at
-[azutoolkit/joobq-sdks](https://github.com/azutoolkit/joobq-sdks), where issues are open.
+JoobQUI is open source under the MIT License and takes issues and pull requests on GitHub. The SDKs are also published
+at [azutoolkit/joobq-sdks](https://github.com/azutoolkit/joobq-sdks).
 
-For people with access, a change:
+A change:
 
 1. Starts from a branch of `master`
 2. Has tests, and passes the four spec runs above (with their environment)
 3. Is formatted (`crystal tool format`)
-4. Goes in as a pull request; the portal deploys only after CI passes on `master`
+4. Goes in as a pull request
 
 A pull request:
 
@@ -494,7 +474,7 @@ Queues come from `config/joobq.production.yml`, and each queue's `job_class` mus
 
 ### Environment Variables
 
-**The self-hosted server requires none.** Its setup page saves the PostgreSQL and Redis connections and generates
+**The server requires none.** Its setup page saves the PostgreSQL and Redis connections and generates
 `SESSION_SECRET` (and the secrets key and payload keys) on the data volume; every variable below is an optional override.
 To manage them yourself instead (the setup page then does not ask for them):
 
@@ -503,11 +483,7 @@ DATABASE_URL=postgresql://user:pass@host:5432/dbname
 SESSION_SECRET=your-long-random-secret       # production: at least 32 characters, not one repeated
 ```
 
-The SaaS control plane (`joobqui-control-plane`, `src/control.cr`) is configured only from its environment: it requires
-`DATABASE_URL` and the identity and key variables of [docs/control-plane/deployment.md](docs/control-plane/deployment.md)
-(it has no sessions secret of this kind).
-
-**Precedence and the Settings page.** On the self-hosted server an admin can change most of these in the console
+**Precedence and the Settings page.** An admin can change most of these in the console
 (Settings, Server section): the connections and the public address are saved in the encrypted bootstrap file on the data
 volume, the rest in PostgreSQL (the `settings` table, secrets sealed with `JOOBQUI_SECRETS_KEY`). A variable set in the
 process environment always wins and is shown there as "set by environment" (locked); then the saved value; then the
@@ -529,34 +505,21 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `20` (2 to 500), `10` (or the pool size when smaller), `5.0` seconds | PostgreSQL pool, added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` unless its query string already sets them (a value in the URL wins) |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | `60` (0 to 3600) | How long start-up retries while PostgreSQL or Redis does not answer, before it prints one line naming what failed and exits with status 1 |
 | `JOOBQUI_SIGNUP` | `closed` | Who may sign up through the API: `open`, `invite` (needs an invite code) or `closed`; any other value is read as `closed` |
-| `JOOBQUI_SIGNUP_POLICY` | `closed` | Control plane only: `open` lets customers create an organization at `POST /auth/signup` (needs Authly and SMTP; the account is unverified, with no licence, until the mailed link is followed); `closed` answers `403 sign_up_closed` |
-| `JOOBQUI_CHECKOUT_MODE` | `open` | Control plane only: `closed` sells nothing yet (`POST /v1/licensing/checkout` answers `409 checkout_not_open`, the licensing status lists no plan and says `checkout_open: false`), while sign-up and the 14-day trial keep working. For the time before launch; any other value stops the start |
-| `JOOBQUI_STRIPE_PRO_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_YEARLY_PRICE`, `JOOBQUI_STRIPE_ENTERPRISE_YEARLY_PRICE` | none | Control plane only: the Stripe price of each plan sold through Checkout (all prices distinct; at least one of these three is needed; a plan without one is not sold online). The Starter, Team, Enterprise and `JOOBQUI_STRIPE_SELF_HOSTED_PRICE` variables are no longer read |
-| `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_MONTHLY_PRICE`, `JOOBQUI_STRIPE_PRO_EXTRA_DEPLOYMENT_YEARLY_PRICE` | none | Control plane only: the price of an extra Pro deployment, so a subscription carrying that item stays licensed. Each needs the Pro price of the same billing interval. Granted by hand with `platform:extra-deployments ORG N` (N 0 to 100, Pro, no commercial cap) |
-| `JOOBQUI_STRIPE_LIVE_MODE` | `true` | Control plane only: must match the Stripe key's mode (`sk_`/`rk_live_` or `_test_`), or the control plane refuses to start |
-| `JOOBQUI_STRIPE_HOSTED_DOMAIN` | none | Control plane only: the Stripe custom domain for Checkout and the customer portal (`pay.example.com`, a bare host name). Set it when the account has one: a checkout address on any host but `checkout.stripe.com`/`billing.stripe.com` and this one is refused (`503 billing_redirect_invalid`) |
-| `JOOBQUI_STRIPE_TERMS_CONSENT` | `false` | Control plane only: `true` makes Checkout ask for the Terms of Service checkbox (`consent_collection[terms_of_service]=required`). Stripe refuses to create a session until the Terms and Privacy URLs are set in its Dashboard (Settings > Public details): set them first. Every session records the Terms version in its metadata either way |
-| `JOOBQUI_BILLING_GRACE_DAYS` | `7` | Control plane only, 0 to 30: days a failed renewal keeps the licence active, counted from the unpaid period's start |
 | `JOOBQUI_ACCOUNT_PASSWORD` | | The password for `accounts:create` (it asks for one when this is unset) |
-| `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the rate limits (the control plane's sign-up, login and recovery limits too). Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header. A header holding a list is believed only for `X-Forwarded-For` (see `JOOBQUI_TRUSTED_PROXIES`) |
+| `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the rate limits. Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header. A header holding a list is believed only for `X-Forwarded-For` (see `JOOBQUI_TRUSTED_PROXIES`) |
 | `JOOBQUI_TRUSTED_PROXIES` | 1 (1 to 10) | How many reverse proxies append to `X-Forwarded-For` when that is the client address header: the caller is the entry that many places from the right, never the first (the caller writes that one). Not used for a header that holds one address |
 | `JOOBQUI_PUBLIC_URL` | none | How people reach the console (`https://queues.example.com`): the base of mailed links and of the single sign-on redirect URI |
 | `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | `true`: open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on unless mail is ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL` is set |
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
-| `JOOBQUI_DATA_DIR` | `/data` | Where the setup wizard saves its encrypted settings (`joobqui.conf`: the connections, the generated secrets, the licence and the installation key that signs check-ins) and, without `JOOBQUI_BOOTSTRAP_KEY`, their key (`joobqui.key`). The self-hosted server starts the setup wizard when nothing is saved and nothing configures it, or whenever it has no licence yet |
+| `JOOBQUI_DATA_DIR` | `/data` | Where the setup wizard saves its encrypted settings (`joobqui.conf`: the connections and the generated secrets) and, without `JOOBQUI_BOOTSTRAP_KEY`, their key (`joobqui.key`). The server starts the setup wizard when nothing is saved and nothing configures it |
 | `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | Addresses the setup page prefills in its Redis and PostgreSQL fields (`deploy/selfhosted.compose.yml` names its own services). Sent to the page only after the setup code, without the URL's password, query or fragment, and not for a connection the environment sets; never saved unless the admin saves the form. The user part is shown as it is, so put no secret in them |
 | `JOOBQUI_BOOTSTRAP_KEY` | generated | Key of the saved settings (base64, 32 bytes); keeps it off the data volume |
-| `JOOBQUI_SETUP` | on | The setup page opens when the server has no licence yet (to connect it by device code, unless `JOOBQUI_ENROLLMENT_TOKEN` connected it) or when nothing is saved and neither `DATABASE_URL`, `REDIS_URL` nor `REDIS_HOST` is set; `off` skips it (a server without a licence then refuses to start) |
+| `JOOBQUI_SETUP` | on | The setup page opens when nothing is saved and neither `DATABASE_URL`, `REDIS_URL` nor `REDIS_HOST` is set; `off` turns the wizard off and changes nothing else (the server then needs its connections in the environment) |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`) that every SDK worker and producer sends; unset, the gateway answers `503 sdk_token_not_configured` (also `JOOBQUI_SDK_TOKEN_FILE`) |
 | `JOOBQUI_SDK_MIN_VERSION` | none | The oldest SDK the gateway serves, `X.Y.Z`: a call whose `X-JoobQ-SDK: <lang>/<version>` names an older version gets `426 sdk_too_old`. Unset: no refusal (older SDKs are only logged); a call without the header is always served. Upgrade or drain the workers before raising it (a refused worker cannot complete or heartbeat its tasks, so they run again); raise it only on a minor release. Live (Settings → Security) |
-| `JOOBQUI_DEPLOYMENT_NAME` | none | Self-hosted: the name the server proposes to the portal when it connects (there is no licence key variable: see [Get a licence and connect](docs/how-to/get-a-licence-and-connect.md)) |
-| `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`) | none | Self-hosted, unattended installs: an enrollment token made on the portal's licensing page. A web process with no saved licence connects itself with it before starting (with `JOOBQUI_PUBLIC_URL`; with `DATABASE_URL` and `REDIS_*` too there is no wizard). A secret: single use by default (at most 10), 24 hours by default (at most 7 days), for your organization only; removed from the process environment once tried. Replicas must share the data volume. A token for any address only connects new servers. A token that fails stops the server (`JOOBQUI_SETUP=off`) or opens the setup page saying why |
-| `JOOBQUI_URL`, `JOOBQUI_JOIN_TOKEN` (`_FILE`) | none | Self-hosted `--worker` started elsewhere: the server's https address (http only to the same host) and a join token made in Settings → Workers. Before anything else the worker fetches the Redis connection, the payload keys, the worker settings and the licence (never `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `DATABASE_URL` or the check-in secret) from `GET /api/v1/worker-join/config`, fills what its own environment leaves unset, and checks every minute: a new Pro key applies in place, another change restarts it, a revoked token stops it (exit 1). It needs no data volume and no database. The token gives Redis and payload-key access |
-| `JOOBQUI_PORTAL_URL` | `https://app.joobq.io` | Self-hosted, development and CI builds only (a release build ignores it): the portal the server connects to and checks in with |
-| `JOOBQUI_LICENSE_PUBLIC_KEYS`, `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE` | none (see note) | Development, test and CI builds only: JSON `{kid => PEM}` replacing the licence verification keys compiled into the binary (`Licensing::TrustedKeys::BAKED`). **A release build (`--release`, the shipped image) ignores it**, so a deployment cannot choose its own trust root and sign its own licence; it warns at start when set |
-| `JOOBQUI_LICENSE_DEV_BYPASS` | `false` | Local development only: skip the licence check. The escape hatch exists only in a binary built with `-Ddev_bypass`; the shipped release image ignores this variable entirely |
+| `JOOBQUI_URL`, `JOOBQUI_JOIN_TOKEN` (`_FILE`) | none | A `--worker` started elsewhere: the server's https address (http only to the same host) and a join token made in Settings → Workers. Before anything else the worker fetches the Redis connection, the payload keys, and the worker settings (never `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY` or `DATABASE_URL`) from `GET /api/v1/worker-join/config`, fills what its own environment leaves unset, and checks every minute: a change restarts it, a revoked token stops it (exit 1). It needs no data volume and no database. The token gives Redis and payload-key access |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | `true`: an admin token from `JOOBQUI_API_TOKENS` may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | `25` | How often (1 to 3600) the live stream checks that a connection's session is still valid |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` (a warning is logged) | Seals notification-channel URLs and keys and two-factor secrets; production needs it to turn 2FA on. Changing it makes them unreadable |
@@ -572,7 +535,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_OIDC_AUTO_CREATE`, `JOOBQUI_OIDC_LINK_BY_EMAIL`, `JOOBQUI_OIDC_ONLY`, `JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS` | `true`, `false`, `false`, `false` | Make accounts on first sign-in; link by verified email (risky); passwords for admins only; plain http / internal provider (development) |
 | `JOOBQUI_ALERT_NOTIFICATIONS` | on | `off` (also `false`, `0`, `no`, `disabled`) stops this instance from sending alert notifications |
 | `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | `false` | `true`: webhook channels may use http and internal addresses (development) |
-| `JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN` | none | Enterprise only: the https address the audit log is streamed to (NDJSON, at least once, from the newest event at the first start) and the bearer token sent to it (write-only). One instance sends. See `OPERATIONS.md` |
+| `JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN` | none | The https address the audit log is streamed to (NDJSON, at least once, from the newest event at the first start) and the bearer token sent to it (write-only). One instance sends. See `OPERATIONS.md` |
 | `JOOBQUI_SIEM_MAX_BACKLOG` | `100000` | Unsent events kept for the SIEM (1000 to 10,000,000); above it the oldest are dropped and counted in Redis under `joobqui:siem:dropped`. Applies at restart |
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | `365` | Days to keep audit events (a whole number from 1) |
 | `JOOBQUI_DLQ_RETENTION_DAYS` | kept for ever | Days to keep dead letters (1 to 36500; `0` or unset keeps them) |
@@ -584,22 +547,14 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_POLL_PEEK` | `on` | `off` stops SDK long polls checking, before they claim tasks after waiting, that the worker's connection is still open (the check keeps a worker that died while it waited from being handed tasks; best effort, through proxies too) |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | `true`: the web process fires workflow schedules too (the engine's scheduler; one process leads at a time) |
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | Search attribute names to register at start, `name:type,name:type` (keyword, int, float, bool, time) |
-| `LOG_LEVEL` | `INFO` (control plane: `warn`) | Read through Crystal's `Log.setup_from_env`, which JoobQ calls. The control plane (`joobqui-control-plane serve`) reads it too and defaults to `warn` |
-| `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | `warn`, `2000` | Control plane only: the lowest request-log level printed. `error` lines are 5xx answers; `warn` lines are 4xx other than 404, and requests slower than the slow threshold; `info` is everything; `off` prints none |
+| `LOG_LEVEL` | `INFO` | Read through Crystal's `Log.setup_from_env`, which JoobQ calls |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, the SMTP user when it is an address, else `noreply@<SMTP host>`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
-| `JOOBQUI_MAIL_POSTAL_ADDRESS` | none | Control plane only: the postal address named in the footer of every Portal mail (account mails, licence and trial notices; commercial mail must carry one). One line, control characters turned into spaces, at most 200 characters (`RecoveryMail.postal_address`); empty: no address line. Set it to the address the website prints (`postalAddress` in `website/src/legal/legal-config.mjs`) |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 |
-| `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE` | | A JoobQ Pro key set by hand. A self-hosted deployment gets its paid Pro key with the licence check-in (the web process stores it in Redis; `--worker` processes that share the `JOOBQUI_DATA_DIR` volume re-read it every 15 minutes, and those that joined by token get it in their bundle). The self-hosted server, web and `--worker` alike, honours a Pro key only if it was issued to the licence's organization, and a paid key only to the licence's deployment; in practice a key set here is the organization's 14-day trial key. Any other key, and every developer key, is ignored with a log line |
-| `JOOBQ_PRO_LICENSE_SIGNING_KEY`, `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE` | none | Control plane only: the Ed25519 PKCS#8 private key (PEM) the portal signs Pro entitlement tokens with. Absent ⇒ no Pro token is issued (deployments run Core only); an invalid key is refused and no token is minted. `generate: openssl genpkey -algorithm ed25519`. Never commit it |
-| `JOOBQ_PRO_LICENSE_SIGNING_KID` | `joobq-pro-prod-1` | Control plane only: the `kid` naming the public half of the Pro signing key (must match an embedded `ProTrustedKeys`/joobq-pro public key) |
-| `JOOBQ_PRO_PUBLIC_KEYS` | none (baked) | Development, test and CI builds only: JSON `{kid => base64url}` replacing the embedded Ed25519 Pro verification keys, for this server and for joobq-pro; ignored by a release build. `script/dev-console` sets it to its own local key so workflows run locally |
-| `JOOBQUI_PRO_KEY_TTL_DAYS` | `8` | Control plane only: the platform-wide default Pro key lifetime in days (1–3650; the default is the licence's 7-day grace plus one). A customer organization overrides it with its own `pro_key_ttl_days` (platform admin: `platform:pro-key-ttl ORG DAYS` or the platform console). A paid key's `exp` = issue time + the TTL, capped at `paid_until` + grace |
-| `JOOBQUI_INSTANCE_LIMIT_ENFORCE` | `true` | Control plane only: instances of one licence above its soft limit (distinct instances checked in within an hour: pro 2, enterprise unlimited; `platform:instance-limit ORG N` overrides it) are flagged on the licensing pages and mailed to the org and platform admins (at most daily). By default the Pro key is also withheld from such an instance, from the second check-in in a row that sees it (its licence still renews); `false` leaves only the flag and the mail. Replicas and blue/green deploys count |
 | `JOOBQ_PRO_BUILD_ID` | | The build id of a joobq-pro workflow worker (read by the worker): runs are pinned to a build set when they start; see "Worker build ids" in `OPERATIONS.md` |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: names another YAML file |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |
 
-`FLY_APP_NAME` is only looked at to warn when `CRYSTAL_ENV` is unset. `JOOBQUI_SESSION_IDLE` is read only to say it is not supported. Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more. If you set Stripe secrets on Fly, `fly secrets unset` removes them.
+`FLY_APP_NAME` is only looked at to warn when `CRYSTAL_ENV` is unset. `JOOBQUI_SESSION_IDLE` is read only to say it is not supported. The licence, portal, Pro key and billing variables of releases before 0.9.0 (`JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_PORTAL_URL`, `JOOBQ_PRO_LICENSE`, `JOOBQUI_STRIPE_*` and the like) are no longer read: remove them.
 
 ### Performance Tuning
 
@@ -636,7 +591,9 @@ JoobQUI itself can be monitored through:
 
 ## 📄 License
 
-JoobQUI is proprietary software, licensed under the [JoobQ License Agreement](https://www.joobq.io/license); see [LICENSE](LICENSE). The SDKs in `sdks/` are MIT licensed.
+JoobQUI is free and open source software, released under the MIT License; see [LICENSE](LICENSE). JoobQ, JoobQ Pro and the SDKs in `sdks/` are MIT licensed too.
+
+Copyright (c) 2025 Elias J. Perez
 
 ---
 

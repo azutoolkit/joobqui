@@ -31,7 +31,7 @@ module ShutdownSpec
         return JoobQUI::Bootstrap::Join::Answer.new(@status, nil, "") unless @status == 200
         tag = %("#{@values["REDIS_HOST"]}")
         return JoobQUI::Bootstrap::Join::Answer.new(304, tag, "") if etag == tag
-        JoobQUI::Bootstrap::Join::Answer.new(200, tag, {v: 1, values: @values, licence: nil, pro: nil}.to_json)
+        JoobQUI::Bootstrap::Join::Answer.new(200, tag, {v: 1, values: @values}.to_json)
       }
       # The clock reads the start, then long after: the settle time before a restart has passed.
       JoobQUI::Bootstrap::Join.new("https://q.example", "jq_join_#{"0" * 64}", Set(String).new, fetch,

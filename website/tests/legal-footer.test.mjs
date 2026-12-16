@@ -5,10 +5,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const legal = new URL('../src/legal/', import.meta.url);
 const docs = JSON.parse(readFileSync(new URL('docs.json', legal), 'utf8'));
-// Every published legal page is a policy and is in the footer. The Enterprise order form is a template kept in
-// website/legal-drafts/, outside the build, and sent on request.
+// Every published legal page is a policy and is in the footer.
 const NOT_IN_FOOTER = [];
 const CUT = { license: '/terms', cookies: '/privacy#cookies', dmca: '/acceptable-use', 'order-form': '/terms' };
+// The Refund Policy went when the software became free (MIT). Its address redirects to the Terms; the legal texts still
+// link it until the owner has revised them (they are not edited without review), so the "no page links" check skips it.
+const CUT_STILL_LINKED = { refund: '/terms' };
 
 test('every legal document on disk is in the registry', () => {
   const files = readdirSync(legal).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
@@ -29,7 +31,7 @@ test('the website footer takes its legal links from the registry, and the docs f
 
 test('the pages that were cut are redirects, and no page links to them', () => {
   const config = readFileSync(new URL('../astro.config.mjs', import.meta.url), 'utf8');
-  for (const [slug, to] of Object.entries(CUT)) {
+  for (const [slug, to] of Object.entries({ ...CUT, ...CUT_STILL_LINKED })) {
     assert.ok(!docs.some((d) => d.slug === slug), `/${slug} is still in docs.json`);
     assert.ok(config.includes(`'/${slug}': '${to}'`), `astro.config.mjs does not redirect /${slug} to ${to}`);
   }

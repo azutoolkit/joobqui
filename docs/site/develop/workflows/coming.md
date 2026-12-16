@@ -1,6 +1,5 @@
 # Coming next
 
-<ProNote feature="Workflows" />
 
 Every construct of the blueprint model is now in the SDKs: steps and groups, `after`, retries and step
 limits, sagas, signals, timers, queries, conditional steps, child workflows, continue-as-new, compensation on waits,

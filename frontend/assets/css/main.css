@@ -9,8 +9,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Matte Graphite: one token set for the self-hosted console and the licence portal (console/assets/main.css
-   imports this file and repeats the values in its DaisyUI themes). Depth is a 1px border and a surface step: no
+/* Matte Graphite: the console's one token set. Depth is a 1px border and a surface step: no
    gradients, glows, blur or shadows. Accent-coloured text is only safe on the canvas, surface and muted steps. */
 :root {
   --radius: 0.5rem;
@@ -182,7 +181,7 @@ html.console-theme-changing *::after {
   transition: none !important;
 }
 
-/* Shell surfaces shared with the licence portal */
+/* Shell surfaces */
 .console-panel {
   border: 1px solid var(--ui-border);
   background: var(--card);
@@ -251,7 +250,7 @@ html.console-theme-changing *::after {
   @apply font-mono text-[0.8125rem] tracking-tight;
 }
 
-/* Reduced motion, one rule for the console and the portal: no transition, no fade, no pulse, no smooth scrolling.
+/* Reduced motion, one rule: no transition, no fade, no pulse, no smooth scrolling.
    A spinner keeps turning: in a button or a panel it is the only sign that work is in progress, and a still one reads
    as an icon. A spin that is decoration (the "running" status mark) opts out with motion-reduce:animate-none. */
 @media (prefers-reduced-motion: reduce) {

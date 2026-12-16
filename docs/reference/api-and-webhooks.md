@@ -501,7 +501,7 @@ Role is the `x-required-role` of the route; `public` routes need no credentials.
 
 ## 6. SDK gateway routes
 
-All take `Authorization: Bearer $JOOBQUI_SDK_TOKEN`, except the document itself. The routes marked Pro answer `402 pro_required` without a JoobQ Pro key on the server (also `/sdk/jobs` and `/sdk/jobs/batch` with `unique_mode` `until_executing` or `until_executed`, and `/sdk/schedules` with `kind: "workflow"`, which the SDK clients do not send).
+All take `Authorization: Bearer $JOOBQUI_SDK_TOKEN`, except the document itself. Every route works on every server: none needs a key.
 
 | Method | Path | Role | Summary |
 | :--- | :--- | :--- | :--- |

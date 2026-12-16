@@ -1,4 +1,4 @@
-// The languages JoobQ workers are written in. The one list the site counts from: the tiles, the Free card, the
+// The languages JoobQ workers are written in. The one list the site counts from: the tiles, the JoobQ pricing card, the
 // install tabs and every "N languages" in the copy read it, so adding a language is one entry here plus its install
 // tab in sdks.ts.
 // - Crystal: the joobq / joobq_pro shards, straight on Redis.

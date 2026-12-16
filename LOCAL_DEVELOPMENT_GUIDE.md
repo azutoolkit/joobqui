@@ -1,10 +1,12 @@
-# Local Development Guide — JoobQUI Control Plane, Self-Hosted & Polyglot Demo
+# Local Development Guide — JoobQUI and the Polyglot Demo
 
-This guide walks through starting and testing the entire **JoobQUI** ecosystem locally:
+This guide walks through starting and testing **JoobQUI** locally:
 
-1. **Control Plane License & Deployment Portal** (`bin/joobqui-control-plane` on `https://localhost:4443/ui/`)
-2. **Licensed Self-Hosted Operator Console** (`bin/joobqui-selfhosted` on `https://localhost:4444/ui/`)
-3. **Acme Commerce Polyglot Microservices Demo** (`examples/polyglot-demo/` across 9 languages)
+1. **The server and its console** (`bin/joobqui-selfhosted` on `https://localhost:4444/ui/`)
+2. **Acme Commerce Polyglot Microservices Demo** (`examples/polyglot-demo/` across 9 languages)
+
+JoobQUI is free, MIT-licensed software. A local server needs no licence, no portal and no key: workflows, batches, rate
+limits, single sign-on and audit streaming are on in every build.
 
 ---
 
@@ -22,32 +24,26 @@ Ensure the following tools are installed and running on your machine:
 Install Crystal shards and frontend dependencies once from the repository root:
 
 ```bash
-# 1. Install Crystal dependencies
+# 1. Install Crystal dependencies (joobq and joobq_pro are public shards)
 shards install
 
 # 2. Install Frontend Nuxt dependencies
 (cd frontend && pnpm install --frozen-lockfile)
 
-# 3. Build both product binaries
-shards build joobqui-control-plane joobqui-selfhosted
+# 3. Build the binary
+shards build joobqui-selfhosted
 ```
 
 ---
 
-## 2. Start Control Plane + Licensed Self-Hosted Stack (`./script/dev`)
+## 2. Start the Local Stack (`./script/dev`)
 
-`./script/dev` (`script/dev-console`) provisions two isolated PostgreSQL databases (`joobqui_local_issuer` and `joobqui_local_selfhost`), generates a local TLS CA (`secrets/local-development/ca.pem`), mints a real `jq_lic_<jwt>.<secret>` Enterprise Smart License Token, saves it in the self-hosted instance's data directory (`tmp/console-dev/selfhosted-data`, with the development-only `setup:import-license` task, as **Sign in with JoobQ** would), and starts:
+`./script/dev` (`script/dev-console`) provisions a local PostgreSQL database (`joobqui_local_selfhost`), generates a local TLS CA (`secrets/local-development/ca.pem`), and starts:
 
-- **Control Plane License Portal** on `https://localhost:4443/ui/`
-- **Licensed Self-Hosted Console** on `https://localhost:4444/ui/`
+- **The console and API** on `https://localhost:4444/ui/`
 - **Dedicated Local Redis** on `127.0.0.1:6392`
-- **Self-Hosted Queue Worker** (`bin/joobqui-selfhosted --worker`)
-- **Self-Hosted Demo Workflow Worker** (`bin/joobqui-selfhosted --demo-worker`)
-
-**Workflows run locally.** The stack makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`);
-the local portal signs this deployment's Pro key with it, and the self-hosted processes verify against its public half
-(`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine and unlocks nothing
-elsewhere. A stack built before this needs one `./script/dev --build`.
+- **Queue Worker** (`bin/joobqui-selfhosted --worker`)
+- **Demo Workflow Worker** (`bin/joobqui-selfhosted --demo-worker`)
 
 ### Step 2.1 — Launch the Stack
 
@@ -55,80 +51,58 @@ elsewhere. A stack built before this needs one `./script/dev --build`.
 ./script/dev
 ```
 
-*(Use `./script/dev --build` after modifying Crystal or Vue/TypeScript files to recompile binaries and both Nuxt UI bundles before starting.)*
+*(Use `./script/dev --build` after modifying Crystal or Vue/TypeScript files to recompile the binary and the console bundle before starting.)*
 
-When ready, the terminal prints:
-
-```text
-Control Plane Portal : https://localhost:4443/ui/
-Self-Hosted Console  : https://localhost:4444/ui/
-Admin Email          : developer@example.test
-Password             : <generated-password> (from secrets/local-development/password)
-Local CA certificate : secrets/local-development/ca.pem
-Both the Control Plane (4443) and Licensed Self-Hosted Console (4444) are ready. Ctrl-C stops the stack.
-```
-
-To read the generated password at any time:
+When ready, the terminal prints the console's address, the admin email (`developer@example.test`) and where the
+generated password is kept. To read the password at any time:
 
 ```bash
 cat secrets/local-development/password
 ```
 
-*(Optional)* Trust the local development CA in macOS Keychain so your browser shows a green lock on `https://localhost:4443` and `https://localhost:4444`:
+*(Optional)* Trust the local development CA in macOS Keychain so your browser shows a green lock on `https://localhost:4444`:
 
 ```bash
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain secrets/local-development/ca.pem
 ```
 
-### Step 2.2 — Test the Control Plane Portal (`https://localhost:4443/ui/`)
+### Step 2.2 — Test the Console (`https://localhost:4444/ui/`)
 
-1. Open **https://localhost:4443/ui/** and sign in with `developer@example.test` and the password from `secrets/local-development/password`.
-2. **Customer License & Deployments (`/ui/licensing`)**:
-   - View your active **Enterprise** subscription, seat usage, and the registered `https://localhost:4444` deployment (`Local Self-Hosted`).
-   - Connect another server with **Sign in with JoobQ**: start a second non-release self-hosted build with an empty `JOOBQUI_DATA_DIR`, `JOOBQUI_PORTAL_URL=https://localhost:4443`, `SSL_CERT_FILE=secrets/local-development/ca.pem`, another `PORT` and `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE=secrets/local-development/authly_public_keys.json`, enter the setup code from its log, choose **Sign in with JoobQ**, and approve the code it shows on the portal's `/ui/connect` page (or create an enrollment token on the licensing page and start the server with `JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_PUBLIC_URL` and its connections in the environment: no wizard). It appears under **Connected self-hosted servers**; **Disable** disconnects it.
-3. **Creator Platform Admin (`/ui/platform`)**:
-   - Because `developer@example.test` is bootstrapped with `platform_admin = true`, open **Platform Admin** in the left navigation.
-   - Inspect all customer organizations, seat limits, and deployment heartbeat telemetry.
-   - Use **Override Tier** to switch an organization between `pro` (unlimited seats, 1 deployment, no SSO) and `enterprise` (unlimited seats, 10 deployments, SSO).
-
-### Step 2.3 — Test the Licensed Self-Hosted Console (`https://localhost:4444/ui/`)
-
-1. Open **https://localhost:4444/ui/** and sign in locally with `developer@example.test` and the same password from `secrets/local-development/password`.
+1. Open **https://localhost:4444/ui/** and sign in with `developer@example.test` and the password from `secrets/local-development/password`.
 2. **Queues, Jobs & Workflows**:
    - Visit **Queues** (`/ui/queues`), **Jobs** (`/ui/jobs`), **Dead Letters** (`/ui/dlq`), and **Workflows** (`/ui/workflows`) to inspect live jobs (`TestJob`, `FailJob`) and workflows (`smoke-test`, `order-fulfilment`, `ledger-close`).
 3. **Local Users & API Tokens (`/ui/access`)**:
-   - Create or manage local self-hosted accounts and API tokens (enforced against your license tier's `max_users` seat cap).
-4. **License Status (`/ui/settings`)**:
-   - Open **Settings** to see the **License & Subscription** card displaying your active tier, `active_users / max_users` seat meter, SSO entitlement, and token source (`redis`).
+   - Create or manage accounts and API tokens. There is no seat limit.
+4. **Settings (`/ui/settings`)**:
+   - Connections, sign-in and single sign-on, mail, security, retention, workflows and alerts.
 
-### Step 2.4 — Test the Self-Hosted CLI (`./bin/joobqui-selfhosted`)
+### Step 2.3 — Test the CLI (`./bin/joobqui-selfhosted`)
 
-In a second terminal, export the local self-hosted environment variables and run the CLI commands:
+In a second terminal, export the local environment variables and run the CLI commands:
 
 ```bash
 export DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost"
 export SESSION_SECRET="$(cat secrets/local-development/session_secret)"
 export REDIS_HOST="127.0.0.1"
 export REDIS_PORT="6392"
-export SSL_CERT_FILE="secrets/local-development/ca.pem"
-# The licence: script/dev saved it in this data directory, as Sign in with JoobQ would (setup:import-license).
-export JOOBQUI_DATA_DIR="tmp/console-dev/selfhosted-data"
-# Read only by a non-release build (a --release binary ignores both and trusts only its compiled-in keys / app.joobq.io).
-export JOOBQUI_LICENSE_PUBLIC_KEYS_FILE="secrets/local-development/authly_public_keys.json"
-export JOOBQUI_PORTAL_URL="https://localhost:4443"
 
-# 1. Inspect current license tier, active seats, and expiry
-./bin/joobqui-selfhosted license:status
-
-# 2. Force an online heartbeat to the Control Plane and keep the renewed licence
-./bin/joobqui-selfhosted license:refresh
-
-# 3. Run full self-hosted diagnostics (PostgreSQL, Redis, Migrations, License)
+# 1. Run the diagnostics (PostgreSQL, Redis, session secret)
 ./bin/joobqui-selfhosted doctor
 
-# 4. Create a new local operator account via CLI
+# 2. Create a new local operator account via CLI
 JOOBQUI_ACCOUNT_PASSWORD="OperatorPass123!" \
   ./bin/joobqui-selfhosted accounts:create operator@example.test operator1 --role operator
+```
+
+### Without the script
+
+The server also runs by hand from the repository root, with a throwaway PostgreSQL database and Redis. With nothing
+configured it serves the setup page (the setup code is in its log), which asks for PostgreSQL, Redis and the public
+address and generates the secrets; with `DATABASE_URL` and `SESSION_SECRET` in the environment it just starts:
+
+```bash
+(cd frontend && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
+JOOBQUI_DATA_DIR=tmp/data HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui-selfhosted
 ```
 
 ---
@@ -184,24 +158,16 @@ The workers do not have to trust the stack's certificate authority (`secrets/loc
 `script/polyglot-demo` starts a loopback TLS relay (`script/fixtures/tls_relay.py`, `http://127.0.0.1:8080`, port
 `POLYGLOT_RELAY_PORT`) and gives it to them as `JOOBQ_GATEWAY_URL`, with `JOOBQUI_SDK_TOKEN` (default
 `demo-polyglot-sdk-token`, the value `script/dev-console` gives its server: set both scripts' tokens together, or
-neither). Without a Pro key on the stack the workers still run their jobs, and the script says that the workflows are
-refused (`402 pro_required`).
+neither).
 
 ---
 
 ## 4. Troubleshooting Common Local Issues
 
-- **`open: Permission denied` when writing to `secrets/*`**:
-  Files inside `secrets/` are locked to `0444` (read-only) so non-root containers can read them and keys are not overwritten accidentally. Unlock before editing:
-  ```bash
-  chmod 0600 secrets/encryption_keys
-  printf "k1:%s\n" "$(openssl rand -base64 32)" > secrets/encryption_keys
-  chmod 0444 secrets/encryption_keys
-  ```
-- **`Port 4443 / 4444 / 6392 is occupied`**:
+- **`Port 4444 / 6392 is occupied`**:
   Stop any previous background stack before starting `./script/dev`:
   ```bash
   pkill -f "tmp/console-dev" || true
   ```
 - **UI changes not appearing in `./script/dev`**:
-  Run `./script/dev --build` to regenerate both `tmp/console-dev/console-ui` (`NUXT_CONTROL_PLANE=true`) and `tmp/console-dev/selfhosted-ui` (`NUXT_CONTROL_PLANE=false`).
+  Run `./script/dev --build` to regenerate the console bundle.

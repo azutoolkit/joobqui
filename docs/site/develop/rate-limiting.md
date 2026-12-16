@@ -1,6 +1,5 @@
 # Rate limiting
 
-<ProNote feature="Rate limiting" />
 
 `rate_limit(key, limit, period_ms)` (`rateLimit`, `RateLimit`, `RateLimitAsync`) reserves one slot of a sliding-window
 limit with `POST /api/v1/sdk/rate-limit`. The key is yours (a tenant, a partner API, a job class). The check and the
@@ -26,12 +25,7 @@ a positive `retry_after_ms`.
 
 A value out of range answers `422 invalid_request`.
 
-## Without a Pro key
-
-Every call answers `402 pro_required`. The check is made on every call, so it starts answering `402` as soon as the key
-expires.
-
 ## Crystal
 
-Crystal code calls `JoobQPro::RateLimiter.reserve` directly (it checks the licence on every call); JoobQ Pro also has a
+Crystal code calls `JoobQPro::RateLimiter.reserve` directly; JoobQ Pro also has a
 rate-limit middleware for Crystal jobs.

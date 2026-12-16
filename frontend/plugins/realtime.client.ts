@@ -10,8 +10,7 @@ export default defineNuxtPlugin({
       const api = getApi()
       const ui = useUiStore()
       ui.mode = api.mode
-      const readCapabilities = () => void api.capabilities().then((c) => (ui.capabilities = c)).catch(() => {})
-      readCapabilities()
+      void api.capabilities().then((c) => (ui.capabilities = c)).catch(() => {})
 
       const disconnect = connectRealtime(api, {
         ui,
@@ -25,8 +24,6 @@ export default defineNuxtPlugin({
         useWorkerStore().tickClock()
         // Counters are folded from events and drift a little; resync them now and then.
         if (++ticks % 15 === 0 && useQueueStore().loaded) void useQueueStore().load()
-        // The Pro flags follow the licence while the server runs (a lapse, a renewal): read them again every 5 minutes.
-        if (ticks % 300 === 0) readCapabilities()
       }, 1000)
       const stop = () => {
         clearInterval(clock)

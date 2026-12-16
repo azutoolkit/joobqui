@@ -1,5 +1,30 @@
 # Legal pages: review checklist for counsel
 
+## 2026-12-16: the software became free (MIT). The legal texts are NOT yet revised
+
+JoobQ, JoobQ Pro and JoobQUI are free and open source software under the MIT License from 0.9.0. Nothing is sold, the
+licence portal (`app.joobq.io`) and the licence server are gone, and a server contacts nothing of ours. The website now
+says so. **The legal texts were deliberately left as they were**, so they still describe subscriptions, fees, trials,
+the Portal and the licence check-in. The owner (with counsel) has to revise them; until then they contradict the site.
+
+What changed around them, without touching their wording:
+
+- **Refund Policy removed** (`src/legal/refund-policy.md`, its `docs.json` entry). `/refund` redirects to `/terms`. The
+  Terms, the DPA and the Subprocessor List still link or name it.
+- **Enterprise order form removed** (`legal-drafts/enterprise-order-form.md`).
+- **Price tokens frozen.** `{{priceProMonthly}}`, `{{priceProYearly}}`, `{{priceExtraMonthly}}`, `{{priceExtraYearly}}`,
+  `{{deploymentsPro}}`, `{{deploymentsEnterprise}}` used to come from `catalog/pricing.json` (deleted). They are now
+  literals in `src/legal/legal-config.mjs`, the last commercial values, only so the Terms keep building word for word.
+  Delete them with the passages that use them.
+- `legalConfig.reviewed` is still `true`. Setting it to `false` puts the draft banner and `noindex` on every legal page
+  and takes them out of the sitemap, which may be the right state until the texts are revised: the owner's call.
+
+To revise: Terms of Service (most of Sections 1 to 5 and 8: paid services, plans, fees, trials, the licence and its
+enforcement, suspension for non-payment), Privacy Policy (Portal accounts, billing data, the check-in data, Stripe and
+the other processors of the portal), Acceptable Use Policy (the Portal and licence-server rules), the DPA and the
+Subprocessor List (the portal's providers), and the page descriptions in `src/legal/docs.json`. Sections below this one
+are history and describe the commercial offer as it was.
+
 Status: **published 2026-11-20 on the owner's approval, without counsel sign-off** (`legalConfig.reviewed` is `true` in `src/legal/legal-config.mjs`: no draft banner, no `noindex`, pages in the sitemap). The blanks the drafts carried were settled from what the code does (see the 2026-11-20 section below). Counsel review is still recommended; the open questions listed below stay open.
 
 ## Before publishing

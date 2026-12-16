@@ -57,13 +57,6 @@ export interface Capabilities {
   /** Single sign-on through OpenID Connect: whether to show the button, what to call it, and whether passwords are closed to non-admins. */
   sso?: { enabled: boolean; name: string; only: boolean }
   features: {
-    /** Whether this deployment holds a valid JoobQ Pro licence. When false, every Pro feature below is also false and
-     * the console hides or explains Pro pages rather than calling a route that answers 402 pro_required. */
-    pro?: boolean
-    /** The Pro key is genuine but past its expiry and its 7-day grace. Runs in flight stay visible and can be signalled
-     * or cancelled, and the workflow flags stay on; starting a run, writing a workflow schedule and creating a batch
-     * answer 402 pro_required until the key is renewed. Absent on a server that predates it. */
-    pro_lapsed?: boolean
     workflows: boolean
     signals: boolean
     queries: boolean
@@ -91,11 +84,11 @@ export interface Capabilities {
     workflow_scopes?: boolean
     /** True only while the server has a history archive (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`). */
     workflow_archive?: boolean
-    /** The self-hosted server's settings page and licence card (`/settings`); absent means the server has none. */
+    /** The self-hosted server's settings page (`/settings`); absent means the server has none. */
     server_settings?: boolean
     /** Settings → Workers: join tokens for workers started elsewhere (`/worker-join-tokens`); the self-hosted server only. */
     worker_join?: boolean
-    /** Enterprise: stream the audit log to a SIEM (Settings → Audit streaming); false without an Enterprise licence. */
+    /** Stream the audit log to a SIEM (Settings → Audit streaming). */
     siem_streaming?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
@@ -113,7 +106,6 @@ export interface SessionInfo {
 }
 
 export const ALL_FEATURES_ON: Capabilities['features'] = {
-  pro: true,
   workflows: true,
   signals: true,
   queries: true,

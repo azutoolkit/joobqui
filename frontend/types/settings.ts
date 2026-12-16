@@ -51,7 +51,7 @@ export interface NotApplied {
 export interface SettingsList {
   groups: SettingGroup[]
   items: Setting[]
-  /** What waits for a restart of this instance (`licence` after a reconnect or disconnect). */
+  /** What waits for a restart of this instance. */
   pending_restart: { name: string; label: string }[]
   /** Saved secrets the current key cannot open: they read as unset until entered again. */
   unreadable: string[]
@@ -69,31 +69,3 @@ export interface SettingTest {
 }
 
 export type SettingTestKind = 'redis' | 'postgres' | 'smtp'
-
-export interface Reconnect {
-  status: 'pending' | 'connected' | 'denied' | 'expired' | 'failed' | 'cancelled'
-  user_code: string
-  verification_uri: string
-  verification_uri_complete: string
-  expires_in: number
-  error: string | null
-}
-
-export interface Licence {
-  connected: boolean
-  organization_id: string | null
-  organization_name: string | null
-  deployment_id: string | null
-  tier: string | null
-  status: string | null
-  eligible: boolean | null
-  origin: string | null
-  /** Unix ms of this instance's last successful check-in. */
-  last_check_in: number | null
-  signed_check_ins: boolean
-  /** The saved licence differs from the one this instance runs under: restart to use it. */
-  restart_pending: boolean
-  reconnect: Reconnect | null
-  /** Trial mode: not connected, running on the organization's 14-day trial key until `expires_at` (Unix ms). `status` is then `trial` or `expired`. */
-  trial?: { expires_at: number; ended: boolean } | null
-}

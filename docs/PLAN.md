@@ -1,6 +1,12 @@
 # JoobQ documentation site: plan
 
-The documentation site for JoobQ Core, JoobQ Pro, the eight SDKs and the self-hosted JoobQUI console. Source in
+The documentation site for JoobQ Core, JoobQ Pro, the SDKs and the self-hosted JoobQUI console.
+
+**0.9.0: no licensing.** JoobQUI and JoobQ Pro became free, MIT-licensed software: the licence gate, the portal, the
+Pro key, the `402` answers and the control plane are gone, and with them the Licensing section, the Control plane pages,
+`<ProNote />`, the Pro index and the `pro` gate. `tier` in `features.yml` now only says which library provides a feature
+(`core`: JoobQ, `pro`: JoobQ Pro). Sections 3 and 5 below are the record of the review passes made before that; where they
+mention a licence, a key or `402`, they describe the code of that time. Source in
 `docs/site/` (VitePress), facts in `docs/features.yml`, `docs/snippets.yml` and `docs/reference-data.yml`, generators and
 gates in `docs/scripts/`, wrappers `script/docs-generate` and `script/docs-check`, CI in `.github/workflows/docs.yml`.
 
@@ -22,7 +28,7 @@ with `website/scripts/build-docs.mjs` (after `astro build`: `npm ci`, the genera
 `DOCS_BASE=/docs/`) into `website/dist/docs`, with redirect stubs for every old `/docs` URL of the JoobQ book and the
 console catalog (`website/scripts/docs-redirects.json`). The Astro docs, the book download and the catalog copy are gone
 from the website, and the console's in-app catalog is gone too (`050cba8`). The website's Self-hosted pages were merged
-into `operate/`, its Control plane pages became `control-plane/`. Pages are built as `page.html` (`cleanUrls: false`):
+into `operate/`. Pages are built as `page.html` (`cleanUrls: false`):
 Render static sites serve no extensionless `page.html`, so `/docs/page` is a stub too.
 
 ## 2. Structure
@@ -30,24 +36,21 @@ Render static sites serve no extensionless `page.html`, so `/docs/page` is a stu
 | Section | Pages |
 |---|---|
 | Start | Introduction (`index.md`), Quickstart (Docker Compose of `deploy/selfhosted.compose.yml`) |
-| Evaluate | Understanding JoobQ, Architecture and deployment, Security model, Licensing: Core and Pro, Feature matrix |
-| Self-hosted server (`operate/`) | Four chapters. Deploy (`operate/deploy/`: how a deployment comes up, Docker Compose, a single container, unattended install, TLS and proxies, first sign-in). Scale (`operate/scale/`: more instances, capacity). Manage (start/check/stop, settings, licence, access, monitoring, backups and retention, secrets, auditing, upgrading). Troubleshoot (`troubleshooting/`: server start, setup and licence, sign-in and access, capacity, recovery) |
-| Licensing (`licensing/`) | The link between a server and the JoobQ portal, for customers: how licensing works, access the portal, register a server, manage licences and servers, JoobQ Pro keys; troubleshooting in `troubleshooting/licence.md`. Platform-admin features stay in `docs/control-plane/` (maintainers) |
+| Evaluate | Understanding JoobQ, Architecture and deployment, Security model, Security and reliability brief, Feature matrix |
+| Self-hosted server (`operate/`) | Four chapters. Deploy (`operate/deploy/`: how a deployment comes up, Docker Compose, a single container, unattended install, TLS and proxies, first sign-in). Scale (`operate/scale/`: more instances, capacity). Manage (start/check/stop, settings, access, monitoring, backups and retention, secrets, auditing, upgrading). Troubleshoot (`troubleshooting/`: server start and the setup page, sign-in and access, capacity, recovery) |
 | Workers (`workers/`) | The same four chapters for SDK workers: Deploy, Scale, Manage, Troubleshoot (`troubleshooting/workers.md`). These two sections do not describe Crystal workers or the image's `--worker` |
-| Control plane | The portal, Account and organization, Licences and deployments, Trial and paid Pro keys, Admins/settings/audit, Portal security |
 | Develop | SDKs (install, connect, worker loop), Jobs, Unique jobs, Queue throttling and controls, Rate limiting, Batch enqueue and batches, Dead letters, Payload encryption, Middleware and request context, Schedules, Alerts, Comparisons |
-| Workflows (Pro) | Durable workflows, Parallel/sequence/after, Retries/timeouts/heartbeats, Sagas, Signals and timers, Queries and client reads, Operating runs, Coming next |
+| Workflows | Durable workflows, Parallel/sequence/after, Retries/timeouts/heartbeats, Sagas, Signals and timers, Queries and client reads, Operating runs, Coming next |
 | Guides | How-to guides, Best practices, Troubleshooting (`troubleshooting/index.md`: a table from symptom to page) |
-| Reference (generated) | Configuration, REST API, Command line, Error codes, Roles and permissions, Feature matrix, Pro features index |
+| Reference (generated) | Configuration, REST API, Command line, Error codes, Roles and permissions, Feature matrix |
 
 Components: `::: code-group` tabs (one language choice for every tab group, remembered in `localStorage`
-`joobq-docs-language`, `theme/index.ts`), `<ProNote />` (the Pro badge, what happens without a key, the "Get a licence"
-link), VitePress's `<Badge>` for Pro routes and sections, VitePress local search.
+`joobq-docs-language`, `theme/index.ts`), VitePress local search.
 
 ## 3. Feature inventory
 
-`docs/features.yml` is the inventory: one row per feature with its tier (`core`/`pro`), page, status (`shipped`/`coming`),
-languages, the conformance scenarios that check it, and where it was verified. The feature matrix and the Pro index are
+`docs/features.yml` is the inventory: one row per feature with its library (`tier`: `core` is JoobQ, `pro` is JoobQ Pro), page, status (`shipped`/`coming`),
+languages, the conformance scenarios that check it, and where it was verified. The feature matrix is
 generated from it. The first review pass (section 5) corrected the user's draft table as follows.
 
 | Draft claim | What the code says | Where checked |
@@ -97,23 +100,20 @@ lists `doctor`/`migrate` as CLI tasks (they are argv commands of `src/app.cr`, n
 | Output | Source |
 |---|---|
 | `site/reference/configuration.md` | `deploy/selfhosted.env.example` (sections, comments, defaults) + `reference-data.yml` `config_extra` |
-| `site/reference/rest-api.md` | `spec/golden/openapi.json` (method, path, role, summary, success status, body fields), Pro badges from the Pro index |
+| `site/reference/rest-api.md` | `spec/golden/openapi.json` (method, path, role, summary, success status, body fields) |
 | `site/reference/cli.md` | `USAGE` of `src/cli/self_hosted_cli.cr` + `reference-data.yml` `commands` |
-| `site/reference/errors.md` | the Errors paragraph of `frontend/docs/api-contract.md` + `Failure.new(status, code)` of `src/handlers/licensed_gate.cr` |
+| `site/reference/errors.md` | the Errors paragraph of `frontend/docs/api-contract.md` |
 | `site/reference/roles.md` | `x-required-role` of every operation |
 | `site/reference/feature-matrix.md` | `features.yml` + `SCENARIOS`, the native n/a cells of `script/sdk-conformance`, `known-gaps.json` |
-| `site/reference/pro-index.md` | `SdkGateway` methods that raise `ProRequired` (directly or through a helper), mapped to routes through `sdk_endpoints.cr`; the resources `Api::Server` routes inside `if pro_client` plus the alerts; `reference-data.yml` `pro_gateway_routes` for the conditions |
 | `site/snippets/*.md` | `snippets.yml`: one tab per language from the marked region (`// #region NAME` or `# region NAME`), or the reason it is missing |
 
 ## 7. Gates (`docs/scripts/check.mjs`, run by `script/docs-check` and `.github/workflows/docs.yml`)
 
-- **features**: every row has a page; a Pro row's page carries `<ProNote />`; a coming row's page says so; every named
+- **features**: every row has a page; a coming row's page says so; every named
   scenario exists and every scenario is named by a row.
-- **pro**: the gated gateway routes found in the code equal the routes `reference-data.yml` explains (both ways); every
-  licence-only console route is in the OpenAPI document; every gated route is in the generated Pro index.
 - **snippets**: every region exists where `snippets.yml` expects it (and is not present where it says missing); pages
   include only known groups and never import code directly.
-- **drift**: every `JOOBQUI_*`/`JOOBQ_*`/`REDIS_*`/`SMTP_*` name in `src/` is documented (or listed as control-plane only);
+- **drift**: every `JOOBQUI_*`/`JOOBQ_*`/`REDIS_*`/`SMTP_*` name in `src/` is documented (or exempted in `reference-data.yml`);
   CLI tasks match `USAGE`; each argv command's match string is in its file; every documented error code is in `src/`
   (Azu's own codes excepted); every `/api/v1/sdk/*` route and every public method of the Python reference SDK is named on a
   hand-written page (transport methods are listed in `reference-data.yml`).
@@ -123,7 +123,7 @@ lists `doctor`/`migrate` as CLI tasks (they are argv commands of `src/app.cr`, n
   own dead-link check fails the build too.
 - **build**: `vitepress build site`.
 
-The gates were checked to fail: removing a route's note, a region marker or a Pro page's badge each turns the check red.
+The gates were checked to fail: removing a region marker or a documented variable turns the check red.
 GitHub Actions billing is blocked at the time of writing, so the workflow is there but the gates are run by hand.
 
 ## 8. Look: fonts, tabs, diagrams, screenshots, audience pages
@@ -143,13 +143,11 @@ GitHub Actions billing is blocked at the time of writing, so the workflow is the
   |---|---|---|
   | `evaluate/architecture.md` | processes and stores | the page's process table, `src/app.cr`, `deploy/selfhosted.compose.yml` |
   | `operate/deploy/compose.md` | the Compose deployment | `deploy/selfhosted.compose.yml`, `deploy/Caddyfile.selfhosted` |
-  | `evaluate/licensing.md` | which answer a request gets; the licence over time (15 min heartbeat, 7-day grace) | `src/handlers/licensed_gate.cr`, `DeploymentVerifier` in `src/services/licensing/client.cr` (`GRACE_WINDOW`, `handle_unreachable!`, `start_background_heartbeat!`) |
   | `develop/jobs.md` | job lifecycle | `src/services/api/resources/sdk_gateway.cr` (`fail_task`, `reap_expired_leases`, `reenqueue_with_backoff`, the claim script) |
   | `develop/index.md` | worker transport sequence | the page's text, `sdks/python/joobq/__init__.py`, `templates/sdks/CONTRACT.md` |
   | `develop/workflows/index.md` | engine-conducted step sequence | the page's text, `sdk_gateway.cr` (`complete_task` through `RemoteActivities`), `sdk_endpoints.cr` |
   | `develop/workflows/sagas.md` | saga compensation | the `wf-saga` region of the conformance workers (`reserve`, `charge`, `release`) |
   | `develop/workflows/constructs.md` | continue-as-new chain | the `wf-continue-as-new` region and its `count` handler, `script/sdk-conformance` (`loop` with `n = 0`) |
-  | `control-plane/index.md` | organization, licence, deployments | `src/db/control_plane_schema.cr` (`organizations`, `organization_memberships`, `billing_accounts`, `licensed_deployments`) |
 
 - **Screenshots**: `node docs/scripts/screenshots.mjs` takes 12 console pages, light and dark, at 2x, from the console in
   mock mode (`cd frontend && pnpm install && NUXT_PUBLIC_MOCK_MODE=true pnpm dev --port 3311 --host 127.0.0.1`), with
@@ -165,4 +163,4 @@ GitHub Actions billing is blocked at the time of writing, so the workflow is the
 - DNS and TLS for the website's domain (the docs site is served by the website at /docs, section 1).
 - (Done: CI's `publish-selfhosted-image` job publishes `ghcr.io/azutoolkit/joobqui-selfhosted` `:latest`, `:master` and
   `:sha-<12>` after every green master build; `release-image.yml` publishes `:vX.Y.Z` for a `v*` tag.)
-- A CI-verified Quickstart: it needs a licence key, which CI does not have (the image is published now).
+- A CI-verified Quickstart (the image is published, and from 0.9.0 it needs no licence, so nothing blocks it).

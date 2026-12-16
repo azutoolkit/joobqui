@@ -2,7 +2,7 @@
 #
 #   id           stable key
 #   name         what the reader calls it
-#   tier         core | pro          (pro: the server answers 402 pro_required, or the library raises LicenseError, without a key)
+#   tier         core | pro          (the library that provides it: core is JoobQ, pro is JoobQ Pro; both are MIT and need no key)
 #   page         the site page (under docs/site/) that documents it; the check fails when it does not exist
 #   status       shipped | coming     (coming: not on master yet; the page must say so)
 #   languages    where it is available: a list of crystal python typescript ruby go rust java php dotnet elixir,
@@ -235,7 +235,7 @@
   status: shipped
   languages: console
   conformance: []
-  source: 'src/services/api/server.cr (alert_rules only with a licence), joobq-pro v0.4.1 docs/licensing.md (alerting)'
+  source: 'src/services/api/server.cr (alert_rules), joobq-pro (alerting)'
 
 - id: workflows
   name: 'Durable workflows conducted by the engine (steps, blueprints)'
@@ -424,7 +424,7 @@
   status: shipped
   languages: console
   conformance: []
-  source: 'spec/golden/openapi.json (x-required-role), src/handlers/licensed_gate.cr (authenticate_sdk_token!)'
+  source: 'spec/golden/openapi.json (x-required-role), the SDK gateway token check (JOOBQUI_SDK_TOKEN)'
 
 - id: mfa
   name: 'Two-factor authentication'
@@ -435,15 +435,14 @@
   conformance: []
   source: 'deploy/selfhosted.env.example (JOOBQUI_MFA_*), src/services/api/mfa/'
 
-# Single sign-on needs the Enterprise plan of the licence, which is not a Core/Pro tier: the name says so.
 - id: sso
-  name: 'OpenID Connect single sign-on (Enterprise plan)'
+  name: 'OpenID Connect single sign-on'
   tier: core
   page: operate/access.md
   status: shipped
   languages: console
   conformance: []
-  source: 'deploy/selfhosted.env.example (JOOBQUI_OIDC_*), src/services/licensing/contracts.cr (default_sso_allowed), src/handlers/licensed_gate.cr (sso_upgrade_required)'
+  source: 'deploy/selfhosted.env.example (JOOBQUI_OIDC_*), src/services/api/sso/'
 
 - id: audit
   name: 'Audit log'
@@ -461,7 +460,7 @@
   status: shipped
   languages: server
   conformance: []
-  source: 'deploy/selfhosted.env.example (Alerts, retention), src/services/api/server.cr (retention without Pro)'
+  source: 'deploy/selfhosted.env.example (Alerts, retention), src/services/api/server.cr (retention)'
 
 - id: metrics
   name: 'Prometheus metrics (/metrics)'
@@ -490,15 +489,6 @@
   conformance: []
   source: 'src/services/bootstrap/setup_server.cr, src/services/bootstrap/store.cr, src/services/bootstrap.cr (GENERATED), frontend/pages/setup.vue'
 
-- id: sign-in-with-joobq
-  name: 'Sign in with JoobQ: connect the server to its licence by device code, and members sign in with their JoobQ account'
-  tier: core
-  page: operate/licence.md
-  status: shipped
-  languages: server
-  conformance: []
-  source: 'src/services/bootstrap/joobq_connect.cr, src/services/bootstrap/enrollment.cr (connect_command), frontend/pages/login.vue (Sign in with JoobQ)'
-
 - id: console-settings
   name: 'Settings in the console (connections, sign-in, mail, security, retention; the environment wins)'
   tier: core
@@ -516,12 +506,3 @@
   languages: server
   conformance: []
   source: 'src/cli/self_hosted_cli.cr (USAGE), src/app.cr, src/self_hosted.cr'
-
-- id: licence-gate
-  name: 'Deployment licence (402 paid_license_required) and the Pro key'
-  tier: core
-  page: evaluate/licensing.md
-  status: shipped
-  languages: server
-  conformance: []
-  source: 'src/handlers/licensed_gate.cr, src/services/licensing/client.cr (adopt_pro_token), src/services/api/pro.cr'

@@ -69,5 +69,5 @@ the new value: see [Secrets](/operate/secrets#rotate-the-sdk-token).
   registering disappears from it.
 - **Metrics**: `joobqui_workers_registered` at 0 means no worker is alive. `joobqui_queue_size` and
   `joobqui_queue_dead` growing mean the workers are too few, or failing. See [Monitoring](/operate/monitoring).
-- **Alerts** (Pro) turn those into notifications: see [Alerts](/develop/alerts).
+- **Alerts** turn those into notifications: see [Alerts](/develop/alerts).
 - **Dead letters** are where failed work ends up: see [Dead letters](/develop/dead-letters).

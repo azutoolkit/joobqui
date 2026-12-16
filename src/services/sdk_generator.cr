@@ -11,9 +11,7 @@ module JoobQUI
     def self.openapi_json : String
       store = JoobQ::RedisStore.instance
       workflows = JoobQPro::Workflows::Store.new(store.redis)
-      # Building the OpenAPI document only registers endpoints; it never drives the engine, so a missing Pro licence
-      # must not stop `sdk:generate`. The client is nil without one (see JoobQUI::Pro).
-      client = JoobQUI::Pro.try { JoobQPro::Workflows::Client.new(workflows) }
+      client = JoobQPro::Workflows::Client.new(workflows)
       gateway = Api::Resources::SdkGateway.new(store, workflows, client, VERSION)
       doc = JSON.parse(gateway.openapi_document.to_json)
       JSON.build(indent: 2) { |builder| canonical_json(doc, builder) } + "\n"

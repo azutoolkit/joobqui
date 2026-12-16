@@ -35,8 +35,8 @@ describe JoobQUI::Api do
     end
 
     it "drops a suffix inside a wrapped message too" do
-      wrapped = "license check failed: #{suffixed("key expired", "JQ-603")} [JQ-603] https://joobq.io/errors/JQ-603"
-      JoobQUI::Api.engine_message(Exception.new(wrapped)).should eq("license check failed: key expired")
+      wrapped = "start failed: #{suffixed("bad cron", "JQ-701")} [JQ-701] https://joobq.io/errors/JQ-701"
+      JoobQUI::Api.engine_message(Exception.new(wrapped)).should eq("start failed: bad cron")
     end
   end
 end
@@ -88,40 +88,6 @@ describe JoobQUI::Api::Resources::EngineErrors do
       error.status_code.should eq(status)
       error.message.to_s.should_not contain("[JQ-"), "#{raised.class}: #{error.message}"
       error.message.to_s.should_not contain("joobq.io/errors"), "#{raised.class}: #{error.message}"
-    end
-  end
-end
-
-describe JoobQUI::Pro do
-  it "gives an expired key's reason without the Pro suffix" do
-    error = JoobQPro::ExpiredLicenseError.new("JoobQ Pro license expired 9 days ago")
-    error.message.to_s.should contain("[JQ-603]")
-    refusal = JoobQUI::Pro.refusal(error)
-    refusal.code.should eq("pro_required")
-    refusal.message.should eq("JoobQ Pro license expired 9 days ago")
-  end
-
-  it "answers a feature outside the licence as the same 402 pro_required, with the API's own text" do
-    refusal = JoobQUI::Pro.refusal(JoobQPro::FeatureNotLicensedError.new("JoobQ Pro feature metrics is not in this license"))
-    refusal.code.should eq("pro_required")
-    refusal.status_code.should eq(402)
-    refusal.message.to_s.should_not contain("[JQ-")
-    JoobQUI::Api::ErrorCodes.jq("pro_required").should_not be_nil
-  end
-
-  it "answers a lapsed key's 402 through the rescuer without a Pro suffix, with the API's jq_code" do
-    pending!("Redis not reachable") unless ApiSpec.redis_up?
-    AccessSpec.reset
-    ProLicense.expired do
-      reply = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-lapse", input: {} of String => String},
-        headers: ApiSpec::HEADER, on: AccessSpec.server)
-      reply.status.should eq(402)
-      error = reply.json["error"]
-      error["code"].as_s.should eq("pro_required")
-      error["message"].as_s.should contain("expired")
-      error["message"].as_s.should_not contain("[JQ-")
-      error["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("pro_required"))
-      error["docs_url"].as_s.should eq("https://joobq.io/errors/#{error["jq_code"].as_s}")
     end
   end
 end

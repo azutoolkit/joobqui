@@ -7,7 +7,7 @@ import { DEFAULT_JOIN_DAYS, joinCommand, joinExpiry, validJoinDays } from '~/uti
 
 /**
  * Settings → Workers: join tokens for `joobqui-selfhosted --worker` processes started elsewhere. A worker started with
- * the server's address and a token fetches its Redis connection, payload keys and licence from this server and follows
+ * the server's address and a token fetches its Redis connection and payload keys from this server and follows
  * them. The token is shown once, in the dialog after creating it, and nowhere else.
  */
 const api = () => useJoobqApi()
@@ -84,7 +84,7 @@ const statusVariant = (s: WorkerJoinToken['status']) => (s === 'active' ? 'succe
     <CardContent class="space-y-3 text-sm">
       <p class="text-muted-foreground">
         A join token lets a <code class="font-mono">joobqui-selfhosted --worker</code> started anywhere get its configuration from this server:
-        the Redis connection, the job payload keys and the licence. It needs no data volume and no database, follows changes made here, and stops when its token is revoked.
+        the Redis connection and the job payload keys. It needs no data volume and no database, follows changes made here, and stops when its token is revoked.
         Treat a token like the Redis password: after revoking a leaked one, change the Redis password and the payload keys.
       </p>
       <form class="flex flex-wrap items-end gap-3" @submit.prevent="canCreate && create()">
@@ -130,7 +130,7 @@ const statusVariant = (s: WorkerJoinToken['status']) => (s === 'active' ? 'succe
     <DialogContent class="sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>Start a worker with this token</DialogTitle>
-        <DialogDescription>This is the only time the token is shown. Run the command where the worker should run (set JOOBQUI_SELF_HOSTED_IMAGE to your licensed image); the token can also be given in a file with JOOBQUI_JOIN_TOKEN_FILE.</DialogDescription>
+        <DialogDescription>This is the only time the token is shown. Run the command where the worker should run (set JOOBQUI_SELF_HOSTED_IMAGE to your image); the token can also be given in a file with JOOBQUI_JOIN_TOKEN_FILE.</DialogDescription>
       </DialogHeader>
       <pre class="overflow-x-auto rounded-lg border bg-muted p-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" role="region" aria-label="Command that starts the worker" data-testid="join-command">{{ command }}</pre>
       <code class="block break-all rounded-lg border bg-muted p-3 font-mono text-xs" data-testid="new-join-token">{{ created?.secret }}</code>

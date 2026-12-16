@@ -9,64 +9,10 @@ require "./box_sealer"
 require "./boot"
 require "./destinations"
 require "../bootstrap/connection_check"
-require "../bootstrap/enrollment"
 require "../base_service"
 require "../email_service"
 
 module JoobQUI::Settings
-  # What the licence check-ins of this process say, for the Licence card.
-  # `trial_until`: trial mode (no licence; the trial Pro key runs the server), when that key ends.
-  record Runtime, status : String, eligible : Bool, tier : String, last_check_in : Time?, trial_until : Time? = nil
-
-  # How a reconnect started from the console is going, readable by every instance (never the device code).
-  abstract class ReconnectBoard
-    abstract def put(state : Api::Views::Reconnect) : Nil
-    abstract def get : Api::Views::Reconnect?
-  end
-
-  class MemoryBoard < ReconnectBoard
-    @state : {Api::Views::Reconnect, Time::Instant}? = nil
-    @lock = Sync::Mutex.new
-
-    def put(state : Api::Views::Reconnect) : Nil
-      @lock.synchronize { @state = {state, Time.instant} }
-    end
-
-    def get : Api::Views::Reconnect?
-      @lock.synchronize { @state }.try { |state, at| Board.aged(state, (Time.instant - at).total_seconds.to_i) }
-    end
-  end
-
-  # `joobqui:settings:reconnect` in Redis, expiring with the code.
-  class RedisBoard < ReconnectBoard
-    KEY = "joobqui:settings:reconnect"
-
-    def initialize(@redis : ::Redis::PooledClient)
-    end
-
-    def put(state : Api::Views::Reconnect) : Nil
-      body = {state: state, at: Time.utc.to_unix}.to_json
-      @redis.set(KEY, body, ex: (state.expires_in + 60).clamp(60, 3600))
-    end
-
-    def get : Api::Views::Reconnect?
-      raw = @redis.get(KEY) || return nil
-      json = JSON.parse(raw)
-      Board.aged(Api::Views::Reconnect.from_json(json["state"].to_json), (Time.utc.to_unix - json["at"].as_i64).to_i)
-    rescue JSON::ParseException | KeyError | TypeCastError
-      nil
-    end
-  end
-
-  module Board
-    # *state* as it reads *elapsed* seconds later: the time left shrinks, and a pending code that ran out is expired.
-    def self.aged(state : Api::Views::Reconnect, elapsed : Int32) : Api::Views::Reconnect
-      left = (state.expires_in - elapsed).clamp(0, state.expires_in)
-      status = state.status == "pending" && left == 0 ? "expired" : state.status
-      Api::Views::Reconnect.new(status, state.user_code, state.verification_uri, state.verification_uri_complete, left, state.error)
-    end
-  end
-
   # Changes the console asked for that cannot be saved, by setting name (the messages never hold a value).
   class Rejected < Exception
     getter fields : Hash(String, String)
@@ -80,7 +26,7 @@ module JoobQUI::Settings
   class Busy < Exception
   end
 
-  # The bootstrap file cannot be written, the portal refused, or this build cannot connect: the message is shown as is.
+  # The bootstrap file or the settings table cannot be written: the message is shown as is.
   class Unavailable < Exception
     getter code : String
     getter http_status : Int32
@@ -90,7 +36,7 @@ module JoobQUI::Settings
     end
   end
 
-  # The settings an admin changes in the console, and the licence card. Values come, in this order, from the operator's
+  # The settings an admin changes in the console. Values come, in this order, from the operator's
   # environment (shown locked), the bootstrap file (connections, public address) or the `settings` table, else the
   # default. Connection changes are tested before they are saved, and written to the bootstrap file under its lock.
   # Saving bumps `Live::VERSION_KEY` (*notify*), so every instance reloads its live settings and sees what now waits for
@@ -103,25 +49,18 @@ module JoobQUI::Settings
     MAIL_NAMES  = %w[SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM SMTP_FROM_NAME]
     EMAIL       = /\A[^@\s]{1,64}@[^@\s]{1,253}\z/
 
-    @session : Bootstrap::DeviceSession? = nil
-    @organization_name : String? = nil
     @lock = Sync::Mutex.new
 
     def initialize(@bootstrap : Bootstrap::Store, @store : Store, @sealer : Sealer,
                    @env : Hash(String, String) | ENV.class = ENV,
                    @operator : Set(String) = Bootstrap.operator_environment,
                    @started : Hash(String, String?) = Boot.started,
-                   @started_license : String? = Bootstrap.started_license,
-                   @connector : Bootstrap::Connector? = nil,
-                   @runtime : Proc(Runtime?) = -> { nil.as(Runtime?) },
                    @notify : Proc(Nil) = -> { },
                    @reload : Proc(Nil) = -> { },
                    @restart : Proc(Nil) = -> { },
                    @redis_check : Proc(Values, Result) = ->(values : Values) { Bootstrap::ConnectionCheck.redis(values, cap: MAX_CHECKS) },
                    @postgres_check : Proc(String, Result) = ->Admin.check_postgres(String),
                    @smtp_check : Proc(Values, String, Result) = ->(values : Values, to : String) { Admin.send_test_mail(values, to) },
-                   @pause : Proc(Time::Span, Nil)? = nil,
-                   @board : ReconnectBoard = MemoryBoard.new,
                    @not_applied : Array(Checks::Skipped) = Boot.not_applied,
                    @egress : Api::Notifications::Egress = Api::Notifications::Egress.new)
     end
@@ -145,7 +84,6 @@ module JoobQUI::Settings
       skipped = @not_applied.to_h { |item| {item.name, item} }
       items = Catalog::ENTRIES.map { |entry| view(entry, document, saved, skipped[entry.name]?) }
       pending = items.select(&.pending_restart).map { |item| Api::Views::PendingSetting.new(item.name, item.label) }
-      pending << Api::Views::PendingSetting.new("licence", "Licence") if licence_pending?(document)
       groups = Group.values.map { |group| Api::Views::SettingGroup.new(group.wire, group.label, group.critical?) }
       Api::Views::SettingsList.new(groups, items, pending, unreadable, BOOT_ID,
         @not_applied.map { |item| Api::Views::NotApplied.new(item.name, item.reason, item.effect) })
@@ -249,7 +187,7 @@ module JoobQUI::Settings
               current = @bootstrap.load
               values = current.try(&.values.dup) || Values.new
               file.each { |name, value| value ? (values[name] = value) : values.delete(name) }
-              @bootstrap.save(values, current.try(&.license))
+              @bootstrap.save(values)
             end
           rescue ex : Bootstrap::Invalid
             after_save if committed # what was saved (the rows) still reaches the instances
@@ -344,12 +282,9 @@ module JoobQUI::Settings
       wanted
     end
 
-    # A connection is saved only when it works; the public address cannot move under a licence issued for it.
+    # A connection is saved only when it works.
     private def test_connections(file : Hash(String, String?), document : Bootstrap::Document?) : Nil
       errors = {} of String => String
-      if file.has_key?("JOOBQUI_PUBLIC_URL") && document.try(&.license)
-        errors["JOOBQUI_PUBLIC_URL"] = "cannot change while the server is connected: the licence is issued for the current address. Disconnect it on the Licence card first, then connect again at the new address"
-      end
       if file.has_key?("DATABASE_URL") && file["DATABASE_URL"].nil?
         errors["DATABASE_URL"] = "cannot be cleared: the server keeps its accounts there"
       end
@@ -386,7 +321,7 @@ module JoobQUI::Settings
         current = @bootstrap.load
         values = current.try(&.values.dup) || Values.new
         changes.each { |name, value| value ? (values[name] = value) : values.delete(name) }
-        @bootstrap.save(values, current.try(&.license))
+        @bootstrap.save(values)
       end
     rescue ex : Bootstrap::Invalid
       raise Unavailable.new("data_dir_not_writable", ex.message.to_s)
@@ -486,120 +421,11 @@ module JoobQUI::Settings
     def restart : Nil
       @restart.call
     end
-
-    # --- licence ------------------------------------------------------------------------------------------------------
-
-    def licence : Api::Views::Licence
-      document = load_document
-      key = document.try(&.license)
-      connector = @connector
-      described = connector && key ? connector.describe(key) : nil
-      deployment = key.try { |license| Licensing::SmartToken.parse?(license.strip, nil, verify: false).try(&.claims.deployment_id.to_s) }
-      current = @runtime.call
-      # Trial mode shows through the same card: not connected, with the trial's status and end.
-      trial = key.nil? ? current.try(&.trial_until).try { |ends| Api::Views::LicenceTrial.new(ends.to_unix_ms, ends <= Time.utc) } : nil
-      runtime = key || trial ? current : nil
-      Api::Views::Licence.new(!key.nil?, described.try(&.organization_id), key ? @lock.synchronize { @organization_name } : nil,
-        deployment, described.try(&.tier) || runtime.try(&.tier), runtime.try(&.status), runtime.try(&.eligible),
-        described.try(&.origin), runtime.try(&.last_check_in.try(&.to_unix_ms)), !key.nil? && !document.try(&.installation_seed).nil?,
-        licence_pending?(document), reconnect_state, trial)
-    end
-
-    private def licence_pending?(document : Bootstrap::Document?) : Bool
-      document.try(&.license) != @started_license
-    end
-
-    # The portal connector. Every Settings page the server serves has one: only the one the OpenAPI document is built
-    # from has none, and nothing behind it is ever called.
-    private def connector! : Bootstrap::Connector
-      @connector || raise ArgumentError.new("This Settings::Admin has no portal connector.")
-    end
-
-    def disconnect(force : Bool) : Bootstrap::Enrollment::Disconnected
-      connector = connector!
-      Bootstrap::Enrollment.disconnect(@bootstrap, connector, force: force)
-    rescue ex : Bootstrap::Invalid
-      raise Unavailable.new("data_dir_not_writable", ex.message.to_s)
-    end
-
-    # Starts a device-code connect for the public address (a new one replaces one still pending); once the code is
-    # approved on the portal the licence is saved in the bootstrap file and this instance restarts to use it. This
-    # instance polls the portal; how it goes is also kept in `ReconnectBoard` (Redis), so any instance can show it.
-    # *finished* is called once with the final status and error (the audit row of how it ended).
-    def reconnect(finished : Proc(String, String?, Nil) = ->(_status : String, _error : String?) { }) : Api::Views::Reconnect
-      connector = connector!
-      origin = public_url || raise Rejected.new({"JOOBQUI_PUBLIC_URL" => "must be set before the server can connect: it is the address the licence is issued for"})
-      seed = load_document.try(&.installation_seed) || Random::Secure.random_bytes(32)
-      authorization = connector.authorize(origin, @env["JOOBQUI_DEPLOYMENT_NAME"]? || "", connector.public_key(seed))
-      session = Bootstrap::DeviceSession.new(connector, authorization, origin, seed, @pause)
-      previous = @lock.synchronize { @session.tap { @session = session } }
-      previous.try(&.cancel)
-      state = state_of(session)
-      publish(state)
-      spawn(name: "joobqui-settings-reconnect") { poll(session, finished) }
-      state
-    end
-
-    # The reconnect started on this instance while it is pending; otherwise the newest on the board (another instance may
-    # have started one since this one ended), else this instance's finished one.
-    def reconnect_state : Api::Views::Reconnect?
-      session = @lock.synchronize { @session }
-      local = session.try { |s| state_of(s) }
-      return local if local && local.status == "pending"
-      begin
-        @board.get || local
-      rescue ex
-        ::Log.for("joobqui.settings").warn { "The reconnect status could not be read (#{ex.class.name})." }
-        local
-      end
-    end
-
-    private def state_of(session : Bootstrap::DeviceSession) : Api::Views::Reconnect
-      auth = session.authorization
-      Api::Views::Reconnect.new(session.status, auth.user_code, auth.verification_uri, auth.verification_uri_complete, session.expires_in, session.error)
-    end
-
-    private def publish(state : Api::Views::Reconnect) : Nil
-      @board.put(state)
-    rescue ex
-      ::Log.for("joobqui.settings").warn { "The reconnect status could not be shared with the other instances (#{ex.class.name})." }
-    end
-
-    private def poll(session : Bootstrap::DeviceSession, finished : Proc(String, String?, Nil)) : Nil
-      session.run do |connected|
-        Bootstrap::Enrollment.keep_license(@bootstrap, connected.license_key, session.seed)
-        @lock.synchronize { @organization_name = connected.organization_name.presence }
-        ::Log.for("joobqui.settings").info { "Connected to JoobQ again (organization #{connected.organization_id}); restarting to use the new licence." }
-      end
-      publish(state_of(session))
-      finished.call(session.status, session.error) unless session.status == "cancelled"
-      # The portal replaced this deployment's credentials: the ones this process runs with no longer work (check-ins,
-      # Sign in with JoobQ), so it restarts at once with the new licence.
-      @restart.call if session.status == "connected"
-    rescue ex
-      ::Log.for("joobqui.settings").error { "Reconnecting to JoobQ stopped (#{ex.class.name})." }
-      finished.call("failed", ex.class.name.split("::").last) rescue nil
-    end
-
-    # The address the licence is asked for: the environment's, else the one saved now (perhaps changed since the start).
-    # Without one saved, the address the current licence was issued for.
-    private def public_url : String?
-      return @env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence) if locked?("JOOBQUI_PUBLIC_URL")
-      document = load_document
-      if saved = document.try(&.values["JOOBQUI_PUBLIC_URL"]?)
-        return saved
-      end
-      connector, key = @connector, document.try(&.license)
-      connector && key ? connector.describe(key).try(&.origin) : nil
-    end
   end
 
   # What a worker that joined by token is sent: the settings a worker reads as the next start of this server would see
-  # them (operator environment, then what is saved), the licence's signed part (never its check-in secret) and the
-  # JoobQ Pro key this process runs on. `Api::WorkerJoin::Bundle.build` keeps only `Catalog.worker_names`.
-  def self.worker_bundle(admin : Admin, verifier : Licensing::DeploymentVerifier?) : Api::WorkerJoin::Bundle
-    licence = verifier.try(&.active_token).try(&.jwt_token) ||
-              Bootstrap.started_license.try { |raw| Licensing::SmartToken.signed_part(raw) }
-    Api::WorkerJoin::Bundle.build(admin.next_start_environment, licence, JoobQPro::Licensing.key.to_s.presence)
+  # them (operator environment, then what is saved). `Api::WorkerJoin::Bundle.build` keeps only `Catalog.worker_names`.
+  def self.worker_bundle(admin : Admin) : Api::WorkerJoin::Bundle
+    Api::WorkerJoin::Bundle.build(admin.next_start_environment)
   end
 end

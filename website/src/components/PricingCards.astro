@@ -5,8 +5,8 @@ import { pricingGrid } from '../lib/pricing-grid.mjs';
 import { url } from '../lib/url';
 import { inlineCode, withPeriod } from '../lib/text';
 
-// A CTA href of "contact" means the site's contact address.
-const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(href));
+// A CTA is a site path or an outside address (GitHub).
+const ctaHref = (href: string) => (/^https?:/.test(href) ? href : url(href));
 const title = withPeriod(pricingHeading.title);
 const strip = withPeriod(sovereignty.title);
 const cards = pricingGrid(pricing.length);
@@ -40,37 +40,20 @@ const Heading = page ? 'h1' : 'h2';
               {tier.period && <span class="text-sm text-muted">{tier.period}</span>}
             </p>
             <p class="mt-3 text-sm text-muted">{tier.blurb}</p>
-            {tier.scope ? (
-              <dl class="scope mt-5 grid grid-cols-3 font-mono text-[0.68rem]">
-                <div>
-                  <dt>Seats</dt>
-                  <dd>{tier.scope.seats}</dd>
-                </div>
-                <div>
-                  <dt>Deployments</dt>
-                  <dd>{tier.scope.deployments}</dd>
-                </div>
-                <div>
-                  <dt>SSO</dt>
-                  <dd class:list={[!tier.scope.sso && 'text-muted']}>{tier.scope.sso ? 'OIDC' : 'No'}</dd>
-                </div>
-              </dl>
-            ) : (
-              <dl class="scope mt-5 grid grid-cols-3 font-mono text-[0.68rem]">
-                <div>
-                  <dt>Licence</dt>
-                  <dd>MIT</dd>
-                </div>
-                <div>
-                  <dt>Key</dt>
-                  <dd>None</dd>
-                </div>
-                <div>
-                  <dt>Limits</dt>
-                  <dd>None</dd>
-                </div>
-              </dl>
-            )}
+            <dl class="scope mt-5 grid grid-cols-3 font-mono text-[0.68rem]">
+              <div>
+                <dt>Licence</dt>
+                <dd>MIT</dd>
+              </div>
+              <div>
+                <dt>Key</dt>
+                <dd>None</dd>
+              </div>
+              <div>
+                <dt>Limits</dt>
+                <dd>None</dd>
+              </div>
+            </dl>
             {tier.languages && (
               <div class="langs mt-5 space-y-3" data-languages>
                 {[tier.languages.native, tier.languages.sdk].map((group) => (
@@ -111,7 +94,7 @@ const Heading = page ? 'h1' : 'h2';
 
     <div class="terms panel mt-6 grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
       <div class="min-w-0">
-        <p class="label">Licence terms</p>
+        <p class="label">What free means here</p>
         <ul class="mt-3 grid gap-x-8 gap-y-2 text-[0.8125rem] text-muted sm:grid-cols-2">
           {
             licenceTerms.map((t) => (
@@ -125,7 +108,7 @@ const Heading = page ? 'h1' : 'h2';
       </div>
       <div class="flex flex-wrap gap-2 lg:flex-col">
         <a href={url(site.navCta.href)} class="btn btn-primary justify-center">{site.navCta.label}</a>
-        <a href={site.controlPlaneUrl} class="btn btn-ghost justify-center">{site.controlPlaneLogin}</a>
+        <a href={site.github.href} class="btn btn-ghost justify-center">{site.github.label}</a>
       </div>
     </div>
 

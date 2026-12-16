@@ -128,7 +128,8 @@
       "fix": "Set JOOBQ_PRO_LICENSE, JOOBQ_PRO_LICENSE_FILE or JoobQPro::Licensing.key to a key from https://app.joobq.io.",
       "url": "https://joobq.io/errors/JQ-601",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-602",
@@ -137,7 +138,8 @@
       "fix": "Copy the key again from https://app.joobq.io; if the message says the key is not valid yet, check this host's clock.",
       "url": "https://joobq.io/errors/JQ-602",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-603",
@@ -146,7 +148,8 @@
       "fix": "Renew the license at https://app.joobq.io and give the process the new key; it is picked up without a restart.",
       "url": "https://joobq.io/errors/JQ-603",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-604",
@@ -155,7 +158,8 @@
       "fix": "Use a key issued by https://app.joobq.io, unaltered; a custom build must trust the portal key that signed it.",
       "url": "https://joobq.io/errors/JQ-604",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-605",
@@ -164,7 +168,8 @@
       "fix": "Get a license that includes the feature named in the message at https://app.joobq.io.",
       "url": "https://joobq.io/errors/JQ-605",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-701",
@@ -395,7 +400,8 @@
       "url": "https://joobq.io/errors/JQ-806",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "login_denied"
+      "api_code": "login_denied",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-807",
@@ -405,7 +411,8 @@
       "url": "https://joobq.io/errors/JQ-807",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "saas_login_required"
+      "api_code": "saas_login_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-808",
@@ -415,7 +422,8 @@
       "url": "https://joobq.io/errors/JQ-808",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "csrf_required"
+      "api_code": "csrf_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-809",
@@ -505,7 +513,8 @@
       "url": "https://joobq.io/errors/JQ-817",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "saas_managed_identity"
+      "api_code": "saas_managed_identity",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-818",
@@ -595,7 +604,8 @@
       "url": "https://joobq.io/errors/JQ-826",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "license_origin_mismatch"
+      "api_code": "license_origin_mismatch",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-827",
@@ -605,7 +615,8 @@
       "url": "https://joobq.io/errors/JQ-827",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "signature_clock_skew"
+      "api_code": "signature_clock_skew",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-828",
@@ -615,7 +626,8 @@
       "url": "https://joobq.io/errors/JQ-828",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "deployment_already_connected"
+      "api_code": "deployment_already_connected",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-829",
@@ -625,7 +637,8 @@
       "url": "https://joobq.io/errors/JQ-829",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "installation_key_required"
+      "api_code": "installation_key_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-830",
@@ -665,7 +678,8 @@
       "url": "https://joobq.io/errors/JQ-833",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "installation_key_mismatch"
+      "api_code": "installation_key_mismatch",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-840",
@@ -675,7 +689,8 @@
       "url": "https://joobq.io/errors/JQ-840",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "pro_required"
+      "api_code": "pro_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-841",
@@ -685,7 +700,8 @@
       "url": "https://joobq.io/errors/JQ-841",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "paid_license_required"
+      "api_code": "paid_license_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-842",
@@ -695,7 +711,8 @@
       "url": "https://joobq.io/errors/JQ-842",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "sso_upgrade_required"
+      "api_code": "sso_upgrade_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-843",
@@ -705,7 +722,8 @@
       "url": "https://joobq.io/errors/JQ-843",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "enterprise_required"
+      "api_code": "enterprise_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-850",
@@ -995,7 +1013,8 @@
       "url": "https://joobq.io/errors/JQ-889",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "license_service_unavailable"
+      "api_code": "license_service_unavailable",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-890",
@@ -1005,7 +1024,8 @@
       "url": "https://joobq.io/errors/JQ-890",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "remote_deadline_exceeded"
+      "api_code": "remote_deadline_exceeded",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-891",
@@ -1015,7 +1035,8 @@
       "url": "https://joobq.io/errors/JQ-891",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "license_verification_busy"
+      "api_code": "license_verification_busy",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-892",
@@ -1025,7 +1046,8 @@
       "url": "https://joobq.io/errors/JQ-892",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "invalid_license_response"
+      "api_code": "invalid_license_response",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-893",
@@ -1035,7 +1057,8 @@
       "url": "https://joobq.io/errors/JQ-893",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "invalid_license_credentials"
+      "api_code": "invalid_license_credentials",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-894",
@@ -1045,7 +1068,8 @@
       "url": "https://joobq.io/errors/JQ-894",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "deployment_disabled"
+      "api_code": "deployment_disabled",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-895",
@@ -1055,7 +1079,8 @@
       "url": "https://joobq.io/errors/JQ-895",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "invalid_login_state"
+      "api_code": "invalid_login_state",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-896",
@@ -1065,7 +1090,8 @@
       "url": "https://joobq.io/errors/JQ-896",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "invalid_license_configuration"
+      "api_code": "invalid_license_configuration",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-897",
@@ -1075,7 +1101,8 @@
       "url": "https://joobq.io/errors/JQ-897",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "license_not_connected"
+      "api_code": "license_not_connected",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-898",
@@ -1085,7 +1112,8 @@
       "url": "https://joobq.io/errors/JQ-898",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "invalid_license_client_secret"
+      "api_code": "invalid_license_client_secret",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-899",
@@ -1095,7 +1123,8 @@
       "url": "https://joobq.io/errors/JQ-899",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "untrusted_license_signer"
+      "api_code": "untrusted_license_signer",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-901",
@@ -1125,7 +1154,8 @@
       "url": "https://joobq.io/errors/JQ-8000",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "https_origin_required"
+      "api_code": "https_origin_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-8001",
@@ -1135,7 +1165,8 @@
       "url": "https://joobq.io/errors/JQ-8001",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "invalid_installation_key"
+      "api_code": "invalid_installation_key",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-8002",
@@ -1145,7 +1176,8 @@
       "url": "https://joobq.io/errors/JQ-8002",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "too_many_pending_requests"
+      "api_code": "too_many_pending_requests",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-8003",
@@ -1155,7 +1187,8 @@
       "url": "https://joobq.io/errors/JQ-8003",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "terms_not_accepted"
+      "api_code": "terms_not_accepted",
+      "retired": "0.9.0"
     }
   ]
 }

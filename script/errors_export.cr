@@ -8,7 +8,7 @@
 # highest one given.
 #
 # Ranges (`ranges` in the file: per layer, a list of [from, to] pairs, in the order they are used):
-# - joobq JQ-100..599 (JoobQ), pro JQ-600..799 (Pro licensing, then Pro workflows): three digits.
+# - joobq JQ-100..599 (JoobQ), pro JQ-600..799 (JQ-6xx was Pro licensing, retired in 0.9.0; JQ-7xx Pro workflows): three digits.
 # - api (layer "api", or "console" for codes only the console raises) JQ-800..899, then JQ-8000..8999. JQ-800..899 is
 #   closed: every new API or console code takes the next number from JQ-8000 upward (the highest four-digit API code
 #   plus one). Its numbers never given (800, 834, 835..839, 844..849, 865..869, 874..879) stay unassigned for good.
@@ -70,10 +70,20 @@ module ErrorsExport
     end
   end
 
-  # Every other layer's entries as they are, then the libraries'. An entry with a library's code is that library's,
-  # whatever its layer.
+  # A library's entries the library no longer ships: kept as they are, marked `"retired": "<the library's version>"`
+  # (a code is never removed; one already retired keeps the release it names).
+  def self.retired_entries(layer : Layer, registry : Array(JSON::Any)) : Array(JSON::Any)
+    shipped = layer.codes.map(&.code).to_set
+    registry.select { |entry| entry["layer"]?.try(&.as_s?) == layer.name && !shipped.includes?(entry["code"].as_s) }.map do |entry|
+      next entry if entry.as_h.has_key?("retired")
+      JSON.parse(entry.as_h.merge({"retired" => JSON::Any.new(layer.version)}).to_json)
+    end
+  end
+
+  # Every other layer's entries as they are, then the libraries' (shipped, and retired). An entry with a library's code
+  # is that library's, whatever its layer.
   def self.merged(document : JSON::Any) : Array(JSON::Any)
-    shipped = layers.flat_map { |layer| layer_entries(layer, entries(document)) }
+    shipped = layers.flat_map { |layer| layer_entries(layer, entries(document)) + retired_entries(layer, entries(document)) }
     names = layers.map(&.name)
     codes = shipped.map(&.["code"].as_s).to_set
     others = entries(document).reject { |entry| names.includes?(entry["layer"]?.try(&.as_s?)) || codes.includes?(entry["code"].as_s) }

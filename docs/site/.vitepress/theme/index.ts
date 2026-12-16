@@ -3,7 +3,6 @@ import type { Theme } from 'vitepress'
 import { inBrowser } from 'vitepress'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
-import ProNote from './ProNote.vue'
 import Mermaid from './Mermaid.vue'
 import Screenshot from './Screenshot.vue'
 import Card from './Card.vue'
@@ -36,7 +35,6 @@ function remembered(): string | null {
 export default {
   extends: DefaultTheme,
   enhanceApp({ app, router }) {
-    app.component('ProNote', ProNote)
     app.component('Mermaid', Mermaid)
     app.component('Screenshot', Screenshot)
     app.component('Card', Card)

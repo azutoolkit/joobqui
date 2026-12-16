@@ -5,19 +5,14 @@ authors:
   - eliasjpr <eliasjpr@gmail.com>
 
 targets:
-  joobqui-control-plane:
-    main: src/control.cr
   joobqui-selfhosted:
     main: src/self_hosted.cr
 
 crystal: ">= 1.22.2"
 
-license: Proprietary
+license: MIT
 
 dependencies:
-  authly:
-    github: azutoolkit/authly
-    version: "= 1.3.7"
   azu:
     github: azutoolkit/azu
     version: "= 1.0.7"
@@ -36,10 +31,12 @@ dependencies:
     # 0.8.2 fires the YAML `schedulers:` itself by default (the worker turns that off: Schedules::Runner.take_over_yaml_schedules!),
     # accepts `*/N` cron steps and deprecates `config.timeout`.
     version: "= 0.8.2"
+  openssl_ext:
+    github: spider-gazelle/openssl_ext
+    # Single sign-on reads RSA and EC public keys from a provider's JWKS with it (src/services/api/sso/jose.cr).
+    version: "= 2.8.5"
   joobq_pro:
     github: azutoolkit/joobq-pro
-    # JoobQ Pro shares JoobQ's version number from 0.7.2 (the 0.6.0 library: a paid key is honoured for 7 days past
-    # its expiry and, after a lapse, only new Pro work is refused). 0.8.0 needs joobq >= 0.8.0, < 0.9.0 (every key
-    # under `joobq:v1:`, named by JoobQ::Keys) and still trusts joobq-pro-prod-1. 0.7.4 gave its exceptions
-    # JQ-6xx/7xx codes (JoobQPro::ErrorCodes) and ends their messages with the code and its address.
-    version: "~> 0.8.0"
+    # 0.9.0 is the first MIT release: no licence key, every feature on. Pinned to the branch that holds it until the
+    # 0.9.0 tag exists; then this becomes `version: "~> 0.9.0"`.
+    branch: claude/sleepy-knuth-hrwdtq

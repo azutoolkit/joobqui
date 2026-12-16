@@ -44,13 +44,13 @@ end
 private class StackSpecBeforeConsole < StackSpecLog
 end
 
-# Answers every request with 402 and never calls the next handler: the licence gate of a server without a licence.
-private class StackSpecLicenceGate
+# Answers every request with 402 and never calls the next handler: a `before_console` handler that refuses everything.
+private class StackSpecRefuser
   include HTTP::Handler
 
   def call(context : HTTP::Server::Context) : Nil
     context.response.status_code = 402
-    context.response.print(%({"error":{"code":"license_required"}}))
+    context.response.print(%({"error":{"code":"refused"}}))
   end
 end
 
@@ -124,15 +124,15 @@ describe "the request pipeline" do
   describe "the probes" do
     probes = JoobQUI::Handlers::Probes.new({"redis" => -> { true }, "database" => -> { true }})
 
-    it "sit right after the security headers, before the licence gate and the console" do
+    it "sit right after the security headers, before the `before_console` handler and the console" do
       with_probes = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecBeforeConsole.new, probes: probes)
 
       names(with_probes)[0..4].should eq(%w[Rescuer Logger SecurityHeaders Probes StackSpecBeforeConsole])
       names(JoobQUI.handler_stack(JoobQUI.api_server, probes: probes)).should eq(%w[Rescuer Logger SecurityHeaders Probes StaticUi SessionManager Authentication Handler Handler JoobQGuard JoobQHealth])
     end
 
-    it "answer 200 for /healthz and /readyz when the licence gate refuses everything, with no cookie or token" do
-      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecLicenceGate.new, probes: probes)
+    it "answer 200 for /healthz and /readyz when the handler after them refuses everything, with no cookie or token" do
+      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecRefuser.new, probes: probes)
 
       ["/healthz", "/readyz"].each do |path|
         reached = false
@@ -148,7 +148,7 @@ describe "the request pipeline" do
     end
 
     it "are not in the stack unless given" do
-      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecLicenceGate.new)
+      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecRefuser.new)
 
       through_stack(gated, "/healthz") { |_| }.response.status_code.should eq(402)
     end

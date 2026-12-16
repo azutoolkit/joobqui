@@ -1,7 +1,7 @@
-// Checks the legal pages of the built site (dist/, after `astro build`): the six documents exist and carry their
+// Checks the legal pages of the built site (dist/, after `astro build`): the five documents exist and carry their
 // title, canonical URL, table of contents, last-updated badge and cross-navigation; no {{token}} is left unreplaced;
 // while legalConfig.reviewed is false every page shows the draft banner, and every [PLACEHOLDER], [OWNER: ...] and [COUNSEL: ...] blank is listed; sitemap.xml
-// names the pages and robots.txt points at it; the footer links to the six public policies. `pnpm check:legal`;
+// names the pages and robots.txt points at it; the footer links to the five public policies. `pnpm check:legal`;
 // exits 1 on a failure. LEGAL_ALLOW_PARTIAL=1 allows documents that are not written yet (they are reported).
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
-const REQUIRED = ['terms', 'privacy', 'refund', 'dpa', 'subprocessors', 'acceptable-use'];
+const REQUIRED = ['terms', 'privacy', 'dpa', 'subprocessors', 'acceptable-use'];
 // Pages that were cut or merged (2026-11-19): each old address must be a redirect stub to the page that took its place.
-const REDIRECTS = { license: '/terms', cookies: '/privacy#cookies', dmca: '/acceptable-use', 'order-form': '/terms' };
+const REDIRECTS = { license: '/terms', cookies: '/privacy#cookies', dmca: '/acceptable-use', 'order-form': '/terms', refund: '/terms' };
 // The footer links every policy that docs.json marks `footer: true`.
 const FOOTER_LINKS = JSON.parse(readFileSync(join(root, 'src', 'legal', 'docs.json'), 'utf8')).filter((doc) => doc.footer).map((doc) => doc.slug);
 const partial = process.env.LEGAL_ALLOW_PARTIAL === '1';

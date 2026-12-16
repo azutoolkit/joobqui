@@ -14,8 +14,7 @@
 ## Supported versions
 
 Only the **latest release** is supported, and it is the only one that receives fixes, security fixes included. We publish
-fixes in new releases only: there are no patches for older ones, and Terms Section 3.4 asks you to apply updates in a
-reasonable time. The [Changelog](./changelog.md) lists every release; security fixes are announced with their release.
+fixes in new releases only: there are no patches for older ones. The [Changelog](./changelog.md) lists every release; security fixes are announced with their release.
 
 - Pin a release tag (`vX.Y.Z`) in production and move to the newest one when it ships.
 - The server upgrades in place: its migrations run at start. Moving **back** to an older tag works only if that version
@@ -28,7 +27,7 @@ reasonable time. The [Changelog](./changelog.md) lists every release; security f
 |---|---|
 | `ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z` | A release. Pin one of these in production |
 | `ghcr.io/azutoolkit/joobqui-selfhosted:sha-<12 characters>` | One build, named by its commit |
-| `ghcr.io/azutoolkit/joobqui-selfhosted:latest` (also `:master`) | The newest build. It changes without notice, so use it for trials only |
+| `ghcr.io/azutoolkit/joobqui-selfhosted:latest` (also `:master`) | The newest build. It changes without notice, so use it for evaluation only |
 
 Set the tag with `JOOBQUI_SELF_HOSTED_IMAGE` in `deploy/.env`. To upgrade, change the tag and follow the order below.
 
@@ -44,9 +43,26 @@ process stopped first, see [Moving to JoobQ 0.7](#moving-to-joobq-0-7).
 4. Upgrade the workers: an SDK talks to a server of its own version or later (an older server drops the blueprint
    fields it does not know), so they come after the server.
 
+## Moving to 0.9: no licence
+
+From 0.9.0 JoobQUI and JoobQ Pro are free, MIT-licensed software. A server that ran an earlier release with a licence
+upgrades in place, in the usual [order](#order):
+
+- The server no longer needs a licence and never contacts app.joobq.io. Nothing has to be disconnected first; the
+  licence saved on the `/data` volume is no longer read.
+- Every feature is on for everyone: workflows, batches, rate limiting, single sign-on and audit streaming. There are no
+  tiers and no seat, server or instance limits.
+- These variables are no longer read and can be removed from your deployment: `JOOBQUI_ENROLLMENT_TOKEN` (and
+  `_FILE`), `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_PORTAL_URL`, `JOOBQUI_LICENSE_PUBLIC_KEYS` (and `_FILE`),
+  `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQ_PRO_LICENSE` (and `_FILE`) and `JOOBQ_PRO_PUBLIC_KEYS`.
+- These commands are gone: `connect`, `disconnect`, `setup:import-license`, `license:status` and `license:refresh`.
+  Use `doctor` to check a server.
+- `JOOBQUI_SETUP=off` now only turns the setup page off.
+- Crystal applications: use `joobq_pro` 0.9.0 or later, which is a public shard and reads no key.
+
 ## Moving to JoobQ 0.8
 
-This release runs on JoobQ 0.8.2 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting
+Releases from 0.8 run on JoobQ 0.8 and a JoobQ Pro of the same or a later minor, which keep every Redis key under `joobq:v1:` (a queue's waiting
 jobs were under the bare queue name before). A 0.8 process does not read the old keys: until they are migrated the
 console shows no waiting jobs, dead letters or counters, and the server and every `--worker` log an error at start that
 names the task below. Like the 0.7 move, it needs every old process stopped; back up PostgreSQL and `/data` as in
@@ -152,7 +168,7 @@ What else changes with it:
 ## Check it worked
 
 ```sh
-./joobqui doctor      # on every instance: database, Redis, session secret, licence
+./joobqui doctor      # on every instance: database, Redis, session secret
 ```
 
 Then look at the console's **Workers** page: every worker is back, at the version you expect.

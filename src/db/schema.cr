@@ -99,5 +99,3 @@ JOOBQ_DB = CQL::Schema.define(
     column :revoked_at, Time, null: true, sql_type: :timestamptz
   end
 end
-
-JoobQUI::Identity.replay_table(JOOBQ_DB)

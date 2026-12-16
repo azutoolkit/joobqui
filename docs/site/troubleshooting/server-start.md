@@ -7,7 +7,7 @@ A server that cannot start says why in one line and exits with status 1. Read th
 ./joobqui doctor
 ```
 
-answers which of the four basics is wrong: `database`, `redis`, `session` (the session secret) or `license`.
+answers which of the three basics is wrong: `database`, `redis` or `session` (the session secret).
 
 ## "... failed and did not recover within 60 seconds"
 
@@ -37,9 +37,27 @@ the setup page generated one and keeps it in `/data`: this message then means th
 
 ## It serves the setup page instead of the console
 
-The server has no licence, or no connections: see
-[Setup and licence](./licence.md#the-server-opens-the-setup-page-or-will-not-start-without-a-licence). The usual
-cause after a redeploy is a `/data` that is not a volume, so it went with the old container.
+**What you see.** The log says "JoobQ is not set up yet" and the server serves only the setup page; or, with
+`JOOBQUI_SETUP=off`, it exits with one line saying what is missing.
+
+**Why.** The server does not know its connections: nothing is saved in `/data` and neither `DATABASE_URL` nor Redis is
+set in the environment. The usual cause after a redeploy is a `/data` that is not a volume, so it went with the old
+container.
+
+**What to do.** Enter the setup code from the log and give the page PostgreSQL, Redis and the public address, or set
+them in the environment. Check that `/data` is a mounted volume that outlives the container.
+
+## The setup code is lost, or the setup page asks for it again
+
+**What you see.** You no longer have the setup code, the page says "That is not the setup code", or after a while the
+setup page asks for the code again.
+
+**Why.** The code lives only in the running process: every start prints a new one, and the old one stops working. A
+right code lets this browser in for 30 minutes; after that, enter the code again.
+
+**What to do.** Read the current code in the log (`docker compose ... logs app`, or `docker logs <container>`; look for
+"JoobQ is not set up yet"). Restarting the server prints a new code. After 20 wrong tries in a minute the page asks you
+to wait a minute.
 
 ## "cannot be opened with this key" or "its key is missing"
 
@@ -71,7 +89,6 @@ The server starts, but something is missing:
 | `SMTP_HOST, SMTP_USERNAME or JOOBQUI_PUBLIC_URL is not set` | Password-reset mail cannot be sent | **Settings → Mail** |
 | `JOOBQUI_SDK_TOKEN is not set` | The SDK gateway answers `503` | **Settings → Security** |
 | `these saved settings cannot be opened with the current JOOBQUI_SECRETS_KEY` | The secrets key changed; the named secret settings are ignored | Save them again: see [Secrets](/operate/secrets#do-not-rotate-the-secrets-key) |
-| `the saved licence cannot be used` | The setup page opens to sign in again | [Setup and licence](./licence.md) |
 
 ## The container restarts in a loop, or is unhealthy
 

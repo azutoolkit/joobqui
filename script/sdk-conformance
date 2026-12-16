@@ -8,7 +8,7 @@ job onto a sink queue (`conf-results-<lang>`) that no worker drains, which the h
 
 After the scenarios it runs the first worker of the documentation's Quickstart in every SDK language
 (`examples/quickstart/<lang>/`): the program is built and started, the job the Quickstart sends is enqueued, and the line
-its handler prints must appear. `--first-worker` runs only that part, which needs no Pro key and no admin token.
+its handler prints must appear. `--first-worker` runs only that part, which needs no admin token.
 
 Usage:
   script/sdk-conformance [--languages python,go,...] [--json tmp/conformance.json] [--no-boot] [--skip-build]
@@ -1434,22 +1434,10 @@ def main() -> int:
         env.update({
             "HOST": "127.0.0.1", "PORT": str(port), "GATEWAY_URL": f"http://127.0.0.1:{port}",
             "JOOBQUI_API_TOKEN": env["CONFORMANCE_ADMIN_TOKEN"], "JOOBQUI_API_TOKEN_ROLE": "admin",
-            "JOOBQUI_LICENSE_DEV_BYPASS": env.get("JOOBQUI_LICENSE_DEV_BYPASS", "true"),
         })
         env.setdefault("SESSION_SECRET", secrets.token_hex(32))
         env.setdefault("JOOBQUI_PAYLOAD_KEYS", "conf1:" + secrets.token_hex(32))
         env.setdefault("JOOBQUI_WORKFLOW_ATTRIBUTES", "conf_tag:keyword")  # wf_client_read upserts it
-        # The Pro scenarios need a Pro key. The server here is a development build, which trusts the public keys it is
-        # given: a key pair made for this run, so no secret is needed and no real key is ever in CI.
-        if not args.first_worker and not env.get("JOOBQ_PRO_PUBLIC_KEYS"):
-            minted = subprocess.run(["crystal", "run", os.path.join(ROOT, "script", "fixtures", "mint_pro_key.cr")],
-                                    cwd=ROOT, capture_output=True, text=True)
-            if minted.returncode != 0:
-                print("could not make a Pro key for this run:\n" + minted.stderr[-2000:], file=sys.stderr)
-                return 2
-            key = json.loads(minted.stdout.strip().splitlines()[-1])
-            env["JOOBQ_PRO_PUBLIC_KEYS"] = json.dumps(key["public_keys"])
-            env["JOOBQ_PRO_LICENSE"] = key["token"]
         for name in ("DATABASE_URL",):
             if not env.get(name):
                 print(f"{name} is required (an empty database)", file=sys.stderr)

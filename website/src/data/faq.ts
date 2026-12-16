@@ -1,10 +1,5 @@
 import { languageCount, sdkNames, jobsOnlyNote } from './languages';
-import catalog from './catalog.generated.mjs';
-import { pricingFacts } from '../lib/pricing-facts.mjs';
 import { figure, benchmarkNote } from './benchmarks';
-
-// The Pro deployment limits, from catalog/pricing.json: never typed here.
-const { pro } = pricingFacts(catalog);
 
 // Frequently asked questions. Answers are plain text; `code` spans use backticks.
 // Sources are noted per answer so they can be re-checked when behaviour changes.
@@ -32,12 +27,21 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // joobqui README, OPERATIONS.md "What lives where", licensing/client.cr heartbeat! (origin, active_users, version, instance_id, worker_count, pro_features).
+    // LICENSE (MIT, Copyright (c) 2025 Elias J. Perez); joobq and joobq-pro carry the same licence.
+    question: 'Is it really free?',
+    short: 'Yes. JoobQ, JoobQ Pro, JoobQUI and the SDKs are MIT licensed. There is no licence key, no trial, no tiers and no limit on accounts, servers or workers.',
+    answer: [
+      'Yes. JoobQ, JoobQ Pro, JoobQUI and every SDK are released under the MIT License: you may use, change and redistribute them, in commercial products too, as long as the copyright notice stays with the copies.',
+      'There is no licence key, no trial, no tiers and nothing that counts accounts, servers, instances, workers, queues or jobs. Every feature is on for everyone, workflows, batches, rate limits, single sign-on and audit streaming included. You run the infrastructure it needs: the server, Redis and PostgreSQL.',
+    ],
+  },
+  {
+    // joobqui README, OPERATIONS.md "What lives where".
     question: 'Where does my data live with the self-hosted console?',
-    short: 'In your Redis and your PostgreSQL. The only traffic to us is the licence check-in, every 15 minutes: the server’s address and version, account and worker counts, the Pro features in use and an instance id.',
+    short: 'In your Redis and your PostgreSQL. Nothing is sent to us.',
     answer: [
       'In your infrastructure. Jobs, workflow histories and live events stay in your Redis; accounts, API token hashes, the audit log and notification channels go to your PostgreSQL.',
-      'The only traffic to us is the licence check-in, every 15 minutes: the server’s address, its version, the number of active accounts, the number of workers, which Pro features are in use and an instance id. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
+      'Nothing is sent to us. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
     ],
   },
   {
@@ -45,7 +49,7 @@ export const faq: FaqItem[] = [
     // templates/sdks/CONTRACT.md (long-poll delivery, engine-conducted workflows), examples/conformance/.
     question: 'Can I write workers in languages other than Crystal?',
     answer: [
-      `Yes, in ${languageCount.sdks} more: ${sdkNames}. Each SDK is a small client of the SDK gateway (\`/api/v1/sdk\`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. Jobs are Core; workflows need a JoobQ Pro key on the server, whose engine conducts them step by step. ${jobsOnlyNote}`.trim(),
+      `Yes, in ${languageCount.sdks} more: ${sdkNames}. Each SDK is a small client of the SDK gateway (\`/api/v1/sdk\`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. Jobs and workflows both work out of the box: the server's JoobQ Pro engine conducts workflows step by step. ${jobsOnlyNote}`.trim(),
       'Crystal stays first-class: the JoobQ and JoobQ Pro shards run jobs and workflows natively, without the gateway. Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (`pip install joobq`, `npm install joobq`, `gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`, `composer require azutoolkit/joobq`); Java and .NET are not on Maven Central or NuGet yet, so copy `sdks/<language>` from the joobqui repository and reference it by path. Elixir (`joobq_ex`) is new and not on Hex yet. Every language is tested against a real server by the SDK conformance suite.',
     ],
   },
@@ -58,13 +62,12 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // joobqui src/services/licensing/client.cr (GRACE_WINDOW = 7.days, kept in memory, heartbeat every 15 minutes),
-    // src/handlers/licensed_gate.cr, docs/site/operate/licence.md.
-    question: 'What happens if the console cannot reach the license service?',
-    short: 'It checks in every 15 minutes. If it cannot, the last good licence stays in force for up to 7 days; after that the console’s operations are refused until it checks in again, while the SDK gateway keeps serving, so workers keep running jobs.',
+    // docs/site/evaluate/architecture.md: the server's only outbound calls are the ones an admin configures.
+    question: 'Does the server call home?',
+    short: 'No. The server contacts nothing of ours, at start or later. Its only outbound calls are the ones you configure: mail, alert webhooks, your identity provider, your SIEM.',
     answer: [
-      'The server checks in every 15 minutes. If the license service cannot be reached, the last good license stays in force for up to 7 days after the server’s last successful check-in, as long as its paid-until date has not passed. A server that has not checked in once since it started gets no such grace.',
-      'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs. JoobQ Pro has its own key: Pro features already running keep running until the process restarts, and a process that restarts without a valid key cannot start the workflow engine or create other Pro objects. Jobs that use timeouts, unique locks or rate reservations fail while the key is missing. `./joobqui license:refresh` checks in on demand.',
+      'No. There is no licence to check and no usage to report, so the server contacts nothing of ours, at start or later. It runs the same on a network with no route to the internet.',
+      'Its only outbound calls are the ones you configure: your mail server, the notification channels of your alerts (Slack, PagerDuty, webhooks), your OpenID Connect provider and, if you turn audit streaming on, your SIEM.',
     ],
   },
   {
@@ -85,19 +88,12 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // src/services/licensing/ledger_connect.cr (every connected console is a deployment), catalog/pricing.json, the Terms 2.3.
-    question: 'What does one licence cover?',
-    short: 'One deployment: one self-hosted installation, with up to 2 server instances at once on Pro. Console accounts, workers, queues and jobs are not counted, and nothing is billed by usage.',
+    // README "Support": GitHub issues and discussions. The MIT License carries no warranty.
+    question: 'Is there support?',
+    short: 'Help is on GitHub: issues for bugs, discussions for questions. The software comes as the MIT License says, without warranty.',
     answer: [
-      `One deployment: one self-hosted JoobQUI installation. On Pro it may run up to 2 server instances at once (replicas, a blue/green switch); Enterprise sets no instance limit. Console accounts, workers, queues and jobs are unlimited, all ${languageCount.sdks} SDK languages are included, and nothing is billed by usage.`,
-      `Every connected server counts as a deployment, a staging server included. As many additional deployments as you need are added to a Pro subscription, at the price per deployment shown on the pricing page; our team adds them on request.`,
-    ],
-  },
-  {
-    // The Terms (how Enterprise is ordered) and the Enterprise order form.
-    question: 'Can you sign our contract or fill in a vendor form?',
-    answer: [
-      'On Pro, no: it is bought by card under the published terms, which is what keeps it at this price. Custom legal reviews, vendor forms and purchase-order invoicing are reserved for Enterprise plans.',
+      'Help is on GitHub: issues for bugs and requests, discussions for questions. The documentation covers deployment, scaling, upgrades and troubleshooting.',
+      'The software is provided as is, without warranty, as the MIT License says. The source is yours to read, build and change.',
     ],
   },
 ];

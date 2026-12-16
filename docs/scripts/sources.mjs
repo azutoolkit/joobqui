@@ -68,7 +68,7 @@ export const snippets = () => yaml('docs/snippets.yml');
 export const snippetSource = (cfg, language, group) => ({ file: language.file, lang: language.lang, ...cfg.sources?.[group]?.[language.id] });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The API: the golden OpenAPI document (generated under a Pro licence, spec/golden/contract_spec.cr keeps it current).
+// The API: the golden OpenAPI document (spec/golden/contract_spec.cr keeps it current).
 export const openapi = () => JSON.parse(read('spec/golden/openapi.json'));
 
 export function operations() {
@@ -80,117 +80,6 @@ export function operations() {
     }
   }
   return { doc, ops };
-}
-
-/** `struct X` → `{verb, path}` for every endpoint struct under src/endpoints/api, keyed `Module::Struct`. */
-export function endpointRoutes() {
-  const map = {};
-  for (const file of walk(join(ROOT, 'src/endpoints/api'), (p) => p.endsWith('.cr'))) {
-    let mod = null;
-    let struct = null;
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
-      const m = line.match(/^\s*module\s+(?:JoobQUI::Api::)?Endpoints::(\w+)/);
-      if (m) mod = m[1];
-      const s = line.match(/^\s*struct\s+(\w+)/);
-      if (s) struct = s[1];
-      const v = line.match(/^\s*(get|post|put|delete|patch)\s+"([^"]+)"/);
-      if (v && mod && struct && !map[`${mod}::${struct}`]) map[`${mod}::${struct}`] = { verb: v[1].toUpperCase(), path: `/api/v1${v[2]}` };
-    }
-  }
-  return map;
-}
-
-/** Splits a Crystal file into its methods: name → body (from `def` to the next `def` at the same indentation). */
-function methods(source) {
-  const out = {};
-  const lines = source.split('\n');
-  let name = null;
-  let indent = 0;
-  let body = [];
-  const flush = () => name && (out[name] = (out[name] || '') + body.join('\n'));
-  for (const line of lines) {
-    const m = line.match(/^(\s*)(?:private |protected )?def (?:self\.)?([a-z_!?]+)/);
-    if (m && (name === null || m[1].length <= indent)) {
-      flush();
-      name = m[2];
-      indent = m[1].length;
-      body = [];
-    } else body.push(line.replace(/(^|\s)#(?!\{).*$/, '$1'));
-  }
-  flush();
-  return out;
-}
-
-/**
- * A call of method `name` in a Crystal body: `name(`, or, for a `!` method, also the bare call that is a statement of its
- * own (`require_batches!` alone on its line, or before `if`/`unless`). Not a symbol (`:name`), another receiver's method
- * (`x.name`), a longer name (`name_more`) or the name inside a string.
- */
-function calls(name) {
-  const quoted = name.replace(/[!?]/g, '\\$&');
-  const bare = name.endsWith('!') ? `|^\\s*${quoted}(?:\\s*$|\\s+(?:if|unless)\\b)` : '';
-  return new RegExp(`(?<![\\w.:"'])${quoted}\\(${bare}`, 'm');
-}
-
-/**
- * The SDK gateway routes that answer 402 pro_required: a method of SdkGateway that raises ProRequired itself
- * (`client!`, `Pro.require!`, `Pro.permit!`, `workflow_reads!`, `raise ProRequired`) or calls one that does.
- * `Pro.permit!` lets a lapsed key through, and still answers 402 without a genuine key.
- */
-export function gatedGatewayRoutes() {
-  const gateway = read('src/services/api/resources/sdk_gateway.cr');
-  const bodies = methods(gateway);
-  const direct = /client!|Pro\.(?:require|permit)!|workflow_reads!|raise ProRequired/;
-  const gated = new Set(Object.keys(bodies).filter((n) => direct.test(bodies[n]) && !['client', 'workflow_reads'].includes(n.replace(/!$/, ''))));
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const [n, body] of Object.entries(bodies)) {
-      if (gated.has(n)) continue;
-      if ([...gated].some((g) => calls(g).test(body))) {
-        gated.add(n);
-        grew = true;
-      }
-    }
-  }
-  gated.delete("client!");
-  gated.delete('workflow_reads!');
-  const routes = [];
-  const endpoints = read('src/endpoints/api/sdk_endpoints.cr');
-  let route = null;
-  for (const line of endpoints.split('\n')) {
-    const v = line.match(/^\s*(get|post|put|delete|patch)\s+"([^"]+)"/);
-    if (v) route = `${v[1].toUpperCase()} /api/v1${v[2]}`;
-    const call = line.match(/@gateway\.([a-z_]+)\(/);
-    if (call && route && gated.has(call[1])) routes.push({ route, method: call[1] });
-  }
-  return routes;
-}
-
-/** Console routes that exist only with a Pro licence: the resources Api::Server routes inside `if pro_client`, and the alerts. */
-export function proOnlyConsoleRoutes() {
-  const server = read('src/services/api/server.cr');
-  const block = server.match(/\n(\s*)if pro_client\n([\s\S]*?)\n\1end\n/);
-  if (!block) throw new Error('src/services/api/server.cr: no `if pro_client` block');
-  const classes = [...block[2].matchAll(/Resources::(\w+)\.new/g)].map((m) => m[1]);
-  if (!/alert_rules\.try\(&\.routes\(router\)\)/.test(server)) throw new Error('server.cr: alert routes registration not found');
-  classes.push('Alerts');
-  const routes = endpointRoutes();
-  const out = [];
-  for (const cls of classes) {
-    const file = walk(join(ROOT, 'src/services/api/resources'), (p) => p.endsWith('.cr')).find((f) =>
-      new RegExp(`class ${cls}\\b`).test(readFileSync(f, 'utf8')));
-    if (!file) throw new Error(`no resource file defines ${cls}`);
-    const text = readFileSync(file, 'utf8');
-    for (const m of text.matchAll(/Endpoints::(\w+)::(\w+)\.new/g)) {
-      const r = routes[`${m[1]}::${m[2]}`];
-      if (r) out.push({ ...r, resource: cls });
-    }
-    for (const m of text.matchAll(/router\.(get|post|put|delete)\("#\{Handler::PREFIX\}([^"]+)"/g)) {
-      out.push({ verb: m[1].toUpperCase(), path: `/api/v1${m[2]}`, resource: cls });
-    }
-  }
-  const seen = new Set();
-  return out.filter((r) => !seen.has(`${r.verb} ${r.path}`) && seen.add(`${r.verb} ${r.path}`));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -261,7 +150,7 @@ export function cliTasks() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Errors: the error codes of frontend/docs/api-contract.md ("**Errors**"), the licence gate and the SDK contract.
+// Errors: the error codes of frontend/docs/api-contract.md ("**Errors**").
 export function errorCodes() {
   const contract = read('frontend/docs/api-contract.md');
   const para = contract.match(/\*\*Errors\*\* ([\s\S]*?)\n\n/);
@@ -275,12 +164,6 @@ export function errorCodes() {
     const rest = text.slice(m.index + m[0].length, end).replace(/\s*·\s*$/, '').trim().replace(/^\((.*)\)$/s, '$1');
     codes.push({ status: +m[1], code: m[2], text: rest, source: 'frontend/docs/api-contract.md' });
   });
-  const gate = read('src/handlers/licensed_gate.cr');
-  const messages = Object.fromEntries([...gate.matchAll(/when "([a-z_]+)"\s+then "([^"]+)"/g)].map((m) => [m[1], m[2]]));
-  for (const m of gate.matchAll(/Failure\.new\((\d{3}), "([a-z_]+)"\)/g)) {
-    if (codes.some((c) => c.code === m[2] && c.status === +m[1])) continue;
-    codes.push({ status: +m[1], code: m[2], text: messages[m[2]] || '', source: 'src/handlers/licensed_gate.cr' });
-  }
   return codes;
 }
 

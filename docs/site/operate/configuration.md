@@ -6,10 +6,9 @@ alert options. Every variable is still described in [Configuration](/reference/c
 names.
 
 The page is for admins signed in to the console. No API token can read or change settings (an environment admin token
-neither, even with `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`), and other roles see "Admins only". The page stays available when the
-licence has lapsed or the server was disconnected, so its connections can be fixed and it can be connected again.
+neither, even with `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`), and other roles see "Admins only".
 
-<Screenshot name="settings-connections" alt="The console's Settings page on its Connections tab: a vertical list of categories on the left (Licence, Workers, Connections, Access, Sign-in and SSO, Mail, Security, Retention, Workflows, Alerts, Runtime, Appearance) and the connection settings with their Save button on the right." caption="Settings shows one category at a time, chosen on the left (mock data)." />
+<Screenshot name="settings-connections" alt="The console's Settings page on its Connections tab: a vertical list of categories on the left (Workers, Connections, Access, Sign-in and SSO, Mail, Security, Retention, Workflows, Alerts, Runtime, Appearance) and the connection settings with their Save button on the right." caption="Settings shows one category at a time, chosen on the left (mock data)." />
 
 ## Where a value comes from
 
@@ -64,26 +63,6 @@ stops the workflow workers and queues the usual way (running jobs are handed bac
 settings. The console reconnects on its own after a few seconds. With several instances, each one shows the banner until
 it has restarted: restart them one at a time (or roll the deployment).
 
-The public address cannot change while the server is connected, because the licence is issued for it: disconnect on
-the Licence card first, change the address, restart, and connect again.
-
 Every change is in the [audit log](./auditing.md) by setting name, never by value (`settings.update`, `settings.test`,
 `settings.restart`). Changes in every group but Workflows and Runtime are critical: the audit row is written first, and
 the change is refused if it cannot be. The audit log keeps at least 30 days when its retention is set here.
-
-## The Licence card
-
-The **Licence** card shows the organization and deployment the server is connected to, its tier and status, its last
-successful check-in, and whether its check-ins are signed with its installation key. It never shows the licence key.
-
-- **Reconnect** shows a short code and a link to app.joobq.io, as the setup page does. An admin of the organization
-  approves it there (every instance shows the code and how it is going); the server saves its new licence on the data volume and restarts by itself to use it (the portal
-  replaced its credentials, so the old ones stop working). Other instances sharing the volume show "restart to apply"
-  for the licence: restart them too. People signed in with JoobQ sign in again after the restart (their sign-in was
-  made with the old credentials); local accounts stay signed in. Reconnect from the instance you started it on: the code is shown there.
-- **Disconnect** (with a confirmation) disables the server on the portal and removes its licence, exactly like
-  `./joobqui disconnect --yes`. The console then stops being licensed; **Connect** gets a new licence, and a restart
-  without one opens the setup page. If the portal no longer knows the server's credentials, the card offers
-  **Remove the licence anyway** (the `--force` of the command line).
-
-Both are critical audit events (`licence.disconnect`, `licence.reconnect`). See [Licence and Pro key](./licence.md).

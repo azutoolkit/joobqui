@@ -1,9 +1,8 @@
 # Operating runs
 
-<ProNote feature="Workflow operations" />
 
 These are console and API operations (`/api/v1`, roles in [Roles and permissions](/reference/roles)); the SDK gateway has
-none of them. The server registers these routes only when it starts with a Pro key.
+none of them.
 
 <Screenshot name="workflows" alt="The console's Workflows page: the registered workflows, each with a Start button, and a Runs tab." caption="The Workflows page: registered workflows and their runs (mock data)." />
 

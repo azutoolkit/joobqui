@@ -7,7 +7,7 @@ name: Publish SDKs
 # the registries can be set up one at a time. Hex (Elixir, `joobq_ex`) is one of them: `all` and the master build include it, and
 # it builds and validates the package (`hex-check`) before `mix hex.publish`. Hex stages the release for a maintainer's approval on
 # hex.pm (as npm does): nothing is live until a person with two-factor authentication approves it.
-# Secrets and first-time steps: docs/control-plane/sdk-publishing.md.
+# Secrets and first-time steps: docs/runbooks/sdk-publishing.md.
 # Go and PHP (Packagist) are read from a public Git repository and its tags: their jobs copy sdks/go and sdks/php to
 # the root of such a repository and tag it vX.Y.Z. The `source` job copies all of sdks/, one folder per language, to
 # the public repository every manifest names for source and issues (azutoolkit/joobq-sdks).
@@ -123,7 +123,7 @@ jobs:
             elif [ "$2" = yes ]; then echo "$1=true" >> "$GITHUB_OUTPUT"
             else
               echo "$1=false" >> "$GITHUB_OUTPUT"
-              echo "::warning title=$1 not published::its credential is not configured (docs/control-plane/sdk-publishing.md)"
+              echo "::warning title=$1 not published::its credential is not configured (docs/runbooks/sdk-publishing.md)"
             fi
           }
           # Only "is it set" reaches this job (true/false): the secrets themselves stay in the publish steps.

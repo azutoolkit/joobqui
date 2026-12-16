@@ -69,4 +69,4 @@ affected: they hold none of these.
 | An API token | Revoke it on the **Access** page: it stops working at once. Then read the audit log for what it did. A token from `JOOBQUI_API_TOKENS` is removed from the variable, with a restart. |
 | The SDK token | Rotate it (above). |
 | The session secret | Rotate it (above). |
-| The `/data` volume or a backup of it | Treat all of the above as leaked, and the licence too: disable the server on the portal's licensing page and connect it again. |
+| The `/data` volume or a backup of it | Treat all of the above as leaked: rotate each of them. |

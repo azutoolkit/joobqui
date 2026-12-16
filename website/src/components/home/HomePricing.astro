@@ -1,18 +1,16 @@
 ---
 import { homePricing } from '../../data/home';
-import { site } from '../../data/site.config';
 import { inlineCode } from '../../lib/text';
 import { url } from '../../lib/url';
 
-// The two editions side by side, as the pricing page prices them (data/pricing.ts, amounts from catalog/pricing.json),
-// Enterprise in one line, and four short answers. No badge, no calculator.
+// The three parts side by side, each free (data/pricing.ts), and four short answers.
 interface Props {
   number: string;
 }
 const { number } = Astro.props;
-const { tiers, featureCount, enterprise, questions, more } = homePricing;
-// A CTA href of "contact" means the site's contact address (as on the pricing page).
-const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(href));
+const { tiers, featureCount, questions, more } = homePricing;
+// A CTA is a site path or an outside address (GitHub), as on the pricing page.
+const ctaHref = (href: string) => (/^https?:/.test(href) ? href : url(href));
 ---
 
 <section id="pricing" class="section container-x" aria-labelledby="pricing-title">
@@ -48,12 +46,6 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
       ))
     }
   </ul>
-  <p class="mt-4 text-sm text-muted">
-    <span class="text-ink">{enterprise.tier.name}.</span>{' '}
-    {enterprise.tier.blurb} {enterprise.tier.price}.
-    <a class="link-mono ml-1 whitespace-nowrap" href={url(enterprise.link.href)}>{enterprise.link.label} →</a>
-  </p>
-
   <dl class="questions">
     {
       questions.map((item) => (
@@ -70,7 +62,7 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
 <style>
   .plans {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .plans > li {
     display: flex;

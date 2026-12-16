@@ -7,7 +7,6 @@ require "uri"
 require "../bootstrap"
 require "./setup_code"
 require "./connection_check"
-require "./connector"
 require "../../handlers/static_ui_handler"
 
 module JoobQUI::Bootstrap
@@ -36,30 +35,12 @@ module JoobQUI::Bootstrap
 
     def initialize(@store : Store, @env : Hash(String, String) | ENV.class = ENV, @code : SetupCode = SetupCode.new,
                    @restart : Proc(Nil) = -> { SetupServer.restart }, ui_dir : String = SetupServer.ui_dir,
-                   @dev_origins : Bool = {{ flag?(:dev_bypass) }}, @connector : Connector? = nil,
-                   @license_required : Bool = false, @enrollment_problem : String? = nil,
-                   @pause : Proc(Time::Span, Nil)? = nil, @trial_keys : Hash(String, Bytes)? = nil)
+                   @dev_origins : Bool = {{ !flag?(:release) }})
       @ui_dir = ui_dir
       @ui = Api::StaticUi.new(ui_dir)
       @lock = Sync::Mutex.new
       @completed = false
-      @session = nil.as(DeviceSession?)
-      @connected = nil.as(Connector::Connected?)
-      # Trial mode: the organization's trial Pro key stands in for the licence (`Licensing::Settings.trial`). Set in
-      # the environment already, or pasted in the wizard (`/trial`), which saves it with the connections.
-      @trial = nil.as(Licensing::Settings?)
-      @trial_key = nil.as(String?)
-      @trial = Licensing::Settings.trial(@env, @trial_keys) if @license_required
       @tls = false
-      # A licence saved by an earlier run of the wizard (the browser came back, then the wizard was left or the server
-      # restarted) counts: the admin does not have to sign in again.
-      if (key = (@store.load rescue nil).try(&.license)) && (connector = @connector)
-        @connected = connector.describe(key)
-      end
-    end
-
-    private def connected : Connector::Connected?
-      @lock.synchronize { @connected }
     end
 
     # Prints the code and serves until the wizard finishes (the process is then replaced) or it is stopped.
@@ -211,43 +192,9 @@ module JoobQUI::Bootstrap
       when "/complete"
         return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
         complete(response, body)
-      when "/connect"
-        return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
-        connect_start(response, body)
-      when "/trial"
-        return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
-        trial_start(response, body)
       else
         error(response, 404, "not_found", "No such setup step.")
       end
-    end
-
-    # Trial mode: takes the organization's 14-day trial Pro key in place of a licence. Only a genuine trial key is
-    # accepted (a paid key belongs to a connected deployment); an expired one is refused here, since a new server has
-    # nothing to gain from it. Never logged, never echoed back.
-    private def trial_start(response : HTTP::Server::Response, body : JSON::Any) : Nil
-      key = text(body["key"]?) || return error(response, 422, "invalid_trial_key", "Paste the trial key.")
-      return error(response, 422, "invalid_trial_key", "That is too long to be a trial key.") if key.bytesize > 4096
-      settings = Licensing::Settings.trial({Licensing::Settings::TRIAL_KEY_ENV => key}, @trial_keys)
-      claims = settings.try(&.trial)
-      unless settings && claims
-        return error(response, 422, "invalid_trial_key", "That is not a JoobQ Pro trial key. Copy it again from Deployments & licensing on app.joobq.io; a paid key cannot be used here.")
-      end
-      if claims.expired?
-        return error(response, 422, "trial_key_expired", "This trial key expired on #{claims.expires_at.to_s("%Y-%m-%d")}. Sign in with JoobQ to connect a paid licence.")
-      end
-      @lock.synchronize do
-        @trial = settings
-        @trial_key = key
-      end
-      Log.info { "Trial key accepted (organization #{settings.organization_id}, until #{claims.expires_at.to_s("%Y-%m-%d")})." }
-      json(response, 200, status(true))
-    end
-
-    private def trial_state : NamedTuple(organization_id: String, expires_at: Int64, ended: Bool)?
-      settings = @lock.synchronize { @trial } || return nil
-      claims = settings.trial || return nil
-      {organization_id: settings.organization_id.to_s, expires_at: claims.expires_at.to_unix_ms, ended: claims.expired?}
     end
 
     # One save at a time: two browsers (or a double click) must not each write a file and a key.
@@ -261,21 +208,15 @@ module JoobQUI::Bootstrap
       rescue Invalid
         nil
       end
-      # What an earlier save holds counts too (another replica on the volume saved a trial key).
-      saved_trial = existing.try(&.values[Licensing::Settings::TRIAL_KEY_ENV]?).try { |key| Licensing::Settings.trial({Licensing::Settings::TRIAL_KEY_ENV => key}, @trial_keys) }
-      if @completed || (existing && !Bootstrap.setup_required?(existing, [] of String, @env, @license_required, trial: !(@trial || saved_trial).nil?))
+      if @completed || (existing && !Bootstrap.setup_required?(existing, [] of String, @env))
         # Already saved (a repeated call, or another replica on the same volume): restart into it.
         json(response, 202, {restarting: true})
         schedule_restart(response) unless @completed
         @completed = true
         return
       end
-      connected = @connected # under @lock (complete holds it)
-      if @license_required && connected.nil? && @trial.nil?
-        return error(response, 422, "connect_required", "Sign in with JoobQ first: the server needs your organization's licence, or its trial key.")
-      end
       problems = {} of String => String
-      public_url = connected ? connected.origin : public_url(body["public_url"]?.try(&.as_s?), problems)
+      public_url = public_url(body["public_url"]?.try(&.as_s?), problems)
       values = connection_values(body)
       redis = ConnectionCheck.redis(values)
       database = postgres_check(values)
@@ -288,21 +229,16 @@ module JoobQUI::Bootstrap
         return error(response, 422, "data_dir_not_writable", "#{@store.dir} is not writable: mount a volume there, or set #{Store::DIR_ENV} to a writable directory.")
       end
 
-      # A reconnect keeps what was saved before (the environment of this process holds it too, so it is not "set by
-      # the environment" here).
+      # What was saved before is kept (the environment of this process holds it too, so it is not "set by the
+      # environment" here).
       saved = existing.try(&.values.dup) || {} of String => String
       unless Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL") && !saved.has_key?("JOOBQUI_PUBLIC_URL")
         saved["JOOBQUI_PUBLIC_URL"] = public_url.not_nil!
       end
       values.each { |name, value| saved[name] = value unless Bootstrap.set?(@env, name) && !saved.has_key?(name) }
       Bootstrap.secrets_to_generate(@env).each { |name, value| saved[name] ||= value }
-      # A pasted trial key is saved with the connections and reaches the next start's environment like them. A
-      # connected licence makes it moot: it is not saved then.
-      if connected.nil? && (key = @trial_key)
-        saved[Licensing::Settings::TRIAL_KEY_ENV] = key
-      end
       begin
-        @store.save(saved, connected.try(&.license_key) || existing.try(&.license))
+        @store.save(saved)
       rescue ex : Invalid
         return error(response, 422, "data_dir_not_writable", ex.message.to_s)
       end
@@ -379,74 +315,6 @@ module JoobQUI::Bootstrap
       "#{uri.scheme}://#{host}#{uri.port ? ":#{uri.port}" : ""}"
     end
 
-    # "Sign in with JoobQ": asks the portal for a device code for the public address, shows the user code (here and in
-    # the log) and polls in a fiber until the admin approved it on the portal; the licence is then saved at once. Asking
-    # again replaces a code that is still pending ("get a new code"). The browser never has to reach this server from
-    # the portal: the public address is the licence's, used for sign-in redirects later.
-    private def connect_start(response : HTTP::Server::Response, body : JSON::Any) : Nil
-      connector = @connector || return error(response, 404, "connect_unavailable", "This build does not connect to JoobQ.")
-      problems = {} of String => String
-      origin = public_url(body["public_url"]?.try(&.as_s?), problems) || return error(response, 422, "invalid_public_url", problems["public_url"])
-      seed = installation_seed
-      authorization = begin
-        connector.authorize(origin, @env["JOOBQUI_DEPLOYMENT_NAME"]? || "", connector.public_key(seed))
-      rescue ex : Connector::Refused
-        Log.warn { "Connecting to JoobQ failed: #{ex.code}" }
-        return error(response, 502, ex.code, ex.message.to_s)
-      end
-      session = DeviceSession.new(connector, authorization, origin, seed, @pause)
-      previous = @lock.synchronize do
-        old = @session
-        @session = session
-        old
-      end
-      previous.try(&.cancel)
-      DeviceSession.announce(authorization)
-      spawn(name: "joobqui-setup-connect") { poll(session) }
-      json(response, 200, status(true))
-    end
-
-    private def poll(session : DeviceSession) : Nil
-      session.run do |connected|
-        begin
-          keep_license(connected, session.seed)
-        rescue ex : Invalid
-          Log.error { "Connected to JoobQ, but the licence could not be saved: #{ex.message}" }
-          raise Connector::Refused.new("data_dir_not_writable", "The licence could not be saved.")
-        end
-      end
-      Log.info { "Connecting to JoobQ ended: #{session.status}#{session.error.try { |code| " (#{code})" }}." } unless session.status == "connected"
-    rescue ex
-      Log.error { "Connecting to JoobQ stopped (#{ex.class.name})." }
-    end
-
-    # The installation key the wizard uses: the saved one when there is one (a reconnect keeps it), else a new one.
-    private def installation_seed : Bytes
-      @lock.synchronize do
-        @seed ||= ((@store.load rescue nil).try(&.installation_seed) || Random::Secure.random_bytes(32))
-      end
-    end
-
-    @seed : Bytes? = nil
-
-    # Saves the licence and the installation key at once (with whatever was saved before), so a wizard left half-way
-    # keeps them: the portal has already registered the deployment, and its secret exists nowhere else.
-    private def keep_license(result : Connector::Connected, seed : Bytes) : Nil
-      @lock.synchronize do
-        existing = @store.load rescue nil
-        @store.save(existing.try(&.values) || {} of String => String, result.license_key, Base64.strict_encode(seed))
-        @connected = result
-      end
-      Log.info { "Connected to JoobQ (organization #{result.organization_id})." }
-    end
-
-    private def connect_state : NamedTuple(status: String, user_code: String, verification_uri: String, verification_uri_complete: String, expires_in: Int32, error: String?)?
-      session = @lock.synchronize { @session } || return nil
-      auth = session.authorization
-      {status: session.status, user_code: auth.user_code, verification_uri: auth.verification_uri,
-       verification_uri_complete: auth.verification_uri_complete, expires_in: session.expires_in, error: session.error}
-    end
-
     def status(verified : Bool) : NamedTuple
       locked = WIZARD_NAMES.select { |name| Bootstrap.set?(@env, name) }
       {
@@ -456,12 +324,6 @@ module JoobQUI::Bootstrap
         data_dir_writable:   @store.writable?,
         data_dir_persistent: persistent?,
         locked:              verified ? locked : [] of String,
-        license_required:    @license_required,
-        connect_available:   !@connector.nil?,
-        connected:           verified ? connected.try { |c| {organization_id: c.organization_id, organization_name: c.organization_name, tier: c.tier, origin: c.origin} } : nil,
-        connect:             verified ? connect_state : nil,
-        trial:               verified ? trial_state : nil,
-        enrollment_error:    verified ? @enrollment_problem : nil,
         suggested:           verified ? suggested : nil,
       }
     end

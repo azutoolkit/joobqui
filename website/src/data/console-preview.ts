@@ -59,7 +59,7 @@ export const consolePreview = {
         'The overview listens to a WebSocket stream of lifecycle events and metric ticks: throughput, p50 / p95 / p99 latency, every queue’s backlog and busy workers, from 1 minute to 7 days.',
       callouts: [
         { title: 'Live stream', body: 'The header says Live while the stream is open, and when it drops.', tone: 'ok' },
-        { title: 'Latency percentiles', body: 'p50, p95 and p99 from the run-time histogram JoobQ keeps in Redis; per queue too, with a JoobQ Pro key.', tone: 'accent' },
+        { title: 'Latency percentiles', body: 'p50, p95 and p99 from the run-time histogram JoobQ keeps in Redis; per queue too.', tone: 'accent' },
         { title: 'Quick actions', body: 'Drain or resume every queue at once, operators and admins only; viewers see them disabled.', tone: 'warn' },
       ],
     },
@@ -70,7 +70,7 @@ export const consolePreview = {
       route: '/ui/workflows/conf-signal-python-7d2e',
       title: 'Each run as a graph, with its full history',
       description:
-        'With a JoobQ Pro key on the server: every step of a run, its compensations and its event history. Operators signal, cancel, terminate or re-drive a run, and every one of those calls is audited.',
+        'Every step of a run, its compensations and its event history. Operators signal, cancel, terminate or re-drive a run, and every one of those calls is audited.',
       callouts: [
         { title: 'Saga compensation', body: 'A step that fails for good undoes the completed ones, newest first.', tone: 'warn' },
         { title: 'Signals with timeouts', body: '`wait_for` parks the run without holding a worker until the signal or the timeout.', tone: 'pro' },

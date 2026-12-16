@@ -1,6 +1,5 @@
 # Signals and timers
 
-<ProNote feature="Signals and timers" />
 
 A worker never holds a lease while a run waits: the engine keeps the wait, and the step task comes back only when it can
 go on.

@@ -11,7 +11,7 @@ route: the server's address, the SDK token, and outbound HTTPS to the server.
 | The SDK token | The value saved in **Settings → Security** on the server. The examples read it from `JOOBQ_SDK_TOKEN`. |
 | Network | Outbound HTTPS to the server. Nothing connects to the worker; it needs no open port. |
 
-It needs no Redis address, no database, no payload keys and no licence: the server holds all of them. Fields a job
+It needs no Redis address, no database and no payload keys: the server holds all of them. Fields a job
 marks as sealed travel in plain text between the worker and the server, which is one more reason to use HTTPS.
 
 ## 1. Set the SDK token on the server
@@ -31,8 +31,7 @@ leave out the line marked `test suite only`.
 
 How to reference the SDK, and what a worker does on the wire, is in [SDKs: install and connect](/develop/).
 
-A worker that registers jobs is a **queue worker**; one that registers workflows is a **workflow worker** and needs a
-JoobQ Pro key on the server. One program can be both: see
+A worker that registers jobs is a **queue worker**; one that registers workflows is a **workflow worker**. One program can be both: see
 [Queue workers and workflow workers](./index.md#queue-workers-and-workflow-workers).
 
 ## 3. Run it as a service

@@ -4,8 +4,7 @@ require "../api/support"
 
 # Assumptions (RED step), for the implementer:
 # - "database" is up when PostgreSQL answers `SELECT 1` AND the self-hosted migrations are applied. The readiness API in
-#   the code base is `CQL::Migrator.ready?(schema.bind(db), config)`, exposed for the control plane as
-#   `JoobQUI::ControlPlane::Migrations.ready?(db)`; this spec assumes the same shape for the self-hosted set:
+#   the code base is `CQL::Migrator.ready?(schema.bind(db), config)`, exposed for the self-hosted set as:
 #   `JoobQUI::Migrations.ready?(db : DB::Database | DB::Connection | DB::Transaction) : Bool`
 #   (`CQL::Migrator.ready?(JOOBQ_DB.bind(db), CQL::MigratorConfig.new(auto_sync: false, migration_namespace: "JoobQUI::Migrations"))`).
 # - `Probes.redis_check` and `Probes.database_check` are class methods returning Bool and never raising; `Probes.default`

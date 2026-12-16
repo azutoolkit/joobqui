@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Bell, Cpu, GitBranch, KeyRound, LogIn, Mail, Palette, Plug, Radio, ScrollText, ShieldCheck, SlidersHorizontal, Server } from 'lucide-vue-next'
+import { Archive, Bell, Cpu, GitBranch, KeyRound, LogIn, Mail, Palette, Plug, Radio, ShieldCheck, SlidersHorizontal, Server } from 'lucide-vue-next'
 import { activeTab, type SettingsTab } from '~/utils/settings'
 
 /** The self-hosted server's settings, one category at a time, chosen in the navigation on the left. */
@@ -14,13 +14,12 @@ const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('
 const ICONS: Record<string, unknown> = {
   connections: Plug, access: KeyRound, sign_in: LogIn, mail: Mail, security: ShieldCheck, retention: Archive, workflows: GitBranch, alerts: Bell, audit: Radio, runtime: Cpu,
 }
-// Server settings and the licence are the admin's, as the Access and Audit pages are.
+// Server settings are the admin's, as the Access and Audit pages are.
 const server = computed(() => !!capabilities.value && supports('server_settings') && isAdmin.value)
 const workers = computed(() => !!capabilities.value && supports('worker_join'))
 const groups = ref<{ id: string; label: string; dirty: number }[]>([])
 
 const tabs = computed<SettingsTab[]>(() => [
-  ...(server.value ? [{ id: 'licence', label: 'Licence', section: 'Instance', icon: ScrollText }] : []),
   ...(workers.value ? [{ id: 'workers', label: 'Workers', section: 'Instance', icon: Server }] : []),
   ...(server.value ? groups.value.map((g) => ({ ...g, section: 'Server', icon: ICONS[g.id] ?? SlidersHorizontal })) : []),
   { id: 'appearance', label: 'Appearance', section: 'Console', icon: Palette },

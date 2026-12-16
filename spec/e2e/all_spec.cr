@@ -1,5 +1,0 @@
-require "./tier1_feature_coverage_spec"
-require "./tier2_boundary_corner_spec"
-require "./tier3_cross_feature_combinations_spec"
-require "./tier4_real_world_scenarios_spec"
-require "./tier5_adversarial_spec"

@@ -1,8 +1,4 @@
-# The console's document lists the Pro routes (workflows, alerts) only in a process that holds a JoobQ Pro licence.
-# The specs run licensed (spec/support/pro_license.cr: a throwaway key, no secret), and spec/golden/openapi.json is
-# that document, so this script must run licensed too: without it the check fails wherever no Pro key is set (CI).
-require "../spec/support/pro_license"
-require "../src/cli/control_plane_cli"
+# Writes (or with --check verifies) spec/golden/openapi.json, the console API's OpenAPI 3.1 document in canonical form.
 require "../src/services/api"
 
 private def canonical_json(node : JSON::Any, builder : JSON::Builder) : Nil
@@ -26,15 +22,11 @@ end
 
 check_only = ARGV.includes?("--check")
 
-control_plane_path = File.expand_path("../src/services/control_plane/openapi.json", __DIR__)
-control_plane_expected = JoobQUI::ControlPlane.openapi_document.to_json(pretty: true) + "\n"
-
 console_path = File.expand_path("../spec/golden/openapi.json", __DIR__)
 console_doc = JoobQUI::Api::Server.openapi_document("spec")
 console_expected = render_canonical(JSON.parse(console_doc.to_json))
 
 targets = [
-  {"src/services/control_plane/openapi.json", control_plane_path, control_plane_expected},
   {"spec/golden/openapi.json", console_path, console_expected},
 ]
 

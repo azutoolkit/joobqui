@@ -1,14 +1,13 @@
 // The home page's own copy: the headings of its sections and what each one picks from the data files of the other
 // pages. Nothing here states a fact of its own: every claim is a row of comparison.ts, an answer of faq.ts, a term of
 // pricing.ts or a figure of benchmarks.ts, so the home page cannot disagree with the page it links to. The problem
-// section and the closing band are words around those facts (the saga's compensations, the 14-day trial on one
-// server) and name no other product.
+// section and the closing band are words around those facts (the saga's compensations, the MIT licence) and name no
+// other product.
 import { comparison, comparisonColumns, type ComparisonRow } from './comparison';
 import { faq } from './faq';
 import { languageCount } from './languages';
-import { licenceTerms, pricing, type PricingTier } from './pricing';
+import { pricing, type PricingTier } from './pricing';
 import { retry } from './retry';
-import { trialUrl } from './site.config';
 
 export const switcher = {
   /** The right end of the code frame's title bar: what every tab shows. */
@@ -47,10 +46,9 @@ export const architecture = {
       body: 'Every state change of a run is an event appended to its history in Redis, and the state is a fold of that history. When a step fails for good, the completed steps are undone newest first, one at a time.',
     },
     {
-      // docs/site/operate/licence.md, licensing/client.cr: device-code connect, 15-minute check-in, 7 days of grace,
-      // the gateway is not behind the licence gate; joobq-pro verifies the EdDSA key with no call home.
-      title: 'Ed25519 licence keys, checked on your server',
-      body: 'A server connects once by device code and checks in every 15 minutes. Its Pro key is a signed token verified locally. If the portal cannot be reached the last licence holds for 7 days, and the SDK gateway keeps serving.',
+      // LICENSE (MIT), docs/site/evaluate/architecture.md: the server makes no outbound call of its own.
+      title: 'MIT licensed, nothing calls home',
+      body: 'There is no licence key and no service of ours in the picture. The server starts on its setup page, asks for PostgreSQL, Redis and its public address, and from then on talks only to what you configured.',
     },
   ],
 };
@@ -76,9 +74,9 @@ const rowNamed = (feature: string): ComparisonRow => {
 };
 
 export const editions = {
-  eyebrow: 'Editions',
-  title: 'Free where it counts. Licensed where it saves you time.',
-  intro: 'The Crystal queue is MIT and runs with no key and no limits we enforce. A licence adds JoobQUI, the self-hosted server that runs the console and the SDK gateway your other languages connect through, and a Pro key for durable workflows. Everything runs on your servers either way.',
+  eyebrow: 'The parts',
+  title: 'Three parts, all MIT. Use what you need.',
+  intro: 'The Crystal queue runs on its own. JoobQ Pro adds durable workflows and the heavier queue features. JoobQUI is the self-hosted server that runs the console and the SDK gateway your other languages connect through. All three are free and open source, with no key and no limits we enforce.',
   columns: comparisonColumns,
   rows: EDITION_ROWS.map(rowNamed),
   more: { label: 'Full feature matrix', href: '/comparison' },
@@ -94,33 +92,26 @@ const answer = (question: string): string => {
   if (!found?.short) throw new Error(`home: faq.ts has no short answer to "${question}"`);
   return found.short;
 };
-const term = (start: string): string => {
-  const found = licenceTerms.find((line) => line.startsWith(start));
-  if (!found) throw new Error(`home: pricing.ts has no licence term starting "${start}"`);
-  return found;
-};
-
 export const homePricing = {
   eyebrow: 'Pricing',
-  title: 'One price per deployment. Unlimited seats and workers.',
-  intro: 'Start free with the open-source queue. Add Pro when you need workflows and the console, for a flat fee that does not count jobs, users or workers.',
-  tiers: [tier('free'), tier('pro')],
+  title: 'Free and open source. No key, no limits.',
+  intro: 'Everything here is MIT licensed: the queue, the workflow engine, the console and the SDKs. There is nothing to buy and nothing that counts jobs, users, servers or workers.',
+  tiers: [tier('joobq'), tier('pro'), tier('console')],
   /** How many of a tier's features the home card lists; the pricing page lists all. */
-  featureCount: 6,
-  enterprise: { tier: tier('enterprise'), link: { label: 'See all plans', href: '/pricing' } },
+  featureCount: 5,
   questions: [
-    { question: 'Does the server need to reach you?', answer: answer('What happens if the console cannot reach the license service?') },
-    { question: 'What happens when I cancel?', answer: `${term('Cancel any time')} ${term('Pro monthly or yearly')}` },
+    { question: 'Is it really free?', answer: answer('Is it really free?') },
+    { question: 'Does the server need to reach you?', answer: answer('Does the server call home?') },
     { question: 'Where does our data live?', answer: answer('Where does my data live with the self-hosted console?') },
-    { question: 'What does one licence cover?', answer: answer('What does one licence cover?') },
+    { question: 'Who do we ask for help?', answer: answer('Is there support?') },
   ],
   more: { label: 'All questions', href: '/pricing#faq' },
 };
 
-/** The band that closes the home page: the trial, and the Quickstart for anyone who wants to read first. */
+/** The band that closes the home page: the Quickstart, and the source for anyone who wants to read first. */
 export const closing = {
   title: 'Run your first saga this afternoon.',
-  body: 'Fourteen days of Pro on one server. No card, and your data stays where it is.',
-  primary: { label: 'Start free trial', href: trialUrl },
-  secondary: { label: 'Read the quickstart', href: '/docs/quickstart.html' },
+  body: 'One container, your Redis and your PostgreSQL. No key, no account, and your data stays where it is.',
+  primary: { label: 'Read the quickstart', href: '/docs/quickstart.html' },
+  secondary: { label: 'View the source', href: 'https://github.com/azutoolkit/joobq' },
 };

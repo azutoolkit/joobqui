@@ -7,7 +7,7 @@ module JoobQUI::Api
   # further work is dropped and the drop logged, so a stuck dependency cannot pile up fibers without end.
   module Background
     MAX = 20
-    # The API's own log source, so the control plane can use this without loading the API's handler.
+    # The API's own log source, so this can be used without loading the API's handler.
     LOG = ::Log.for("joobqui.api")
 
     # Specs run it in place (`Background.inline = true`) to see its effects.

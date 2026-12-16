@@ -96,17 +96,17 @@ const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(lin
           </section>
         </div>
 
-        <section class="trial card grid gap-6 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" aria-labelledby="brief-trial">
+        <section class="try-it card grid gap-6 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" aria-labelledby="brief-try">
           <div>
-            <h2 id="brief-trial" class="text-xl font-semibold tracking-tight">{brief.trial.title}</h2>
-            <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{brief.trial.body}</p>
+            <h2 id="brief-try" class="text-xl font-semibold tracking-tight">{brief.tryIt.title}</h2>
+            <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{brief.tryIt.body}</p>
           </div>
           <div class="no-print flex flex-wrap gap-2 md:flex-col">
-            <a href={href(brief.trial.primary.href)} class="btn btn-primary justify-center">
-              {brief.trial.primary.label}
+            <a href={href(brief.tryIt.primary.href)} class="btn btn-primary justify-center">
+              {brief.tryIt.primary.label}
               <ArrowRight size={15} aria-hidden="true" />
             </a>
-            <a href={href(brief.trial.secondary.href)} class="btn btn-secondary justify-center">{brief.trial.secondary.label}</a>
+            <a href={href(brief.tryIt.secondary.href)} class="btn btn-secondary justify-center">{brief.tryIt.secondary.label}</a>
           </div>
         </section>
       </div>

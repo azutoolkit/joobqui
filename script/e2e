@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End to end against Redis, Postgres and the test-only licensed harness (serving the built console under
-# /ui/), a workflow worker, and Playwright driving a browser. See frontend/docs/e2e.md.
+# End to end against Redis, Postgres and the self-hosted server (serving the built console under /ui/), a workflow
+# worker, and Playwright driving a browser. See frontend/docs/e2e.md.
 #
 #   script/e2e                      # all of frontend/e2e/live-stack.spec.ts
 #   script/e2e -g "terminate"       # extra arguments go to `playwright test`
@@ -55,11 +55,7 @@ fi
 log "Building joobqui, the demo worker and the console"
 shards install --frozen >/dev/null
 shards build
-# The demo worker reads JOOBQ_PRO_LICENSE itself only in a -Ddev_bypass build: the shipped binary takes a Pro key only
-# from its own verified licence.
-crystal build -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted
-crystal build spec/support/licensed_stack_app.cr -De2e_fixture -o bin/joobqui-e2e
-(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
+(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
 
 export DATABASE_URL JOOBQ_ENV=test PORT="$E2E_PORT" CRYSTAL_ENV=development
 export SESSION_SECRET="${SESSION_SECRET:-$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
@@ -67,17 +63,17 @@ export REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="$E2E_REDIS_PORT"
 export E2E_USER E2E_PASSWORD E2E_TOKEN
 export JOOBQUI_UI_DIR="$PWD/frontend/.output/public"
 export JOOBQUI_STREAM_PING_SECONDS=2 # so a signed-out page is noticed in seconds
-# The workflow pages need a Pro key. These are development builds, which trust the public keys they are given: a key
-# pair made for this run (script/fixtures/mint_pro_key.cr), so no secret is needed and no real key is ever in CI.
-if [ -z "${JOOBQ_PRO_PUBLIC_KEYS:-}" ]; then
-  pro_key="$(crystal run script/fixtures/mint_pro_key.cr | tail -n 1)" || die "could not make a Pro key for this run"
-  JOOBQ_PRO_PUBLIC_KEYS="$(printf '%s' "$pro_key" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["public_keys"]))')"
-  JOOBQ_PRO_LICENSE="$(printf '%s' "$pro_key" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
-  export JOOBQ_PRO_PUBLIC_KEYS JOOBQ_PRO_LICENSE
-fi
+# The admin account the tests sign in with and the bearer token of their direct API calls. JOOBQUI_SETUP=off: the server
+# starts from this environment alone, never into the setup page.
+export JOOBQUI_SETUP=off JOOBQUI_API_TOKEN="$E2E_TOKEN" JOOBQUI_API_TOKEN_ROLE=admin
+
+log "Migrations and the admin account"
+./bin/joobqui-selfhosted migrate >"$logs/migrate.log" 2>&1 || die "the migrations failed"
+# Refused when the account is already there (a database kept from an earlier run): then the sign-in test says so.
+JOOBQUI_ACCOUNT_PASSWORD="$E2E_PASSWORD" ./bin/joobqui-selfhosted accounts:create "$E2E_USER" e2e --role admin >"$logs/account.log" 2>&1 || true
 
 log "Starting joobqui on :$E2E_PORT and a workflow worker"
-./bin/joobqui-e2e >"$logs/joobqui.log" 2>&1 &
+./bin/joobqui-selfhosted >"$logs/joobqui.log" 2>&1 &
 pids+=($!)
 ./bin/joobqui-selfhosted --demo-worker >"$logs/worker.log" 2>&1 & # the demo workflow worker (no joobqui-demo-worker target any more)
 pids+=($!)

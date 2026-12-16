@@ -6,12 +6,11 @@ module JoobQUI
   #   `Authentication` asks it whether the user is signed in, so it must already be there.
   #
   # A product varies the stack in three places, named here so no entry point edits the array by position:
-  # - *request_log* replaces the access log (the licensed products log without the query string);
+  # - *request_log* replaces the access log (the self-hosted server logs without the query string);
   # - *outermost* sees every request before anything else, even before errors are rescued (the operations
   #   agent's credential gate);
-  # - *probes* answers `/healthz` and `/readyz` right after the security headers, before *before_console*, so a
-  #   lapsed licence still reports health;
-  # - *before_console* sits after the security headers and before the console and the API (the license gate).
+  # - *probes* answers `/healthz` and `/readyz` right after the security headers, before *before_console*;
+  # - *before_console* sits after the security headers and before the console and the API (the SDK gateway's token check).
   def self.handler_stack(api : Api::Server, request_log : HTTP::Handler = Handler::Logger.new,
                          outermost : HTTP::Handler? = nil, before_console : HTTP::Handler? = nil,
                          probes : HTTP::Handler? = nil) : Array(HTTP::Handler)

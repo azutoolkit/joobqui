@@ -103,7 +103,7 @@ the lease still exists, answers `cancel_requested: true`.
 `EnqueueAsync`) does not make the caller wait (a future, a channel or a thread) in Python, Ruby, Go, Rust and Java.
 TypeScript's and .NET's `enqueue` are asynchronous already; PHP has none.
 
-## Core or Pro
+## Which library
 
-Everything on this page is Core. The release modes of unique jobs (`until_executing`, `until_executed`) are Pro, and so
-is [rate limiting](./rate-limiting.md).
+Everything on this page is in JoobQ. For Crystal applications, the release modes of unique jobs (`until_executing`,
+`until_executed`) and [rate limiting](./rate-limiting.md) are in the JoobQ Pro shard. Both are free and need no key.

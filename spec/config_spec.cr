@@ -1,8 +1,5 @@
 require "./spec_helper"
 
-# A valid licence verification key ring, so production boot checks on an otherwise-ready config are clean.
-LICENSE_PUBLIC_KEYS_JSON = {"boot-test" => OpenSSL::PKey::RSA.new(2048).public_key.to_pem}.to_json
-
 describe "JOOBQUI_WORKFLOW_SCHEDULER" do
   it "is on for true, 1, yes and on, and off for anything else (a typo is off, and said)" do
     {"true", "1", "YES", " on "}.each { |value| JoobQUI.workflow_scheduler?(value).should be_true }
@@ -75,30 +72,14 @@ describe "session settings" do
     refusals.should_not be_empty # the public address is missing too
 
     ready = base.merge({"SMTP_HOST" => "smtp.example.org", "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org",
-                        "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP", "JOOBQUI_SDK_TOKEN" => "ab" * 20,
-                        "JOOBQUI_LICENSE_PUBLIC_KEYS" => LICENSE_PUBLIC_KEYS_JSON})
+                        "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP", "JOOBQUI_SDK_TOKEN" => "ab" * 20})
     JoobQUI.boot_problems(ready, true).should eq({[] of String, [] of String})
   end
 
-  it "has a licence verification key in production without any setting, and refuses a broken override" do
-    base = {"CRYSTAL_ENV" => "production", "JOOBQUI_SDK_TOKEN" => "ab" * 20, "SMTP_HOST" => "smtp.example.org",
-            "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org", "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP"}
-    # The portal's key is compiled in (`TrustedKeys::BAKED`), so nothing is missing and nothing is warned about. (With
-    # no key compiled in, this is where "no licence verification key compiled in" would be warned, never refused.)
-    JoobQUI.boot_problems(base, false).should eq({[] of String, [] of String})
-    # A key ring supplied in a development build is as good.
-    JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_PUBLIC_KEYS" => LICENSE_PUBLIC_KEYS_JSON}), false).should eq({[] of String, [] of String})
-    # A broken trust root refuses rather than silently running unlicensed.
-    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_PUBLIC_KEYS" => "{not valid json"}), false)
-    refusals.join.should contain("JOOBQUI_LICENSE_PUBLIC_KEYS")
-  end
+  it "needs no licence setting in production, and catches a weak SDK token" do
+    base = {"CRYSTAL_ENV" => "production", "JOOBQUI_SDK_TOKEN" => "ab" * 20}
 
-  it "ignores JOOBQUI_LICENSE_DEV_BYPASS in a build without the dev_bypass flag, and still catches a weak SDK token" do
-    base = {"CRYSTAL_ENV" => "production", "JOOBQUI_SDK_TOKEN" => "ab" * 20, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LICENSE_PUBLIC_KEYS_JSON}
-
-    # The shipped binary is built without -Ddev_bypass, so the env var raises no refusal (the escape hatch is absent).
-    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_DEV_BYPASS" => "true"}), false)
-    refusals.join.should_not contain("JOOBQUI_LICENSE_DEV_BYPASS")
+    JoobQUI.boot_problems(base, false).first.should be_empty
     refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_SDK_TOKEN" => "short-token"}), false)
     refusals.join.should contain("JOOBQUI_SDK_TOKEN is too weak")
     refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_SDK_TOKEN" => "x" * 40}), false)
@@ -106,7 +87,6 @@ describe "session settings" do
     refusals, warnings = JoobQUI.boot_problems(base.reject("JOOBQUI_SDK_TOKEN"), false)
     refusals.should be_empty
     warnings.join.should contain("JOOBQUI_SDK_TOKEN is not set")
-    JoobQUI.boot_problems({"CRYSTAL_ENV" => "development", "JOOBQUI_LICENSE_DEV_BYPASS" => "true"}, false).should eq({[] of String, [] of String})
   end
 
   it "refuses and warns about nothing outside production" do

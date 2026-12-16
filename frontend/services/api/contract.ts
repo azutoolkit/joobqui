@@ -9,7 +9,7 @@ import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDefinitionPage, WorkflowDefinitionQuery, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { SetupConnections, SetupInput, SetupStatus, SetupTestResult } from '~/types/setup'
-import type { Licence, Reconnect, SettingTest, SettingTestKind, SettingsChange, SettingsList } from '~/types/settings'
+import type { SettingTest, SettingTestKind, SettingsChange, SettingsList } from '~/types/settings'
 import type { CreatedWorkerJoinToken, NewWorkerJoinToken, WorkerJoinToken } from '~/types/workerJoin'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
@@ -185,7 +185,7 @@ export interface AdminApi {
   }
 }
 
-/** The self-hosted server's settings and licence (admins in a console session; capability `server_settings`). Never returns a secret. */
+/** The self-hosted server's settings (admins in a console session; capability `server_settings`). Never returns a secret. */
 export interface ServerSettingsApi {
   list(): Promise<SettingsList>
   /** A partial change. 422 `invalid_settings` names each field in `details.fields`, and nothing is saved; connections are tested first, and a `DATABASE_URL` change needs `confirm`. */
@@ -194,12 +194,6 @@ export interface ServerSettingsApi {
   test(kind: SettingTestKind, values: SettingsChange, to?: string): Promise<SettingTest>
   /** Restarts the instance that answers (202), gracefully, to apply what waits for a restart. */
   restart(): Promise<void>
-  licence(): Promise<Licence>
-  /** Disables the server on the portal and removes its licence here. 409 with `details.force_available` when the portal no longer knows it: call again with `force`. */
-  disconnect(force?: boolean): Promise<Licence>
-  /** Starts a device-code connect; approve `user_code` on the portal, then poll `reconnectStatus` until it is no longer `pending`. */
-  reconnect(): Promise<Reconnect>
-  reconnectStatus(): Promise<Reconnect>
 }
 
 /** Join tokens of workers (Settings → Workers; admins in a console session; capability `worker_join`). Never returns a token but once. */
@@ -283,10 +277,6 @@ export interface JoobqApi {
     test(connections: SetupConnections): Promise<SetupTestResult>
     /** Tests again, saves, and restarts the server into normal mode (202). 422 `setup_invalid` names the fields to fix in `details`. */
     complete(input: SetupInput): Promise<void>
-    /** "Sign in with JoobQ": asks the portal for a device code for `public_url` (a new one replaces a pending one) and answers the status with `connect` (the user code to approve on the portal). The server polls the portal itself; read `status()` until `connect.status` is no longer `pending`. 422 `invalid_public_url`; 502 with the portal's code when it refused. */
-    connect(publicUrl: string): Promise<SetupStatus>
-    /** Trial mode: takes the organization's 14-day trial Pro key in place of a licence. 422 `invalid_trial_key` (not a trial key of app.joobq.io) or `trial_key_expired`. */
-    trial(key: string): Promise<SetupStatus>
   }
   workflows: WorkflowsApi
   workflowAttributes: WorkflowAttributesApi

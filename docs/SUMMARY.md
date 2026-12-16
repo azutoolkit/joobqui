@@ -18,8 +18,6 @@
 * [Payload Encryption](how-to/seal-sensitive-job-payloads.md)
 * [Dead Letters (DLQ)](how-to/triage-and-redrive-dead-letters.md)
 * [SSO, 2FA & RBAC](how-to/configure-rbac-sso-and-mfa.md)
-* [Self-Hosted Setup](how-to/deploy-licensed-self-hosted.md)
-* [Licence & Deployment](how-to/get-a-licence-and-connect.md)
 
 ## Core Concepts
 
@@ -38,8 +36,6 @@
 
 ## Maintainers
 
-* [Monorepo & Local Dev](local-development.md)
-* [SaaS Control Plane](control-plane/control-plane-operations.md)
-* [Tenant management](tenant-operations.md)
-* [Licensing Engine](control-plane/paid-self-hosted.md)
-* [SDK publishing](control-plane/sdk-publishing.md)
+* [Local development](local-development.md)
+* [SDK publishing](runbooks/sdk-publishing.md)
+* [Recovery drill](runbooks/recovery-drill.md)

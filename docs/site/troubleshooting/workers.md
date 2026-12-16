@@ -26,7 +26,7 @@ The same symptom has different causes for the two kinds of work a worker does
 
 | You see | Queue worker (jobs) | Workflow worker (steps) |
 |---|---|---|
-| Work is not picked up | No worker serves the job's queue, or the queue is paused, capped or throttled | No worker serves the blueprint's task queue, or the server has no Pro key |
+| Work is not picked up | No worker serves the job's queue, or the queue is paused, capped or throttled | No worker serves the blueprint's task queue |
 | Work failed | Look at the **Dead letters** page | Look at the run on the **Workflows** page: the failed step and its error are in its history |
 | Work ran twice | At-least-once delivery after a lost lease | The same, for one step. Finished steps are not repeated |
 | Work did not run again after a crash | The job had no retries left | The step declares no retries |
@@ -78,16 +78,9 @@ Look at the error class and frames on the dead-letter page: a non-retryable erro
 `LeaseExpired` (workers dying). Re-drive after the fix (`POST /api/v1/dlq/redrive`), and set
 `JOOBQUI_DLQ_RETENTION_DAYS` if old entries should go.
 
-## 402 pro_required
-
-The call needs a JoobQ Pro key and the server has none: workflows, rate limiting, Pro batches (`create_batch`,
-`get_batch`), the `until_executing` and `until_executed` unique modes, and workflow schedules. A batch call also answers
-it when the key's licence does not cover batches (the message says so). See
-[Setup and licence](./licence.md#_402-pro-required).
-
 ## 422 batch_member_unique
 
-A member of a Pro batch sets a `unique_key`. A deduplicated member would never finish, and neither would its batch, so
+A member of a batch sets a `unique_key`. A deduplicated member would never finish, and neither would its batch, so
 the whole batch is refused and nothing is written. Leave `unique_key` off the members; a callback may not set one
 either, nor `encrypt_fields`, `unique_mode`, `delay_ms` or `run_at_ms` (those answer `422 invalid_request`, naming the
 callback). See [Batch enqueue and batches](/develop/batches#pro-batches).
@@ -98,7 +91,7 @@ callback). See [Batch enqueue and batches](/develop/batches#pro-batches).
 outcome. A member that is still waiting, delayed or retrying, or whose queue no worker serves, counts when it ends. A
 member deleted from its queue in the console never reports: the batch stays `pending` and `on_complete` never fires, so
 run the follow-up work yourself. A batch record is kept at least 30 days; an outcome after that is not counted (the
-server logs `... found no batch record ...`). The operator runbook ("A Pro batch stays pending" in `OPERATIONS.md`)
+server logs `... found no batch record ...`). The operator runbook ("A batch stays pending" in `OPERATIONS.md`)
 shows how to find the missing members in Redis.
 
 ## Schedules do not fire

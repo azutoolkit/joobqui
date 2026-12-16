@@ -1,46 +1,38 @@
 # Unattended install
 
-A server started by a pipeline or an orchestrator has nobody to read a setup code. Give it three things in its
+A server started by a pipeline or an orchestrator has nobody to read a setup code. Give it its connections in its
 environment and it shows no setup page at all.
 
 | What | How |
 |---|---|
-| The licence | `JOOBQUI_ENROLLMENT_TOKEN` (or `_FILE`) and `JOOBQUI_PUBLIC_URL` |
 | The connections | `DATABASE_URL` and `REDIS_URL` (or `REDIS_HOST`) |
-| A volume at `/data` | Where the licence and the generated secrets are kept between starts |
+| The public address | `JOOBQUI_PUBLIC_URL` |
+| The secrets | `SESSION_SECRET` (and, if you want to hold them yourself, `JOOBQUI_SECRETS_KEY` and `JOOBQUI_PAYLOAD_KEYS`), or a volume at `/data` where the server keeps the ones it generates |
 
-## 1. Create an enrollment token
+There is no licence, no enrollment token and nothing to register: the server is free, MIT-licensed software.
 
-On the portal's **Deployments & licensing** page, an admin of the organization creates an enrollment token
-(`jq_enroll_...`). By default it works once and for 24 hours; it can be limited to one address, and allowed up to 10
-uses or 7 days. Revoke an unused token on the same page.
-
-## 2. Start the server with it
+## 1. Start the server
 
 ```sh
 docker run -d --name joobqui -p 127.0.0.1:4000:4000 -v joobqui-data:/data \
   -v "$PWD/secrets:/run/secrets:ro" \
-  -e JOOBQUI_ENROLLMENT_TOKEN_FILE=/run/secrets/enrollment_token \
   -e JOOBQUI_PUBLIC_URL=https://jobs.example.com \
   -e DATABASE_URL_FILE=/run/secrets/database_url \
   -e REDIS_URL_FILE=/run/secrets/redis_url \
+  -e SESSION_SECRET_FILE=/run/secrets/session_secret \
   -e JOOBQUI_SETUP=off \
   ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z
 ```
 
-Before anything else the server connects itself with the token, saves its licence and its generated secrets in
-`/data`, and logs "Connected to JoobQ with the enrollment token". Then it applies the migrations and starts.
+The server applies the migrations and starts.
 
-- The token is a secret: pass it as a file or a secret, not in a command line or a committed file. It is spent after
-  the first start, so remove it from the deployment afterwards. A server that already has a licence ignores it.
-- With `JOOBQUI_SETUP=off`, a token that does not work stops the server with one line saying why. Without it, the
-  setup page opens and shows the reason.
-- `JOOBQUI_DEPLOYMENT_NAME` is the name the server proposes to the portal.
+- `JOOBQUI_SETUP=off` only turns the setup page off: a server that is missing a connection then stops with one line
+  saying what is missing, instead of waiting on a page nobody will open.
+- Pass secrets as files or through your secret manager, not in a command line or a committed file.
 
-## 3. Make the first admin and the SDK token
+## 2. Make the first admin and the SDK token
 
-Nobody has signed in yet. Members of your organization can use **Sign in with JoobQ** at once. For a local admin and
-for workers, run the tasks of [First sign-in](./first-steps.md); both can be part of the same pipeline:
+Nobody has signed in yet. Run the tasks of [First sign-in](./first-steps.md); both can be part of the same pipeline:
 
 ```sh
 docker exec -e JOOBQUI_ACCOUNT_PASSWORD="$ADMIN_PASSWORD" joobqui ./joobqui accounts:create admin@example.com admin
@@ -50,15 +42,14 @@ The SDK token can be an environment variable from the start (`JOOBQUI_SDK_TOKEN_
 
 ## Several instances
 
-Instances that share one `/data` volume connect once: the first takes a lock on the volume and enrols, the others find
-its licence there. So a single-use token is enough for any number of replicas, as long as they mount the same volume.
-See [Scale the server](../scale/index.md).
+Every instance needs the same connections and the same secrets: give them the same environment, or mount the same
+`/data` volume. See [Scale the server](../scale/index.md).
 
 ## Check it worked
 
 ```sh
-docker exec joobqui ./joobqui license:status
+docker exec joobqui ./joobqui doctor
 ```
 
-prints the licence as JSON and exits with status 0 when the deployment is eligible. If it does not, see
-[Setup and licence](/troubleshooting/licence).
+prints one JSON line and exits with status 0 when PostgreSQL, Redis and the session secret are in order. If it does
+not, see [The server will not start](/troubleshooting/server-start).

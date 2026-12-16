@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""Run the Control Plane License Portal and Licensed Self-Hosted JoobQUI locally."""
+"""Run self-hosted JoobQUI locally over HTTPS, with its own Redis, database, queue worker and demo workflow worker."""
 import argparse
-import base64
-import json
 import os
 from pathlib import Path
 import secrets
@@ -17,9 +15,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "tmp/console-dev"
 PRIVATE = ROOT / "secrets/local-development"
-ISSUER = "https://localhost:4443"
 SELFHOST = "https://localhost:4444"
-PRO_KID = "joobq-pro-local"
 
 
 def run(args, **kwargs):
@@ -36,8 +32,8 @@ def once(name, value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", action="store_true", help="Rebuild binaries and both UIs")
-    parser.add_argument("--setup-only", action="store_true", help="Prepare databases and builds without starting servers")
+    parser.add_argument("--build", action="store_true", help="Rebuild the binary and the console")
+    parser.add_argument("--setup-only", action="store_true", help="Prepare the database and builds without starting servers")
     args = parser.parse_args()
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
@@ -48,7 +44,7 @@ def main():
     nuxt = ROOT / "frontend/node_modules/.bin/nuxt"
     if not nuxt.exists():
         raise RuntimeError("Install frontend dependencies first: cd frontend && pnpm install --frozen-lockfile")
-    for port in (4443, 4444, 6392):
+    for port in (4444, 6392):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -69,34 +65,9 @@ def main():
         (PRIVATE / "tls-v1").touch()
     env.update(SSL_CERT=str(PRIVATE / "localhost.pem"), SSL_KEY=str(PRIVATE / "localhost.key"),
                SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "ca.pem"))
-    if not (PRIVATE / "authly_signing.pem").exists():
-        run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", PRIVATE / "authly_signing.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        run(["openssl", "pkey", "-in", PRIVATE / "authly_signing.pem", "-pubout", "-out", PRIVATE / "authly_public.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        (PRIVATE / "authly_public_keys.json").write_text(json.dumps({"local": (PRIVATE / "authly_public.pem").read_text()}))
-    # A JoobQ Pro signing key of this stack's own, so workflows run locally: the portal signs the deployment's Pro key
-    # with it, and the self-hosted processes (development builds) verify against its public half instead of the
-    # embedded keys. It never leaves this machine and unlocks nothing elsewhere.
-    pro_signing_key = PRIVATE / "pro_signing.pem"
-    if not pro_signing_key.exists():
-        run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", pro_signing_key], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    pro_public_der = subprocess.run(["openssl", "pkey", "-in", str(pro_signing_key), "-pubout", "-outform", "DER"], capture_output=True, check=True).stdout
-    pro_public_keys = json.dumps({PRO_KID: base64.urlsafe_b64encode(pro_public_der[-32:]).rstrip(b"=").decode()})
     secrets_key_file = once("secrets_key", secrets.token_hex(32))
     password_file = once("password", secrets.token_urlsafe(24) + "Aa1!")
-    issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
-                      JOOBQUI_AUTH_MODE="authly", JOOBQUI_AUTH_ISSUER=ISSUER, JOOBQUI_AUTH_KEY_ID="local",
-                      JOOBQUI_AUTH_SIGNING_KEY_FILE=str(PRIVATE / "authly_signing.pem"),
-                      JOOBQUI_AUTH_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
-                      JOOBQUI_SECRETS_KEY_FILE=secrets_key_file,
-                      JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
-                      JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
-                      JOOBQUI_BOOTSTRAP_PASSWORD_FILE=password_file,
-                      JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE=str(pro_signing_key),
-                      JOOBQ_PRO_LICENSE_SIGNING_KID=PRO_KID,
-                      JOOBQUI_UI_DIR=str(STATE / "console-ui"),
-                      LOCAL_CONSOLE_DIRECTORY=str(PRIVATE),
-                      LOCAL_SELFHOST_ORIGIN=SELFHOST)
-    for database in ("joobqui_local_issuer", "joobqui_local_selfhost"):
+    for database in ("joobqui_local_selfhost",):
         result = subprocess.run(["psql", "postgres://localhost:5432/postgres", "-Atc", f"SELECT 1 FROM pg_database WHERE datname='{database}'"], capture_output=True, text=True, check=True)
         if result.stdout.strip() == "1":
             legacy = subprocess.run(["psql", f"postgres://localhost:5432/{database}", "-Atc", "SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='joobqui_migrations'"], capture_output=True, text=True, check=True)
@@ -106,37 +77,22 @@ def main():
         if result.stdout.strip() != "1":
             run(["createdb", "-h", "localhost", database])
 
-    builds = [
-        ("console", "src/control.cr", ROOT / "bin/joobqui-control-plane"),
-        ("selfhosted", "src/self_hosted.cr", ROOT / "bin/joobqui-selfhosted"),
-        ("prepare", "script/fixtures/prepare_console.cr", None),
-    ]
-    for name, source, prebuilt in builds:
-        binary = STATE / name
-        if not args.build and prebuilt and prebuilt.exists() and not binary.exists():
-            shutil.copy2(prebuilt, binary)
-        if args.build or not binary.exists():
-            print(f"Building {name}…", flush=True)
-            # The local self-hosted server runs Pro on the key in JOOBQ_PRO_LICENSE (issued by the local portal, see
-            # pro_signing.pem above), which only a -Ddev_bypass build reads by itself (the shipped binary binds Pro
-            # keys to its verified licence).
-            flags = ["-Ddev_bypass"] if name == "selfhosted" else []
-            run(["crystal", "build", *flags, source, "-o", binary], env=env)
-    for name, control in (("console-ui", "true"), ("selfhosted-ui", "false")):
-        target = STATE / name
-        if args.build or not target.exists():
-            print(f"Building {name}…", flush=True)
-            with (STATE / f"{name}-build.log").open("w") as build_log:
-                subprocess.run([str(nuxt), "generate"], cwd=ROOT / "frontend", check=True,
-                               stdout=build_log, stderr=subprocess.STDOUT,
-                               env=dict(env, NUXT_CONTROL_PLANE=control, NUXT_APP_BASE_URL="/ui/", NUXT_PUBLIC_MOCK_MODE="false"))
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
-    run([STATE / "prepare"], env=issuer_env)
-    deployment = json.loads((PRIVATE / "environment.json").read_text())
-    if not deployment.get("pro_token"):
-        raise RuntimeError("The local builds predate the stack's own JoobQ Pro key. Rebuild them once: ./script/dev-console --build")
+    binary, prebuilt = STATE / "selfhosted", ROOT / "bin/joobqui-selfhosted"
+    if not args.build and prebuilt.exists() and not binary.exists():
+        shutil.copy2(prebuilt, binary)
+    if args.build or not binary.exists():
+        print("Building selfhosted…", flush=True)
+        run(["crystal", "build", "src/self_hosted.cr", "-o", binary], env=env)
+    target = STATE / "selfhosted-ui"
+    if args.build or not target.exists():
+        print("Building selfhosted-ui…", flush=True)
+        with (STATE / "selfhosted-ui-build.log").open("w") as build_log:
+            subprocess.run([str(nuxt), "generate"], cwd=ROOT / "frontend", check=True,
+                           stdout=build_log, stderr=subprocess.STDOUT,
+                           env=dict(env, NUXT_APP_BASE_URL="/ui/", NUXT_PUBLIC_MOCK_MODE="false"))
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
     queue_config = STATE / "joobq.yml"
     if not queue_config.exists():
         queue_config.write_text('''joobq:
@@ -180,10 +136,9 @@ def main():
         PORT="4444",
         SESSION_SECRET=session_secret,
         JOOBQUI_SECRETS_KEY=Path(secrets_key_file).read_text().strip(),
-        # The licence is saved in the data directory (as Sign in with JoobQ would): see setup:import-license below.
+        # Everything the server needs is in this environment: never the setup page.
+        JOOBQUI_SETUP="off",
         JOOBQUI_DATA_DIR=str(STATE / "selfhosted-data"),
-        JOOBQUI_PORTAL_URL=ISSUER,
-        JOOBQUI_LICENSE_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
         JOOBQUI_UI_DIR=str(STATE / "selfhosted-ui"),
         REDIS_HOST="127.0.0.1",
         REDIS_PORT="6392",
@@ -195,13 +150,8 @@ def main():
         JOOBQUI_SDK_TOKEN=os.environ.get("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token"),
         JOOBQUI_API_TOKEN=os.environ.get("JOOBQUI_API_TOKEN", "demo-admin-token"),
         JOOBQUI_API_TOKEN_ROLE=os.environ.get("JOOBQUI_API_TOKEN_ROLE", "admin"),
-        # Workflows and the other Pro features: the key the local portal issued this deployment, and the public half
-        # of the key that signed it.
-        JOOBQ_PRO_PUBLIC_KEYS=pro_public_keys,
-        JOOBQ_PRO_LICENSE=deployment["pro_token"],
     )
     print(
-        f"Control Plane Portal : {ISSUER}/ui/\n"
         f"Self-Hosted Console  : {SELFHOST}/ui/\n"
         f"Admin Email          : developer@example.test\n"
         f"Password             : {raw_password} (from {PRIVATE / 'password'})\n"
@@ -246,13 +196,8 @@ def main():
         redis_dir = STATE / "redis"
         redis_dir.mkdir(exist_ok=True)
         start("redis", ["redis-server", "--bind", "127.0.0.1", "--port", "6392", "--dir", redis_dir, "--appendonly", "yes"])
-        start("console", [STATE / "console", "serve"], issuer_env)
-        wait_for(ISSUER + "/health/ready")
 
-        # Save the deployment's licence where Sign in with JoobQ would have put it (development builds only), then run
-        # the Self-Hosted migrations and ensure the local admin account exists
-        subprocess.run([str(STATE / "selfhosted"), "setup:import-license"], cwd=ROOT, env=selfhost_env,
-                       input=deployment["license_token"], text=True, check=True, stdout=subprocess.DEVNULL)
+        # Run the migrations and ensure the local admin account exists
         run([STATE / "selfhosted", "migrate"], env=selfhost_env)
         subprocess.run(
             [str(STATE / "selfhosted"), "accounts:create", "developer@example.test", "developer", "--role", "admin"],
@@ -265,13 +210,12 @@ def main():
 
         worker_env = dict(selfhost_env)
         del worker_env["JOOBQ_CONFIG_FILE"]
-        # Runs on the stack's own JoobQ Pro key (JOOBQ_PRO_LICENSE above). Should that key be refused it stops at once,
-        # which does not stop the stack.
+        # The demo workflow worker: should it stop, the stack keeps running.
         start("workflow-worker", [STATE / "selfhosted", "--demo-worker"], worker_env, required=False)
         start("queue-worker", [STATE / "selfhosted", "--worker"], selfhost_env)
         start("selfhosted", [STATE / "selfhosted"], selfhost_env)
         wait_for(SELFHOST + "/api/v1/capabilities")
-        print("Both the Control Plane (4443) and Licensed Self-Hosted Console (4444) are ready. Ctrl-C stops the stack.", flush=True)
+        print("The Self-Hosted Console (4444) is ready. Ctrl-C stops the stack.", flush=True)
         while True:
             for name, process in processes:
                 if process.poll() is not None:

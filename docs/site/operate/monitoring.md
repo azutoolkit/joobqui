@@ -19,7 +19,6 @@ Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui
 `joobqui_workflow_archived_total` and `joobqui_workflow_archive_failures` (only with an archive),
 `joobqui_api_requests_total`, `joobqui_api_request_duration_seconds`, `joobqui_metrics_truncated`, `joobqui_build_info`,
 `joobqui_process_start_time_seconds`. At most 200 queues are listed per scrape; the request counters are per instance.
-On a self-hosted server `/metrics` answers `402 paid_license_required` while the licence is lapsed.
 
 ## What to watch
 
@@ -32,6 +31,5 @@ On a self-hosted server `/metrics` answers `402 paid_license_required` while the
 
 ## In the console
 
-The console's overview shows throughput and latency percentiles (`GET /api/v1/telemetry/summary`); the latency
-percentiles need a Pro key (the capability flags `latency_percentiles` and `latency_by_queue` are off without one).
+The console's overview shows throughput and latency percentiles (`GET /api/v1/telemetry/summary`).
 [Alert rules](/develop/alerts) turn these signals into notifications.

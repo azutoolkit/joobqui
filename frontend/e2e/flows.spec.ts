@@ -194,18 +194,17 @@ test('graph chrome follows the theme (minimap is not white)', async ({ page }) =
   expect(bg).not.toBe('rgb(255, 255, 255)')
 })
 
-test('server settings: locked values, a live save, a restart for the rest, and the licence card', async ({ page }) => {
+test('server settings: locked values, a live save, and a restart for the rest', async ({ page }) => {
   await visit(page, '/settings')
   const tab = (name: string) => page.getByRole('tab', { name })
   // One category at a time, chosen on the left; nothing the server does not manage is listed.
-  await expect(page.getByTestId('licence-card')).toBeVisible()
+  await expect(tab('Workers')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('settings-group-mail')).toBeHidden()
   await expect(page.getByText('Server capabilities')).toHaveCount(0)
   await expect(page.getByTestId('setting-PORT')).toHaveCount(0)
   await tab('Connections').click()
   await expect(tab('Connections')).toHaveAttribute('aria-selected', 'true')
   await expect(page).toHaveURL(/tab=connections/)
-  await expect(page.getByTestId('licence-card')).toBeHidden()
   await expect(page.getByTestId('setting-REDIS_HOST').getByText('set by environment')).toBeVisible()
   await expect(page.getByTestId('setting-DATABASE_URL').getByText('set', { exact: true })).toBeVisible()
 
@@ -239,15 +238,6 @@ test('server settings: locked values, a live save, a restart for the rest, and t
   await tab('Connections').click()
   await page.getByTestId('settings-group-connections').getByRole('button', { name: 'Test PostgreSQL' }).click()
   await expect(page.getByTestId('test-postgres')).toContainText('Connected to PostgreSQL')
-
-  const licence = page.getByTestId('licence-card')
-  await tab('Licence').click()
-  await licence.getByRole('button', { name: 'Disconnect' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
-  await expect(licence.getByText('not connected')).toBeVisible()
-  await licence.getByRole('button', { name: 'Connect' }).click()
-  await expect(page.getByTestId('reconnect-code')).toContainText('WDJB-MJHT')
-  await expect(licence.getByText('Acme')).toBeVisible({ timeout: 10_000 })
 })
 
 test('worker join tokens: the token once with a ready command, then revoked', async ({ page }) => {

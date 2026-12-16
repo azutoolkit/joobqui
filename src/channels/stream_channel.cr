@@ -4,8 +4,7 @@ module JoobQUI::Api
   # `Stream::Session` on the call. Azu runs the channel on the upgraded socket.
   #
   # One fiber writes the socket (events, text pongs and pings go through the client's queue and this fiber), so frames
-  # never interleave. Every `ping_every` it asks whether the caller's session still holds, whether the licence still
-  # lets the console run (the gate's check, left on the call) and whether the peer is still there (nothing heard for
+  # never interleave. Every `ping_every` it asks whether the caller's session still holds and whether the peer is still there (nothing heard for
   # three intervals drops it). Azu's own heartbeat and idle timeout are off for this channel:
   # their period is one setting for the process, and this one belongs to the upgrader that opened the socket.
   class StreamChannel < Azu::Channel
@@ -96,10 +95,6 @@ module JoobQUI::Api
         next_check = Time.instant + ping_every
         unless session.principal.alive?
           ended = "session ended"
-          break
-        end
-        unless session.licensed?
-          ended = "licence ended"
           break
         end
         if @client.silent_for > ping_every * 3

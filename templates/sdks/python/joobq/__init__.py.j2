@@ -1035,7 +1035,7 @@ class JoobQClient:
         `unique_key`) and callback jobs (the same shapes). `on_failure` is enqueued at the first dead member,
         `on_complete` once every member completed or was dead-lettered, `on_success` then too when none was dead; each
         once, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload. Answers
-        `{batch_id, total, jobs: [{jid, queue, status}]}`. 402 pro_required without a Pro licence."""
+        `{batch_id, total, jobs: [{jid, queue, status}]}`."""
         body: Dict[str, Any] = {"description": description, "jobs": [self._batch_item_body(item, context) for item in jobs]}
         for kind, callback in (("on_complete", on_complete), ("on_success", on_success), ("on_failure", on_failure)):
             if callback is not None:
@@ -1181,7 +1181,7 @@ class JoobQClient:
 
     def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
         """Reserves one slot of a sliding-window rate limit (Pro), returning {allowed, retry_after_ms}. `allowed` false
-        gives the ms until a slot frees up. 402 pro_required without a Pro licence."""
+        gives the ms until a slot frees up."""
         return self._post("/api/v1/sdk/rate-limit", {"key": key, "limit": limit, "period_ms": period_ms})
 
     def register_blueprint(self, workflow_def: WorkflowBlueprint, worker_id: Optional[str] = None) -> Dict[str, Any]:
@@ -1654,7 +1654,7 @@ class JoobQWorker:
             return
         if getattr(self, "_refused", None) != status:
             self._refused = status
-            print(f"joobq: the gateway refuses this worker ({what}): {exc}. Retrying; check the SDK token and the server's licence.", file=sys.stderr)
+            print(f"joobq: the gateway refuses this worker ({what}): {exc}. Retrying; check the SDK token.", file=sys.stderr)
 
     def _fatal_stop(self, exc: SdkTooOldError) -> None:
         """Stops the worker for good: the gateway refuses this SDK's version, so no call can succeed. Logs one line."""

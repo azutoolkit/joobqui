@@ -174,9 +174,9 @@ describe "errors/codes.json" do
         end
       end
 
-      it "holds no code the library does not ship" do
+      it "holds no live code the library does not ship (a code the library dropped is retired, never removed)" do
         shipped = ErrorsRegistrySpec.shipped(layer).map(&.code)
-        registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == layer }.map(&.["code"].as_s)
+        registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == layer && !entry.as_h.has_key?("retired") }.map(&.["code"].as_s)
         registry.should_not be_empty, regenerate
         (registry - shipped).should be_empty
       end

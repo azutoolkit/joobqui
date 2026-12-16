@@ -24,10 +24,6 @@ struct EmailJob
     case template
     when "welcome"
       service.send_welcome_email(email, username)
-    when "beta_invite"
-      service.send_beta_invite_email(email, username)
-    when "subscription"
-      service.send_subscription_confirmation_email(email, username, "pro")
     else
       Log.warn { "Unknown email template: #{template}" }
     end
