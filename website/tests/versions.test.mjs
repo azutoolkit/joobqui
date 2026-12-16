@@ -13,7 +13,8 @@ test('the versions are the ones of shard.yml and shard.lock', () => {
   const lock = readFileSync(new URL('shard.lock', root), 'utf8');
   assert.equal(repositoryVersions.sdk, yml.match(/^version: (.+)$/m)[1]);
   assert.ok(lock.includes(`joobq:\n    git: https://github.com/azutoolkit/joobq.git\n    version: ${repositoryVersions.core}\n`));
-  assert.ok(lock.includes(`joobq-pro.git\n    version: ${repositoryVersions.pro}\n`));
+  // A branch pin is locked as `<release>+git.commit.<sha>`.
+  assert.ok(lock.includes(`joobq-pro.git\n    version: ${repositoryVersions.pro}\n`) || lock.includes(`joobq-pro.git\n    version: ${repositoryVersions.pro}+git.commit.`));
 });
 
 test('a manifest without the version fails instead of printing nothing', () => {

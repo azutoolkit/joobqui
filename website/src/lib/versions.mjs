@@ -33,7 +33,8 @@ export function shardVersion(shardYml) {
  */
 export function lockedVersion(shardLock, name) {
   const block = shardLock.match(new RegExp(`^  ${name}:(?: #.*)?\\n((?:    .*\\n)+)`, 'm'))?.[1];
-  const found = block?.match(/^    version:\s*(\S+)\s*$/m)?.[1];
+  // A shard pinned to a branch is locked as `<release>+git.commit.<sha>`: the release is the part before the `+`.
+  const found = block?.match(/^    version:\s*(\S+)\s*$/m)?.[1]?.replace(/\+git\.commit\.[0-9a-f]+$/, '');
   if (!found || !VERSION.test(found)) throw new Error(`versions: no release of ${name} in shard.lock`);
   return found;
 }
