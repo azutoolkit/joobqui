@@ -17,9 +17,9 @@ module JoobQUI::ControlPlane::Migrations
         timestamp :revoked_at, null: true, sql_type: :timestamptz
         foreign_key :organization_id, references: :organizations, on_delete: :cascade, name: "organization_invitations_organization_id_fkey"
         foreign_key :invited_by, references: :accounts, on_delete: :set_null, name: "organization_invitations_invited_by_fkey"
-        unique_constraint [:token_hash], name: "organization_invitations_token_hash_key"
-        check_constraint "role IN ('viewer','operator','admin')", name: "organization_invitations_role_check"
-        check_constraint "length(email) BETWEEN 3 AND 254 AND email = lower(email)", name: "organization_invitations_email_check"
+        unique [:token_hash], name: "organization_invitations_token_hash_key"
+        check "role IN ('viewer','operator','admin')", name: "organization_invitations_role_check"
+        check "length(email) BETWEEN 3 AND 254 AND email = lower(email)", name: "organization_invitations_email_check"
       end
       schema.organization_invitations.create!
       schema.exec("CREATE INDEX organization_invitations_pending_idx ON organization_invitations(organization_id, email) WHERE accepted_at IS NULL AND revoked_at IS NULL")

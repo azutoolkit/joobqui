@@ -10,7 +10,7 @@ module JoobQUI::ControlPlane::Migrations
       # CQL cannot express a PostgreSQL function as a UUID column default.
       schema.exec("ALTER TABLE control_tokens ADD COLUMN id UUID NOT NULL DEFAULT gen_random_uuid()")
       schema.alter :control_tokens do
-        create_index :control_tokens_identity, [:id], unique: true
+        add_index [:id], unique: true, name: :control_tokens_identity
       end
       schema.alter :control_alert_rules do
         add_column :revision, Int64, null: false, default: 1
@@ -25,7 +25,7 @@ module JoobQUI::ControlPlane::Migrations
         change_column :observed_at, Time, sql_type: :timestamptz
       end
       schema.alter :control_alert_rules do
-        create_index :control_alert_rules_scope, [:organization_id, :environment_id, :id]
+        add_index [:organization_id, :environment_id, :id], name: :control_alert_rules_scope
       end
       # CQL indexes do not expose per-column sort direction.
       schema.exec("CREATE INDEX control_audit_tenant_page ON control_audit(organization_id,id DESC)")

@@ -3,7 +3,7 @@ module JoobQUI::ControlPlane::Migrations
     def up
       create_control_tokens
       schema.alter :control_sessions do
-        create_index :control_sessions_account, [:account_id]
+        add_index [:account_id], name: :control_sessions_account
       end
     end
 
@@ -18,7 +18,7 @@ module JoobQUI::ControlPlane::Migrations
         timestamp :created_at, default: "CURRENT_TIMESTAMP"
         foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], name: "control_tokens_organization_id_account_id_fkey"
         foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_tokens_organization_id_environment_id_fkey"
-        check_constraint "length(token_hash) = 64", name: "control_tokens_token_hash_check"
+        check "length(token_hash) = 64", name: "control_tokens_token_hash_check"
         index [:account_id], name: "control_tokens_account"
       end
       schema.control_tokens.create!

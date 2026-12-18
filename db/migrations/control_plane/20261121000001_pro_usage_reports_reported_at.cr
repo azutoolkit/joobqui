@@ -8,7 +8,7 @@ module JoobQUI::ControlPlane::Migrations
   class ProUsageReportsReportedAt < CQL::Migration(20261121000001_i64)
     def up
       schema.alter :pro_usage_reports do
-        create_index :pro_usage_reports_reported_at, [:reported_at]
+        add_index [:reported_at], name: :pro_usage_reports_reported_at
       end
     end
 

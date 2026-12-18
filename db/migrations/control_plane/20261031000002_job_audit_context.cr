@@ -8,7 +8,7 @@ module JoobQUI::ControlPlane::Migrations
         add_column :job_id, UUID, null: true
       end
       schema.alter :control_audit do
-        create_index :control_audit_environment, [:organization_id, :environment_id, :created_at]
+        add_index [:organization_id, :environment_id, :created_at], name: :control_audit_environment
       end
     end
 

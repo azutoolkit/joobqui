@@ -15,7 +15,7 @@ module JoobQUI::Identity
       foreign_key :account_id, references: :accounts, on_delete: :cascade
       foreign_key :organization_id, references: :organizations, on_delete: :cascade
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], on_delete: :cascade
-      check_constraint "(organization_id IS NULL AND account_id IS NULL AND environment_id IS NULL AND scopes='metrics:read') OR (organization_id IS NOT NULL AND account_id IS NOT NULL)", name: "authly_clients_scope"
+      check "(organization_id IS NULL AND account_id IS NULL AND environment_id IS NULL AND scopes='metrics:read') OR (organization_id IS NOT NULL AND account_id IS NOT NULL)", name: "authly_clients_scope"
       index [:organization_id, :account_id], name: "authly_clients_owner"
     end
     schema.table :authly_tokens do
@@ -38,7 +38,7 @@ module JoobQUI::Identity
       text :issuer, sql_type: :text
       text :subject, sql_type: :text
       foreign_key :account_id, references: :accounts, on_delete: :cascade
-      unique_constraint [:issuer, :subject], name: "authly_external_identity_unique"
+      unique [:issuer, :subject], name: "authly_external_identity_unique"
     end
     schema.table :authly_migration do
       primary :id, Int32, auto_increment: false
@@ -46,7 +46,7 @@ module JoobQUI::Identity
       timestamp :started_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       timestamp :legacy_last_used_at, null: true, sql_type: :timestamptz
       timestamp :retired_at, null: true, sql_type: :timestamptz
-      check_constraint "id=1", name: "authly_migration_singleton"
+      check "id=1", name: "authly_migration_singleton"
     end
   end
 

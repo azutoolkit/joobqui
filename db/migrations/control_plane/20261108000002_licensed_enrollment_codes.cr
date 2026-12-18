@@ -12,8 +12,8 @@ module JoobQUI::ControlPlane::Migrations
         text :sealed_license, sql_type: :text
         timestamp :expires_at, sql_type: :timestamptz
         foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "licensed_enrollment_codes_deployment_fkey"
-        check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
-        check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
+        check "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
+        check "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
         index [:expires_at], name: "licensed_enrollment_codes_expiry"
       end
       schema.licensed_enrollment_codes.create!

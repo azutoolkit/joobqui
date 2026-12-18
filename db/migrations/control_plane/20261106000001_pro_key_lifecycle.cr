@@ -23,7 +23,7 @@ module JoobQUI::ControlPlane::Migrations
         boolean :pro_active, default: true
         timestamp :reported_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
         foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
-        check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
+        check "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
         index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
       end
       schema.pro_usage_reports.create!

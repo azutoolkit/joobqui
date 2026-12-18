@@ -18,8 +18,8 @@ module JoobQUI::ControlPlane::Migrations
         text :slug, unique: true
         text :name
         timestamp :created_at, default: "CURRENT_TIMESTAMP"
-        check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "organizations_slug_check"
-        check_constraint "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
+        check "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "organizations_slug_check"
+        check "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
       end
       schema.organizations.create!
       schema.alter :organizations do
@@ -49,7 +49,7 @@ module JoobQUI::ControlPlane::Migrations
         text :role
         foreign_key :organization_id, references: :organizations, name: "organization_memberships_organization_id_fkey"
         foreign_key :account_id, references: :accounts, name: "organization_memberships_account_id_fkey"
-        check_constraint "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
+        check "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
       end
       schema.organization_memberships.create!
       schema.alter :organization_memberships do
@@ -70,12 +70,12 @@ module JoobQUI::ControlPlane::Migrations
         json :probe_summary, default: "{}"
         timestamps
         foreign_key :organization_id, references: :organizations, name: "environments_organization_id_fkey"
-        unique_constraint [:organization_id, :slug], name: "environments_organization_id_slug_key"
-        unique_constraint [:organization_id, :id], name: "environments_organization_id_id_key"
-        check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "environments_slug_check"
-        check_constraint "length(name) BETWEEN 1 AND 200", name: "environments_name_check"
-        check_constraint "credential_revision > 0", name: "environments_credential_revision_check"
-        check_constraint "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
+        unique [:organization_id, :slug], name: "environments_organization_id_slug_key"
+        unique [:organization_id, :id], name: "environments_organization_id_id_key"
+        check "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "environments_slug_check"
+        check "length(name) BETWEEN 1 AND 200", name: "environments_name_check"
+        check "credential_revision > 0", name: "environments_credential_revision_check"
+        check "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
       end
       schema.environments.create!
       schema.alter :environments do
@@ -104,13 +104,13 @@ module JoobQUI::ControlPlane::Migrations
         text :response_body, null: true
         timestamp :created_at, default: "CURRENT_TIMESTAMP"
         foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "idempotency_keys_organization_id_environment_id_fkey"
-        unique_constraint [:organization_id, :environment_id, :operation, :key], name: "idempotency_keys_organization_id_environment_id_operation_k_key"
-        check_constraint "length(operation) BETWEEN 1 AND 100", name: "idempotency_keys_operation_check"
-        check_constraint "length(key) BETWEEN 1 AND 200", name: "idempotency_keys_key_check"
-        check_constraint "length(fingerprint) = 64", name: "idempotency_keys_fingerprint_check"
-        check_constraint "state IN ('processing','completed')", name: "idempotency_keys_state_check"
-        check_constraint "response_status BETWEEN 100 AND 599", name: "idempotency_keys_response_status_check"
-        check_constraint "(state = 'completed') = (response_status IS NOT NULL AND response_body IS NOT NULL)", name: "idempotency_keys_check"
+        unique [:organization_id, :environment_id, :operation, :key], name: "idempotency_keys_organization_id_environment_id_operation_k_key"
+        check "length(operation) BETWEEN 1 AND 100", name: "idempotency_keys_operation_check"
+        check "length(key) BETWEEN 1 AND 200", name: "idempotency_keys_key_check"
+        check "length(fingerprint) = 64", name: "idempotency_keys_fingerprint_check"
+        check "state IN ('processing','completed')", name: "idempotency_keys_state_check"
+        check "response_status BETWEEN 100 AND 599", name: "idempotency_keys_response_status_check"
+        check "(state = 'completed') = (response_status IS NOT NULL AND response_body IS NOT NULL)", name: "idempotency_keys_check"
         index [:expires_at], name: "idempotency_expiry"
       end
       schema.idempotency_keys.create!
@@ -134,7 +134,7 @@ module JoobQUI::ControlPlane::Migrations
         timestamp :expires_at
         timestamp :revoked_at, null: true
         foreign_key :account_id, references: :accounts, name: "control_sessions_account_id_fkey"
-        check_constraint "length(token_hash) = 64", name: "control_sessions_token_hash_check"
+        check "length(token_hash) = 64", name: "control_sessions_token_hash_check"
         index [:expires_at], name: "control_sessions_expiry"
       end
       schema.control_sessions.create!
@@ -150,7 +150,7 @@ module JoobQUI::ControlPlane::Migrations
         primary :bucket, String, auto_increment: false
         timestamp :starts_at
         bigint :requests
-        check_constraint "requests > 0", name: "control_rate_limits_requests_check"
+        check "requests > 0", name: "control_rate_limits_requests_check"
         index [:starts_at], name: "control_rate_limits_expiry"
       end
       schema.control_rate_limits.create!
