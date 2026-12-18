@@ -245,7 +245,7 @@ Set `JOOBQUI_SIEM_URL` (https, no query string or fragment) and `JOOBQUI_SIEM_TO
 
 ## Migrations
 
-Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `db/migrations/` (at the repository root, not under `src/`); each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. Declare PostgreSQL `TEXT`/`TIMESTAMPTZ` with native `sql_type: :text` / `sql_type: :timestamptz` options. Composite primary keys and expression defaults/indexes retain small `schema.exec` statements where the DSL cannot express the existing definition.
+Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `db/migrations/` (at the repository root, not under `src/`); each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check`, `unique` and `foreign_key` for constraints. Declare PostgreSQL `TEXT`/`TIMESTAMPTZ` with native `sql_type: :text` / `sql_type: :timestamptz` options. Composite primary keys and expression defaults/indexes retain small `schema.exec` statements where the DSL cannot express the existing definition.
 
 `JoobQUI.migrate!` runs at self-hosted startup, before tasks or the server; queue workers do not migrate. To migrate separately without starting the server or connecting to Redis:
 

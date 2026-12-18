@@ -50,9 +50,9 @@ module JoobQUI::ControlPlane::Migrations
         timestamp :disabled_at, null: true
         timestamp :created_at, default: "CURRENT_TIMESTAMP"
         foreign_key :organization_id, references: :organizations, name: "licensed_deployments_organization_id_fkey"
-        unique_constraint [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
-        unique_constraint [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
-        check_constraint "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
+        unique [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
+        unique [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
+        check "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
       end
       schema.licensed_deployments.create!
       schema.alter :licensed_deployments do
@@ -75,8 +75,8 @@ module JoobQUI::ControlPlane::Migrations
         foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_oauth_codes_browser_hash_fkey"
         foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_oauth_codes_organization_id_deployment_id_fkey"
         foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], name: "licensed_oauth_codes_organization_id_account_id_fkey"
-        check_constraint "length(code_hash) = 64", name: "licensed_oauth_codes_code_hash_check"
-        check_constraint "length(challenge) = 43", name: "licensed_oauth_codes_challenge_check"
+        check "length(code_hash) = 64", name: "licensed_oauth_codes_code_hash_check"
+        check "length(challenge) = 43", name: "licensed_oauth_codes_challenge_check"
         index [:expires_at], name: "licensed_codes_expiry"
       end
       schema.licensed_oauth_codes.create!
@@ -100,7 +100,7 @@ module JoobQUI::ControlPlane::Migrations
         foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_access_tokens_browser_hash_fkey"
         foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_access_tokens_organization_id_deployment_id_fkey"
         foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], name: "licensed_access_tokens_organization_id_account_id_fkey"
-        check_constraint "length(token_hash) = 64", name: "licensed_access_tokens_token_hash_check"
+        check "length(token_hash) = 64", name: "licensed_access_tokens_token_hash_check"
         index [:expires_at], name: "licensed_access_expiry"
       end
       schema.licensed_access_tokens.create!

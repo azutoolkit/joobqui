@@ -7,8 +7,8 @@ module JoobQUI::ControlPlane::Records
       text :slug, unique: true, sql_type: :text
       text :name, sql_type: :text
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
-      check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "organizations_slug_check"
-      check_constraint "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
+      check "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "organizations_slug_check"
+      check "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
       bigint :settings_revision, default: 1
     end
 
@@ -32,7 +32,7 @@ module JoobQUI::ControlPlane::Records
       text :role, sql_type: :text
       foreign_key :organization_id, references: :organizations, name: "organization_memberships_organization_id_fkey"
       foreign_key :account_id, references: :accounts, name: "organization_memberships_account_id_fkey"
-      check_constraint "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
+      check "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
     end
 
     table :environments do
@@ -46,12 +46,12 @@ module JoobQUI::ControlPlane::Records
       json :probe_summary, default: "{}"
       timestamps sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, name: "environments_organization_id_fkey"
-      unique_constraint [:organization_id, :slug], name: "environments_organization_id_slug_key"
-      unique_constraint [:organization_id, :id], name: "environments_organization_id_id_key"
-      check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "environments_slug_check"
-      check_constraint "length(name) BETWEEN 1 AND 200", name: "environments_name_check"
-      check_constraint "credential_revision > 0", name: "environments_credential_revision_check"
-      check_constraint "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
+      unique [:organization_id, :slug], name: "environments_organization_id_slug_key"
+      unique [:organization_id, :id], name: "environments_organization_id_id_key"
+      check "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "environments_slug_check"
+      check "length(name) BETWEEN 1 AND 200", name: "environments_name_check"
+      check "credential_revision > 0", name: "environments_credential_revision_check"
+      check "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
       bigint :settings_revision, default: 1
     end
 
@@ -70,13 +70,13 @@ module JoobQUI::ControlPlane::Records
       text :response_body, null: true, sql_type: :text
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "idempotency_keys_organization_id_environment_id_fkey"
-      unique_constraint [:organization_id, :environment_id, :operation, :key], name: "idempotency_keys_organization_id_environment_id_operation_k_key"
-      check_constraint "length(operation) BETWEEN 1 AND 100", name: "idempotency_keys_operation_check"
-      check_constraint "length(key) BETWEEN 1 AND 200", name: "idempotency_keys_key_check"
-      check_constraint "length(fingerprint) = 64", name: "idempotency_keys_fingerprint_check"
-      check_constraint "state IN ('processing','completed')", name: "idempotency_keys_state_check"
-      check_constraint "response_status BETWEEN 100 AND 599", name: "idempotency_keys_response_status_check"
-      check_constraint "(state = 'completed') = (response_status IS NOT NULL AND response_body IS NOT NULL)", name: "idempotency_keys_check"
+      unique [:organization_id, :environment_id, :operation, :key], name: "idempotency_keys_organization_id_environment_id_operation_k_key"
+      check "length(operation) BETWEEN 1 AND 100", name: "idempotency_keys_operation_check"
+      check "length(key) BETWEEN 1 AND 200", name: "idempotency_keys_key_check"
+      check "length(fingerprint) = 64", name: "idempotency_keys_fingerprint_check"
+      check "state IN ('processing','completed')", name: "idempotency_keys_state_check"
+      check "response_status BETWEEN 100 AND 599", name: "idempotency_keys_response_status_check"
+      check "(state = 'completed') = (response_status IS NOT NULL AND response_body IS NOT NULL)", name: "idempotency_keys_check"
       index [:expires_at], name: "idempotency_expiry"
     end
 
@@ -86,7 +86,7 @@ module JoobQUI::ControlPlane::Records
       timestamp :expires_at, sql_type: :timestamptz
       timestamp :revoked_at, null: true, sql_type: :timestamptz
       foreign_key :account_id, references: :accounts, name: "control_sessions_account_id_fkey"
-      check_constraint "length(token_hash) = 64", name: "control_sessions_token_hash_check"
+      check "length(token_hash) = 64", name: "control_sessions_token_hash_check"
       index [:expires_at], name: "control_sessions_expiry"
       index [:account_id], name: "control_sessions_account"
     end
@@ -95,7 +95,7 @@ module JoobQUI::ControlPlane::Records
       primary :bucket, String, auto_increment: false, sql_type: :text
       timestamp :starts_at, sql_type: :timestamptz
       bigint :requests
-      check_constraint "requests > 0", name: "control_rate_limits_requests_check"
+      check "requests > 0", name: "control_rate_limits_requests_check"
       index [:starts_at], name: "control_rate_limits_expiry"
     end
 
@@ -122,7 +122,7 @@ module JoobQUI::ControlPlane::Records
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], name: "control_tokens_organization_id_account_id_fkey"
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_tokens_organization_id_environment_id_fkey"
-      check_constraint "length(token_hash) = 64", name: "control_tokens_token_hash_check"
+      check "length(token_hash) = 64", name: "control_tokens_token_hash_check"
       index [:account_id], name: "control_tokens_account"
       column :id, UUID
       index [:id], unique: true, name: "control_tokens_identity"
@@ -139,9 +139,9 @@ module JoobQUI::ControlPlane::Records
       foreign_key :account_id, references: :accounts, name: "control_browser_sessions_account_id_fkey"
       foreign_key :organization_id, references: :organizations, name: "control_browser_sessions_organization_id_fkey"
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_browser_sessions_organization_id_environment_id_fkey"
-      check_constraint "length(token_hash) = 64", name: "control_browser_sessions_token_hash_check"
-      check_constraint "length(source_token_hash) = 64", name: "control_browser_sessions_source_token_hash_check"
-      check_constraint "environment_id IS NULL OR organization_id IS NOT NULL", name: "control_browser_sessions_check"
+      check "length(token_hash) = 64", name: "control_browser_sessions_token_hash_check"
+      check "length(source_token_hash) = 64", name: "control_browser_sessions_source_token_hash_check"
+      check "environment_id IS NULL OR organization_id IS NOT NULL", name: "control_browser_sessions_check"
       index [:expires_at], name: "browser_session_expiry"
     end
 
@@ -196,9 +196,9 @@ module JoobQUI::ControlPlane::Records
       timestamp :revoked_at, null: true, sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, on_delete: :cascade, name: "organization_invitations_organization_id_fkey"
       foreign_key :invited_by, references: :accounts, on_delete: :set_null, name: "organization_invitations_invited_by_fkey"
-      unique_constraint [:token_hash], name: "organization_invitations_token_hash_key"
-      check_constraint "role IN ('viewer','operator','admin')", name: "organization_invitations_role_check"
-      check_constraint "length(email) BETWEEN 3 AND 254 AND email = lower(email)", name: "organization_invitations_email_check"
+      unique [:token_hash], name: "organization_invitations_token_hash_key"
+      check "role IN ('viewer','operator','admin')", name: "organization_invitations_role_check"
+      check "length(email) BETWEEN 3 AND 254 AND email = lower(email)", name: "organization_invitations_email_check"
     end
 
     # The Terms a customer accepted (`TermsAcceptances.record`): once per organization, version and context.
@@ -212,10 +212,10 @@ module JoobQUI::ControlPlane::Records
       timestamp :accepted_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, name: "terms_acceptances_organization_id_fkey"
       foreign_key :account_id, references: :accounts, on_delete: :set_null, name: "terms_acceptances_account_id_fkey"
-      unique_constraint [:organization_id, :terms_version, :context], name: "terms_acceptances_organization_id_terms_version_context_key"
-      check_constraint "context IN ('signup','checkout')", name: "terms_acceptances_context_check"
-      check_constraint "length(terms_version) BETWEEN 1 AND 40", name: "terms_acceptances_terms_version_check"
-      check_constraint "email IS NULL OR length(email) BETWEEN 1 AND 254", name: "terms_acceptances_email_check"
+      unique [:organization_id, :terms_version, :context], name: "terms_acceptances_organization_id_terms_version_context_key"
+      check "context IN ('signup','checkout')", name: "terms_acceptances_context_check"
+      check "length(terms_version) BETWEEN 1 AND 40", name: "terms_acceptances_terms_version_check"
+      check "email IS NULL OR length(email) BETWEEN 1 AND 254", name: "terms_acceptances_email_check"
     end
 
     table :licensed_deployments do
@@ -227,9 +227,9 @@ module JoobQUI::ControlPlane::Records
       timestamp :disabled_at, null: true, sql_type: :timestamptz
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, name: "licensed_deployments_organization_id_fkey"
-      unique_constraint [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
-      unique_constraint [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
-      check_constraint "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
+      unique [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
+      unique [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
+      check "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
       text :name, default: "", sql_type: :text
       timestamp :last_heartbeat_at, null: true, sql_type: :timestamptz
       integer :reported_users, default: 0
@@ -263,7 +263,7 @@ module JoobQUI::ControlPlane::Records
       boolean :pro_active, default: true
       timestamp :reported_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
-      check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
+      check "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
       index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
       index [:reported_at], name: "pro_usage_reports_reported_at"
     end
@@ -278,8 +278,8 @@ module JoobQUI::ControlPlane::Records
       text :sealed_license, sql_type: :text
       timestamp :expires_at, sql_type: :timestamptz
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "licensed_enrollment_codes_deployment_fkey"
-      check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
-      check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
+      check "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
+      check "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
       index [:expires_at], name: "licensed_enrollment_codes_expiry"
       text :secret_hash, null: true, sql_type: :text
       bigint :account_id, null: true
@@ -296,8 +296,8 @@ module JoobQUI::ControlPlane::Records
       foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_oauth_codes_browser_hash_fkey"
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_oauth_codes_organization_id_deployment_id_fkey"
       foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], on_delete: :cascade, name: "licensed_oauth_codes_organization_id_account_id_fkey"
-      check_constraint "length(code_hash) = 64", name: "licensed_oauth_codes_code_hash_check"
-      check_constraint "length(challenge) = 43", name: "licensed_oauth_codes_challenge_check"
+      check "length(code_hash) = 64", name: "licensed_oauth_codes_code_hash_check"
+      check "length(challenge) = 43", name: "licensed_oauth_codes_challenge_check"
       index [:expires_at], name: "licensed_codes_expiry"
     end
 
@@ -312,7 +312,7 @@ module JoobQUI::ControlPlane::Records
       foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_access_tokens_browser_hash_fkey"
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_access_tokens_organization_id_deployment_id_fkey"
       foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], on_delete: :cascade, name: "licensed_access_tokens_organization_id_account_id_fkey"
-      check_constraint "length(token_hash) = 64", name: "licensed_access_tokens_token_hash_check"
+      check "length(token_hash) = 64", name: "licensed_access_tokens_token_hash_check"
       index [:expires_at], name: "licensed_access_expiry"
     end
   end
