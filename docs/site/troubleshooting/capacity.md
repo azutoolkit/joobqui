@@ -75,7 +75,7 @@ At most 200 queues are listed per scrape; `joobqui_metrics_truncated` is 1 beyon
 
 | You see | Why | Do |
 |---|---|---|
-| Nothing arrives | No Enterprise licence, URL or token missing, or no instance holds the lease `joobqui:lease:siem`. The first start sends only new events. | Check Settings → Audit streaming and `GET /api/v1/capabilities` (`siem_streaming`); then `joobqui:siem:stats` in Redis. |
+| Nothing arrives | The URL or the token is missing, or no instance holds the lease `joobqui:lease:siem`. The first start sends only new events. | Check Settings → Audit streaming and `GET /api/v1/capabilities` (`siem_streaming`); then `joobqui:siem:stats` in Redis. |
 | Events arrive twice | A crash, or another instance taking over, resent the last batch. | Dedupe on the event `id`. |
 | It stopped | `last_error` in `joobqui:siem:stats`: a refused URL (http, an address inside your network) or a 4xx (token, path) retries every 5 minutes. | Fix the setting; the next try follows within 5 minutes. A non-zero `joobqui:siem:dropped` means the backlog overflowed and events were skipped. |
 

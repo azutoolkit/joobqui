@@ -65,8 +65,6 @@ failed: 1`), when `get_batch` already answers `complete`.
 - A callback may not set `encrypt_fields` (it waits in the batch record, unsealed, until it fires), a `unique_key` or a
   `unique_mode`, a `delay_ms` or a `run_at_ms` (it runs when the batch gets there). Its `expires_ms` counts from when it
   is enqueued.
-- A batch still counts its members and fires its callbacks if the JoobQUI licence lapses before it finishes: the SDK
-  gateway keeps serving.
 - In Go, `MaxRetries: 0` is not sent (the field is `omitempty`), so the server's default of 3 applies; for a member that
   must not be retried, return `joobq.NewNonRetryableError` from its handler.
 

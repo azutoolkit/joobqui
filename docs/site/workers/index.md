@@ -4,7 +4,7 @@ A worker is a process that runs your jobs and workflow steps. The server hands o
 it. This section is for the people who deploy and run them; [Develop](/develop/) is how to write the code inside.
 
 A worker is your own program, in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir, with the JoobQ SDK in it. It
-reaches the server over HTTPS with one token, and never holds the Redis credentials, the payload keys or the licence.
+reaches the server over HTTPS with one token, and never holds the Redis credentials or the payload keys.
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,7 @@ one step at a time and decides what follows from each result.</p>
 | A failure | Retried with backoff while the job has retries left (3 by default), then a dead letter | Retried only if the step declares retries. When a step fails for good, the compensations of the completed steps run, newest first, and the run ends `failed` |
 | The worker dies in the middle | The job runs again, with one retry used | The step runs again only if it declares retries. Finished steps are never run again |
 | No worker is alive | Jobs wait in their queue | Runs wait at their current step, until a step's or the run's timeout |
-| Needs | Nothing beyond the SDK token | Nothing beyond the SDK token. (A server before 0.9.0 also needs a JoobQ Pro key: without one, registering a workflow answers `402 pro_required`) |
+| Needs | Nothing beyond the SDK token | Nothing beyond the SDK token |
 | Watch it on | **Queues**, **Jobs**, **Dead letters** | **Workflows** |
 
 Both are the same program and the same deployment: a worker that registers jobs is a queue worker, one that registers
@@ -77,7 +77,5 @@ How to write each is in [Jobs](/develop/jobs) and [Durable workflows](/develop/w
   run twice: see [Best practices](/best-practices).
 - **A worker stops cleanly on SIGTERM**: no new work, finish what is running, report, exit.
 - **It shows on the console's Workers page** while it is alive.
-- **A lapsed licence does not stop it.** The SDK gateway keeps serving, workflows included
-  ([Licence](/operate/licence)).
 
 <Screenshot name="workers" alt="The console's Workers page: one card per worker node with its team, service, process id, version, uptime, fibers in use, CPU, memory and queues." caption="The Workers page: every registered worker and what it serves (mock data)." />

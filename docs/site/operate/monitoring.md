@@ -19,7 +19,6 @@ Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui
 `joobqui_workflow_archived_total` and `joobqui_workflow_archive_failures` (only with an archive),
 `joobqui_api_requests_total`, `joobqui_api_request_duration_seconds`, `joobqui_metrics_truncated`, `joobqui_build_info`,
 `joobqui_process_start_time_seconds`. At most 200 queues are listed per scrape; the request counters are per instance.
-On a self-hosted server `/metrics` answers `402 paid_license_required` while the licence is lapsed.
 
 ## What to watch
 

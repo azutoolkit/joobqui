@@ -60,8 +60,8 @@ With no proxy at all, leave it unset (in the Compose file: `JOOBQUI_CLIENT_IP_HE
 ## The public address
 
 `JOOBQUI_PUBLIC_URL` is the `https://` address people open. The setup page asks for it. Mailed links (password reset,
-email confirmation) and the single sign-on redirect are built from it, and it is the address the portal lists the
-server under.
+email confirmation) and the single sign-on redirect are built from it. Change it in **Settings → Connections**; it
+applies at the next restart.
 
 ## What the server adds itself
 

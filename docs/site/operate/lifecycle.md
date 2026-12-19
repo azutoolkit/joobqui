@@ -9,11 +9,9 @@ in Compose, prefix a command with `docker compose -f deploy/selfhosted.compose.y
 |---|---|
 | `./joobqui` | Runs the server. Applies pending database migrations first. |
 | `./joobqui migrate` | Applies the migrations and exits. |
-| `./joobqui doctor` | Checks the database, Redis, the session secret and the licence; prints JSON, exits 0 or 1. |
+| `./joobqui doctor` | Checks the database, Redis and the session secret; prints JSON, exits 0 or 1. |
 | `./joobqui version` | Prints the version as JSON, without connecting to anything. |
-| `./joobqui license:status`, `license:refresh` | Shows the licence; checks in with the portal now. |
-| `./joobqui connect`, `disconnect --yes` | Connects the server to its licence from a terminal; disconnects it. |
-| `./joobqui accounts:create`, `accounts:role`, `accounts:mfa:reset`, `accounts:erase` | Local accounts: see [Accounts, SSO, 2FA, roles](./access.md). |
+| `./joobqui accounts:create`, `accounts:role`, `accounts:mfa:reset`, `accounts:erase` | Accounts: see [Accounts, SSO, 2FA, roles](./access.md). |
 | `./joobqui invites:create` | A one-use sign-up invite code. |
 
 Arguments and exit codes are in the [Command line reference](/reference/cli). Tasks run instead of the server, with

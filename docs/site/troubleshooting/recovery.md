@@ -52,8 +52,8 @@ made on an empty database is an admin.
 1. If you set `JOOBQUI_BOOTSTRAP_KEY`, check it is the value the file was saved with. If you restored `/data` from a
    backup, restore `joobqui.key` with it (or the `JOOBQUI_BOOTSTRAP_KEY` you kept outside).
 2. If neither can be found, the saved settings are lost. Move `joobqui.conf` out of the data directory (or empty the
-   volume) and start the server: it opens the setup page; enter the connections and **Sign in with JoobQ** again (an
-   admin of your organization approves the reconnect). The server generates new secrets: everyone has to sign in again,
+   volume) and start the server: it opens the setup page; enter the public address and the connections again. The
+   server generates new secrets: everyone has to sign in again,
    and the secrets saved before under the old keys cannot be read any more: notification-channel secrets, secret
    settings of the Settings page (such as the mail password and the SDK token: the server warns and ignores them; save
    them again) and two-factor secrets (an admin resets the two-factor authentication of those who used it). Jobs whose

@@ -97,8 +97,7 @@ const SHOTS = [
   { name: 'alerts', path: '/alerts' },
   { name: 'access', path: '/access' },
   { name: 'audit', path: '/audit' },
-  // One Settings tab each: the Licence card, the connections and the SDK gateway token.
-  { name: 'settings', path: '/settings?tab=licence' },
+  // One Settings tab each: the connections and the SDK gateway token.
   { name: 'settings-connections', path: '/settings?tab=connections' },
   { name: 'settings-security', path: '/settings?tab=security' },
 ];

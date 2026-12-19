@@ -7,7 +7,7 @@ A server that cannot start says why in one line and exits with status 1. Read th
 ./joobqui doctor
 ```
 
-answers which of the four basics is wrong: `database`, `redis`, `session` (the session secret) or `license`.
+answers which of the three basics is wrong: `database`, `redis` or `session` (the session secret).
 
 ## "... failed and did not recover within 60 seconds"
 
@@ -30,16 +30,55 @@ as above.
 
 ## "SESSION_SECRET is not set", "is ... characters long", "is not random"
 
-In production the session secret must be at least 32 characters and not one repeated character. A server set up with
-the setup page generated one and keeps it in `/data`: this message then means the volume is not mounted, or a
-`SESSION_SECRET` in the environment overrides it with a weak value. Mount the volume, or set a proper value
-(`openssl rand -hex 32`).
+In production the session secret must be at least 32 characters and not one repeated character.
+
+- A server set up with the setup page generated one and keeps it in `/data`: this message then means the volume is not
+  mounted, or a `SESSION_SECRET` in the environment overrides it with a weak value. Mount the volume, or set a proper
+  value (`openssl rand -hex 32`).
+- A server that got its connections from the environment and never showed the setup page has generated nothing: set
+  `SESSION_SECRET` yourself. See [Unattended install](/operate/deploy/unattended).
 
 ## It serves the setup page instead of the console
 
-The server has no licence, or no connections: see
-[Setup and licence](./licence.md#the-server-opens-the-setup-page-or-will-not-start-without-a-licence). The usual
-cause after a redeploy is a `/data` that is not a volume, so it went with the old container.
+**What you see.** The log says "JoobQ is not set up yet" and the server serves only the setup page. `/readyz` answers
+`503 {"status":"setup_required"}`.
+
+**Why.** The server does not know where PostgreSQL and Redis are: nothing in its environment names them
+(`DATABASE_URL`, `REDIS_URL` or `REDIS_HOST`) and nothing is saved in `/data`. It was never set up, or its `/data`
+volume is new or was lost. The usual cause after a redeploy is a `/data` that is not a volume, so it went with the old
+container.
+
+**What to do.**
+1. Check that `/data` is a mounted volume that outlives the container. The setup page and the log warn when it is not.
+2. If the volume is still there, mount it again and restart: the server finds what it saved.
+3. If it is lost, finish the setup page again with the same PostgreSQL and Redis. The accounts and the jobs are kept;
+   the secrets the server generated are new. What that costs is in
+   [Recovery](./recovery.md#the-data-volume-or-its-key-is-lost).
+
+## The setup code is lost, or the setup page asks for it again
+
+**What you see.** You no longer have the setup code, the page says "That is not the setup code", or after a while the
+setup page asks for the code again.
+
+**Why.** The code lives only in the running process: every start prints a new one, and the old one stops working. A
+right code lets this browser in for 30 minutes; after that, enter the code again.
+
+**What to do.** Read the current code in the log (`docker compose ... logs app`, or `docker logs <container>`; look for
+"JoobQ is not set up yet"). Restarting the server prints a new code. After 20 wrong tries in a minute the page asks you
+to wait a minute.
+
+## The setup page does not save
+
+**What you see.** **Save and start** stays on the form and names what needs attention, or the page waits on "The
+server is restarting".
+
+| The page says | Fix |
+|---|---|
+| "Enter the https address people will open the console at" | The public address must start with `https://` and name a host. `http://` is refused. |
+| "Enter only the scheme and host (and port), without a path" | Remove the path, the query and any user name from the public address. |
+| A line under **Redis** or **PostgreSQL** | It is the connection test's own answer: unreachable, a failed login, a failed TLS check, a Redis older than 6.2, a URL that does not start with `postgres://`. **Test connections** shows the same without saving. The database must exist: the server creates tables, not the database. |
+| "... cannot be written" or "... is not writable" | Mount a volume at `/data`, or set `JOOBQUI_DATA_DIR` to a directory the server's user (UID 10001 in the image) can write, and restart. |
+| "The server did not come back within two minutes" | The settings are saved. Read the server's log for the line that stopped the start, then reload the page. |
 
 ## "cannot be opened with this key" or "its key is missing"
 
@@ -71,7 +110,6 @@ The server starts, but something is missing:
 | `SMTP_HOST, SMTP_USERNAME or JOOBQUI_PUBLIC_URL is not set` | Password-reset mail cannot be sent | **Settings → Mail** |
 | `JOOBQUI_SDK_TOKEN is not set` | The SDK gateway answers `503` | **Settings → Security** |
 | `these saved settings cannot be opened with the current JOOBQUI_SECRETS_KEY` | The secrets key changed; the named secret settings are ignored | Save them again: see [Secrets](/operate/secrets#do-not-rotate-the-secrets-key) |
-| `the saved licence cannot be used` | The setup page opens to sign in again | [Setup and licence](./licence.md) |
 
 ## The container restarts in a loop, or is unhealthy
 

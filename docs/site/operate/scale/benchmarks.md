@@ -16,7 +16,7 @@ does, and they are not a promise.
 
 | | |
 |---|---|
-| Server | Release build, Crystal 1.22.2, `CRYSTAL_WORKERS=4`, with licensing bypassed as in the SDK conformance run |
+| Server | Release build, Crystal 1.22.2, `CRYSTAL_WORKERS=4` |
 | Data stores | Redis 7 and PostgreSQL 16, on the same machine, both empty and thrown away after the run |
 | Machine | One shared container, 4 cores (`nproc` 4), 16 GB. Processor model and instance type: not recorded |
 | Load | 3,000 jobs per run for the drain and enqueue rates; 100 jobs per second for 10 seconds for the latency |

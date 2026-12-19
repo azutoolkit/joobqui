@@ -83,7 +83,6 @@ export default defineConfig({
       { text: 'Evaluate', link: '/evaluate/' },
       { text: 'Server', link: '/operate/' },
       { text: 'Workers', link: '/workers/' },
-      { text: 'Licensing', link: '/licensing/' },
       { text: 'Develop', link: '/develop/' },
       { text: 'Reference', link: '/reference/' },
       { text: 'Troubleshooting', link: '/troubleshooting/' },
@@ -103,10 +102,10 @@ export default defineConfig({
         text: 'Evaluate',
         items: [
           { text: 'Understanding JoobQ', link: '/evaluate/' },
+          { text: 'Core and Pro', link: '/evaluate/#core-and-pro' },
           { text: 'Architecture and deployment', link: '/evaluate/architecture' },
           { text: 'Security model', link: '/evaluate/security' },
           { text: 'Security and reliability brief', link: '/evaluate/security-and-reliability' },
-          { text: 'Licensing: Core and Pro', link: '/evaluate/licensing' },
           { text: 'Feature matrix', link: '/reference/feature-matrix' },
         ],
       },
@@ -141,7 +140,6 @@ export default defineConfig({
             items: [
               { text: 'Start, check, stop', link: '/operate/lifecycle' },
               { text: 'Settings in the console', link: '/operate/configuration' },
-              { text: 'Licence', link: '/operate/licence' },
               { text: 'Accounts, SSO, 2FA, roles', link: '/operate/access' },
               { text: 'Monitoring', link: '/operate/monitoring' },
               { text: 'Backups and retention', link: '/operate/retention' },
@@ -157,7 +155,6 @@ export default defineConfig({
             collapsed: false,
             items: [
               { text: 'The server will not start', link: '/troubleshooting/server-start' },
-              { text: 'Setup and licensing', link: '/troubleshooting/licence' },
               { text: 'Sign-in and access', link: '/troubleshooting/access' },
               { text: 'Slow, or out of capacity', link: '/troubleshooting/capacity' },
               { text: 'Recovery', link: '/troubleshooting/recovery' },
@@ -173,17 +170,6 @@ export default defineConfig({
           { text: 'Scale', link: '/workers/scale' },
           { text: 'Manage', link: '/workers/manage' },
           { text: 'Troubleshoot', link: '/troubleshooting/workers' },
-        ],
-      },
-      {
-        text: 'Licensing',
-        items: [
-          { text: 'How licensing works', link: '/licensing/' },
-          { text: 'Access the portal', link: '/licensing/access' },
-          { text: 'Register a server', link: '/licensing/register' },
-          { text: 'Manage licences and servers', link: '/licensing/manage' },
-          { text: 'The trial, and older Pro keys', link: '/licensing/pro-keys' },
-          { text: 'Troubleshoot', link: '/troubleshooting/licence' },
         ],
       },
       { text: 'Develop', items: develop },
@@ -213,6 +199,6 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     socialLinks: [{ icon: 'github', link: 'https://github.com/azutoolkit/joobqui' }],
-    footer: { message: 'JoobQ Core and JoobQ Pro are MIT licensed. The JoobQUI server needs a licence.', copyright: `${companyLine} · ${legalLinks}` },
+    footer: { message: 'JoobQ Core, JoobQ Pro and JoobQUI are MIT licensed.', copyright: `${companyLine} · ${legalLinks}` },
   },
 })

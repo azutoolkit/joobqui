@@ -308,7 +308,7 @@
   status: shipped
   languages: sdks
   conformance: [wf_client_read]
-  source: 'templates/sdks/CONTRACT.md (Client reads (Pro)), spec/api/pro_enforcement_spec.cr'
+  source: 'templates/sdks/CONTRACT.md (Client reads (Pro)), spec/api/pro_always_on_spec.cr'
 
 - id: search-attributes
   name: 'Search attributes (register, set, search)'
@@ -425,7 +425,7 @@
   status: shipped
   languages: console
   conformance: []
-  source: 'spec/golden/openapi.json (x-required-role), src/handlers/licensed_gate.cr (authenticate_sdk_token!)'
+  source: 'spec/golden/openapi.json (x-required-role), src/handlers/sdk_gate.cr (SdkGate#authenticate!)'
 
 - id: mfa
   name: 'Two-factor authentication'
@@ -436,15 +436,14 @@
   conformance: []
   source: 'deploy/selfhosted.env.example (JOOBQUI_MFA_*), src/services/api/mfa/'
 
-# Single sign-on needs the Enterprise plan of the licence, which is not a Core/Pro tier: the name says so.
 - id: sso
-  name: 'OpenID Connect single sign-on (Enterprise plan)'
+  name: 'OpenID Connect single sign-on'
   tier: core
   page: operate/access.md
   status: shipped
   languages: console
   conformance: []
-  source: 'deploy/selfhosted.env.example (JOOBQUI_OIDC_*), src/services/licensing/contracts.cr (default_sso_allowed), src/handlers/licensed_gate.cr (sso_upgrade_required)'
+  source: 'deploy/selfhosted.env.example (JOOBQUI_OIDC_*), src/services/api/sso/config.cr, src/services/api/resources/single_sign_on.cr'
 
 - id: audit
   name: 'Audit log'
@@ -491,15 +490,6 @@
   conformance: []
   source: 'src/services/bootstrap/setup_server.cr, src/services/bootstrap/store.cr, src/services/bootstrap.cr (GENERATED), frontend/pages/setup.vue'
 
-- id: sign-in-with-joobq
-  name: 'Sign in with JoobQ: connect the server to its licence by device code, and members sign in with their JoobQ account'
-  tier: core
-  page: operate/licence.md
-  status: shipped
-  languages: server
-  conformance: []
-  source: 'src/services/bootstrap/joobq_connect.cr, src/services/bootstrap/enrollment.cr (connect_command), frontend/pages/login.vue (Sign in with JoobQ)'
-
 - id: console-settings
   name: 'Settings in the console (connections, sign-in, mail, security, retention; the environment wins)'
   tier: core
@@ -517,12 +507,3 @@
   languages: server
   conformance: []
   source: 'src/cli/self_hosted_cli.cr (USAGE), src/app.cr, src/self_hosted.cr'
-
-- id: licence-gate
-  name: 'Deployment licence (402 paid_license_required)'
-  tier: core
-  page: evaluate/licensing.md
-  status: shipped
-  languages: server
-  conformance: []
-  source: 'src/handlers/licensed_gate.cr, src/services/licensing/client.cr'

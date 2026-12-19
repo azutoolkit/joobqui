@@ -6,7 +6,10 @@ JoobQ is three things that work together:
 |---|---|---|
 | **JoobQ Core** (`azutoolkit/joobq`, a Crystal shard: `require "joobq"`) | Redis-backed queues and jobs: retries with backoff, a dead letter queue, delayed and scheduled jobs, cron schedules, throttling, middleware, field encryption | MIT |
 | **JoobQ Pro** (part of the same shard from JoobQ 0.9.0: `require "joobq/pro"`) | A durable workflow engine (event-sourced histories in Redis), workflow schedules, rate limiting, unique jobs, batches, timeouts, metrics and alerting | MIT; no key |
-| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the nine non-Crystal SDKs talk to | Self-hosted with a deployment licence |
+| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the nine non-Crystal SDKs talk to. You host it yourself | MIT; no key |
+
+All three are free to use. A JoobQUI server needs no licence key and no account with us, and it makes no call to JoobQ:
+see [What runs where](./security-and-reliability.md#_1-what-runs-where).
 
 ## How a job runs
 
@@ -30,8 +33,30 @@ the blueprint when it starts (`POST /api/v1/sdk/blueprints`), and **the JoobQ Pr
 it decides every step (dependencies, retries, compensation, waits, timeouts) and sends each step to the workers of the
 blueprint's task queue as a task of its own. See [Durable workflows](/develop/workflows/).
 
+## Core and Pro
+
+The two names say where a feature comes from. **Pro** is JoobQ Pro, the part of the `joobq` shard a Crystal
+application loads with `require "joobq/pro"`; **Core** is the rest. Neither needs a key, and a running JoobQUI server
+always has both: workflows, batches, rate limits, the unique-job release modes, latency percentiles and alerts
+included. The pages keep the Pro badge so that you can tell the two apart.
+
+| Core | Pro |
+|---|---|
+| Jobs: enqueue, [batch enqueue](/develop/batches), delays, `run_at_ms`, `expires_ms`, `timeout_ms`, retries with backoff, non-retryable errors | [Workflows](/develop/workflows/): steps conducted by the engine, sagas, signals, timers, queries, client reads, step options |
+| [Unique jobs](/develop/unique-jobs) with `while_locked` (a `unique_key` held for `unique_ttl_ms`) | Unique jobs with `until_executing` and `until_executed` |
+| [Queue throttling](/develop/throttling), pause, resume, concurrency | [Rate limiting](/develop/rate-limiting) (`rate_limit(key, limit, period_ms)`) |
+| [Dead letters](/develop/dead-letters), [payload encryption](/develop/encryption), [worker middleware](/develop/middleware) | [Batches with completion callbacks](/develop/batches) (`create_batch`, and `JoobQPro::Batch` in Crystal) |
+| [Job schedules](/develop/schedules) (cron or every, from code or YAML) | [Workflow schedules](/develop/schedules#workflow-schedules) |
+| Accounts, roles, tokens, two-factor authentication, single sign-on, the audit log and its streaming, retention, `/metrics` | [Alert rules](/develop/alerts) and their notifications |
+| | Search attributes, run history and archive, worker build ids, bulk workflow actions |
+
+The full list, with the exact routes and fields, is the [Pro features index](/reference/pro-index), built from the code.
+
+A Crystal application uses the `joobq` shard directly, on Redis: `require "joobq"` for Core, then
+`require "joobq/pro"` for Pro. See [SDKs: install and connect](/develop/#crystal).
+
 ## Where to go next
 
 - [Architecture and deployment](./architecture.md): the processes, what lives in Redis and PostgreSQL, several instances.
-- [Licensing: Core and Pro](./licensing.md): what the JoobQUI licence covers, and what happens without one.
+- [Security and reliability brief](./security-and-reliability.md): where your data goes, what is guaranteed and what is not.
 - [Feature matrix](/reference/feature-matrix): every feature, its edition and its languages.

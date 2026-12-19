@@ -1,87 +1,49 @@
-# Quickstart: from a 14-day trial to your first job
+# Quickstart: from nothing to your first job
 
-This page takes you the whole way: from an empty browser tab to a job that your own code has run, on a JoobQ server you
-host yourself. Follow it from top to bottom, in one sitting. Every step ends with what you should see, so you always
-know you are on track.
+This page takes you the whole way: from an empty host to a job that your own code has run, on a JoobQ server you host
+yourself. Follow it from top to bottom, in one sitting. Every step ends with what you should see, so you always know
+you are on track.
 
 When you finish you will have:
 
-- an organization on the JoobQ portal, on its 14-day trial: no card, nothing to buy;
 - a JoobQ server on your own host, with its own PostgreSQL and Redis, served over HTTPS;
+- an administrator account on it;
 - a worker in your own language that has run its first job.
+
+JoobQ is free and MIT licensed. There is no account to create with us, no licence key and nothing to buy: the server
+makes no call to JoobQ.
 
 <div class="jq-journey">
   <div class="jq-journey-group">
-    <p class="jq-journey-where"><strong>On the portal</strong><span>app.joobq.io</span></p>
-    <ol aria-label="On the portal">
-      <li><a href="#_1-create-your-account"><span class="jq-journey-n" aria-hidden="true">1</span>Create your account</a></li>
-      <li><a href="#_2-start-your-trial"><span class="jq-journey-n" aria-hidden="true">2</span>Start your trial</a></li>
-    </ol>
-  </div>
-  <div class="jq-journey-group">
     <p class="jq-journey-where"><strong>On your host</strong><span>Docker Compose</span></p>
-    <ol start="3" aria-label="On your host">
-      <li><a href="#_3-get-joobq"><span class="jq-journey-n" aria-hidden="true">3</span>Get JoobQ</a></li>
-      <li><a href="#_4-start-it"><span class="jq-journey-n" aria-hidden="true">4</span>Start it</a></li>
-      <li><a href="#_5-connect-it-to-your-licence"><span class="jq-journey-n" aria-hidden="true">5</span>Connect it to your licence</a></li>
-      <li><a href="#_6-point-it-at-its-data"><span class="jq-journey-n" aria-hidden="true">6</span>Point it at its data</a></li>
-      <li><a href="#_7-sign-in"><span class="jq-journey-n" aria-hidden="true">7</span>Sign in</a></li>
+    <ol aria-label="On your host">
+      <li><a href="#_1-get-joobq"><span class="jq-journey-n" aria-hidden="true">1</span>Get JoobQ</a></li>
+      <li><a href="#_2-start-it"><span class="jq-journey-n" aria-hidden="true">2</span>Start it</a></li>
+      <li><a href="#_3-set-it-up"><span class="jq-journey-n" aria-hidden="true">3</span>Set it up</a></li>
+      <li><a href="#_4-create-the-first-administrator"><span class="jq-journey-n" aria-hidden="true">4</span>Create the first administrator</a></li>
     </ol>
   </div>
   <div class="jq-journey-group">
     <p class="jq-journey-where"><strong>In your application</strong><span>your own code</span></p>
-    <ol start="8" aria-label="In your application">
-      <li><a href="#_8-run-your-first-worker"><span class="jq-journey-n" aria-hidden="true">8</span>Run your first worker</a></li>
-      <li><a href="#_9-watch-a-job-complete"><span class="jq-journey-n" aria-hidden="true">9</span>Watch a job complete</a></li>
+    <ol start="5" aria-label="In your application">
+      <li><a href="#_5-run-your-first-worker"><span class="jq-journey-n" aria-hidden="true">5</span>Run your first worker</a></li>
+      <li><a href="#_6-watch-a-job-complete"><span class="jq-journey-n" aria-hidden="true">6</span>Watch a job complete</a></li>
     </ol>
   </div>
 </div>
 
-<p class="diagram-caption">The nine steps of this page. The portal only issues the licence: the server, its data and
-your jobs stay on your side.</p>
+<p class="diagram-caption">The six steps of this page. The server, its data and your jobs stay on your side.</p>
 
 ## Before you begin
 
-You need three things:
+You need two things:
 
 - **A host with Docker and Docker Compose.** One machine is enough: the server, PostgreSQL and Redis run on it together.
 - **A domain name that points at that host**, with ports 80 and 443 reachable. This guide calls it `jobs.example.com`.
   The server gets its certificate from Let's Encrypt by itself. No domain yet? See
   [Trying it on a laptop](#trying-it-on-a-laptop).
-- **An email address** for your account on the portal.
 
-::: info The trial comes first
-A self-hosted server needs a licence: until it has one, it serves only its setup page. The 14-day trial is that
-licence: one server, and no card. That is why this guide starts it in step 2, before anything is
-installed. [What the trial includes](/licensing/pro-keys#run-a-server-on-the-trial).
-
-**Already decided?** [Buy a licence](/licensing/manage#buy-a-licence) in step 2 instead. The rest is the same.
-:::
-
-## 1. Create your account
-
-Everything about your licence lives on the JoobQ portal, so that is where you start.
-
-1. Open [the portal's sign-up form](https://app.joobq.io/ui/?signup=1) at app.joobq.io.
-2. Enter your email, a user name, a password of 12 characters or more, and the name of your organization.
-3. Open the verification mail and follow its link. The link is valid for 24 hours, and you cannot sign in before
-   you have followed it.
-
-**You should see:** the portal, signed in, with your new organization at the top of the sidebar. You are its admin.
-
-## 2. Start your trial
-
-1. Open **Deployments & licensing**.
-2. Choose **Start 14-day trial**.
-
-Your organization is now licensed for one server until the date the page shows. There is no card to enter and no key
-to copy. An organization gets one trial.
-
-<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the JoobQ Pro key that servers before 0.9.0 use; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers." caption="Deployments & licensing on the portal, shown here with a paid licence: on the trial it shows the date the trial runs until (local test data)." />
-
-**You should see:** "Your trial runs until" with its date, and **Connect a self-hosted server** below it.
-
-## 3. Get JoobQ
+## 1. Get JoobQ
 
 JoobQ ships as one container image, `ghcr.io/azutoolkit/joobqui-selfhosted`. It is public: there is nothing to sign
 in to and nothing to unpack. Docker pulls it when you start the server. All you write are three small files that
@@ -141,7 +103,7 @@ services:
       JOOBQUI_SETUP_SUGGEST_DATABASE_URL: postgres://joobqui@postgres:5432/joobqui
       # Caddy sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
       JOOBQUI_CLIENT_IP_HEADER: ${JOOBQUI_CLIENT_IP_HEADER-X-Real-IP}
-    # The licence, the connections and the secrets the server generates: back this volume up.
+    # The connections and the secrets the server generates: back this volume up.
     volumes: ['selfhosted_data:/data']
     networks: [default, backend]
     ports: ['127.0.0.1:${JOOBQUI_SELF_HOSTED_PORTS:-4100-4109}:4000']
@@ -206,7 +168,7 @@ echo "JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com" >> deploy/.env
 
 **You should have:** a `deploy/` folder with those three files in it.
 
-## 4. Start it
+## 2. Start it
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
@@ -224,64 +186,45 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app 
 **You should see:** a few lines starting with "JoobQ is not set up yet", with the setup code. The code changes every
 time the server starts, until setup is finished.
 
-## 5. Connect it to your licence
-
-There is no licence key to copy or paste. The server asks the portal, you say yes, and the server fetches its licence
-itself.
+## 3. Set it up
 
 1. Open `https://jobs.example.com/` and enter the setup code.
-2. Check that the public address is `https://jobs.example.com` (the page fills it in from the address you opened) and
-   choose **Sign in with JoobQ**. The page shows a short code, such as `WDJB-MJHT`, and an **Open JoobQ** button.
-3. Choose **Open JoobQ**. On the portal's **Connect a server** page, signed in as the admin you are, check that the name
-   and the address are your server's, and choose **Approve**.
+2. Check the **Public address**: `https://jobs.example.com`. The page fills it in from the address you opened. Links
+   in mail and the single sign-on redirect are built from it.
+3. Enter the connections. The page offers the two that came with the Compose file:
+   - **Redis**: host `redis`, port `6379`.
+   - **PostgreSQL**: `postgres://joobqui@postgres:5432/joobqui`. Type the password from `deploy/.env` in the password
+     field.
+4. Choose **Test connections**: both lines should say "Connected".
+5. Choose **Save and start**.
 
-<Screenshot name="portal-connect" alt="The portal's Connect a self-hosted server page: a warning to approve only a code your own server shows, the code field, and the server's details (name, declared address, where the request came from, software version, organization, when the code expires) above Approve and Deny buttons." caption="Connect a server on the portal: check the name and the address, then Approve (local test data)." />
-
-::: warning Only approve a code your own server is showing you
-Approving a code connects whichever server asked for it to your organization. Never approve a code someone sent you.
-:::
-
-**You should see:** within a few seconds, the setup page moves on to the connections. On the portal, your server is now
-listed under **Connected self-hosted servers**.
-
-No browser near the server? `./joobqui connect --url https://jobs.example.com` does the same from a terminal, and an
-enrollment token does it with nobody watching: [Register a server](/licensing/register).
-
-## 6. Point it at its data
-
-The setup page now asks where Redis and PostgreSQL are, and offers the two that came with the Compose file:
-
-- **Redis**: host `redis`, port `6379`.
-- **PostgreSQL**: `postgres://joobqui@postgres:5432/joobqui`. Type the password from `deploy/.env` in the password
-  field.
-
-Choose **Test connections**: both lines should say "Connected". Then choose **Save and start**. The server saves the
-connections, encrypted, in its data volume, generates its own secrets, creates its tables and restarts into the console.
-The page sends you to the sign-in page when it is back. Then check it:
+The server saves the address and the connections, encrypted, in its data volume, generates its own secrets, creates
+its tables and restarts into the console. The page sends you to the sign-in page when it is back. Then check it:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 ```
 
-**You should see:** `{"status":"ok","database":true,"redis":true,"session":true,"license":true}`.
+**You should see:** `{"status":"ok","database":true,"redis":true,"session":true}`.
 
-## 7. Sign in
+## 4. Create the first administrator
 
-Open `https://jobs.example.com/ui/` and choose **Sign in with JoobQ**. The portal asks you to confirm with
-**Continue to self-hosted console**, and brings you back signed in. Members of your organization sign in with their
-portal account and get their portal role on the server, so you arrive as an admin.
-
-Make one local admin as well. It is the way in on a day the portal cannot be reached:
+A new server has no accounts, and sign-up is closed by default. Make the first account from the command line. The
+first account is an admin:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create admin@example.com admin
 ```
 
-It asks for the password twice.
+The two arguments are the email and a user name. The command asks for the password twice: 8 characters or more, with
+upper and lower case letters, a digit and a special character.
 
-**You should see:** the console, with you signed in. Your server is ready for work.
+Then open `https://jobs.example.com/ui/` and sign in with that email and password.
 
-## 8. Run your first worker
+**You should see:** the console, with you signed in. Your server is ready for work. To let other people in, see
+[Accounts, SSO, 2FA, roles](/operate/access).
+
+## 5. Run your first worker
 
 A worker is your own program. It runs inside your application, picks up jobs from the server over HTTPS and runs your
 code. It needs two values: the server's address, and a token.
@@ -379,7 +322,7 @@ The worker keeps running and prints nothing until it has a job. Every worker pro
 
 <Screenshot name="workers" alt="The console's Workers page: one card per worker node with its team, service, process id, version, uptime, fibers in use, CPU, memory and queues." caption="The Workers page: every registered worker and what it serves (mock data)." />
 
-## 9. Watch a job complete
+## 6. Watch a job complete
 
 Now give it something to do. Your application enqueues jobs with the same SDK; for a first one, a single request to
 the server is enough:
@@ -397,12 +340,12 @@ The server answers `201` with the job's id, and hands the job to your worker.
 **Queues** page. The **Jobs** page lists jobs that are waiting, delayed, retrying or processing, so a job that finishes
 this quickly has already left it.
 
-That is the whole journey. You have a JoobQ server on your own host, on its trial, and your code is running jobs on it.
+That is the whole journey. You have a JoobQ server on your own host, and your code is running jobs on it.
 
 ## Show it to your team
 
 Three things worth showing on the first day, with the server and the worker you have just set up. Each uses the
-`JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN` of step 9.
+`JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN` of step 5.
 
 **Throughput and latency.** Enqueue a few hundred jobs and open the console's **Overview** page:
 
@@ -439,29 +382,17 @@ at it:
 curl -sS -X POST "$JOOBQ_GATEWAY_URL/api/v1/sdk/jobs" \
   -H "Authorization: Bearer $JOOBQ_SDK_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"queue":"default","job_type":"welcome.email","payload":{"to":"ada@example.com","plan":"pro"},"encrypt_fields":["to"],"delay_ms":600000}'
+  -d '{"queue":"default","job_type":"welcome.email","payload":{"to":"ada@example.com","locale":"en"},"encrypt_fields":["to"],"delay_ms":600000}'
 ```
 
 Copy the job's id from the answer and paste it into **Find a job by jid** on the **Jobs** page: `to` reads
-`[encrypted]`, `plan` is plain. The value is sealed with AES-256-GCM, under a key the setup page generated, in Redis, in
+`[encrypted]`, `locale` is plain. The value is sealed with AES-256-GCM, under a key the setup page generated, in Redis, in
 backups and in the console. Ten minutes later your worker runs the job and prints the address: only the handler sees
 the plain value. See [Payload encryption](/develop/encryption).
 
-## When the trial ends
-
-The trial runs for 14 days from step 2, and the console shows the days left. When it ends, nothing is deleted and
-nothing needs a restart:
-
-- the console answers `402 paid_license_required`; its Settings page stays reachable;
-- your workers keep running jobs and workflows through the SDK gateway.
-
-**To continue,** [buy a licence](/licensing/manage#buy-a-licence) on the portal's **Deployments & licensing** page,
-before or after the trial ends. The server is already connected: it picks the paid licence up at its next check-in, and
-your data, accounts and settings stay. [The trial in detail](/licensing/pro-keys#run-a-server-on-the-trial).
-
 ## Trying it on a laptop
 
-No domain to hand? The same nine steps work on your own machine, with three differences.
+No domain to hand? The same six steps work on your own machine, with two differences.
 
 1. **Start without Caddy.** Add two lines to `deploy/.env`, and leave `--profile https` out of every command. The server
    is then at `http://localhost:4000`:
@@ -471,25 +402,23 @@ No domain to hand? The same nine steps work on your own machine, with three diff
    echo "JOOBQUI_CLIENT_IP_HEADER=" >> deploy/.env
    ```
 
-2. **Borrow an https address.** The server and the portal accept only an `https://` public address, and
-   `http://localhost` is refused. Run a tunnel that forwards an https address to `localhost:4000`, and enter the
-   tunnel's address as the public address in step 5. Open the console at that address too, since
-   **Sign in with JoobQ** returns to it. A worker on the same machine can use `http://localhost:4000` as its
-   `JOOBQ_GATEWAY_URL`.
-3. **Keep the address.** To the portal, a server is its address. A tunnel that hands out a new address each time it
-   starts makes a new server each time, and each one needs a free slot on your licence (a trial has one). Keep the tunnel running while
-   you test, and disable the servers you no longer use on **Deployments & licensing**.
+2. **Borrow an https address.** The setup page accepts only an `https://` public address, and `http://localhost` is
+   refused. Run a tunnel that forwards an https address to `localhost:4000`, and enter the tunnel's address as the
+   public address in step 3. Open the console at that address too: the session cookie is marked `Secure`. A worker on
+   the same machine can use `http://localhost:4000` as its `JOOBQ_GATEWAY_URL`.
+
+A tunnel that hands out a new address each time it starts leaves the saved public address out of date. Change it in
+**Settings → Connections** and restart: see [Settings in the console](/operate/configuration).
 
 ## If something is not right
 
 | What you see | Where to look |
 |---|---|
-| The portal will not approve the server: the organization needs a paid licence | Start the trial in [step 2](#_2-start-your-trial), or [buy a licence](/licensing/manage#buy-a-licence). A trial covers one server |
-| `409 deployment_limit_reached` when connecting | [Every server slot is taken](/troubleshooting/licence#_409-deployment-limit-reached) |
-| The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/licence#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
-| The code is approved, but the setup page does not move on | [Connecting the server does not finish](/troubleshooting/licence#connecting-the-server-does-not-finish) |
-| After **Save and start** the page stays on "The server is restarting", and the log says `reading the event stream failed` | An image from before this was fixed ignored a Redis host and port saved by the setup page. Update it: `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https pull`, then the `up -d` of [step 4](#_4-start-it). What you saved is kept |
+| The setup code is lost, or the page asks for it again | [The setup code is lost](/troubleshooting/server-start#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
+| **Save and start** names a field that needs attention | [The setup page does not save](/troubleshooting/server-start#the-setup-page-does-not-save) |
+| After **Save and start** the page stays on "The server is restarting", and the log says `reading the event stream failed` | An image from before this was fixed ignored a Redis host and port saved by the setup page. Update it: `docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https pull`, then the `up -d` of [step 2](#_2-start-it). What you saved is kept |
 | The container restarts, or `doctor` prints a `false` | [The server will not start](/troubleshooting/server-start) |
+| Sign-in is refused | [Sign-in and access](/troubleshooting/access) |
 | `503 sdk_token_not_configured` or `401 sdk_token_required` | [The SDK token](/troubleshooting/workers#_503-sdk-token-not-configured-401-sdk-token-required) |
 | The worker is not on the **Workers** page | [The worker does not show](/troubleshooting/workers#the-worker-does-not-show-on-the-workers-page) |
 

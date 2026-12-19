@@ -9,7 +9,7 @@ flowchart TB
   lb["Load balancer<br/>no sticky sessions"] --> i1["Instance 1"] & i2["Instance 2"] & i3["Instance 3"]
   i1 & i2 & i3 --> redis[("Redis<br/>queues · leases · run-once locks")]
   i1 & i2 & i3 --> pg[("PostgreSQL<br/>accounts · audit · settings")]
-  i1 & i2 & i3 -.- data[("One /data volume<br/>licence · secrets")]
+  i1 & i2 & i3 -.- data[("One /data volume<br/>connections · secrets")]
   redis -. "alerts lease" .-> i2
 ```
 
@@ -29,8 +29,8 @@ More instances do not make Redis faster. If Redis is the limit, see [Capacity](.
 
 Every instance needs the same three things:
 
-1. **The same `/data` volume.** It holds the licence, the connections and the
-   generated secrets; instances with different session secrets would sign each other's users out.
+1. **The same `/data` volume.** It holds the connections and the generated secrets: see
+   [Several instances of one server](#several-instances-of-one-server).
 2. **The same PostgreSQL and Redis.**
 3. **A load balancer in front** that checks `GET /readyz` and overwrites the client address header: see
    [TLS and proxies](../deploy/proxy.md).
@@ -44,8 +44,23 @@ JOOBQUI_SELF_HOSTED_REPLICAS=3
 Elsewhere, start more containers with the volume mounted. Instances that start together do not race: the first takes
 the migration lock in PostgreSQL and the others wait for it.
 
-Replicas must share the volume. Each volume is its own installation on the licence, and each would generate its own
-secrets: see [Several instances of one server](../licence.md#several-instances-of-one-server).
+## Several instances of one server
+
+Replicas and blue/green deploys of one server must use the same secrets. The setup page generates three and keeps
+them in `/data`, so the simplest way is one volume mounted in every instance. A second volume would get secrets of
+its own, and the instances would disagree:
+
+| Secret | With different values per instance |
+|---|---|
+| `SESSION_SECRET` | A session made by one instance is refused by the others: people are signed out as the load balancer moves them |
+| `JOOBQUI_SECRETS_KEY` | Notification channels, second factors and secret settings sealed by one instance cannot be opened by another |
+| `JOOBQUI_PAYLOAD_KEYS` | A job field sealed through one instance cannot be opened through another |
+
+Where a shared volume is not possible, give every instance the same three values in its environment, with the
+connections: the environment wins over what is saved in `/data`. Keep those values yourself: see
+[Secrets](../secrets.md).
+
+There is no limit on the number of instances.
 
 ## What runs once
 

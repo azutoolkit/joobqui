@@ -1,46 +1,50 @@
 # Unattended install
 
-A server started by a pipeline or an orchestrator has nobody to read a setup code. Give it three things in its
+A server started by a pipeline or an orchestrator has nobody to read a setup code. Give it its connections in its
 environment and it shows no setup page at all.
+
+The setup page is also what generates the server's secrets. A server that never shows it needs them from you:
 
 | What | How |
 |---|---|
-| The licence | `JOOBQUI_ENROLLMENT_TOKEN` (or `_FILE`) and `JOOBQUI_PUBLIC_URL` |
 | The connections | `DATABASE_URL` and `REDIS_URL` (or `REDIS_HOST`) |
-| A volume at `/data` | Where the licence and the generated secrets are kept between starts |
+| The public address | `JOOBQUI_PUBLIC_URL` |
+| The session secret | `SESSION_SECRET`: 32 characters or more (`openssl rand -hex 32`). The server does not start without it. |
+| The key for stored secrets | `JOOBQUI_SECRETS_KEY`: its own random value (`openssl rand -hex 32`). Two-factor authentication cannot be turned on without it. |
+| The job payload key | `JOOBQUI_PAYLOAD_KEYS`, only if your jobs encrypt their arguments. See [Secrets](../secrets.md). |
 
-## 1. Create an enrollment token
+Generate each secret once and keep it in your secret manager: changing one later signs everybody out or makes what it
+sealed unreadable.
 
-On the portal's **Deployments & licensing** page, an admin of the organization creates an enrollment token
-(`jq_enroll_...`). By default it works once and for 24 hours; it can be limited to one address, and allowed up to 10
-uses or 7 days. Revoke an unused token on the same page.
-
-## 2. Start the server with it
+## 1. Start the server
 
 ```sh
 docker run -d --name joobqui -p 127.0.0.1:4000:4000 -v joobqui-data:/data \
   -v "$PWD/secrets:/run/secrets:ro" \
-  -e JOOBQUI_ENROLLMENT_TOKEN_FILE=/run/secrets/enrollment_token \
   -e JOOBQUI_PUBLIC_URL=https://jobs.example.com \
   -e DATABASE_URL_FILE=/run/secrets/database_url \
   -e REDIS_URL_FILE=/run/secrets/redis_url \
+  -e SESSION_SECRET_FILE=/run/secrets/session_secret \
+  -e JOOBQUI_SECRETS_KEY \
   -e JOOBQUI_SETUP=off \
   ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z
 ```
 
-Before anything else the server connects itself with the token, saves its licence and its generated secrets in
-`/data`, and logs "Connected to JoobQ with the enrollment token". Then it applies the migrations and starts.
+`-e JOOBQUI_SECRETS_KEY` without a value passes the variable from the shell that runs the command, so the key is not
+written in the command line.
 
-- The token is a secret: pass it as a file or a secret, not in a command line or a committed file. It is spent after
-  the first start, so remove it from the deployment afterwards. A server that already has a licence ignores it.
-- With `JOOBQUI_SETUP=off`, a token that does not work stops the server with one line saying why. Without it, the
-  setup page opens and shows the reason.
-- `JOOBQUI_DEPLOYMENT_NAME` is the name the server proposes to the portal.
+The server applies the migrations and starts. It asks nobody for anything, and it makes no outbound call to JoobQ.
 
-## 3. Make the first admin and the SDK token
+- Pass the connections and the secrets as files or secrets, not in a command line or a committed file.
+- A setting given in the environment is shown in the console as **set by environment** and cannot be changed there.
+- With `JOOBQUI_SETUP=off` the server never opens the setup page: it starts from its environment alone. Without it, a
+  server whose environment names neither PostgreSQL nor Redis opens the setup page and waits for somebody.
+- A missing or short `SESSION_SECRET` stops the start with one line saying so.
 
-Nobody has signed in yet. Members of your organization can use **Sign in with JoobQ** at once. For a local admin and
-for workers, run the tasks of [First sign-in](./first-steps.md); both can be part of the same pipeline:
+## 2. Make the first admin and the SDK token
+
+Nobody can sign in yet: a new server has no accounts. Run the tasks of [First sign-in](./first-steps.md); both can be
+part of the same pipeline:
 
 ```sh
 docker exec -e JOOBQUI_ACCOUNT_PASSWORD="$ADMIN_PASSWORD" joobqui ./joobqui accounts:create admin@example.com admin
@@ -50,15 +54,15 @@ The SDK token can be an environment variable from the start (`JOOBQUI_SDK_TOKEN_
 
 ## Several instances
 
-Instances that share one `/data` volume connect once: the first takes a lock on the volume and enrols, the others find
-its licence there. So a single-use token is enough for any number of replicas, as long as they mount the same volume.
-See [Scale the server](../scale/index.md).
+Instances started together do not race: the first takes the migration lock in PostgreSQL and the others wait for it.
+Give every instance the same connections and the same secrets. See
+[Scale the server](../scale/index.md#several-instances-of-one-server).
 
 ## Check it worked
 
 ```sh
-docker exec joobqui ./joobqui license:status
+docker exec joobqui ./joobqui doctor
 ```
 
-prints the licence as JSON and exits with status 0 when the deployment is eligible. If it does not, see
-[Setup and licence](/troubleshooting/licence).
+prints `{"status":"ok","database":true,"redis":true,"session":true}` and exits with status 0. If it does not, see
+[The server will not start](/troubleshooting/server-start).

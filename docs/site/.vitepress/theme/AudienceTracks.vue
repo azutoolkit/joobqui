@@ -37,7 +37,7 @@ const tracks = [
     links: [
       ['Understanding JoobQ', '/evaluate/'],
       ['Architecture at a glance', '/evaluate/architecture'],
-      ['Core and Pro', '/evaluate/licensing'],
+      ['Core and Pro', '/evaluate/#core-and-pro'],
       ['Security model', '/evaluate/security'],
     ],
   },
