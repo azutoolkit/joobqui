@@ -1058,7 +1058,8 @@ class JoobQClient:
         `unique_key`) and callback jobs (the same shapes). `on_failure` is enqueued at the first dead member,
         `on_complete` once every member completed or was dead-lettered, `on_success` then too when none was dead; each
         once, with `{"batch": {id, kind, total, succeeded, failed}}` merged into its payload. Answers
-        `{batch_id, total, jobs: [{jid, queue, status}]}`. 402 pro_required without a Pro licence."""
+        `{batch_id, total, jobs: [{jid, queue, status}]}`. 402 pro_required from a server before 0.9.0 without a
+        Pro key."""
         body: Dict[str, Any] = {"description": description, "jobs": [self._batch_item_body(item, context) for item in jobs]}
         for kind, callback in (("on_complete", on_complete), ("on_success", on_success), ("on_failure", on_failure)):
             if callback is not None:
@@ -1204,7 +1205,7 @@ class JoobQClient:
 
     def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
         """Reserves one slot of a sliding-window rate limit (Pro), returning {allowed, retry_after_ms}. `allowed` false
-        gives the ms until a slot frees up. 402 pro_required without a Pro licence."""
+        gives the ms until a slot frees up. 402 pro_required from a server before 0.9.0 without a Pro key."""
         return self._post("/api/v1/sdk/rate-limit", {"key": key, "limit": limit, "period_ms": period_ms})
 
     def register_blueprint(self, workflow_def: WorkflowBlueprint, worker_id: Optional[str] = None) -> Dict[str, Any]:
@@ -1670,8 +1671,9 @@ class JoobQWorker:
         return {"status": "completed", "output": output}
 
     def _report_refusal(self, what: str, exc: BaseException) -> None:
-        """Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes
-        on retrying, and without this line it would sit idle with nothing in its output."""
+        """Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, or no Pro key on a
+        server before 0.9.0): it goes on retrying, and without this line it would sit idle with nothing in its
+        output."""
         status = getattr(exc, "status", None)
         if not isinstance(status, int) or status < 400 or status >= 500 or status in (408, 429):
             return

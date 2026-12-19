@@ -6,7 +6,7 @@
 //   site/reference/errors.md           from frontend/docs/api-contract.md and src/handlers/licensed_gate.cr
 //   site/reference/roles.md            from the x-required-role of every operation (require_role in the endpoints)
 //   site/reference/feature-matrix.md   from docs/features.yml and script/sdk-conformance
-//   site/reference/pro-index.md        from the code: the gateway routes that answer 402 and the routes that need a licence
+//   site/reference/pro-index.md        from the code: the SDK gateway routes and the console routes of JoobQ Pro features
 // Run: node scripts/generate.mjs (npm run generate). The outputs are git-ignored: every build makes them again.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -115,11 +115,11 @@ function writeRestApi(pro) {
     (groups[key] ||= []).push(o);
   }
   let text = `---\ntitle: REST API\noutline: [2, 3]\n---\n${GENERATED('spec/golden/openapi.json')}`;
-  text += `# REST API\n\nEvery operation of \`/api/v1\`, from the OpenAPI document the server serves at \`GET /api/v1/openapi.json\` (this page lists the Pro routes too; a server without a Pro key leaves them out of its document). The SDK gateway has its own document at \`GET /api/v1/sdk/openapi.json\`.\n\n`;
+  text += `# REST API\n\nEvery operation of \`/api/v1\`, from the OpenAPI document the server serves at \`GET /api/v1/openapi.json\`. The SDK gateway has its own document at \`GET /api/v1/sdk/openapi.json\`.\n\n`;
   text += `- **Authentication.** \`Authorization: Bearer <token>\`, or the console's session cookie plus \`X-Requested-With: joobqui\` on state-changing calls. The \`/api/v1/sdk/*\` routes take \`Authorization: Bearer $JOOBQUI_SDK_TOKEN\` instead.\n`;
   text += `- **Role.** The least role of each operation (\`viewer\` < \`operator\` < \`admin\`); too low a role answers \`403 forbidden_role\`. See [Roles and permissions](./roles.md).\n`;
   text += `- **Errors.** Always \`{"error": {code, message, details, request_id}}\`; see [Error codes](./errors.md).\n`;
-  text += `- **Pro.** <Badge type="warning" text="Pro" /> marks an operation that answers \`402 pro_required\` without a JoobQ Pro key, or that the server registers only with one; see the [Pro features index](./pro-index.md).\n\n`;
+  text += `- **Pro.** <Badge type="warning" text="Pro" /> marks an operation of a JoobQ Pro feature. A server from 0.9.0 serves it without a JoobQ Pro key; see the [Pro features index](./pro-index.md).\n\n`;
   const order = Object.keys(groups).sort((a, b) => (a === 'sdk') - (b === 'sdk') || a.localeCompare(b));
   for (const key of order) {
     text += `## ${key === 'sdk' ? 'SDK gateway (/api/v1/sdk)' : '/' + key}\n\n`;
@@ -200,7 +200,7 @@ function writeMatrix() {
   const { nativeNa, gaps } = S.conformance();
   const head = S.LANGS.map((l) => S.LABEL[l]).join(' | ');
   let text = `---\ntitle: Feature matrix\n---\n${GENERATED('docs/features.yml and script/sdk-conformance')}`;
-  text += `# Feature matrix\n\nWhat each feature is, which edition it needs and where it is available. **Core** runs without a key; **Pro** needs a JoobQ Pro key (see ${pageLink('evaluate/licensing.md', 'Licensing')}). In the language columns, ✓ means the SDK (or the Crystal library) has it and it is tested against a real server in that language; ○ means it is there but not tested in that language yet; – means not available; n/a means the test does not apply to Crystal, which uses the JoobQ libraries directly.\n\n`;
+  text += `# Feature matrix\n\nWhat each feature is, which edition it belongs to and where it is available. **Pro** marks a feature of JoobQ Pro, which is part of the open-source \`joobq\` shard from JoobQ 0.9.0 and needs no key; **Core** is everything else. A server before 0.9.0 needs a JoobQ Pro key for the Pro rows (see ${pageLink('evaluate/licensing.md', 'Licensing')}). In the language columns, ✓ means the SDK (or the Crystal library) has it and it is tested against a real server in that language; ○ means it is there but not tested in that language yet; – means not available; n/a means the test does not apply to Crystal, which uses the JoobQ libraries directly.\n\n`;
   text += `| Feature | Edition | Status | ${head} | Page |\n|---|---|---|${S.LANGS.map(() => ':-:').join('|')}|---|\n`;
   for (const r of rows) {
     const langs = new Set(S.languagesOf(r));
@@ -224,20 +224,20 @@ function writeMatrix() {
 // --- Pro index -------------------------------------------------------------------------------------------------------------
 function writeProIndex() {
   const notes = S.referenceData().pro_gateway_routes;
-  const gated = S.gatedGatewayRoutes();
+  const gateway = S.proGatewayRoutes();
   const golden = S.operations().ops;
   const norm = (r) => r.replace(/:\w+/g, ':_');
-  const consoleRoutes = S.proOnlyConsoleRoutes().map((r) => {
+  const consoleRoutes = S.proConsoleRoutes().map((r) => {
     const g = golden.find((o) => norm(`${o.method} ${o.colon}`) === norm(`${r.verb} ${r.path}`));
     return g ? { ...r, path: g.colon } : r;
   });
   const rows = S.features().filter((r) => r.tier === 'pro');
   let text = `---\ntitle: Pro features index\n---\n${GENERATED('src/services/api/resources/sdk_gateway.cr, src/services/api/server.cr and docs/features.yml')}`;
-  text += `# Pro features index\n\nEverything that needs a JoobQ Pro key, found in the code. Without a key the server still boots and every Core route keeps working; see ${pageLink('evaluate/licensing.md', 'Licensing: Core and Pro')} for how a key is given and what happens when it expires.\n\n`;
-  text += `## SDK gateway routes that answer 402\n\nThese routes always exist. They answer \`402 Payment Required\` with the error code \`pro_required\` in the usual envelope (\`{"error": {"code": "pro_required", ...}}\`) when the table says so: most need a valid Pro key, and a few keep working on a key that has lapsed. The Core routes beside them are never gated.\n\n`;
-  text += `| Route | When it answers 402 |\n|---|---|\n`;
-  for (const g of gated) text += `| \`${g.route}\` | ${S.cell(notes[g.route] || '')} |\n`;
-  text += `\n## Console and API routes that exist only with a key\n\nThe server registers these routes when it starts with a valid Pro key. Started without one, they are not there: they answer like any unknown path (\`401\` to a caller that is not signed in, \`404 not_found\` otherwise) and \`GET /api/v1/capabilities\` reports \`features.pro: false\`, so the console hides them.\n\n| Route |\n|---|\n`;
+  text += `# Pro features index\n\nThe features of JoobQ Pro and their routes, found in the code. JoobQ Pro is part of the open-source \`joobq\` shard from JoobQ 0.9.0 and needs no key: a JoobQUI server from 0.9.0 serves every route on this page, and none of them answers \`402 pro_required\`. A server before 0.9.0 needs a JoobQ Pro key for them; see ${pageLink('licensing/pro-keys.md', 'JoobQ Pro keys for servers before 0.9.0')} and ${pageLink('evaluate/licensing.md', 'Licensing: Core and Pro')}.\n\n`;
+  text += `## SDK gateway routes\n\nThe routes of \`/api/v1/sdk\` that belong to a JoobQ Pro feature. The other gateway routes are Core.\n\n`;
+  text += `| Route | What it does |\n|---|---|\n`;
+  for (const g of gateway) text += `| \`${g.route}\` | ${S.cell(notes[g.route] || '')} |\n`;
+  text += `\n## Console and API routes\n\nThe workflow and alert routes of the console's API. Like the rest of the console's API they need an eligible JoobQUI licence (\`402 paid_license_required\` without one).\n\n| Route |\n|---|\n`;
   for (const r of consoleRoutes) text += `| \`${r.verb} ${r.path}\` |\n`;
   text += `\n## Pro fields and values\n\n| Field | Where | Pro when |\n|---|---|---|\n`;
   text += `| \`unique_mode\` | \`POST /api/v1/sdk/jobs\`, each job of \`POST /api/v1/sdk/jobs/batch\` | \`until_executing\` or \`until_executed\` together with a \`unique_key\`; \`while_locked\` (the default) is Core |\n`;
@@ -245,7 +245,7 @@ function writeProIndex() {
   text += `\n## Pro features\n\n| Feature | Status | Page |\n|---|---|---|\n`;
   for (const r of rows) text += `| ${S.cell(r.name)} | ${r.status} | ${pageLink(r.page)} |\n`;
   out('reference/pro-index.md', text);
-  return new Set([...gated.map((g) => g.route), ...consoleRoutes.map((r) => `${r.verb} ${r.path}`)]);
+  return new Set([...gateway.map((g) => g.route), ...consoleRoutes.map((r) => `${r.verb} ${r.path}`)]);
 }
 
 const pro = writeProIndex();

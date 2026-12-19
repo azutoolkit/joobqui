@@ -1,11 +1,13 @@
 // The documentation gates. Run after generate.mjs (npm run check, or script/docs-check from the repository root):
 //   features   every docs/features.yml row has a page; a Pro row's page carries <ProNote />; a "coming" row's page says so;
 //              every conformance scenario a row names exists, and every scenario is named by a row
-//   pro        the SDK gateway routes that raise ProRequired are exactly those docs/reference-data.yml explains, and every
-//              console route registered only with a licence is in the OpenAPI document
+//   pro        no file of src/ answers 402 pro_required (JoobQ Pro needs no key from JoobQ 0.9.0, and the pages say so);
+//              the SDK gateway routes of JoobQ Pro features are exactly those docs/reference-data.yml describes, and
+//              every console route of a JoobQ Pro feature is in the OpenAPI document
 //   snippets   every group's region exists in every worker that is not marked missing; every include names a group
 //   drift      every variable read in src/ is documented; every CLI task and command is documented; every documented
-//              error code is in src/; every SDK gateway route and every public method of the reference SDK is mentioned
+//              error code is in src/, or is listed as retired (docs/reference-data.yml errors_retired) and is not;
+//              every SDK gateway route and every public method of the reference SDK is mentioned
 //   images     every <Screenshot name> has its -light.webp and -dark.webp in site/public/screenshots/ and an alt text; every
 //              Markdown image has an alt text and a file that exists; every screenshot file is shown by some page
 //   links      every relative link and anchor of a hand-written page resolves; every GitHub link to this repository names
@@ -39,7 +41,7 @@ for (const row of S.features()) {
   }
   const body = text(page);
   if (row.tier === 'pro' && !body.includes('<ProNote') && !/<Badge type="warning" text="Pro"/.test(body)) {
-    fail('features', `${row.id}: ${row.page} is a Pro feature's page but has no <ProNote /> badge`);
+    fail('features', `${row.id}: ${row.page} is a JoobQ Pro feature's page but has no <ProNote /> badge`);
   }
   if (row.status === 'coming' && !/coming|not released|Not released/i.test(body)) fail('features', `${row.id}: ${row.page} does not say it is coming`);
   for (const s of row.conformance || []) {
@@ -51,16 +53,17 @@ for (const s of scenarios) if (!named.has(s)) fail('features', `conformance scen
 
 // --- pro ------------------------------------------------------------------------------------------------------------------
 const notes = S.referenceData().pro_gateway_routes || {};
-const gated = new Set(S.gatedGatewayRoutes().map((g) => g.route));
-for (const r of gated) if (!notes[r]) fail('pro', `${r} answers 402 pro_required but docs/reference-data.yml (pro_gateway_routes) does not explain when`);
-for (const r of Object.keys(notes)) if (!gated.has(r)) fail('pro', `docs/reference-data.yml explains ${r}, which the code no longer gates`);
+const proRoutes = new Set(S.proGatewayRoutes().map((g) => g.route));
+for (const file of S.proRequiredInSource()) fail('pro', `${file} answers pro_required, but the pages say no route does (JoobQ Pro needs no key from JoobQ 0.9.0): describe when on the Pro pages and in the Pro features index`);
+for (const r of proRoutes) if (!notes[r]) fail('pro', `${r} is a JoobQ Pro route of the SDK gateway but docs/reference-data.yml (pro_gateway_routes) does not say what it does`);
+for (const r of Object.keys(notes)) if (!proRoutes.has(r)) fail('pro', `docs/reference-data.yml describes ${r}, which is no JoobQ Pro route of the SDK gateway in the code`);
 const golden = S.operations().ops.map((o) => `${o.method} ${o.colon}`.replace(/:\w+/g, ':_'));
-for (const r of S.proOnlyConsoleRoutes()) {
+for (const r of S.proConsoleRoutes()) {
   if (!golden.includes(`${r.verb} ${r.path}`.replace(/:\w+/g, ':_'))) fail('pro', `${r.verb} ${r.path} (${r.resource}) is not in spec/golden/openapi.json`);
 }
 const proIndex = join(S.SITE, 'reference/pro-index.md');
 if (!existsSync(proIndex)) fail('pro', 'reference/pro-index.md was not generated');
-else for (const r of gated) if (!text(proIndex).includes(r)) fail('pro', `${r} is missing from the Pro features index`);
+else for (const r of proRoutes) if (!text(proIndex).includes(r)) fail('pro', `${r} is missing from the Pro features index`);
 
 // --- snippets ---------------------------------------------------------------------------------------------------------------
 const cfg = S.snippets();
@@ -117,8 +120,19 @@ for (const t of usage) if (!dispatched.includes(t)) fail('drift', `CLI task ${t}
 for (const c of data.commands || []) if (!S.exists(c.file) || !S.read(c.file).includes(c.match)) fail('drift', `command "${c.command}": "${c.match}" not found in ${c.file}`);
 const sourceText = S.walk(join(S.ROOT, 'src'), (p) => p.endsWith('.cr')).map((p) => readFileSync(p, 'utf8')).join('\n');
 const framework = new Set(['bad_request', 'internal_error', 'method_not_allowed', 'forbidden', 'not_found']); // Azu's own codes
-for (const c of S.errorCodes()) {
-  if (!sourceText.includes(`"${c.code}"`) && !framework.has(c.code)) fail('drift', `error code ${c.code} (${c.source}) is not in src/`);
+// A retired code stays in the contract, marked as no longer sent, for readers whose server is older: src/ must not have it.
+const retired = new Set(data.errors_retired || []);
+const documentedCodes = S.errorCodes();
+for (const c of documentedCodes) {
+  const inSource = sourceText.includes(`"${c.code}"`);
+  if (retired.has(c.code)) {
+    if (inSource) fail('drift', `error code ${c.code} is listed as retired (docs/reference-data.yml errors_retired) but is in src/`);
+    continue;
+  }
+  if (!inSource && !framework.has(c.code)) fail('drift', `error code ${c.code} (${c.source}) is not in src/`);
+}
+for (const code of retired) {
+  if (!documentedCodes.some((c) => c.code === code)) fail('drift', `errors_retired names ${code}, which no source of the error codes lists any more: remove the entry`);
 }
 for (const o of S.operations().ops.filter((x) => x.path.startsWith('/api/v1/sdk/'))) {
   const short = o.colon.replace('/api/v1', '');
@@ -213,4 +227,4 @@ if (failures.length) {
   console.error(`\ndocs check: ${failures.length} failure(s)`);
   process.exit(1);
 }
-console.log(`docs check: ${S.features().length} features, ${cfg.groups.length} snippet groups, ${gated.size} gated gateway routes, ${handWritten.length} pages: all gates pass`);
+console.log(`docs check: ${S.features().length} features, ${cfg.groups.length} snippet groups, ${proRoutes.size} Pro gateway routes, ${handWritten.length} pages: all gates pass`);

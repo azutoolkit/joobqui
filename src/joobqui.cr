@@ -15,7 +15,7 @@ require "azu"
 require "azu/dev"
 require "cql"
 require "joobq"
-require "joobq_pro"
+require "joobq/pro"
 require "session"
 
 # 2. Core Services & Schedules

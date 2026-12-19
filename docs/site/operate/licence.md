@@ -1,7 +1,7 @@
-# Licence and Pro key
+# Licence
 
 This page is what an operator does **on the server**. The whole picture, and everything done on the portal (buying a
-licence, approving a server, enrollment tokens, disabling a server, trial keys), is in [Licensing](/licensing/).
+licence, approving a server, enrollment tokens, disabling a server, the trial), is in [Licensing](/licensing/).
 
 ## The deployment licence
 
@@ -17,8 +17,8 @@ There is no licence key to copy. The server connects itself to your organization
    button does it for you), check the server's name, address and the address the request came from, and choose
    **Approve**. The server fetches its licence itself within a few seconds and keeps it, encrypted, in `/data`, with a
    key of its own that signs its check-ins. If the organization already has an active server at that address, the
-   button reads **Approve and reconnect**: once this server has fetched its licence, the old one stops being licensed
-   (its Pro key stops too). A code that is not approved, or approved but never collected, changes nothing.
+   button reads **Approve and reconnect**: once this server has fetched its licence, the old one stops being licensed.
+   A code that is not approved, or approved but never collected, changes nothing.
 4. Check it: `./joobqui license:status` prints `eligible`, `status`, `tier`, the seats, `sso_allowed` and `paid_until`
    as JSON and exits with status 0 when the deployment is eligible, 1 otherwise.
 
@@ -62,61 +62,21 @@ licence; the generated secrets cannot be recovered (see [Upgrading and backups](
 (`/api/v1/sdk/*`) keeps serving**, so workers and producers keep running jobs and workflows. Renew in the portal, then
 run `license:refresh` or wait for the next check-in.
 
-**JoobQ Pro after a lapse.** The Pro key is separate and is checked by joobq-pro itself. It is renewed every 15 minutes,
-lasts at most 8 days (`JOOBQUI_PRO_KEY_TTL_DAYS`) and never beyond the paid-through date plus the grace period. Two
-things can happen to it:
-
-- **It stops being renewed and expires by itself.** That is what happens when the licence is unpaid, and on a server
-  that cannot reach the portal: the server keeps the last key it has, for itself and its workers. A paid key is
-  honoured for 7 more days after its expiry, restarts included, with a warning in the log at each start. A trial key
-  has no such grace. After that the key has lapsed.
-- **The server drops it at once.** That happens when the server is disabled in the portal, when the portal refuses the
-  server's credentials, and when a successful check-in brings no key (the portal withdrew it). The server then has no
-  key: every Pro route answers `402 pro_required`, rate limits and the two release modes of unique jobs included. Core
-  keeps working.
-
-On a lapsed key no job fails because of the licence:
-
-- **Still works:** workflow runs in flight finish, child runs and continue-as-new included; signals, cancels and reads;
-  rate limits, unique jobs in every mode, and timeouts.
-- **Refused with `402 pro_required`** (the message says when the key expired): starting a workflow run; creating,
-  changing, resuming, triggering or backfilling a workflow schedule; creating a batch; the Pro metrics and alerting.
-- **Workflow schedules do not fire** while the key is lapsed, and they are kept. When a valid key is back, fire times
-  still inside the schedule's catch-up window (60 seconds by default) run; older ones count as missed, and a backfill
-  runs them.
-
-The console keeps its workflow pages and shows a banner, and `GET /api/v1/capabilities` reports
-`features.pro_lapsed: true`. The server works these out when it starts: a server that was running when its key lapsed
-keeps reporting `pro: true` (its calls are refused correctly all the same), and after a renewal the banner stays until
-the web process is restarted.
-
-## The JoobQ Pro key
-
-A licensed deployment gets its paid Pro key when it checks in, and the server uses it for the engine. **A Pro key works
-only for the deployment and organization it was issued to**: a key from another organization, or another deployment's
-paid key, is ignored and the server logs a line.
-
-- **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
-  and to this deployment. You do not need it: the key arrives by itself with the check-in, on a paid licence and on a
-  trial alike.
-
-**A new deployment has Pro from its first start**: when the server has no Pro key yet, it checks in with the portal
-before it starts its Pro features (it waits up to 10 seconds; when the portal answers later the web process starts
-without Pro until it is restarted). If Pro is bought after the server started, restart the
-web process once. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
-
 <Screenshot name="settings" alt="The console's Settings page on its Licence tab: the licence is active on the Pro tier, with the organization, the deployment id, the address, the last check-in four minutes ago, signed check-ins, and Reconnect and Disconnect buttons." caption="Settings → Licence on the server: what it is connected to, and when it last checked in (mock data)." />
 
-| Kind of Pro key | Where it runs | How long |
-|---|---|---|
-| Paid | the licensed deployment it was issued to | 8 days by default (it was 30), never past the paid period plus 7 days; renewed with each check-in. A key that is no longer renewed is honoured 7 more days after it expires, then refuses only new Pro work |
-| Trial | the one deployment connected during the organization's 14-day trial | 1 day, never past the end of the trial; renewed with each check-in, no grace |
+**The trial** starts with **Start 14-day trial** on the portal's **Deployments & licensing** page and licenses one
+server, which connects like a paid one: see [Run a server on the trial](/licensing/pro-keys#run-a-server-on-the-trial).
 
-The trial starts with **Start 14-day trial** on the portal's **Deployments & licensing** page and licenses one server,
-which connects like a paid one: see [Run a server on the trial](/licensing/pro-keys#run-a-server-on-the-trial). There are no free or
-developer Pro keys: the free offering is the open-source JoobQ Core library. When
-the deployment is disabled or its Pro entitlement is withdrawn, the server drops its Pro key and the next start comes
-up without Pro; an unpaid licence keeps the key until it runs out, as described above. Core keeps working throughout.
+## JoobQ Pro and the licence
+
+JoobQ Pro needs no key on a server at 0.9.0 or later: workflows, batches, rate limits, the unique-job release modes,
+latency percentiles and alerts are always available, and no route answers `402 pro_required`. A lapsed licence locks
+the console as described above; the SDK gateway keeps serving workflows, batches and rate limits as it does jobs.
+
+The portal still sends a JoobQ Pro key with each check-in. The server stores it and passes it on to workers that joined
+by token, because a worker built before 0.9.0 needs it; nothing else uses it, and you never copy it. A server before
+0.9.0 needs the key itself: see [JoobQ Pro keys for servers before 0.9.0](/licensing/pro-keys#servers-before-0-9-0)
+and, for a key that is no longer renewed, [When a key expires](/licensing/pro-keys#when-a-key-expires).
 
 ## Several instances of one server
 

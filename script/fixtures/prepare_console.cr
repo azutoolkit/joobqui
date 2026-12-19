@@ -71,7 +71,7 @@ DB.open(config.database_url) do |db|
   )
 
   # The deployment's JoobQ Pro key, signed with the local Pro signing key script/dev-console generates (the portal
-  # signs check-in renewals with the same one). nil without that key: the stack then runs Core only.
+  # signs check-in renewals with the same one). nil without that key.
   pro_token = JoobQUI::Licensing::ProIssuer.from_env.try(&.mint_paid(org.to_s, dep_id.to_s, "enterprise", 100, paid_until, 365, 0))
 
   path = File.join(ENV["LOCAL_CONSOLE_DIRECTORY"], "environment.json")

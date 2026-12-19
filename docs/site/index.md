@@ -24,7 +24,7 @@ features:
     link: /develop/jobs
   - icon: <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
     title: Workflows (Pro)
-    details: Steps the joobq-pro engine conducts, with retries, timeouts, heartbeats, sagas, signals, timers, queries and client reads.
+    details: Steps the JoobQ Pro engine conducts, with retries, timeouts, heartbeats, sagas, signals, timers, queries and client reads.
     link: /develop/workflows/
   - icon: <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
     title: Ten languages

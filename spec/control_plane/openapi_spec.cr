@@ -1,5 +1,4 @@
 require "spec"
-require "../support/pro_license"
 require "../../src/cli/control_plane_cli"
 require "../../src/services/api"
 
@@ -110,11 +109,6 @@ describe "JoobQUI::ControlPlane.openapi_document" do
   end
 
   it "generates the Console API (/api/v1) canonical OpenAPI 3.1.0 document matching spec/golden/openapi.json" do
-    # The golden is generated with a Pro licence in place (spec/golden/contract_spec.cr, via spec/api/access_support),
-    # so the console workflow/alert resources — which register only when Pro is licensed — appear in it. Generate
-    # under the same licensed condition so this canonical check matches the golden rather than the reduced,
-    # unlicensed document.
-    ProLicense.install
     doc = JoobQUI::Api::Server.openapi_document("spec")
     body = JSON.parse(doc.to_json)
 

@@ -36,11 +36,10 @@ The server serves the built console under `/ui/` from `JOOBQUI_UI_DIR` (default 
 
 ### Docker Build
 
-The image builds the console and the server (not the demo worker). `azutoolkit/joobq-pro` is private, so pass a token that can read it as a BuildKit secret:
+The image builds the console and the server (not the demo worker). Every shard is public (JoobQ Pro is part of `joobq`), so the build needs no token:
 
 ```bash
-export GITHUB_TOKEN=...
-docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
+docker build -t joobqui .
 ```
 
 ## Pre-Build Steps
@@ -48,7 +47,7 @@ docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 ### Install Dependencies
 
 ```bash
-shards install          # needs read access to azutoolkit/joobq-pro
+shards install          # every shard is public: no token needed
 ```
 
 ### Update Dependencies
@@ -102,7 +101,7 @@ The image's last stage copies `bin/`, `public/` and `config/` into `/app` and ru
 ### Fly.io
 
 ```bash
-fly deploy --build-secret github_token="$GITHUB_TOKEN"
+fly deploy
 ```
 
 ### View Logs

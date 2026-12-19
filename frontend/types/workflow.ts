@@ -1,4 +1,4 @@
-// Mirrors the JSON of joobq-pro's workflow engine (Crystal enums serialize as snake_case).
+// Mirrors the JSON of JoobQ Pro's workflow engine (Crystal enums serialize as snake_case).
 
 export type WorkflowStatus = 'pending' | 'running' | 'completed' | 'failed' | 'terminated' | 'cancelled' | 'timed_out' | 'continued_as_new'
 

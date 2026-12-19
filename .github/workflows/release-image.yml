@@ -33,8 +33,6 @@ jobs:
       contents: read
       packages: write
       id-token: write # the cosign keyless signature (an OIDC token for this run, no stored key)
-    env:
-      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -68,7 +66,6 @@ jobs:
           context: .
           push: true
           tags: ghcr.io/${{ steps.names.outputs.repository }}:${{ github.ref_name }}
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=joobqui
           sbom: true
           provenance: mode=max
@@ -80,7 +77,6 @@ jobs:
           file: Dockerfile.selfhosted
           push: true
           tags: ghcr.io/${{ steps.names.outputs.repository }}-selfhosted:${{ github.ref_name }}
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=selfhosted
           sbom: true
           provenance: mode=max

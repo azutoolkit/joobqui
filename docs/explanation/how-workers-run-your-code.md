@@ -96,7 +96,7 @@ Sent invoice 1001 (attempt 1)
 {% endhint %}
 
 {% hint style="warning" %}
-With a JoobQ Pro key, SDK workflows are conducted by the joobq-pro engine on the server: it sends each step to a worker as its own leased task and retries it only if the step declares retries. Each run keeps the blueprint version it started on: a changed blueprint (a new content hash) applies to runs started after a worker registers it.
+SDK workflows are conducted by the JoobQ Pro engine on the server: it sends each step to a worker as its own leased task and retries it only if the step declares retries. Each run keeps the blueprint version it started on: a changed blueprint (a new content hash) applies to runs started after a worker registers it.
 {% endhint %}
 
 ## Next steps

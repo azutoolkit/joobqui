@@ -23,6 +23,8 @@ interface Props {
 }
 const { page = false } = Astro.props;
 const Heading = page ? 'h1' : 'h2';
+// One column per footnote on wide screens, up to three.
+const noteColumns = ['', '', 'lg:grid-cols-2', 'lg:grid-cols-3'][Math.min(comparisonNotes.length, 3)];
 ---
 
 <section id="comparison" class="section container-x" aria-labelledby="comparison-title">
@@ -116,7 +118,7 @@ const Heading = page ? 'h1' : 'h2';
       <span data-cmp-label>Hide the full matrix</span>
     </button>
   </div>
-  <ol class="mt-5 grid gap-1.5 text-[0.75rem] leading-relaxed text-faint lg:grid-cols-3 lg:gap-6">
+  <ol class:list={['mt-5 grid gap-1.5 text-[0.75rem] leading-relaxed text-faint lg:gap-6', noteColumns]}>
     {
       comparisonNotes.map((note, i) => (
         <li id={`cmp-note-${i + 1}`} class="flex gap-2 scroll-mt-24">

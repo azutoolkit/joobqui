@@ -94,9 +94,8 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 Build the multi-stage production image using `Dockerfile` (which compiles `NUXT_CONTROL_PLANE=true` and `bin/joobqui-control-plane`):
 
 ```bash
-# If azutoolkit/joobq-pro requires a GitHub token during shards install:
+# Every shard is public: the build needs no token.
 DOCKER_BUILDKIT=1 docker build \
-  --secret id=github_token,env=GITHUB_TOKEN \
   -f Dockerfile \
   -t joobqui-control-plane:latest .
 ```
@@ -306,7 +305,7 @@ interval up to its maximum), so these limits do not fail a connect that is being
        interval = '15s'
        timeout = '5s'
    TOML
-   fly deploy --config fly.control-plane.toml --build-secret github_token="$GITHUB_TOKEN"
+   fly deploy --config fly.control-plane.toml
    ```
    This file is an example, not a deployment that is run: the hosted portal is on Render (`render.yaml`).
 

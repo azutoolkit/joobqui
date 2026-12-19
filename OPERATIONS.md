@@ -15,7 +15,7 @@ What to back up, what to do when something is lost, which secrets can be rotated
 |---|---|---|
 | Self-Hosted Web | `./bin/joobqui-selfhosted` | The operator console's API and static files (`/ui/`), live stream, alert rules and notifications, retention tasks, and periodic license heartbeat (`POST /v1/licensing/heartbeat`). Applies migrations at start. |
 | Queue worker | `./bin/joobqui-selfhosted --worker` | JoobQ's queue workers and the schedule runner (`schedulers:` in the YAML). Serves no HTTP and continues processing jobs even if the console is soft-locked during a license lapse. |
-| Workflow worker | `./bin/joobqui-selfhosted --demo-worker` (or your own) | Runs joobq-pro workflows and, unless built with `scheduler: false`, fires workflow schedules. |
+| Workflow worker | `./bin/joobqui-selfhosted --demo-worker` (or your own) | Runs JoobQ Pro workflows and, unless built with `scheduler: false`, fires workflow schedules. |
 | Self-Hosted CLI | `./bin/joobqui-selfhosted accounts:create …` / `license:status` / `license:refresh` / `doctor` / `migrate` | Runs one-off account, invite, license, migration, or diagnostic tasks on the self-hosted deployment. |
 
 Deploying a licensed self-hosted server from scratch (Compose with the bundled PostgreSQL and Redis, the setup page, connecting, first admin, first SDK worker) is [docs/how-to/deploy-licensed-self-hosted.md](docs/how-to/deploy-licensed-self-hosted.md); `deploy/selfhosted.compose.yml` (its only input is `POSTGRES_PASSWORD` in `deploy/.env`) and `deploy/selfhosted.env.example` (optional overrides only) are its files. There is no licence key to set. Until the server has a licence its setup page offers **Sign in with JoobQ**: the server asks the portal (app.joobq.io) for a device code, shows a short user code on the page and in its log, and an admin of an organization with a paid self-hosted licence approves it on the portal's **Connect a server** page (`/ui/connect`), which shows the server's declared name and address, the address the request came from and its version. Only approve a code your own server shows you. The server polls the portal, and only then does the portal register the deployment (or reconnect the active one at that address, which then stops being licensed); the server saves the licence and a key pair of its own (its check-ins are signed with it) in its encrypted settings file in `JOOBQUI_DATA_DIR`. Without a browser near the server: `bin/joobqui-selfhosted connect --url https://jobs.example.com` prints the code and waits. Unattended installs: create an enrollment token on the portal's licensing page and start the server with `JOOBQUI_ENROLLMENT_TOKEN` (a secret; single use and 24 hours by default) and `JOOBQUI_PUBLIC_URL`; with `DATABASE_URL` and `REDIS_*` in the environment too, no wizard is shown. Every connect, reconnect, enrollment and token creation is mailed to the organization's admins. It checks in every 15 minutes (7 days of grace when the portal cannot be reached after a successful check-in). An organization admin disconnects a server by disabling it on the portal's licensing page. Members of the organization sign in to the console with **Sign in with JoobQ** (their portal role); local accounts keep working beside it. Run `--worker` processes with the same `/data` volume and environment: they read the saved settings, licence included. A worker on another host needs neither: make a join token in Settings → Workers and start it with only `JOOBQUI_URL` and `JOOBQUI_JOIN_TOKEN` (or `_FILE`); it fetches the Redis connection, the payload keys and the licence from the server over HTTPS and follows them, and stops (drained, exit 1) within about a minute and a half of the token being revoked, longer if many workers share one address (see **Join workers** below). The token gives Redis and payload-key access: after revoking a leaked one, change the Redis password and the payload keys. SDK workers reach the server through `/api/v1/sdk` with `JOOBQUI_SDK_TOKEN`, which is checked before the licence: they keep running while a lapsed licence makes the console answer `402`.
@@ -74,7 +74,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobq_pro:rate_limit:v1:<key>` | the sliding windows of the Pro rate limit (`POST /api/v1/sdk/rate-limit`), each expiring after its period |
 | `joobqui:sdk:notify:<queue>` | not a key: the pub/sub channel on which an instance that queued a task wakes the long polls of the other instances |
 | `joobqui:worker_join:refused:<token id>` | a known worker join token that was refused was audited in the last hour (`worker_join.refused` is written at most hourly per token) |
-| `joobqui:license:active_token:<deployment>`, `joobqui:license:pro_token:<deployment>` | the licence token the heartbeat renewed, and the Pro token published for joobq-pro in this process and in local Crystal workers; both come back with the next heartbeat |
+| `joobqui:license:active_token:<deployment>`, `joobqui:license:pro_token:<deployment>` | the licence token the heartbeat renewed, and the Pro key the heartbeat delivered, kept to be passed on to `--worker` processes built before 0.9.0 (nothing on 0.9.0 or later uses it); both come back with the next heartbeat |
 | `joobqui:settings:version`, `joobqui:settings:reconnect` | the counter a settings save increments (every web instance reloads the live settings when it changes) and the status of a licence reconnect in progress (without the device code) |
 
 Sessions themselves are not stored on the server: they are encrypted, signed cookies (`Session::CookieStore`). Only their revocations are in Redis.
@@ -285,6 +285,26 @@ Migrations implement `up` and `down` using CQL's table and alteration APIs. Roll
 
 Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
 
+## Upgrading to JoobQ 0.9 (JoobQ Pro in the `joobq` shard)
+
+This release moves to JoobQ 0.9.0, which carries JoobQ Pro in the open-source `joobq` shard (`require "joobq/pro"`).
+The `joobq_pro` shard and the JoobQ Pro licence key are gone: workflows, batches, rate limits, unique-job modes,
+latency percentiles and alerts are always available on a running server, and no route answers `402 pro_required`.
+The JoobQUI licence is unchanged (the console still answers `402 paid_license_required` without an eligible one).
+
+- **Order.** Upgrade the server and its `--worker` processes in any order. A `--worker` built before 0.9.0 still
+  needs a Pro key, and keeps getting it: the portal issues one at each licence check-in, and the 0.9.0 server verifies
+  it, stores it in Redis and passes it on in the worker-join bundle. Nothing on 0.9.0 or later uses the key.
+- **Environment.** A 0.9.0 server that is connected to the portal no longer needs `JOOBQ_PRO_LICENSE` or
+  `JOOBQ_PRO_LICENSE_FILE`: remove them.
+- **Builds** need no GitHub token. Drop `--secret id=github_token,...` from `docker build`, `--build-secret
+  github_token=...` from `fly deploy` and the `GITHUB_TOKEN` variable of a Render service.
+- **Your own Crystal workers.** Depend on `joobq` alone and load Pro with `require "joobq/pro"` after
+  `require "joobq"`. The `JoobQPro::*` names, the `joobq_pro:` Redis keys and the JQ-7xx codes are unchanged;
+  `JoobQPro::Licensing` and `JoobQPro::LicenseError` no longer exist, and JQ-601..605 are retired.
+- **Clients.** `GET /api/v1/capabilities` keeps `pro` (always `true`) and `pro_lapsed` (always `false`) for consoles and
+  SDKs built earlier.
+
 ## Upgrading to JoobQ 0.8 (the `joobq:v1` keyspace)
 
 This release moves to JoobQ 0.8.2 and joobq-pro 0.8.0. Every Redis key JoobQ owns is under `joobq:v1:`, named by
@@ -347,13 +367,13 @@ jobs from the head (next to run first); Redis 6.2 or newer is required (`BLMOVE`
 
 ## Workflow schedules, search attributes and updates
 
-**Who conducts SDK workflows.** With a Pro licence every web process runs a conductor-only joobq-pro `Worker`: it
+**Who conducts SDK workflows.** Every web process runs a conductor-only JoobQ Pro `Worker`: it
 decides the runs of SDK workflows compiled from blueprints and sends their steps to `wf_activities:<task_queue>`,
 which SDK workers lease through the gateway. Several instances are safe (each decision is an atomic append). It also
 decides any other run on the same Redis, so every process that conducts workflows there, Crystal workers included,
-must run joobq-pro 0.4.1 or later: an older engine ignores task queues and sends SDK steps to Crystal workers.
+must run JoobQ Pro 0.4.1 or later: an older engine ignores task queues and sends SDK steps to Crystal workers.
 
-**Where schedules fire.** `/api/v1/workflow-schedules` stores schedules in Redis; it does not fire them. A schedule fires only in a process that runs the joobq-pro `Worker` with its scheduler on (the default), or in the web process when `JOOBQUI_WORKFLOW_SCHEDULER=true` (off by default; it runs the engine's own scheduler loop, so enabling it on several instances, or next to workers, starts nothing twice: one process holds the lease, and every fire time has one run id). With neither, schedules just wait and `GET /api/v1/workflow-scheduler` shows `leader_alive: false`. These are not the JoobQ `schedulers:` of the YAML, which `./joobqui --worker` fires. The workflow a schedule starts must be registered by some process (a worker's `register`, or the web process's `Server#register`) before the schedule is created.
+**Where schedules fire.** `/api/v1/workflow-schedules` stores schedules in Redis; it does not fire them. A schedule fires only in a process that runs the JoobQ Pro `Worker` with its scheduler on (the default), or in the web process when `JOOBQUI_WORKFLOW_SCHEDULER=true` (off by default; it runs the engine's own scheduler loop, so enabling it on several instances, or next to workers, starts nothing twice: one process holds the lease, and every fire time has one run id). With neither, schedules just wait and `GET /api/v1/workflow-scheduler` shows `leader_alive: false`. These are not the JoobQ `schedulers:` of the YAML, which `./joobqui --worker` fires. The workflow a schedule starts must be registered by some process (a worker's `register`, or the web process's `Server#register`) before the schedule is created.
 
 **Search attributes.** Names are registered once, with a type that never changes and no way to remove them, either by an admin (`POST /api/v1/workflow-attributes`) or at start-up from `JOOBQUI_WORKFLOW_ATTRIBUTES` (`customer:keyword,total:int`; types `keyword`, `int`, `float`, `bool`, `time`; a typo is logged and skipped, a clash with a registered type is logged as an error). Values are stored unmasked in the workflow history (and so in Redis and backups), and the API masks them by name in every answer: do not store a secret in an attribute, and do not name one `token`, `secret`, `password` and the like unless you want it masked (such a name also cannot be used in a search). An attribute index is derived from the run's history; a crash between the two is repaired by the engine's reconciler within about a minute.
 
@@ -389,8 +409,8 @@ jid up in the console (its queue, the delayed and retrying jobs, the dead letter
   callback's queue name is now some other kind of Redis key. Remove or rename that key; the callback is written by the
   next outcome of the batch (when no member is left to report, run the callback's work yourself).
 
-A lapsed licence does not stop a batch: its members are still counted and its callbacks fire; only the two batch routes
-answer `402 pro_required`. Batches need a single Redis (no Cluster) and a `noeviction` policy (see "Several instances").
+A lapsed licence does not stop a batch: the batch routes are on the SDK gateway, which the licence gate does not
+cover, so batches are still created, their members counted and their callbacks fired. Batches need a single Redis (no Cluster) and a `noeviction` policy (see "Several instances").
 
 ## Several instances and leader leases
 
@@ -410,7 +430,7 @@ Redis: version 6.2 or newer (the SDK gateway claims a task with `LMOVE`, a 6.2 c
 
 ## Worker build ids and cancellation scopes
 
-**Build ids.** A joobq-pro worker started with `JOOBQ_PRO_BUILD_ID` (or `build_id:`) names the code it carries, joins a compatibility set (builds whose workers may run each other's runs; a build that names none starts its own set) and reports every 3 seconds (alive for 10). A run is pinned to a set **when it starts** (the workflow's promoted default, or the `build` of the start request) and only workers of that set run its activities; with no default a run is not pinned and any worker runs it. `GET /api/v1/workflow-builds` lists the sets with their live workers, backlog and pinned runs. **A pinned run whose set has no live worker waits**: it is never run by another build (except its compensations, which fall back to the shared queue so a cancel still unwinds), and its workflow `timeout_ms` still applies. `stalled: true` on a set, or `build_status.waiting` on a run, means exactly that: start a worker of the build, or re-pin the run.
+**Build ids.** A JoobQ Pro worker started with `JOOBQ_PRO_BUILD_ID` (or `build_id:`) names the code it carries, joins a compatibility set (builds whose workers may run each other's runs; a build that names none starts its own set) and reports every 3 seconds (alive for 10). A run is pinned to a set **when it starts** (the workflow's promoted default, or the `build` of the start request) and only workers of that set run its activities; with no default a run is not pinned and any worker runs it. `GET /api/v1/workflow-builds` lists the sets with their live workers, backlog and pinned runs. **A pinned run whose set has no live worker waits**: it is never run by another build (except its compensations, which fall back to the shared queue so a cancel still unwinds), and its workflow `timeout_ms` still applies. `stalled: true` on a set, or `build_status.waiting` on a run, means exactly that: start a worker of the build, or re-pin the run.
 
 *Rolling deploy rule.* A process from before build ids cannot read the `build_pinned` event. **Upgrade every process (workers, orchestrators, this web process, anything that loads histories) before the first promote or re-pin**; pinning at start only adds fields older code ignores. The order for a new build: deploy the new workers with the new `JOOBQ_PRO_BUILD_ID` (and `compatible_with` an older build only if its runs can continue on the new code), promote it (`POST /workflow-builds/:build/promote`, admin; open runs keep their pin), watch `pinned` on the old set fall as its runs finish, optionally drain it (`POST /workflow-builds/:build/repin`, admin, 200 runs per call: it states that the target build can carry those runs' histories, which the engine does not check), stop the old workers when `GET /workflow-builds/pinned` no longer lists the set, then retire the old build. **Retiring cannot be undone**; it is refused (`409 build_in_use`) while the build is the last of its set and is a default or has pinned runs, and `force` leaves those runs waiting for a worker until they are re-pinned. Runs started before build ids existed are not pinned and are not listed. A worker that hangs without crashing still counts as alive until it stops reporting. A worker of a build runs two queues (the shared one and its set's), so up to twice as many activities can run at once. Build ids are for activity code: a *definition* change still needs the versioning gates or `migrate`.
 
@@ -450,8 +470,8 @@ startupProbe:            # the migrations run before the server listens: allow u
 
 ## Deployment state
 
-- **Dockerfiles.** Two images, each built from the repository root with the BuildKit secret `github_token` (joobq-pro is private; an optional `proxy_ca` secret adds a CA for the build's downloads). Both start with Node 22 generating the console (`NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false`) and `crystallang/crystal:1.22.2-alpine` building a `--release --static` binary, then copy it into Alpine 3.24 with `TZ=UTC` and `CRYSTAL_ENV=production` (the YAML, the session secret rule and the start-up checks apply), run as the unprivileged UID 10001 (`joobqui`) and declare port 4000 (`PORT` changes it). **`Dockerfile`** is the control plane (`NUXT_CONTROL_PLANE=true`): `src/control.cr` as `/usr/local/bin/joobqui-control-plane` (also `joobqui`), `ENTRYPOINT ["joobqui-control-plane"]` with `CMD ["serve"]`, and a `HEALTHCHECK` that runs `joobqui-control-plane healthcheck`; its `integration` stage (not the default target) is the compose smoke runner. **`Dockerfile.selfhosted`** is the licensed self-hosted server: `src/self_hosted.cr` as `/app/joobqui-selfhosted` (also `./joobqui`), refused at build time unless it trusts only the compiled-in licence keys, with `public/`, `config/` and the console (`public/ui`), `JOOBQUI_DATA_DIR=/data` (a `VOLUME`, mode 0700), `CMD ["./joobqui-selfhosted"]`, and a `HEALTHCHECK` on `GET /healthz`. A queue worker from that image is `./joobqui-selfhosted --worker`, which serves no HTTP: run it with `--no-healthcheck` (or `healthcheck: {disable: true}` in Compose). The demo worker is in neither image.
-- **Published images.** CI's `publish-selfhosted-image` job (`.github/workflows/ci.yml`) pushes `Dockerfile.selfhosted` to `ghcr.io/azutoolkit/joobqui-selfhosted` as `:latest`, `:master` and `:sha-<first 12 characters of the commit>` after every green push to master (all other CI jobs passed; skipped when `JOOBQ_PRO_TOKEN` is missing). It logs in with the job's own `GITHUB_TOKEN` (`packages: write`); the image's `org.opencontainers.image.source` label links the package to this repository. Before pushing it checks `version`, user 10001 and the HEALTHCHECK, and boots the image on an empty `/data` until `/joobq/health/check` answers `setup_required`. A tag `vX.Y.Z` publishes `:vX.Y.Z` of both images from `.github/workflows/release-image.yml`. `:latest` follows master, so production deployments pin a `:vX.Y.Z` or `:sha-…` tag (`JOOBQUI_SELF_HOSTED_IMAGE`). A new package starts private: make it public once in its GitHub package settings.
+- **Dockerfiles.** Two images, each built from the repository root with no token (every shard is public; an optional `proxy_ca` BuildKit secret adds a CA for the build's downloads). Both start with Node 22 generating the console (`NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false`) and `crystallang/crystal:1.22.2-alpine` building a `--release --static` binary, then copy it into Alpine 3.24 with `TZ=UTC` and `CRYSTAL_ENV=production` (the YAML, the session secret rule and the start-up checks apply), run as the unprivileged UID 10001 (`joobqui`) and declare port 4000 (`PORT` changes it). **`Dockerfile`** is the control plane (`NUXT_CONTROL_PLANE=true`): `src/control.cr` as `/usr/local/bin/joobqui-control-plane` (also `joobqui`), `ENTRYPOINT ["joobqui-control-plane"]` with `CMD ["serve"]`, and a `HEALTHCHECK` that runs `joobqui-control-plane healthcheck`; its `integration` stage (not the default target) is the compose smoke runner. **`Dockerfile.selfhosted`** is the licensed self-hosted server: `src/self_hosted.cr` as `/app/joobqui-selfhosted` (also `./joobqui`), refused at build time unless it trusts only the compiled-in licence keys, with `public/`, `config/` and the console (`public/ui`), `JOOBQUI_DATA_DIR=/data` (a `VOLUME`, mode 0700), `CMD ["./joobqui-selfhosted"]`, and a `HEALTHCHECK` on `GET /healthz`. A queue worker from that image is `./joobqui-selfhosted --worker`, which serves no HTTP: run it with `--no-healthcheck` (or `healthcheck: {disable: true}` in Compose). The demo worker is in neither image.
+- **Published images.** CI's `publish-selfhosted-image` job (`.github/workflows/ci.yml`) pushes `Dockerfile.selfhosted` to `ghcr.io/azutoolkit/joobqui-selfhosted` as `:latest`, `:master` and `:sha-<first 12 characters of the commit>` after every green push to master (all other CI jobs passed). It logs in with the job's own `GITHUB_TOKEN` (`packages: write`); the image's `org.opencontainers.image.source` label links the package to this repository. Before pushing it checks `version`, user 10001 and the HEALTHCHECK, and boots the image on an empty `/data` until `/joobq/health/check` answers `setup_required`. A tag `vX.Y.Z` publishes `:vX.Y.Z` of both images from `.github/workflows/release-image.yml`. `:latest` follows master, so production deployments pin a `:vX.Y.Z` or `:sha-…` tag (`JOOBQUI_SELF_HOSTED_IMAGE`). A new package starts private: make it public once in its GitHub package settings.
 - **fly.toml.** App `joobqui`, region `ewr`, a `web` and a `worker` process, port 8080, `CRYSTAL_ENV=production`, `CRYSTAL_WORKERS=1`, `REDIS_HOST` an Upstash host, `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`, `force_https`, an HTTP check on `/healthz`, 1 GB shared CPU, `min_machines_running = 1`. Secrets (`SESSION_SECRET`, `DATABASE_URL`, `REDIS_PASS`, and whichever of `JOOBQUI_SECRETS_KEY`, `SMTP_*`, `JOOBQUI_OIDC_*` you use) go in `fly secrets set`; `JOOBQUI_PUBLIC_URL` is not secret and goes in `[env]`, not the file. It sets no `JOOBQUI_PUBLIC_URL` (commented) or `SMTP_HOST`, so the production start-up warns that reset mails cannot be sent. The worker runs the YAML schedules and queue jobs (see "Processes"); workflow schedules need `JOOBQUI_WORKFLOW_SCHEDULER=true` on web or your own workflow worker. `fly.toml` sets no `REDIS_TLS`. The Upstash host in it does not resolve from outside Fly's network (checked 2026-10-23: the name was unknown), so whether that endpoint needs TLS is unverified: open the database in the Upstash console and, if its connection string starts with `rediss://`, set `REDIS_TLS=true` (and the port shown there) in `[env]`; if the host name no longer exists, create the database again and update `REDIS_HOST`, `REDIS_PORT` and the `REDIS_PASS` secret.
 - **Start-up checks** (`JoobQUI.boot_checks!`, production only): the server refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on without mail being ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL`, and (earlier, from `src/initializers/secret_check.cr`) when `SESSION_SECRET` is missing, shorter than 32 characters or one character repeated. In any environment it stops when `JOOBQUI_MFA_REQUIRED_ROLES` names something that is not a role, when `JOOBQUI_OIDC_ISSUER` is set without the client id, secret and `JOOBQUI_PUBLIC_URL` (or with a role map it cannot read), and when the Redis settings cannot work (an unreadable CA file, TLS asked for on a unix socket, a bad number). It warns, in production, when `JOOBQUI_CLIENT_IP_HEADER` is unset and when mail cannot be sent. With `CRYSTAL_ENV` unset it prints a warning if `FLY_APP_NAME` is set or `DATABASE_URL` is not local.
 
@@ -471,22 +491,15 @@ static site is free.
    - `SITE_URL` (website): its public address: `https://www.joobq.io` (www is canonical; the apex
      redirects to it).
    `JOOBQUI_METRICS_TOKEN` is generated by Render; `DATABASE_URL` comes from the database.
-2. **Give the build access to joobq-pro.** On `joobqui-control-plane` > Environment, add `GITHUB_TOKEN` (a secret
-   environment variable) holding a fine-grained GitHub token, resource owner `azutoolkit`, repository `joobq-pro`,
-   Contents: read-only. Render passes service variables to Docker builds as build arguments; the Dockerfile declares
-   `GITHUB_TOKEN` in the builder stage only, so it never reaches the deployed image (it is visible in that stage's
-   build metadata on Render's builder, which is why `docker build --secret id=github_token,...` stays the preferred
-   path elsewhere). A Render Secret File is not mounted as a BuildKit secret, so it does not work for this. The build
-   log prints `joobq-pro credentials: build arg` (never the value); `none` means the variable is missing.
-3. **Migrations** run as the pre-deploy command (`joobqui-control-plane migrate`) before each new version takes
+2. **Migrations** run as the pre-deploy command (`joobqui-control-plane migrate`) before each new version takes
    traffic; `serve` refuses an outdated schema. If the pre-deploy log shows the usage line instead of
    "Database migrations complete.", Render kept the image's ENTRYPOINT: change the command to `migrate`.
-4. **First organization and admin.** In the service's Shell:
+3. **First organization and admin.** In the service's Shell:
    `JOOBQUI_BOOTSTRAP_PASSWORD='<a strong password>' joobqui-control-plane bootstrap <slug> "<Name>" <email> <username>`
    (it prints the organization and account ids).
-5. **Check it.** `curl https://<service>.onrender.com/health/ready` answers `{"status":"ready"}` (it is also Render's
+4. **Check it.** `curl https://<service>.onrender.com/health/ready` answers `{"status":"ready"}` (it is also Render's
    health check); `/metrics` needs `Authorization: Bearer <JOOBQUI_METRICS_TOKEN>`.
-6. **Custom domains.** `render.yaml` declares them (`app.joobq.io` for the portal; `joobq.io` and `www.joobq.io` for
+5. **Custom domains.** `render.yaml` declares them (`app.joobq.io` for the portal; `joobq.io` and `www.joobq.io` for
    the website), and Render shows the DNS records each needs under the service's Settings > Custom Domains. Once a
    domain resolves and has its certificate, update `SITE_URL` (website) and, once set, `JOOBQUI_PUBLIC_ORIGIN` (portal).
 
@@ -732,7 +745,8 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. More
   than one network is shown as a weak signal and never mailed (one installation can use IPv4 and IPv6). The
   check-in is never refused. By default the Pro key is withheld from instances above the limit, from the second
-  check-in in a row that sees it, so a restart never trips it (the licence still renews): raise the limit of a customer
+  check-in in a row that sees it, so a restart never trips it (the licence still renews; only a server built before
+  0.9.0 uses the key): raise the limit of a customer
   with many replicas (`platform:instance-limit ORG N`). `JOOBQUI_INSTANCE_LIMIT_ENFORCE=false` turns the withholding off and leaves the flag and the mail.
 - **Limit the public connect routes at the proxy too** (`/v1/licensing/device/authorize`, `/device/token`,
   `/v1/licensing/enroll`, per client address): nginx and Caddy examples are in
@@ -750,7 +764,8 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   429 a deployment. In production the portal warns at start-up when `JOOBQUI_CLIENT_IP_HEADER` is unset.
 - **Pro keys** last `JOOBQUI_PRO_KEY_TTL_DAYS` (default 8: the 7-day grace plus one), capped at the paid period plus grace.
   Release note: this was 30 days; a Pro install that cannot reach the portal (offline, air-gapped) now loses Pro after
-  8 days instead of 30. Set a longer per-organization lifetime (`platform:pro-key-ttl`) for such customers.
+  8 days instead of 30. Set a longer per-organization lifetime (`platform:pro-key-ttl`) for such customers. Only
+  servers and `--worker` processes built before 0.9.0 use the key: from 0.9.0 JoobQ Pro has no licence check.
 - **Upgrading from the redirect connect.** Already connected servers keep working untouched (same licence, Basic
   check-ins). The old `/v1/licensing/enrollments*` routes and the server's `/api/v1/license/connect/callback` are gone:
   a server of an older version that is not connected yet must be upgraded before it can connect. The table
@@ -837,14 +852,18 @@ is about telling them, then restoring before a restarted server or the 7 days bi
   processes do not check in; JoobQ Core needs no key.
 - The console keeps working for up to 7 days (`GRACE_WINDOW`) after the server's last successful check-in, while the
   paid period lasts; after that console calls and `/metrics` answer `402 paid_license_required` until a check-in succeeds.
-- Pro features (workflows, batches, rate limits) run on the Pro key the server already has, which lasts
+- Pro features (workflows, batches, rate limits) do not depend on the portal on a server of 0.9.0 or later: JoobQ Pro
+  has no licence check. The console's workflow pages lock with the rest of the console (previous point); SDK workers
+  keep starting and running workflows through the gateway.
+- A server or `--worker` built before 0.9.0 runs Pro features on the Pro key the server already has, which lasts
   `JOOBQUI_PRO_KEY_TTL_DAYS` (8 by default) from its last renewal, capped at the paid period plus grace.
   After its expiry a paid key is honoured 7 more days (joobq-pro's `Grace` standing, restarts included, a warning at
   each start); then it has lapsed: runs in flight, signals, reads, rate limits, unique jobs and timeouts keep working,
-  new Pro work answers `402 pro_required` and workflow schedules do not fire (`spec/api/pro_enforcement_spec.cr`). An
+  new Pro work answers `402 pro_required` and workflow schedules do not fire. An
   unpaid licence (a `402` at check-in) keeps the key, so it runs out the same way; a disabled deployment or refused
   credentials (`403`, `401`) and a check-in that brings no key drop it at once (`clear_pro_token!` in
-  `src/services/licensing/client.cr`). Capabilities (`pro`, `pro_lapsed`) are computed when the web process starts.
+  `src/services/licensing/client.cr`). A 0.9.0 server keeps and drops the key it passes on to older workers by the
+  same rules.
 - **A server restarted during the outage has no grace.** The time of the last successful check-in is kept in the
   process's memory only, so a fresh process whose first check-in fails locks its console at once (its workers still
   run). Tell customers not to restart their console servers during a portal outage.
@@ -1033,12 +1052,12 @@ repository, `[OWNER: place 1]` and `[OWNER: place 2]`, and note the date each co
 |---|---|---|
 | Identity signing key (`secrets/authly-v2/signing_key.pem`, key id `identity-v2`) | Secret File `authly_signing_key.pem` | Every licence key sold is invalid; sign-ins and servers must start over under a new key. Its public half is compiled into the self-hosted server (`src/services/licensing/trusted_keys.cr`): a new key needs a new self-hosted image, and servers reconnect at their next renewal; tokens already issued verify until they expire |
 | Identity public key ring (`secrets/authly-v2/public_keys.json`) | Secret File `authly_public_keys.json` | Rebuildable from the signing key's public half, but `serve` stops without it |
-| JoobQ Pro signing key (`secrets/pro_signing_key.pem`, kid `joobq-pro-prod-1`) | Secret File `pro_signing_key.pem` | No Pro key can be issued; a new key needs its public half compiled into a new self-hosted image and joobq-pro |
+| JoobQ Pro signing key (`secrets/pro_signing_key.pem`, kid `joobq-pro-prod-1`) | Secret File `pro_signing_key.pem` | No Pro key can be issued. Only servers and `--worker` processes built before 0.9.0 use one, and they trust only the public half compiled into them, so a new key does not serve them (they have to move to 0.9.0 or later); the portal still needs a usable signing key to start on a live Stripe key |
 | `JOOBQUI_SECRETS_KEY` | Environment | Second-factor secrets in the database are unreadable (on the portal it seals only those; channel secrets are self-hosted) |
 | `JOOBQUI_ENCRYPTION_KEYS` (the whole ring, old keys included) | Environment | Sealed values in the database are unreadable |
 
 Render can make again what is not in this table: `JOOBQUI_METRICS_TOKEN` (generated), the SMTP credentials, the Stripe
-keys and webhook secret (from the provider's dashboards) and `GITHUB_TOKEN`.
+keys and webhook secret (from the provider's dashboards).
 
 **Recovery point and recovery time.** Recovery point (data that may be lost): `[OWNER]`. Recovery time (from the decision
 to restore to `/health/ready` answering `200` on the restored database): `[OWNER]`. Neither may be guessed:

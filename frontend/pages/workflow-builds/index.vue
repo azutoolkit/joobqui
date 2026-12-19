@@ -129,7 +129,7 @@ async function repin() {
     v-if="!supports('workflow_build_ids')"
     :icon="Boxes"
     title="Worker build ids are not available on this server"
-    description="The connected backend does not report workflow_build_ids. It needs the joobq-pro workflow engine with build ids; upgrade joobqui and joobq-pro, or switch the console to mock mode."
+    description="The connected backend does not report workflow_build_ids. It needs the JoobQ Pro workflow engine with build ids; upgrade JoobQUI, or switch the console to mock mode."
   />
   <template v-else>
     <div class="flex flex-wrap items-end gap-3">

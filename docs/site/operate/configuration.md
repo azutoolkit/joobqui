@@ -86,4 +86,4 @@ successful check-in, and whether its check-ins are signed with its installation 
   without one opens the setup page. If the portal no longer knows the server's credentials, the card offers
   **Remove the licence anyway** (the `--force` of the command line).
 
-Both are critical audit events (`licence.disconnect`, `licence.reconnect`). See [Licence and Pro key](./licence.md).
+Both are critical audit events (`licence.disconnect`, `licence.reconnect`). See [Licence](./licence.md).

@@ -51,8 +51,9 @@ flowchart TB
 
 `script/dev` (`script/dev-console`) starts **both** the Control Plane License Portal and a Licensed Self-Hosted JoobQUI instance (connected with a real `jq_lic_<jwt>.<secret>` Smart License Token, which `script/dev` saves in the instance's data directory `tmp/console-dev/selfhosted-data` with the development-only `setup:import-license` task, as **Sign in with JoobQ** would), along with Redis, queue workers (`--worker`), and workflow workers (`--demo-worker`).
 
-**Workflows run locally.** The stack makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`); the
-local portal signs this deployment's Pro key with it, and the self-hosted processes verify against its public half
+**Workflows run locally** with no key: JoobQ Pro is part of the `joobq` shard and has no licence check. The stack still makes a
+JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`), so the local portal issues Pro keys as the
+hosted one does (only servers built before 0.9.0 use them), and the self-hosted processes verify them against its public half
 (`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine and unlocks nothing elsewhere.
 After pulling this change, rebuild once with `script/dev-console --build`. `script/polyglot-demo` then adds workers in nine more
 languages and continuous job and workflow traffic (`examples/polyglot-demo/README.md`).
@@ -87,7 +88,7 @@ Useful flags:
 | :--- | :--- | :--- |
 | **Control Plane License Portal** | `https://localhost:4443` | License tiers, connecting servers by device code (`/ui/connect`, `/v1/licensing/device*`) and enrollment token (`/v1/licensing/enroll`), `/v1/licensing/heartbeat`, `/ui/platform` |
 | **Licensed Self-Hosted Console** | `https://localhost:4444` | Full `/api/v1/*` operator console, local accounts/seats, queue & workflow management |
-| **Redis** | `127.0.0.1:6392` | Self-hosted queues, workflows, and the current Pro key the `--worker` processes read |
+| **Redis** | `127.0.0.1:6392` | Self-hosted queues, workflows, and the Pro key kept for `--worker` processes built before 0.9.0 |
 | **PostgreSQL** | `localhost:5432` | `joobqui_local_issuer` (Control Plane) and `joobqui_local_selfhost` (Self-Hosted) |
 
 ---

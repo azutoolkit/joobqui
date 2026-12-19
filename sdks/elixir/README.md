@@ -53,7 +53,8 @@ deadlines, idempotency keys and fields the gateway seals, one at a time (`JoobQ.
 to 500 in one call (`enqueue_many/2`), and run them in the application with `use JoobQ.Worker` and the instance's
 `:queues` and `:workers` options (`JoobQ.Config`); register job schedules, use JoobQ Pro batches and rate limits, and
 start and talk to workflow runs, and build workflows whose steps the worker runs (`JoobQ.Workflow`, the
-instance's `:workflows` option).
+instance's `:workflows` option). Workflows, batches and rate limits are JoobQ Pro features: built into the server
+from 0.9.0; a server before 0.9.0 needs a JoobQ Pro key.
 JoobQUI version 0.8.0; an SDK talks to a server of its own version or later.
 
 - Requirements: Elixir 1.16 or newer; depends on `finch`, `jason` and `telemetry`.
@@ -108,7 +109,7 @@ the server; editing, pausing and deleting schedules are done in the console.
 
 ## Workflows (JoobQ Pro)
 
-The joobq-pro engine conducts every run of a registered blueprint: it retries, waits, compensates and keeps the
+The JoobQ Pro engine conducts every run of a registered blueprint: it retries, waits, compensates and keeps the
 run's state; a worker only runs steps. `JoobQ.Workflow` builds and registers workflows, `JoobQ.Workflows` starts runs
 and talks to them.
 
@@ -168,7 +169,7 @@ dead), each exactly once; the SDK never does. See `JoobQ.Batches` for what a mem
 
 `JoobQ.rate_limit("tenant-1", 10, 60_000)` reserves one of 10 slots a minute for the key `"tenant-1"` on the gateway,
 in one step: `{:ok, %{"allowed" => true}}`, or `"allowed" => false` with `"retry_after_ms"`. It paces your own code
-and never waits; without a Pro licence it answers `{:error, %JoobQ.Error{reason: :pro_required}}`.
+and never waits; a server before 0.9.0 answers `{:error, %JoobQ.Error{reason: :pro_required}}` without a Pro key.
 
 ## Telemetry
 

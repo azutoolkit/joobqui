@@ -58,8 +58,7 @@ tokens that were revoked since. What to do when a store is lost and there is no 
 | Pacing | `JOOBQUI_RETENTION_BATCH` (1 to 5000), `JOOBQUI_RETENTION_INTERVAL_MINUTES` (1 to 1440) | 500, 60 |
 | Sessions | `JOOBQUI_SESSION_TTL_MINUTES` (5 to 1440, from sign-in) | 60 |
 
-Audit and dead-letter retention run without a Pro key; pruning workflows needs the engine. `GET /api/v1/workflow-retention`
-shows whether finished workflows are pruned and what the last pass removed.
+`GET /api/v1/workflow-retention` shows whether finished workflows are pruned and what the last pass removed.
 
 ## The workflow archive <Badge type="warning" text="Pro" />
 

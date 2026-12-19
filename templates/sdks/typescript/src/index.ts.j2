@@ -1230,7 +1230,7 @@ export class JoobQClient {
    * Creates a Pro batch with `POST /sdk/batches`: 1 to 1000 member jobs (without a `uniqueKey`) and callback jobs.
    * `onFailure` is enqueued at the first dead member, `onComplete` once every member completed or was dead-lettered,
    * `onSuccess` then too when none was dead; each once, with `{batch: {id, kind, total, succeeded, failed}}` merged
-   * into its payload. 402 pro_required without a Pro licence.
+   * into its payload. 402 pro_required from a server before 0.9.0 without a Pro key.
    */
   async createBatch(jobs: BatchJob[], options: CreateBatchOptions = {}): Promise<BatchCreated> {
     const body: Record<string, unknown> = {
@@ -1312,20 +1312,22 @@ export class JoobQClient {
     return this.post(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/updates`, body)
   }
 
-  /** One run (Pro; 402 without a licence): `{id, name, status, closed, run, started_at, closed_at, continued_to, output,
-   * failure, attributes, queries}`. Payload fields with secret-looking names are masked, as in the console. */
+  /** One run (Pro; 402 from a server before 0.9.0 without a Pro key): `{id, name, status, closed, run, started_at,
+   * closed_at, continued_to, output, failure, attributes, queries}`. Payload fields with secret-looking names are
+   * masked, as in the console. */
   async describeWorkflow(id: string): Promise<Record<string, any>> {
     return this.get(`/api/v1/sdk/workflows/${encodeURIComponent(id)}`)
   }
 
-  /** The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to `waitMs`
-   * (at most 25000) for it to close; same shape as `describeWorkflow`. `closed` false means it was still open when the
-   * wait ended. */
+  /** The run at the end of the workflow's continue-as-new chain (Pro; 402 from a server before 0.9.0 without a Pro
+   * key), waiting up to `waitMs` (at most 25000) for it to close; same shape as `describeWorkflow`. `closed` false
+   * means it was still open when the wait ended. */
   async workflowResult(id: string, waitMs = 0): Promise<Record<string, any>> {
     return this.get(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/result?wait_ms=${Math.trunc(waitMs)}`)
   }
 
-  /** The run's events after `afterSeq` (Pro; 402 without a licence), at most `limit`, oldest first. */
+  /** The run's events after `afterSeq` (Pro; 402 from a server before 0.9.0 without a Pro key), at most `limit`, oldest
+   * first. */
   async workflowHistory(id: string, afterSeq = 0, limit = 200): Promise<Record<string, any>[]> {
     const res = await this.get<{ items?: Record<string, any>[] }>(
       `/api/v1/sdk/workflows/${encodeURIComponent(id)}/history?after_seq=${Math.trunc(afterSeq)}&limit=${Math.trunc(limit)}`,
@@ -1333,14 +1335,14 @@ export class JoobQClient {
     return res.items ?? []
   }
 
-  /** Asks the run a read-only question (Pro; 402 without a licence); returns the answer. */
+  /** Asks the run a read-only question (Pro; 402 from a server before 0.9.0 without a Pro key); returns the answer. */
   async queryWorkflow(id: string, name: string): Promise<any> {
     const res = await this.post<{ result?: unknown }>(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/query`, { name })
     return res.result ?? null
   }
 
-  /** Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); returns
-   * `{id, attributes}`. */
+  /** Sets and/or removes search attributes of the workflow's open run (Pro; 402 from a server before 0.9.0 without a
+   * Pro key); returns `{id, attributes}`. */
   async upsertWorkflowAttributes(
     id: string,
     set: Record<string, unknown> | null = null,
@@ -1645,8 +1647,8 @@ export class JoobQWorker {
   }
 
   /**
-   * Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it goes on
-   * retrying, and without this line it would sit idle with nothing in its output.
+   * Says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, or no Pro key on a server
+   * before 0.9.0): it goes on retrying, and without this line it would sit idle with nothing in its output.
    */
   private reportRefusal(what: string, err: unknown): void {
     if (!(err instanceof GatewayError) || err.status < 400 || err.status >= 500 || err.status === 408 || err.status === 429) return

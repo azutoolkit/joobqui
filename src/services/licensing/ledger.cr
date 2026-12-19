@@ -28,7 +28,7 @@ module JoobQUI::Licensing
     getter pro_ttl_default : Int32
 
     # Platform setting `JOOBQUI_INSTANCE_LIMIT_ENFORCE` (on unless set to false): instances above a licence's limit get
-    # no Pro key. They keep their licence, so the console and Core go on working.
+    # no Pro key (used only by builds before 0.9.0). They keep their licence, so the console goes on working.
     property enforce_instance_limit : Bool
 
     def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil, @grace_days : Int32 = 7, pro_issuer : ProIssuer? = nil, env = ENV)
@@ -924,8 +924,8 @@ module JoobQUI::Licensing
     end
 
     # Revokes (or restores) a deployment's Pro entitlement. Platform-admin only; audited. Takes effect at the next
-    # renewal: the heartbeat then returns no Pro token, so Pro features switch off after the in-process token's
-    # grace; Core keeps working.
+    # renewal: the heartbeat then returns no Pro token. Only a server or worker built before 0.9.0 is affected (its
+    # Pro features switch off after the grace of the token it holds); later builds do not use the token.
     def platform_set_pro_revoked(deployment_id : UUID, revoked : Bool, actor : String = "platform-admin") : Nil
       @db.transaction do |tx|
         c = tx.connection

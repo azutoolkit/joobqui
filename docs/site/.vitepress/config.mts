@@ -141,7 +141,7 @@ export default defineConfig({
             items: [
               { text: 'Start, check, stop', link: '/operate/lifecycle' },
               { text: 'Settings in the console', link: '/operate/configuration' },
-              { text: 'Licence and Pro key', link: '/operate/licence' },
+              { text: 'Licence', link: '/operate/licence' },
               { text: 'Accounts, SSO, 2FA, roles', link: '/operate/access' },
               { text: 'Monitoring', link: '/operate/monitoring' },
               { text: 'Backups and retention', link: '/operate/retention' },
@@ -182,7 +182,7 @@ export default defineConfig({
           { text: 'Access the portal', link: '/licensing/access' },
           { text: 'Register a server', link: '/licensing/register' },
           { text: 'Manage licences and servers', link: '/licensing/manage' },
-          { text: 'JoobQ Pro keys', link: '/licensing/pro-keys' },
+          { text: 'The trial, and older Pro keys', link: '/licensing/pro-keys' },
           { text: 'Troubleshoot', link: '/troubleshooting/licence' },
         ],
       },
@@ -213,6 +213,6 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: { level: [2, 3] },
     socialLinks: [{ icon: 'github', link: 'https://github.com/azutoolkit/joobqui' }],
-    footer: { message: 'JoobQ Core is MIT licensed. JoobQ Pro needs a licence key.', copyright: `${companyLine} · ${legalLinks}` },
+    footer: { message: 'JoobQ Core and JoobQ Pro are MIT licensed. The JoobQUI server needs a licence.', copyright: `${companyLine} · ${legalLinks}` },
   },
 })

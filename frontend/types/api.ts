@@ -57,12 +57,12 @@ export interface Capabilities {
   /** Single sign-on through OpenID Connect: whether to show the button, what to call it, and whether passwords are closed to non-admins. */
   sso?: { enabled: boolean; name: string; only: boolean }
   features: {
-    /** Whether this deployment holds a valid JoobQ Pro licence. When false, every Pro feature below is also false and
-     * the console hides or explains Pro pages rather than calling a route that answers 402 pro_required. */
+    /** Always true from server 0.9.0, where JoobQ Pro is built in and needs no key. A server before 0.9.0 reports
+     * whether it has a valid JoobQ Pro key: when false, every Pro feature below is also false, and the console hides or
+     * explains Pro pages rather than calling a route that such a server answers with 402 pro_required. */
     pro?: boolean
-    /** The Pro key is genuine but past its expiry and its 7-day grace. Runs in flight stay visible and can be signalled
-     * or cancelled, and the workflow flags stay on; starting a run, writing a workflow schedule and creating a batch
-     * answer 402 pro_required until the key is renewed. Absent on a server that predates it. */
+    /** Always false from server 0.9.0. A server before 0.9.0 reports true when its JoobQ Pro key is past its expiry and
+     * its 7-day grace. The console no longer reads it. Absent on a server that predates it. */
     pro_lapsed?: boolean
     workflows: boolean
     signals: boolean

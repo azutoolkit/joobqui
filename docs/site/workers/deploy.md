@@ -31,8 +31,8 @@ leave out the line marked `test suite only`.
 
 How to reference the SDK, and what a worker does on the wire, is in [SDKs: install and connect](/develop/).
 
-A worker that registers jobs is a **queue worker**; one that registers workflows is a **workflow worker** and needs a
-JoobQ Pro key on the server. One program can be both: see
+A worker that registers jobs is a **queue worker**; one that registers workflows is a **workflow worker**. One program
+can be both: see
 [Queue workers and workflow workers](./index.md#queue-workers-and-workflow-workers).
 
 ## 3. Run it as a service

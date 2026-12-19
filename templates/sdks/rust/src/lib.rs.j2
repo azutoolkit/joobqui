@@ -1516,11 +1516,11 @@ impl JoobQClient {
         Ok(res["accepted"].as_bool().unwrap_or(false))
     }
 
-    /// Sends an update to a running workflow's update handler (Pro; 402 without a licence) and waits up to `wait_ms`
-    /// (100 to 30000, the server's default 10000) for its outcome: `{update_id, name, status, result, error, reason,
-    /// message}`. `status` is `completed`, `rejected` (its `validate` failed: `reason`, `message`), `failed`, or
-    /// `accepted` when the handler had not answered in time (the gateway's 202, not an error: send again with the same
-    /// `update_id` to wait for the same update).
+    /// Sends an update to a running workflow's update handler (Pro; 402 from a server before 0.9.0 without a Pro key)
+    /// and waits up to `wait_ms` (100 to 30000, the server's default 10000) for its outcome: `{update_id, name, status,
+    /// result, error, reason, message}`. `status` is `completed`, `rejected` (its `validate` failed: `reason`,
+    /// `message`), `failed`, or `accepted` when the handler had not answered in time (the gateway's 202, not an error:
+    /// send again with the same `update_id` to wait for the same update).
     pub fn update_workflow(&self, id: &str, name: &str, input: Value, update_id: Option<&str>, wait_ms: Option<u64>) -> Result<Value> {
         let mut body = json!({"name": name, "input": input});
         if let Some(u) = update_id {
@@ -1533,34 +1533,36 @@ impl JoobQClient {
         self.post(&format!("/api/v1/sdk/workflows/{}/updates", path_segment(id)), body)
     }
 
-    /// One run (Pro; 402 without a licence): `{id, name, status, closed, run, started_at, closed_at, continued_to, output,
-    /// failure, attributes, queries}`. Payload fields with secret-looking names are masked, as in the console.
+    /// One run (Pro; 402 from a server before 0.9.0 without a Pro key): `{id, name, status, closed, run, started_at,
+    /// closed_at, continued_to, output, failure, attributes, queries}`. Payload fields with secret-looking names are
+    /// masked, as in the console.
     pub fn describe_workflow(&self, id: &str) -> Result<Value> {
         self.get(&format!("/api/v1/sdk/workflows/{}", path_segment(id)))
     }
 
-    /// The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to `wait_ms`
-    /// (at most 25000) for it to close; same shape as `describe_workflow`. `closed` false means it was still open when
-    /// the wait ended.
+    /// The run at the end of the workflow's continue-as-new chain (Pro; 402 from a server before 0.9.0 without a Pro
+    /// key), waiting up to `wait_ms` (at most 25000) for it to close; same shape as `describe_workflow`. `closed` false
+    /// means it was still open when the wait ended.
     pub fn workflow_result(&self, id: &str, wait_ms: u64) -> Result<Value> {
         self.get(&format!("/api/v1/sdk/workflows/{}/result?wait_ms={}", path_segment(id), wait_ms))
     }
 
-    /// The run's events after `after_seq` (Pro; 402 without a licence), at most `limit` (the server's default is 200),
-    /// oldest first.
+    /// The run's events after `after_seq` (Pro; 402 from a server before 0.9.0 without a Pro key), at most `limit` (the
+    /// server's default is 200), oldest first.
     pub fn workflow_history(&self, id: &str, after_seq: i64, limit: u32) -> Result<Vec<Value>> {
         let res = self.get(&format!("/api/v1/sdk/workflows/{}/history?after_seq={}&limit={}", path_segment(id), after_seq, limit))?;
         Ok(res["items"].as_array().cloned().unwrap_or_default())
     }
 
-    /// Asks the run a read-only question declared with `Workflow::query` (Pro; 402 without a licence); answers the result.
+    /// Asks the run a read-only question declared with `Workflow::query` (Pro; 402 from a server before 0.9.0 without a
+    /// Pro key); answers the result.
     pub fn query_workflow(&self, id: &str, name: &str) -> Result<Value> {
         let res = self.post(&format!("/api/v1/sdk/workflows/{}/query", path_segment(id)), json!({"name": name}))?;
         Ok(res["result"].clone())
     }
 
-    /// Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); answers
-    /// `{id, attributes}`.
+    /// Sets and/or removes search attributes of the workflow's open run (Pro; 402 from a server before 0.9.0 without a
+    /// Pro key); answers `{id, attributes}`.
     pub fn upsert_workflow_attributes(&self, id: &str, set: Option<Map>, remove: Option<Vec<String>>) -> Result<Value> {
         self.post(&format!("/api/v1/sdk/workflows/{}/search-attributes", path_segment(id)), json!({"set": set, "remove": remove}))
     }
@@ -1601,7 +1603,7 @@ impl JoobQClient {
     /// Creates a Pro batch with `POST /sdk/batches`: 1 to 1000 member jobs (without a `unique_key`) and the callback
     /// jobs of `options`. `on_failure` is enqueued at the first dead member, `on_complete` once every member completed or
     /// was dead-lettered, `on_success` then too when none was dead; each once, with `{"batch": {id, kind, total,
-    /// succeeded, failed}}` merged into its payload. 402 pro_required without a Pro licence.
+    /// succeeded, failed}}` merged into its payload. 402 pro_required from a server before 0.9.0 without a Pro key.
     pub fn create_batch(&self, jobs: Vec<EnqueueJob>, options: BatchOptions) -> Result<BatchCreated> {
         let BatchOptions { description, on_complete, on_success, on_failure, context } = options;
         let with_context = |mut job: EnqueueJob| {

@@ -72,7 +72,7 @@ Turning two-factor off needs your password and a current code, and signs you out
 For a script that calls the portal's API, an admin creates an **automation client** on the **Security** page, with
 **Read** or **Read and operate** access. The portal shows its id and secret once. **Rotate secret** replaces the
 secret; **Revoke** ends the client. A client acts for the admin who made it, who must stay a member. A client cannot
-connect or re-key a server, approve a code, create an enrollment token or start the Pro trial: those need a person.
+connect or re-key a server, approve a code, create an enrollment token or start the trial: those need a person.
 
 ::: warning
 These credentials open your organization's licence and servers. Keep them in a secret manager and revoke what you no

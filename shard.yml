@@ -32,14 +32,11 @@ dependencies:
     version: "= 1.1.0"
   joobq:
     github: azutoolkit/joobq
-    # 0.8.1 fixes the keyspace migration deleting the waiting jobs of a queue named like a transient key (`events`, ...).
-    # 0.8.2 fires the YAML `schedulers:` itself by default (the worker turns that off: Schedules::Runner.take_over_yaml_schedules!),
-    # accepts `*/N` cron steps and deprecates `config.timeout`.
-    version: "= 0.8.2"
-  joobq_pro:
-    github: azutoolkit/joobq-pro
-    # JoobQ Pro shares JoobQ's version number from 0.7.2 (the 0.6.0 library: a paid key is honoured for 7 days past
-    # its expiry and, after a lapse, only new Pro work is refused). 0.8.0 needs joobq >= 0.8.0, < 0.9.0 (every key
-    # under `joobq:v1:`, named by JoobQ::Keys) and still trusts joobq-pro-prod-1. 0.7.4 gave its exceptions
-    # JQ-6xx/7xx codes (JoobQPro::ErrorCodes) and ends their messages with the code and its address.
-    version: "~> 0.8.0"
+    # 0.9.0 carries JoobQ Pro inside this shard (MIT, `require "joobq/pro"`, no licence key and no `joobq_pro` shard).
+    # `JoobQPro::*` names, `joobq_pro:` Redis keys and JQ-7xx codes are unchanged; `JoobQPro::Licensing` is gone.
+    version: "= 0.9.0"
+  # Used directly (Ed25519 and RSA keys: src/services/licensing/pro_crypto.cr, src/services/identity/settings.cr,
+  # src/services/api/sso/jose.cr). It used to arrive only through joobq_pro and authly's jwt.
+  openssl_ext:
+    github: spider-gazelle/openssl_ext
+    version: "~> 2.8"

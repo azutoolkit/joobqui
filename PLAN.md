@@ -3,6 +3,10 @@
 Tracks the six-phase pre-launch buildout across `joobq`, `joobq-pro` and `joobqui`. A box is ticked only when the work
 is merged-ready and its tests pass. Last updated 2026-11-17.
 
+Since this plan was written: from JoobQ 0.9.0 JoobQ Pro is part of the open-source `joobq` shard and has no licence key.
+The `joobq-pro` repository named below is no longer a dependency, and the Pro key is issued only for servers and workers
+built before 0.9.0. Plans and prices are unchanged.
+
 ## Decisions
 
 - **Billing and licence: keep the current system.** Stripe stays; the existing Ed25519-signed Pro key (verified offline

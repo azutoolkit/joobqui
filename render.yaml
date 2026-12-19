@@ -19,9 +19,6 @@ databases:
 
 services:
   # The control plane: the root Dockerfile, the `joobqui-control-plane` binary (ENTRYPOINT) with `serve` (CMD).
-  # The build reads the private joobq-pro shard with GITHUB_TOKEN (a fine-grained token with Contents: read on
-  # azutoolkit/joobq-pro). Render hands service environment variables to Docker builds as build arguments; the
-  # Dockerfile declares it in the builder stage only, so it is not in the deployed image. Set it in the dashboard.
   - type: web
     name: joobqui-control-plane
     runtime: docker
@@ -68,9 +65,6 @@ services:
       # Changing or losing it makes the sealed values unreadable.
       - key: JOOBQUI_ENCRYPTION_KEYS
         sync: false
-      # Read-only GitHub token for azutoolkit/joobq-pro, used by the Docker build only (see above).
-      - key: GITHUB_TOKEN
-        sync: false
 
       # Identity (Authly). Issuer = public origin = the custom domain above; `serve` refuses Stripe otherwise.
       - key: JOOBQUI_PUBLIC_ORIGIN
@@ -89,7 +83,8 @@ services:
       - key: JOOBQUI_AUTH_PUBLIC_KEYS_FILE
         value: /etc/secrets/authly_public_keys.json
       # The JoobQ Pro signing key (Ed25519, PKCS#8 PEM), a Secret File too: every licensed server gets its Pro key signed
-      # with it at each check-in. Its public half is compiled into the self-hosted image and joobq-pro under this id.
+      # with it at each check-in. Its public half is compiled under this id into the self-hosted image and into the
+      # servers and workers built before 0.9.0, the only ones that still need a Pro key.
       # Without the file a portal on a test key starts, issues no Pro key and says so in its log; on a live Stripe key
       # `serve` refuses to start.
       - key: JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE

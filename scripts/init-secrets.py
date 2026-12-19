@@ -51,21 +51,10 @@ if not proxy_ca_path.exists() or proxy_ca_path.stat().st_size == 0:
         proxy_ca_path.chmod(0o600)
     proxy_ca_path.write_text(ca_bundle)
 
-token_path = root / 'github_token'
-if not token_path.exists() or token_path.stat().st_size == 0:
-    token = (os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN') or '').strip()
-    if not token and shutil.which('gh'):
-        res = subprocess.run(['gh', 'auth', 'token'], capture_output=True, text=True, check=False)
-        if res.returncode == 0:
-            token = res.stdout.strip()
-    if token_path.exists():
-        token_path.chmod(0o600)
-    token_path.write_text((token + '\n') if token else '')
-
 # Compose file-backed secrets are bind mounts; readable files inside a private
 # directory work with the image's unprivileged UID without requiring host chown.
 root.chmod(0o700)
-for name in ['postgres_password', *values, 'proxy_ca', 'github_token']:
+for name in ['postgres_password', *values, 'proxy_ca']:
     (root / name).chmod(0o444)
 
 if shutil.which('docker'):

@@ -48,7 +48,9 @@ link), VitePress's `<Badge>` for Pro routes and sections, VitePress local search
 
 `docs/features.yml` is the inventory: one row per feature with its tier (`core`/`pro`), page, status (`shipped`/`coming`),
 languages, the conformance scenarios that check it, and where it was verified. The feature matrix and the Pro index are
-generated from it. The first review pass (section 5) corrected the user's draft table as follows.
+generated from it. The first review pass (section 5) corrected the user's draft table as follows. (The table records
+that pass. From 0.9.0 JoobQ Pro is part of the `joobq` shard and needs no key: what the rows say about a Pro key, the
+licence check and `402 pro_required` holds for builds before 0.9.0 only.)
 
 | Draft claim | What the code says | Where checked |
 |---|---|---|

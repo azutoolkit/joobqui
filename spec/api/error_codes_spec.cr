@@ -46,7 +46,7 @@ module ErrorCodesSpec
 
   # Api error classes whose constructor takes the message first and the code second (`Forbidden.new("msg", "code")`).
   API_ERRORS = %w[Unauthenticated Forbidden NotFound MethodNotAllowed Conflict PayloadTooLarge Invalid BatchMemberUnique
-    UpgradeRequired TooManyRequests Unavailable ProRequired].join("|")
+    UpgradeRequired TooManyRequests Unavailable].join("|")
 
   # The literal forms of an error code: `code: "x"` (and so `super(..., code: "x")`), a default `code : String = "x"`,
   # `Api.error(422, "x"`, `Failure.new(402, "x"` and a Failure's `super(426, "x"`, an Api error's positional code

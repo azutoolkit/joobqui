@@ -33,7 +33,7 @@ defmodule Acme.RenderReportJob do
   end
 end
 
-# 2. A workflow: the joobq-pro engine conducts the run, this worker only runs the steps.
+# 2. A workflow: the JoobQ Pro engine conducts the run, this worker only runs the steps.
 defmodule Acme.Workflows do
   @moduledoc false
   import JoobQ.Workflow

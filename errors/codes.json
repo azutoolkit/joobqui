@@ -128,7 +128,8 @@
       "fix": "Set JOOBQ_PRO_LICENSE, JOOBQ_PRO_LICENSE_FILE or JoobQPro::Licensing.key to a key from https://app.joobq.io.",
       "url": "https://joobq.io/errors/JQ-601",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-602",
@@ -137,7 +138,8 @@
       "fix": "Copy the key again from https://app.joobq.io; if the message says the key is not valid yet, check this host's clock.",
       "url": "https://joobq.io/errors/JQ-602",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-603",
@@ -146,7 +148,8 @@
       "fix": "Renew the license at https://app.joobq.io and give the process the new key; it is picked up without a restart.",
       "url": "https://joobq.io/errors/JQ-603",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-604",
@@ -155,7 +158,8 @@
       "fix": "Use a key issued by https://app.joobq.io, unaltered; a custom build must trust the portal key that signed it.",
       "url": "https://joobq.io/errors/JQ-604",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-605",
@@ -164,7 +168,8 @@
       "fix": "Get a license that includes the feature named in the message at https://app.joobq.io.",
       "url": "https://joobq.io/errors/JQ-605",
       "layer": "pro",
-      "since": "0.7.4"
+      "since": "0.7.4",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-701",
@@ -675,7 +680,8 @@
       "url": "https://joobq.io/errors/JQ-840",
       "layer": "api",
       "since": "0.7.2",
-      "api_code": "pro_required"
+      "api_code": "pro_required",
+      "retired": "0.9.0"
     },
     {
       "code": "JQ-841",

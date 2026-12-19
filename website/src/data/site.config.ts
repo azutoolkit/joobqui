@@ -15,8 +15,8 @@ export interface NavLink {
 export interface Announcement {
   enabled: boolean;
   /**
-   * Short text; keep it under ~90 characters so it fits on one line on a laptop. `{core}`, `{pro}`, `{crystal}` and
-   * `{sdk}` are replaced by the matching entry of `versions`, drawn as a mono version tag.
+   * Short text; keep it under ~90 characters so it fits on one line on a laptop. `{core}`, `{crystal}` and `{sdk}`
+   * are replaced by the matching entry of `versions`, drawn as a mono version tag.
    */
   text: string;
   linkLabel?: string;
@@ -60,7 +60,7 @@ export interface SiteConfig {
   contactUrl: string;
   /** The open-source repository: the navbar's plain link. */
   github: { label: string; href: string };
-  versions: { core: string; pro: string; crystal: string; sdk: string };
+  versions: { core: string; crystal: string; sdk: string };
   /** The links of the header, in order. */
   nav: NavLink[];
   /** The pages the header leaves out; the phone menu lists them after `nav`. */
@@ -102,9 +102,10 @@ export const site: SiteConfig = {
   controlPlaneLogin: 'Licence portal',
   // An alias of support@joobq.io (confirmed by the owner, 2026-11-18); the console's NUXT_PUBLIC_SALES_URL uses the same address.
   contactUrl: 'mailto:sales@joobq.io',
-  // core and pro are the joobq and joobq_pro releases joobqui is built on (shard.lock); sdk is joobqui's own version
-  // (shard.yml), which every SDK in sdks/ carries. All three are read from those files at build time
-  // (src/lib/versions.mjs). crystal is the floor joobq and joobq_pro declare (joobqui itself builds with >= 1.22.2).
+  // core is the joobq release joobqui is built on (shard.lock), JoobQ Pro included: Pro is part of that shard and has
+  // no version of its own. sdk is joobqui's own version (shard.yml), which every SDK in sdks/ carries. Both are read
+  // from those files at build time (src/lib/versions.mjs). crystal is the floor joobq declares (joobqui itself builds
+  // with >= 1.22.2).
   versions: { ...repositoryVersions, crystal: '1.22.0' },
   // The open-source queue. Plain text in the header: the site is static, so it shows no star count.
   github: { label: 'GitHub', href: 'https://github.com/azutoolkit/joobq' },
@@ -129,21 +130,21 @@ export const site: SiteConfig = {
     enabled: true,
     // Never type a version here: {sdk} is the `version:` of shard.yml (the server's and every SDK's number), filled when the
     // site is built, so the banner follows a release with no edit (tests/versions.test.mjs, scripts/check-banner.mjs).
-    // {sdk} is drawn as "v" and the version. The typed workflow DSL is still what joobq-pro's README calls "an additive authoring
-    // preview" (available since v0.2.2).
+    // {sdk} is drawn as "v" and the version. The typed workflow DSL is still what joobq's docs/reference/workflow-dsl.md
+    // calls an "authoring API preview".
     text: 'JoobQ SDKs updated to {sdk}. Typed workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
     href: '/docs/develop/workflows/',
   },
   hero: {
-    // The languages are languages.ts: Crystal (the joobq / joobq_pro shards) plus the SDKs in joobqui's sdks/, which
+    // The languages are languages.ts: Crystal (the joobq shard, JoobQ Pro included) plus the SDKs in joobqui's sdks/, which
     // talk to the JoobQUI SDK gateway (/api/v1/sdk). No number in the headline: the measured ones are in the strip
     // under the hero, each with its conditions (src/data/benchmarks.ts).
     // The pitch of the competitor scan (2026-12-12): the edge is every language under one licence at a flat price.
     // "Any language": the SDKs above, and the gateway's HTTP API (/api/v1/sdk) for the rest.
     headline: 'Background jobs and sagas in any language. One flat price.',
     // The trial is the hero's one button: the portal's sign-up, then Start 14-day trial (pricing.ts licenceTerms: one
-    // server, JoobQ Pro, no card). The docs stay one click away in the header and the command link below.
+    // server, no card). The docs stay one click away in the header and the command link below.
     subheadline: `JoobQ runs queues, retries and sagas with compensations on your own Redis. Write workers in Crystal or ${languageCount.sdks} other languages, watch every run from a console you host, and pay one flat price per deployment.`,
     primary: { label: 'Start 14-day trial, no card', href: trialUrl },
     // frontend/utils/links.ts SELF_HOSTED_RUN: the one-container trial the console's own pages name. The server
@@ -164,11 +165,11 @@ export const site: SiteConfig = {
       tone: 'accent',
     },
     {
-      // Crystal on the joobq / joobq_pro shards; sdks/<lang> for the others, through /api/v1/sdk.
+      // Crystal on the joobq shard (`require "joobq/pro"` for JoobQ Pro); sdks/<lang> for the others, through /api/v1/sdk.
       label: 'Worker ecosystem',
       title: `Crystal native + ${languageCount.sdks} SDK languages`,
       detail: `${sdkNames} workers long-poll the SDK gateway; they never hold Redis credentials.`,
-      specs: ['joobq', 'joobq_pro', '/api/v1/sdk'],
+      specs: ['joobq', 'joobq/pro', '/api/v1/sdk'],
       tone: 'pro',
     },
     {
@@ -234,7 +235,7 @@ export const site: SiteConfig = {
       ],
     },
   ],
-  copyright: 'JoobQ OSS is MIT licensed. JoobQ Pro and JoobQUI are commercial software.',
+  copyright: 'JoobQ and JoobQ Pro are MIT licensed. JoobQUI is commercial software.',
   // The company behind the site, from the legal pages' one setting; the year is the build's.
   legalName: legalConfig.companyName,
   copyrightLine: `© ${new Date().getFullYear()} ${legalConfig.companyName}`,

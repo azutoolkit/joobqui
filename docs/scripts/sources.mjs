@@ -68,7 +68,7 @@ export const snippets = () => yaml('docs/snippets.yml');
 export const snippetSource = (cfg, language, group) => ({ file: language.file, lang: language.lang, ...cfg.sources?.[group]?.[language.id] });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The API: the golden OpenAPI document (generated under a Pro licence, spec/golden/contract_spec.cr keeps it current).
+// The API: the golden OpenAPI document (spec/golden/contract_spec.cr keeps it current).
 export const openapi = () => JSON.parse(read('spec/golden/openapi.json'));
 
 export function operations() {
@@ -133,27 +133,40 @@ function calls(name) {
 }
 
 /**
- * The SDK gateway routes that answer 402 pro_required: a method of SdkGateway that raises ProRequired itself
- * (`client!`, `Pro.require!`, `Pro.permit!`, `workflow_reads!`, `raise ProRequired`) or calls one that does.
- * `Pro.permit!` lets a lapsed key through, and still answers 402 without a genuine key.
+ * The files of src/ whose code (comments apart) still answers `pro_required`. JoobQ Pro is part of the `joobq` shard
+ * from JoobQ 0.9.0 and needs no key, so the server gates no route on one and this is empty; the pages say that no
+ * route answers `402 pro_required`, and the check fails when a file here says otherwise.
  */
-export function gatedGatewayRoutes() {
+export function proRequiredInSource() {
+  const uncommented = (line) => line.replace(/(^|\s)#(?!\{).*$/, '$1');
+  return walk(join(ROOT, 'src'), (p) => p.endsWith('.cr'))
+    .filter((file) => /pro_required|ProRequired/.test(readFileSync(file, 'utf8').split('\n').map(uncommented).join('\n')))
+    .map(rel);
+}
+
+/**
+ * The SDK gateway routes of JoobQ Pro features: a method of SdkGateway that takes the workflow engine's client
+ * (`client!`), the console's workflow resources (`workflow_reads!`, `@workflow_lifecycle`, `@attribute_routes`), the
+ * engine's schedules (`@workflow_schedules`), the rate limiter (`JoobQPro::RateLimiter`) or a batch's record
+ * (`@batches.create`, `@batches.status`), or calls one that does. None of them is gated: the server serves them all.
+ * (Polling and settling a task are not here: every worker does that, for jobs and for workflow steps.)
+ */
+export function proGatewayRoutes() {
   const gateway = read('src/services/api/resources/sdk_gateway.cr');
   const bodies = methods(gateway);
-  const direct = /client!|Pro\.(?:require|permit)!|workflow_reads!|raise ProRequired/;
-  const gated = new Set(Object.keys(bodies).filter((n) => direct.test(bodies[n]) && !['client', 'workflow_reads'].includes(n.replace(/!$/, ''))));
+  const plumbing = ['initialize', 'client!', 'workflow_reads!'];
+  const direct = /client!|workflow_reads!|@workflow_lifecycle|@attribute_routes|@workflow_schedules|JoobQPro::RateLimiter|@batches\.(?:create|status)\b/;
+  const pro = new Set(Object.keys(bodies).filter((n) => direct.test(bodies[n]) && !plumbing.includes(n)));
   for (let grew = true; grew; ) {
     grew = false;
     for (const [n, body] of Object.entries(bodies)) {
-      if (gated.has(n)) continue;
-      if ([...gated].some((g) => calls(g).test(body))) {
-        gated.add(n);
+      if (pro.has(n) || plumbing.includes(n)) continue;
+      if ([...pro].some((g) => calls(g).test(body))) {
+        pro.add(n);
         grew = true;
       }
     }
   }
-  gated.delete("client!");
-  gated.delete('workflow_reads!');
   const routes = [];
   const endpoints = read('src/endpoints/api/sdk_endpoints.cr');
   let route = null;
@@ -161,18 +174,17 @@ export function gatedGatewayRoutes() {
     const v = line.match(/^\s*(get|post|put|delete|patch)\s+"([^"]+)"/);
     if (v) route = `${v[1].toUpperCase()} /api/v1${v[2]}`;
     const call = line.match(/@gateway\.([a-z_]+)\(/);
-    if (call && route && gated.has(call[1])) routes.push({ route, method: call[1] });
+    if (call && route && pro.has(call[1])) routes.push({ route, method: call[1] });
   }
   return routes;
 }
 
-/** Console routes that exist only with a Pro licence: the resources Api::Server routes inside `if pro_client`, and the alerts. */
-export function proOnlyConsoleRoutes() {
+/** The console routes of JoobQ Pro features: the workflow resources Api::Server builds on the engine, and the alerts. */
+export function proConsoleRoutes() {
   const server = read('src/services/api/server.cr');
-  const block = server.match(/\n(\s*)if pro_client\n([\s\S]*?)\n\1end\n/);
-  if (!block) throw new Error('src/services/api/server.cr: no `if pro_client` block');
-  const classes = [...block[2].matchAll(/Resources::(\w+)\.new/g)].map((m) => m[1]);
-  if (!/alert_rules\.try\(&\.routes\(router\)\)/.test(server)) throw new Error('server.cr: alert routes registration not found');
+  const classes = [...new Set([...server.matchAll(/Resources::(Workflow\w*|SearchAttributeRoutes)\.new/g)].map((m) => m[1]))];
+  if (!classes.includes('Workflows')) throw new Error('src/services/api/server.cr: the workflow resources were not found');
+  if (!/alert_rules\.routes\(router\)/.test(server)) throw new Error('server.cr: alert routes registration not found');
   classes.push('Alerts');
   const routes = endpointRoutes();
   const out = [];

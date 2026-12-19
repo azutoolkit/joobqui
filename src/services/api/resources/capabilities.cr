@@ -29,8 +29,8 @@ module JoobQUI::Api::Resources
       end
     end
 
-    # *features* and *enterprise* are read on every call, so a Pro key that lapses or is renewed, and a licence
-    # upgrade or downgrade, show without a restart.
+    # *features* and *enterprise* are read on every call, so a licence upgrade or downgrade shows without a
+    # restart.
     def initialize(@features : -> Hash(String, Bool), @versions : Hash(String, String), @sign_up : SignUp, @sso : Sso::Info = Sso::Info.off,
                    @enterprise : -> Bool = -> { false })
     end

@@ -1,6 +1,6 @@
 module JoobQUI::Api
   # Pro batches of SDK jobs (`POST /sdk/batches`, `GET /sdk/batches/:id`): a group of jobs with callback jobs that are
-  # enqueued when the group reaches a point. joobq-pro's `Durable::Batches` needs JoobQ's delivery runtime and Crystal
+  # enqueued when the group reaches a point. JoobQ Pro's `Durable::Batches` needs JoobQ's delivery runtime and Crystal
   # callback classes, so the gateway keeps its own record, with the same rules:
   #
   # - a member is counted once, when it completes or is dead-lettered (a retry is not an outcome);

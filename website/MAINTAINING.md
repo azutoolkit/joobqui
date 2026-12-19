@@ -81,13 +81,15 @@ In `src/data/site.config.ts`:
 ```ts
 announcement: {
   enabled: true,                       // false hides it
-  text: 'JoobQ Pro v0.3.0 is out.',
+  text: 'JoobQ SDKs updated to {sdk}.',
   linkLabel: 'Read the notes',
-  href: 'https://github.com/azutoolkit/joobq-pro/releases',
+  href: 'https://github.com/azutoolkit/joobq/releases',
 },
 ```
 
-When you cut a release, also bump `versions` there (they are shown in the hero and must match what the docs were checked against).
+Never type a version in the banner: `{sdk}` is the `version:` of `../shard.yml` and `{core}` the joobq release in
+`../shard.lock`, both read at build time (`src/lib/versions.mjs`; `tests/versions.test.mjs` and `scripts/check-banner.mjs`
+fail on a typed one). JoobQ Pro is part of the joobq shard and has no version of its own.
 
 ## 4. Build and deploy
 

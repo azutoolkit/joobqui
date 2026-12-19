@@ -41,16 +41,17 @@ export const architecture = {
       body: `Jobs are claimed from Redis and taken back when their worker dies. Retries use ${retry.noun}; what cannot succeed goes to the dead-letter set. JoobQ Pro adds rate limits per key, unique jobs and batches with callbacks.`,
     },
     {
-      // joobq-pro README: "Every state change is an event appended to a per-workflow history in Redis; state is
-      // always a fold of that history"; compensations run newest first, one at a time.
+      // joobq's docs/explanation/durable-workflows.md: "Every transition is a numbered history event, and the run's
+      // state is folded from those events"; compensations run newest first, one at a time.
       title: 'Event-sourced sagas with compensations',
       body: 'Every state change of a run is an event appended to its history in Redis, and the state is a fold of that history. When a step fails for good, the completed steps are undone newest first, one at a time.',
     },
     {
       // docs/site/operate/licence.md, licensing/client.cr: device-code connect, 15-minute check-in, 7 days of grace,
-      // the gateway is not behind the licence gate; joobq-pro verifies the EdDSA key with no call home.
-      title: 'Ed25519 licence keys, checked on your server',
-      body: 'A server connects once by device code and checks in every 15 minutes. Its Pro key is a signed token verified locally. If the portal cannot be reached the last licence holds for 7 days, and the SDK gateway keeps serving.',
+      // the gateway is not behind the licence gate. docs/site/evaluate/security-and-reliability.md: the licence is a
+      // signed token (RS256) checked against public keys compiled into the server. JoobQ Pro has no key to check.
+      title: 'A signed licence, checked on your server',
+      body: 'A server connects once by device code and checks in every 15 minutes. Its licence is a signed token (RS256) the server verifies itself, against public keys built into it. If the portal cannot be reached the last licence holds for 7 days, and the SDK gateway keeps serving.',
     },
   ],
 };
@@ -78,7 +79,7 @@ const rowNamed = (feature: string): ComparisonRow => {
 export const editions = {
   eyebrow: 'Editions',
   title: 'Free where it counts. Licensed where it saves you time.',
-  intro: 'The Crystal queue is MIT and runs with no key and no limits we enforce. A licence adds JoobQUI, the self-hosted server that runs the console and the SDK gateway your other languages connect through, and a Pro key for durable workflows. Everything runs on your servers either way.',
+  intro: 'The Crystal queue and its durable workflows (JoobQ Pro) are MIT and run with no key and no limits we enforce. A licence adds JoobQUI, the self-hosted server that runs the console and the SDK gateway your other languages connect through. Everything runs on your servers either way.',
   columns: comparisonColumns,
   rows: EDITION_ROWS.map(rowNamed),
   more: { label: 'Full feature matrix', href: '/comparison' },
@@ -103,7 +104,7 @@ const term = (start: string): string => {
 export const homePricing = {
   eyebrow: 'Pricing',
   title: 'One price per deployment. Unlimited seats and workers.',
-  intro: 'Start free with the open-source queue. Add Pro when you need workflows and the console, for a flat fee that does not count jobs, users or workers.',
+  intro: 'Start free with the open-source queue and its workflows in Crystal. Add Pro when you need the console and workers in other languages, for a flat fee that does not count jobs, users or workers.',
   tiers: [tier('free'), tier('pro')],
   /** How many of a tier's features the home card lists; the pricing page lists all. */
   featureCount: 6,
@@ -120,7 +121,7 @@ export const homePricing = {
 /** The band that closes the home page: the trial, and the Quickstart for anyone who wants to read first. */
 export const closing = {
   title: 'Run your first saga this afternoon.',
-  body: 'Fourteen days of Pro on one server. No card, and your data stays where it is.',
+  body: 'Fourteen days of JoobQUI on one server. No card, and your data stays where it is.',
   primary: { label: 'Start free trial', href: trialUrl },
   secondary: { label: 'Read the quickstart', href: '/docs/quickstart.html' },
 };

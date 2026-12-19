@@ -170,7 +170,7 @@ Whether defining an individual asynchronous job or orchestrating a distributed s
 
 Each JoobQUI Worker SDK is distributed through standard language package registries. Install the appropriate client package in your application:
 
-- **Crystal**: Add `azutoolkit/joobq` and `azutoolkit/joobq_pro` to your `shard.yml`.
+- **Crystal**: Add `azutoolkit/joobq` to your `shard.yml` (JoobQ Pro is part of it: `require "joobq/pro"`).
 - **Python**: Install `joobq` via `pip install joobq`. Requires Python 3.10+.
 - **TypeScript / Node.js**: Install `@joobq/sdk` via `npm install @joobq/sdk` or `pnpm add @joobq/sdk`.
 - **Ruby**: Add `gem "joobq"` to your `Gemfile` or install via `bundle add joobq`.
@@ -630,7 +630,7 @@ LIFO Unwinding Order (Reverse Completion):
 
 ```crystal
 require "joobq"
-require "joobq_pro"
+require "joobq/pro"
 
 # 1. Job Definition with AES-256-GCM Sealed Property & Non-Retryable Error
 struct FraudRiskAssessmentJob

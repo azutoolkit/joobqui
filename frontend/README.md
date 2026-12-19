@@ -139,4 +139,4 @@ Playwright uses its own Chromium (`pnpm exec playwright install chromium` once);
 ## Limits
 
 The live driver is unit tested against recorded shapes, and `script/e2e` (see `docs/e2e.md`) drives the built
-console against a real joobqui, Redis, Postgres and workflow worker. CI runs it as the "real stack" job (`.github/workflows/ci.yml`) when the `JOOBQ_PRO_TOKEN` secret is available.
+console against a real joobqui, Redis, Postgres and workflow worker. CI runs it as the "real stack" job (`.github/workflows/ci.yml`).

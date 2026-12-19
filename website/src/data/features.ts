@@ -69,7 +69,7 @@ export const featureSections: FeatureSection[] = [
       {
         edition: 'pro',
         title: 'Metrics, batches and limits',
-        body: 'Pro adds latency percentiles, alert rules, batches with completion callbacks (Crystal and the SDKs), unique jobs (enqueue deduplication while a lock is held), per-key rate limiting and cooperative job timeouts. The open-source queue has neither deduplication nor an execution timeout.',
+        body: 'Pro adds latency percentiles, alert rules, batches with completion callbacks (Crystal and the SDKs), unique jobs (enqueue deduplication while a lock is held), per-key rate limiting and cooperative job timeouts. Without Pro, the queue has neither deduplication nor an execution timeout.',
       },
     ],
   },

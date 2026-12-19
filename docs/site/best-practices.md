@@ -14,8 +14,8 @@
   gateway.
 - **Keep secrets out of keys and names.** Values with secret-looking keys are masked in the console; a search attribute whose
   name looks secret cannot be searched.
-- **Upgrade every engine together.** Every process that conducts joobq-pro workflows on the same Redis runs joobq-pro 0.4.1
-  or later; upgrade every process before the first build promote.
+- **Upgrade every engine together.** Every process that conducts JoobQ Pro workflows on the same Redis runs JoobQ Pro
+  0.4.1 or later; upgrade every process before the first build promote.
 - **Size the database pool for every instance.** Instances x `JOOBQUI_DB_POOL_SIZE` must stay under PostgreSQL's
   `max_connections`.
 - **Use a Redis that does not evict** (`noeviction` or `volatile-*`) and persists (AOF or RDB).

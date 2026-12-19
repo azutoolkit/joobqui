@@ -4,7 +4,8 @@ import { url } from '../lib/url';
 
 const { versions } = site;
 // The releases this build of the site describes (src/lib/versions.mjs reads them from shard.yml and shard.lock).
-const stamp = [`joobq ${versions.core}`, `joobq_pro ${versions.pro}`, `joobqui ${versions.sdk}`];
+// JoobQ Pro is part of the joobq shard, so the joobq number is its number too.
+const stamp = [`joobq ${versions.core}`, `joobqui ${versions.sdk}`];
 ---
 
 <footer class="border-t border-line">

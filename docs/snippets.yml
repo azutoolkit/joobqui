@@ -92,6 +92,6 @@ missing:
     client-reads: "Gateway-mediated workflow client reads: Crystal uses `JoobQPro::Workflows::Client` directly."
     wf-update-client: "Gateway-mediated update_workflow: Crystal sends updates with `JoobQPro::Workflows::Client#update` directly."
     middleware: "SDK worker middleware: JoobQ Core's middleware is a different contract (it wraps each job and returns no output)."
-    first-worker: "A Crystal application runs its jobs on the JoobQ shards, straight from Redis, not through the server's SDK gateway: see [SDKs: install and connect](/develop/)."
+    first-worker: "A Crystal application runs its jobs on the `joobq` shard, straight from Redis, not through the server's SDK gateway: see [SDKs: install and connect](/develop/)."
   go:
     wf-heartbeat-activity: "The Go worker writes this handler inline, in the blueprint shown above."

@@ -41,7 +41,7 @@ module JoobQUI::Api::WorkerJoin
 
   # What a worker is sent (`GET /api/v1/worker-join/config`), version 1: the settings it reads (the Redis connection,
   # the job payload keys, `Settings::Catalog.worker_names`), the licence's signed part (the JWT, never the deployment's
-  # check-in secret) and the JoobQ Pro key the web process runs on. Nothing else.
+  # check-in secret) and the JoobQ Pro key the web process holds (only a worker built before 0.9.0 uses it). Nothing else.
   @[JSON::Serializable::Options(emit_nulls: true)]
   record Bundle, v : Int32, values : Hash(String, String), licence : String?, pro : String? do
     include JSON::Serializable

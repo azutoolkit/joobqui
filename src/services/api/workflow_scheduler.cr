@@ -1,6 +1,6 @@
 module JoobQUI::Api
   # Fires workflow schedules from inside the API server (`JOOBQUI_WORKFLOW_SCHEDULER=true`), for a deployment that runs
-  # no joobq-pro `Worker` of its own. It is the engine's own `Scheduler`: a lease in Redis makes one process the leader
+  # no JoobQ Pro `Worker` of its own. It is the engine's own `Scheduler`: a lease in Redis makes one process the leader
   # at a time, and every fire time is claimed atomically and has a run id derived from it, so running one here as well
   # as in a worker (or in several API instances) starts nothing twice.
   class WorkflowScheduler

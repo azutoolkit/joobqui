@@ -53,7 +53,7 @@ to wait a minute.
 
 **What to do.** Choose **Reconnect** (**Connect** when it has none) on the Licence card: it shows a short code; an admin
 of your organization approves it at app.joobq.io, and the server restarts by itself to use the new licence. From a
-terminal: `./joobqui connect --reconnect`. See [Licence and Pro key](/operate/licence).
+terminal: `./joobqui connect --reconnect`. See [Licence](/operate/licence).
 
 ## Disconnect says the clock is off
 
@@ -87,41 +87,45 @@ tier does not include single sign-on.
 
 ## 402 pro_required
 
+A server at 0.9.0 or later never answers this: JoobQ Pro needs no key there. Only a server before 0.9.0 does.
+
 **What you see.** An SDK call (start or signal a workflow, register a blueprint, `rate_limit`, `create_batch` or
 `get_batch`, a client read, a `workflow` schedule, an enqueue with `unique_mode` `until_executing` or `until_executed`)
 answers `402` with the code `pro_required`. The console has no workflow or alert pages.
 
-**Why.** The deployment has no valid JoobQ Pro key, or it had none when the server started. A key issued to another
-deployment or organization does not count: the server ignores it and logs a line. Core is unaffected. The two batch
-calls also answer it when the key's licence does not cover batches (the message says so).
+**Why.** The server was built before 0.9.0 and has no valid JoobQ Pro key, or had none when it started. A key issued to
+another deployment or organization does not count: the server ignores it and logs a line. Core is unaffected.
 
-**What to do.**
+**What to do.** Upgrade the server to 0.9.0 or later: see
+[Moving to JoobQ 0.9](/operate/upgrading#moving-to-joobq-0-9). Until then:
+
 1. `GET /api/v1/capabilities` (no sign-in needed): `features.pro` says whether this server has Pro on.
 2. Give the server a key: connected to the portal it arrives with the licence heartbeat (`./joobqui license:refresh` runs
-   one). A key set by hand in `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE` is used only if it was issued to this
-   deployment.
-3. Restart the web process if it started before it had the key: it turns its Pro features on when it starts (a first
-   start checks in for the key first).
-See [Licensing: Core and Pro](/evaluate/licensing).
+   one).
+3. Restart the web process if it started before it had the key: it turns its Pro features on when it starts.
+
+See [JoobQ Pro keys for servers before 0.9.0](/licensing/pro-keys#servers-before-0-9-0).
 
 ## 402 pro_required with a message that the key expired
 
+Also a server before 0.9.0 only.
+
 **What you see.** Starting a workflow run, a workflow schedule change or `create_batch` answers `402 pro_required`, and
 the message says when the key expired. The console shows a banner and still has its workflow pages. Workflow schedules
-did not fire. At each start the log warned that the key was in its grace, with the date the grace ends.
+did not fire.
 
 **Why.** The server's Pro key ran out and was not renewed: the licence is unpaid, or the server could not reach the
 portal for longer than the key lasts. A paid key is honoured for 7 days after its expiry; after that it has lapsed. Runs in
 flight, signals, reads, rate limits, unique jobs and timeouts keep working; only new Pro work is refused.
 
-**What to do.**
-1. `GET /api/v1/capabilities`: `features.pro_lapsed: true` confirms it, on a server that started during the lapse. One
-   that was running when the key lapsed still reports `pro: true`; the message of the `402` is the proof there.
-2. Pay the licence, or let the server reach the portal again, then `./joobqui license:refresh` (or wait up to 15
-   minutes): a new key arrives with the check-in and calls work again without a restart. Workers pick it up at their
-   next refresh. Restart the web process to clear the banner.
-3. Schedules: fire times inside each schedule's catch-up window (60 seconds by default) run by themselves; backfill the
+**What to do.** Upgrade the server to 0.9.0 or later, or:
+
+1. Pay the licence, or let the server reach the portal again, then `./joobqui license:refresh` (or wait up to 15
+   minutes): a new key arrives with the check-in and calls work again without a restart. Restart the web process to
+   clear the banner.
+2. Schedules: fire times inside each schedule's catch-up window (60 seconds by default) run by themselves; backfill the
    schedule over the lapse to run the older ones.
+
 See [When a key expires](/licensing/pro-keys#when-a-key-expires).
 
 ## 409 deployment_limit_reached
@@ -141,7 +145,7 @@ cannot approve it: ask an admin, or have one change your role on the **Members**
 ## A server shows an old Last Heartbeat
 
 The server is down, or it cannot reach `app.joobq.io` over HTTPS. Its console keeps working for up to 7 days after
-the last check-in, and Pro until its key runs out (8 days from issue). Check the server's outbound network and proxy,
+the last check-in. Check the server's outbound network and proxy,
 then run `./joobqui license:refresh` on it.
 
 ## A renewal failed

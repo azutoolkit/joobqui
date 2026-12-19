@@ -129,7 +129,7 @@ async function toggleProRevoke(dep: PlatformDeployment) {
   try {
     const action = dep.pro_revoked ? 'restore' : 'revoke'
     await scope.api(`/v1/platform/deployments/${encodeURIComponent(dep.id)}/pro/${action}`, { method: 'POST', body: '{}' })
-    notice.value = `Pro entitlement ${action === 'revoke' ? 'revoked' : 'restored'} for ${dep.origin}; it takes effect at the next renewal.`
+    notice.value = `Pro entitlement ${action === 'revoke' ? 'revoked' : 'restored'} for ${dep.origin}; it takes effect at the next renewal, on servers and workers built before 0.9.0 only.`
     await load()
   } catch (e) {
     error.value = consoleError(e)
@@ -231,7 +231,7 @@ useHead({ title: 'Platform creator · JoobQUI' })
 
     <ScrollRegion label="Table, scrolls sideways" class="overflow-auto rounded-lg border border-base-300 bg-base-100">
       <table class="table table-sm">
-        <caption class="p-4 text-left text-sm font-semibold">All connected self-hosted deployments</caption>
+        <caption class="p-4 text-left text-sm font-semibold">All connected self-hosted deployments <span class="console-muted font-normal">(Pro keys are used only by servers and workers built before 0.9.0; later ones need none)</span></caption>
         <thead><tr><th>Organization</th><th>Deployment</th><th>Status</th><th>Pro</th><th>Reported Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Action</span></th></tr></thead>
         <tbody>
           <tr v-for="dep in deployments" :key="dep.id">

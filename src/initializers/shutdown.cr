@@ -45,7 +45,6 @@ module JoobQUI
         on_pro: ->(bundle : Bootstrap::Join::Bundle) {
           Licensing::ProKeyBinding.join(bundle.licence, bundle.pro)
           Licensing::ProKeyBinding.apply!
-          Pro.start_metrics
           nil
         },
         on_restart: -> { drain.call; restart.call; nil },

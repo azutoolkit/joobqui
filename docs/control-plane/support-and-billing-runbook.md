@@ -101,7 +101,7 @@ Beyond 100 deployments it is a custom quote.
 | `platform:grant-license ORG TIER [DAYS]` | Give `pro` or `enterprise` by hand. `DAYS` 1 to 36500, default 365, counted from now. Sets the tier's default limits (enterprise: 100 deployments), `manual_override = true`. Rerun it to renew (it resets `paid_until`; extra deployments granted to a Pro organization are kept). Audit `license.override`, outcome the tier | `platform:grant-license 2f6c1b0e-7a41-4d3a-9c52-0b8e5f1d7a90 enterprise 365` |
 | `platform:clear-override ORG` | End a manual grant; Stripe evidence decides again, and with no subscription there is no licence. Audit `platform.license.clear_override`, outcome `success` or `unchanged` | `platform:clear-override 2f6c1b0e-...` |
 | `billing:attach-customer ORG CUSTOMER_ID` | Record the Stripe customer that bills an organization made outside Checkout, replacing the `manual:<org>` placeholder. Refused when another organization holds it (`customer_already_attached`). Audit `billing.customer.attach` | `billing:attach-customer 2f6c1b0e-... cus_QxY12AbCdEf34` |
-| `platform:pro-key-ttl ORG DAYS` | Lifetime of newly issued Pro keys for one customer, 1 to 3650, or `default` to clear. Keys already issued keep their expiry. Audit `platform.pro_key_ttl` | `platform:pro-key-ttl 2f6c1b0e-... 30` |
+| `platform:pro-key-ttl ORG DAYS` | Lifetime of newly issued Pro keys for one customer, 1 to 3650, or `default` to clear. Keys already issued keep their expiry. Only servers and workers built before 0.9.0 use the key. Audit `platform.pro_key_ttl` | `platform:pro-key-ttl 2f6c1b0e-... 30` |
 | `platform:instance-limit ORG N` | Soft limit of instances per licence (0 unlimited, up to 1000, or `default`). Raise it for a customer with many replicas; it only flags and mails unless `JOOBQUI_INSTANCE_LIMIT_ENFORCE=true`. Audit `platform.instance_limit` | `platform:instance-limit 2f6c1b0e-... 5` |
 | `platform:extra-deployments ORG N` | Section 2 | `platform:extra-deployments 2f6c1b0e-... 2` |
 
@@ -217,7 +217,7 @@ articles here.
 | Moving a deployment to a new address | `docs/site/operate/configuration.md` has one paragraph (disconnect, change the address, restart, connect again); changed address: `docs/site/licensing/manage.md` ("Move a server to a new address"); same address on new hardware: `docs/site/licensing/manage.md` ("Replace a server") |
 | Rotating keys | Server secrets: `docs/site/operate/secrets.md`; automation client secret: `docs/site/licensing/access.md`; licence credentials: `docs/site/licensing/register.md` ("Reconnect a running server") |
 | Upgrading | `docs/site/operate/upgrading.md` |
-| Console answers 402 | `docs/site/troubleshooting/licence.md` ("402 paid_license_required", "402 pro_required"); `docs/site/reference/errors.md` |
+| Console answers 402 | `docs/site/troubleshooting/licence.md` ("402 paid_license_required"); `docs/site/reference/errors.md`. `402 pro_required` comes only from a server built before 0.9.0 |
 | Adding a deployment | Connecting a server: `docs/site/licensing/manage.md` ("Connect a server"); extra deployment: `docs/site/licensing/manage.md` ("Ask for an extra deployment") |
 | Cancelling | `docs/site/licensing/manage.md` ("Change or cancel") |
 | Invoices and tax ids | `docs/site/licensing/manage.md` ("Invoices and tax IDs") |

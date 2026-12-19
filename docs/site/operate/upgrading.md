@@ -44,6 +44,23 @@ process stopped first, see [Moving to JoobQ 0.7](#moving-to-joobq-0-7).
 4. Upgrade the workers: an SDK talks to a server of its own version or later (an older server drops the blueprint
    fields it does not know), so they come after the server.
 
+## Moving to JoobQ 0.9
+
+From 0.9.0 the server runs on JoobQ 0.9.0, where JoobQ Pro is part of the open-source `joobq` shard and needs no key.
+Nothing moves in Redis: the `joobq_pro:` keys are unchanged, so this move has no migration step.
+
+- **Workflows, batches, rate limits, the unique-job release modes, latency percentiles and alerts are always
+  available.** The server no longer answers `402 pro_required`. `GET /api/v1/capabilities` keeps `features.pro` (now
+  always `true`) and `features.pro_lapsed` (now always `false`) for consoles and SDKs built earlier.
+- **The licence is unchanged.** The server still needs its JoobQUI licence, and a lapsed one still locks the console
+  with `402 paid_license_required` while the SDK gateway keeps serving: see [Licence](./licence.md).
+- **Servers and workers built before 0.9.0 still need their JoobQ Pro key** until they are upgraded. The portal keeps
+  issuing it at each check-in, and a server at 0.9.0 or later stores it and passes it on to workers that joined by
+  token. Once every process is at 0.9.0 or later the key has no effect: see
+  [Servers before 0.9.0](/licensing/pro-keys#servers-before-0-9-0).
+- **A Crystal application of your own** replaces the `joobq_pro` shard with `require "joobq/pro"`: see
+  [SDKs: install and connect](/develop/#crystal).
+
 ## Moving to JoobQ 0.8
 
 This release runs on JoobQ 0.8.2 and JoobQ Pro 0.8.0, which keep every Redis key under `joobq:v1:` (a queue's waiting

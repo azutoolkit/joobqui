@@ -52,7 +52,7 @@ You need three things:
 
 ::: info The trial comes first
 A self-hosted server needs a licence: until it has one, it serves only its setup page. The 14-day trial is that
-licence: one server, with JoobQ Pro, and no card. That is why this guide starts it in step 2, before anything is
+licence: one server, and no card. That is why this guide starts it in step 2, before anything is
 installed. [What the trial includes](/licensing/pro-keys#run-a-server-on-the-trial).
 
 **Already decided?** [Buy a licence](/licensing/manage#buy-a-licence) in step 2 instead. The rest is the same.
@@ -74,10 +74,10 @@ Everything about your licence lives on the JoobQ portal, so that is where you st
 1. Open **Deployments & licensing**.
 2. Choose **Start 14-day trial**.
 
-Your organization is now licensed for one server, with JoobQ Pro, until the date the page shows. There is no card to
-enter and no key to copy. An organization gets one trial.
+Your organization is now licensed for one server until the date the page shows. There is no card to enter and no key
+to copy. An organization gets one trial.
 
-<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the Pro entitlement key; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers." caption="Deployments & licensing on the portal, shown here with a paid licence: on the trial it shows the date the trial runs until (local test data)." />
+<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the JoobQ Pro key that servers before 0.9.0 use; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers." caption="Deployments & licensing on the portal, shown here with a paid licence: on the trial it shows the date the trial runs until (local test data)." />
 
 **You should see:** "Your trial runs until" with its date, and **Connect a self-hosted server** below it.
 
@@ -453,8 +453,7 @@ The trial runs for 14 days from step 2, and the console shows the days left. Whe
 nothing needs a restart:
 
 - the console answers `402 paid_license_required`; its Settings page stays reachable;
-- your workers keep running plain jobs through the SDK gateway;
-- JoobQ Pro takes no new work: workflow runs in flight finish, and starting a new one answers `402 pro_required`.
+- your workers keep running jobs and workflows through the SDK gateway.
 
 **To continue,** [buy a licence](/licensing/manage#buy-a-licence) on the portal's **Deployments & licensing** page,
 before or after the trial ends. The server is already connected: it picks the paid licence up at its next check-in, and
@@ -498,7 +497,7 @@ No domain to hand? The same nine steps work on your own machine, with three diff
 
 <CardGrid>
 <Card title="Write real jobs" link="/develop/jobs" icon="layers">Retries with backoff, delays, schedules, unique jobs, the dead letter queue.</Card>
-<Card title="Durable workflows" link="/develop/workflows/" icon="workflow" tag="Pro">Steps the engine conducts, with retries, sagas, signals and timers. Your licence includes them.</Card>
+<Card title="Durable workflows" link="/develop/workflows/" icon="workflow" tag="Pro">Steps the engine conducts, with retries, sagas, signals and timers.</Card>
 <Card title="Scale your workers" link="/workers/scale" icon="scale">More throughput: concurrency, more workers, and what to expect.</Card>
 <Card title="Back it up" link="/operate/retention" icon="database">The data volume and the database, before the first job that matters.</Card>
 </CardGrid>

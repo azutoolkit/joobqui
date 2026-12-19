@@ -74,27 +74,6 @@ describe "SDK Pro batches" do
     AccessSpec.reset
   end
 
-  it "answers 402 pro_required without a Pro key, and with a key that does not cover batches" do
-    ProLicense.without do
-      server = AccessSpec.server
-      reply = BatchSpec.post("/api/v1/sdk/batches", {jobs: [BatchSpec.member(1)]}, server)
-      {reply.status, reply.json["error"]["code"].as_s}.should eq({402, "pro_required"})
-      ApiSpec.get("/api/v1/sdk/batches/x", headers: BatchSpec::HEADERS, on: server).status.should eq(402)
-    end
-    server = AccessSpec.server # built with every feature; the key below then lacks batches
-    JoobQPro::Licensing.key = JoobQUI::Licensing::ProToken.mint(subject: "org_spec", type: JoobQUI::Licensing::ProToken::Type::Paid,
-      tier: "team", servers: 3, issued_at: Time.utc, expires_at: Time.utc + 30.days, signing_key: ProLicense::SEED,
-      kid: ProLicense::KID, features: ["workflows"], deployment: "spec-deployment")
-    JoobQPro::Licensing.validate_license!
-    begin
-      reply = BatchSpec.post("/api/v1/sdk/batches", {jobs: [BatchSpec.member(1)]}, server)
-      {reply.status, reply.json["error"]["code"].as_s}.should eq({402, "pro_required"})
-    ensure
-      ProLicense.install
-    end
-    ApiSpec.store.redis.llen(JoobQ::Keys.queue(BatchSpec::QUEUE)).should eq(0)
-  end
-
   it "refuses the whole batch for one bad member or callback, and a member with a unique_key" do
     server = AccessSpec.server
     BatchSpec.post("/api/v1/sdk/batches", {jobs: [] of String}, server).status.should eq(422)
@@ -344,17 +323,6 @@ describe "SDK Pro batches" do
     late = BatchSpec.create(server, [BatchSpec.member(1, run_at_ms: Time.utc.to_unix_ms + day * 60, expires_ms: day * 10)])
     late["jobs"][0]["status"].as_s.should eq("scheduled")
     BatchSpec.redis.pttl(JoobQUI::Api::SdkBatches.key(late["batch_id"].as_s)).should be_close(day * 77, day) # 60 + 10 + 7
-  end
-
-  it "still counts members and fires callbacks when the licence lapses after the batch was created" do
-    server = AccessSpec.server
-    id = BatchSpec.create(server, [BatchSpec.member(1)], %w[on_complete])["batch_id"].as_s
-    ProLicense.without do
-      BatchSpec.complete(server, BatchSpec.poll(server)[0]).status.should eq(200)
-      ApiSpec.get("/api/v1/sdk/batches/#{id}", headers: BatchSpec::HEADERS, on: server).status.should eq(402)
-    end
-    BatchSpec.callbacks["on_complete"].size.should eq(1)
-    BatchSpec.status(server, id)["status"].as_s.should eq("success")
   end
 
   it "names the batch in its audit row" do

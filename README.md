@@ -2,7 +2,7 @@
 
 **An Operator Console for JoobQ Job Queues and Workflows**
 
-JoobQUI is a **Self-Hosted Operator Console** (`joobqui-selfhosted`, `Dockerfile.selfhosted`) for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) background job queues and [joobq-pro](https://github.com/azutoolkit/joobq-pro) durable workflows inside your own infrastructure, backed by a dedicated **Control Plane License & Deployment Portal** (`joobqui-control-plane`, `Dockerfile`) where customers purchase and renew seat-based licences; a self-hosted server connects itself to its organization with a **device code** an organization admin approves on the portal, or unattended with an **enrollment token** (no licence key to copy).
+JoobQUI is a **Self-Hosted Operator Console** (`joobqui-selfhosted`, `Dockerfile.selfhosted`) for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) background job queues and JoobQ Pro durable workflows (part of the same `joobq` shard) inside your own infrastructure, backed by a dedicated **Control Plane License & Deployment Portal** (`joobqui-control-plane`, `Dockerfile`) where customers purchase and renew seat-based licences; a self-hosted server connects itself to its organization with a **device code** an organization admin approves on the portal, or unattended with an **enrollment token** (no licence key to copy).
 
 ### Two-Binary Architecture
 
@@ -12,7 +12,7 @@ JoobQUI is a **Self-Hosted Operator Console** (`joobqui-selfhosted`, `Dockerfile
 | `bin/joobqui-control-plane` | `src/control.cr` | `Dockerfile` | **Creator-managed Control Plane License & Deployment Portal**: customer self-service sign-up, Stripe subscriptions (`Pro` monthly or yearly, `Enterprise` yearly; up to 3 extra Pro deployments added by an operator), connecting self-hosted servers by device code (`/ui/connect`, `/v1/licensing/device*`) or enrollment token (`/v1/licensing/enrollment-tokens`, `/v1/licensing/enroll`), deployment heartbeat & auto-renewal (`/v1/licensing/heartbeat`), and Platform Creator administration (`/v1/platform/*`). |
 
 
-JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
+JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of JoobQ Pro (part of the `joobq` shard), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
 
 ---
 
@@ -77,7 +77,7 @@ The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cro
 
 ### Workflow search, schedules and lifecycle
 
-With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer), **worker build ids** (`/workflow-builds`: the compatibility sets with their workers and backlog, promoting a build for new runs, retiring one, moving runs between builds), **cancellation scopes** (the scopes and each step's scope in a run's detail, and cancelling one scope while the rest goes on) and the **history archive** (`/workflow-archive`, with `JOOBQUI_WORKFLOW_ARCHIVE_DIR`: retention exports finished runs before it deletes them). Operators trigger, pause and resume schedules, send updates, cancel scopes and replay archived runs; admins create, change and delete schedules, register attribute names, and promote, retire and re-pin builds. Workflow schedules fire only in a joobq-pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
+The API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer), **worker build ids** (`/workflow-builds`: the compatibility sets with their workers and backlog, promoting a build for new runs, retiring one, moving runs between builds), **cancellation scopes** (the scopes and each step's scope in a run's detail, and cancelling one scope while the rest goes on) and the **history archive** (`/workflow-archive`, with `JOOBQUI_WORKFLOW_ARCHIVE_DIR`: retention exports finished runs before it deletes them). Operators trigger, pause and resume schedules, send updates, cancel scopes and replay archived runs; admins create, change and delete schedules, register attribute names, and promote, retire and re-pin builds. Workflow schedules fire only in a JoobQ Pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
 
 ### 🧩 Polyglot SDKs
 
@@ -88,7 +88,7 @@ the producer's request context from `ctx.context` (`ec.Meta` in Go).
 
 - **Core**: jobs (`enqueue`, and `enqueue_many` for up to 500 in one call) with delays, retries, unique keys, sealed
   fields, lifetimes and timeouts; code-declared schedules; worker middleware
-- **Pro**: workflows written in the SDKs and conducted by the joobq-pro engine (steps, signals, timers, queries, children,
+- **Pro**: workflows written in the SDKs and conducted by the JoobQ Pro engine (steps, signals, timers, queries, children,
   continue-as-new, scopes, updates, change gates), client reads of a run, `rate_limit`, and batches with completion
   callbacks (`create_batch`, `get_batch`)
 
@@ -131,7 +131,7 @@ A route that names no role needs `viewer` for a `GET` and `operator` for anythin
 
 ### Prerequisites
 
-- Crystal 1.22.2 and access to the private `azutoolkit/joobq-pro` shard.
+- Crystal 1.22.2.
 - PostgreSQL on localhost:5432 and Redis tools.
 - Node 20.19+ or 22.12+, pnpm, Python 3 and OpenSSL.
 
@@ -194,9 +194,8 @@ UID 10001 in `/app`, sets `TZ=UTC` and `CRYSTAL_ENV=production`, listens on `POR
 (`/joobq/health/check`) passes in setup mode too. For an orchestrator, `GET /healthz` says the process is up and `GET /readyz` says Redis, PostgreSQL and the migrations are ready; both are public.
 
 ```bash
-# Build (azutoolkit/joobq-pro is private: the token is a BuildKit secret, never stored in the image)
-export GITHUB_TOKEN=...   # read access to azutoolkit/joobq-pro
-docker build -f Dockerfile.selfhosted --secret id=github_token,env=GITHUB_TOKEN -t joobqui-selfhosted .
+# Build (no token or build secret is needed)
+docker build -f Dockerfile.selfhosted -t joobqui-selfhosted .
 
 # Run it alone (bring your own Redis and PostgreSQL; the setup page asks for them)
 docker run -d -p 4000:4000 -v joobqui-data:/data joobqui-selfhosted
@@ -235,8 +234,8 @@ fly auth login
 # Secrets are not in the file
 fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(openssl rand -hex 32) DATABASE_URL=... REDIS_PASS=...
 
-# Deploy (the build needs read access to the private joobq-pro repository)
-fly deploy --build-secret github_token="$GITHUB_TOKEN"
+# Deploy
+fly deploy
 ```
 
 `fly.toml` defines a `web` and a `worker` process (`./joobqui --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
@@ -250,7 +249,7 @@ Fly's proxy sits in front of the app, so for the sign-up and sign-in limits to c
 ## 🧭 Operator console and API
 
 The console (`frontend/`, pages below) covers queues, jobs, dead letters, workers, schedules, alerts and durable
-[joobq-pro workflows](https://github.com/azutoolkit/joobq-pro): a live workflow graph, event history with time
+JoobQ Pro workflows: a live workflow graph, event history with time
 travel, and operator actions. It talks to a JSON + WebSocket API at `/api/v1`, defined in
 [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md).
 
@@ -361,7 +360,7 @@ JoobQUI is built with:
 - **[Crystal](https://crystal-lang.org/)**: High-performance, type-safe language
 - **[Azu Framework](https://azutoolkit.com/)**: Web framework: the HTTP server, the router for the two redirects, and the handler pipeline
 - **[CQL](https://github.com/azutoolkit/cql)**: Type-safe ORM for Crystal (the `accounts` table; the other tables are written with SQL)
-- **[JoobQ](https://github.com/azutoolkit/joobq)** and **[joobq-pro](https://github.com/azutoolkit/joobq-pro)**: Job queues, workers and durable workflows
+- **[JoobQ](https://github.com/azutoolkit/joobq)**, with JoobQ Pro (`require "joobq/pro"`, part of the same shard): Job queues, workers and durable workflows
 - **[Nuxt](https://nuxt.com/)** console in `frontend/`: Vue, Pinia, Tailwind, built with `nuxt generate` into static files
 - **WebSockets**: `GET /api/v1/stream`, the live feed
 - **Redis** (6.2 or newer: JoobQ 0.7 claims jobs with `BLMOVE`/`LMOVE`): Job storage, the event stream, session revocations, throttles, invites, schedule state, leader leases
@@ -589,13 +588,13 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, the SMTP user when it is an address, else `noreply@<SMTP host>`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `JOOBQUI_MAIL_POSTAL_ADDRESS` | none | Control plane only: the postal address named in the footer of every Portal mail (account mails, licence and trial notices; commercial mail must carry one). One line, control characters turned into spaces, at most 200 characters (`RecoveryMail.postal_address`); empty: no address line. Set it to the address the website prints (`postalAddress` in `website/src/legal/legal-config.mjs`) |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 |
-| `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE` | | A JoobQ Pro key set by hand. A self-hosted deployment gets its paid Pro key with the licence check-in (the web process stores it in Redis; `--worker` processes that share the `JOOBQUI_DATA_DIR` volume re-read it every 15 minutes, and those that joined by token get it in their bundle). The self-hosted server, web and `--worker` alike, honours a Pro key only if it was issued to the licence's organization, and a paid key only to the licence's deployment; in practice a key set here is the organization's 14-day trial key. Any other key, and every developer key, is ignored with a log line |
-| `JOOBQ_PRO_LICENSE_SIGNING_KEY`, `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE` | none | Control plane only: the Ed25519 PKCS#8 private key (PEM) the portal signs Pro entitlement tokens with. Absent ⇒ no Pro token is issued (deployments run Core only); an invalid key is refused and no token is minted. `generate: openssl genpkey -algorithm ed25519`. Never commit it |
-| `JOOBQ_PRO_LICENSE_SIGNING_KID` | `joobq-pro-prod-1` | Control plane only: the `kid` naming the public half of the Pro signing key (must match an embedded `ProTrustedKeys`/joobq-pro public key) |
-| `JOOBQ_PRO_PUBLIC_KEYS` | none (baked) | Development, test and CI builds only: JSON `{kid => base64url}` replacing the embedded Ed25519 Pro verification keys, for this server and for joobq-pro; ignored by a release build. `script/dev-console` sets it to its own local key so workflows run locally |
+| `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE` | | A JoobQ Pro key set by hand. From 0.9.0 JoobQ Pro has no licence check, so JoobQ does not read it and a connected server does not need it. The server reads it for two things only: the legacy trial mode (a server that never connected to the portal starts on its organization's trial key), and as a key to pass on to `--worker` processes built before 0.9.0, which still need one. Such a worker normally gets the key the portal delivers with the licence check-in (the web process stores it in Redis and puts it in the worker-join bundle). The server keeps a Pro key only if it was issued to the licence's organization, and a paid key only to the licence's deployment; any other key, and every developer key, is ignored with a log line |
+| `JOOBQ_PRO_LICENSE_SIGNING_KEY`, `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE` | none | Control plane only: the Ed25519 PKCS#8 private key (PEM) the portal signs Pro entitlement tokens with. Absent ⇒ no Pro token is issued; an invalid key is refused and no token is minted. `generate: openssl genpkey -algorithm ed25519`. Never commit it. Only servers and `--worker` processes built before 0.9.0 use the Pro key (without one they run Core only); on 0.9.0 and later it has no effect |
+| `JOOBQ_PRO_LICENSE_SIGNING_KID` | `joobq-pro-prod-1` | Control plane only: the `kid` naming the public half of the Pro signing key (must match an embedded `ProTrustedKeys` public key, and the one in the joobq_pro 0.8 shard of builds before 0.9.0) |
+| `JOOBQ_PRO_PUBLIC_KEYS` | none (baked) | Development, test and CI builds only: JSON `{kid => base64url}` replacing the embedded Ed25519 Pro verification keys this server checks a Pro key against before it stores it or passes it on (JoobQ Pro itself checks no key); ignored by a release build. `script/dev-console` sets it to its own local key, so the local server accepts the keys its local portal signs |
 | `JOOBQUI_PRO_KEY_TTL_DAYS` | `8` | Control plane only: the platform-wide default Pro key lifetime in days (1–3650; the default is the licence's 7-day grace plus one). A customer organization overrides it with its own `pro_key_ttl_days` (platform admin: `platform:pro-key-ttl ORG DAYS` or the platform console). A paid key's `exp` = issue time + the TTL, capped at `paid_until` + grace |
-| `JOOBQUI_INSTANCE_LIMIT_ENFORCE` | `true` | Control plane only: instances of one licence above its soft limit (distinct instances checked in within an hour: pro 2, enterprise unlimited; `platform:instance-limit ORG N` overrides it) are flagged on the licensing pages and mailed to the org and platform admins (at most daily). By default the Pro key is also withheld from such an instance, from the second check-in in a row that sees it (its licence still renews); `false` leaves only the flag and the mail. Replicas and blue/green deploys count |
-| `JOOBQ_PRO_BUILD_ID` | | The build id of a joobq-pro workflow worker (read by the worker): runs are pinned to a build set when they start; see "Worker build ids" in `OPERATIONS.md` |
+| `JOOBQUI_INSTANCE_LIMIT_ENFORCE` | `true` | Control plane only: instances of one licence above its soft limit (distinct instances checked in within an hour: pro 2, enterprise unlimited; `platform:instance-limit ORG N` overrides it) are flagged on the licensing pages and mailed to the org and platform admins (at most daily). By default the Pro key is also withheld from such an instance, from the second check-in in a row that sees it (its licence still renews; only a server built before 0.9.0 uses the key); `false` leaves only the flag and the mail. Replicas and blue/green deploys count |
+| `JOOBQ_PRO_BUILD_ID` | | The build id of a JoobQ Pro workflow worker (read by the worker): runs are pinned to a build set when they start; see "Worker build ids" in `OPERATIONS.md` |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: names another YAML file |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |
 

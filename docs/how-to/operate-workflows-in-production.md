@@ -26,7 +26,7 @@ Find workflow runs, signal or update them, stop them, act on many at once, and r
 {% hint style="info" %}
 **Prerequisites**:
 - **Role**: `operator` (or `admin` for registering search attributes and managing schedules/builds).
-- **Environment**: a self-hosted JoobQUI with a JoobQ Pro key: without one the `/api/v1/workflows*` and `/api/v1/workflow-*` routes are not served. Set `BASE_URL` to `https://queues.example.com/api/v1`.
+- **Environment**: a self-hosted JoobQUI. Set `BASE_URL` to `https://queues.example.com/api/v1`.
 - **Crystal or SDK**: updates and cancellation scopes are declared in Crystal workflows only at this release; signals, queries, bulk operations and archive replay work for runs from any language.
 {% endhint %}
 

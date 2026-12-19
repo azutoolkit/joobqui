@@ -1,7 +1,8 @@
 // The versions the site prints, read at build time from the repository's own manifests, so a release changes them
 // with no edit here:
 // - shard.yml `version:`: the JoobQUI server, and every SDK in sdks/ (one number for all, kept in step by the release);
-// - shard.lock: the joobq and joobq_pro releases JoobQUI is built on.
+// - shard.lock: the joobq release JoobQUI is built on. JoobQ Pro is part of that shard (`require "joobq/pro"`), so it
+//   has no version of its own.
 // A value that cannot be read fails the build. (A .mjs file, like samples.mjs: the site has no Node type definitions.)
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -28,12 +29,13 @@ export function shardVersion(shardYml) {
 }
 
 /**
- * The version a shard.lock pins for one shard.
+ * The version a shard.lock pins for one shard. A shard locked to a branch or a commit carries the commit after the
+ * release number (`<release>+git.commit.<sha>`): the site prints the release number alone.
  * @param {string} shardLock @param {string} name
  */
 export function lockedVersion(shardLock, name) {
   const block = shardLock.match(new RegExp(`^  ${name}:\\n((?:    .*\\n)+)`, 'm'))?.[1];
-  const found = block?.match(/^    version:\s*(\S+)\s*$/m)?.[1];
+  const found = block?.match(/^    version:\s*(\S+)\s*$/m)?.[1]?.replace(/\+git\.commit\.[0-9a-f]+$/, '');
   if (!found || !VERSION.test(found)) throw new Error(`versions: no release of ${name} in shard.lock`);
   return found;
 }
@@ -64,9 +66,8 @@ export function retryWording(core) {
 const ROOT = repositoryRoot();
 const lock = readFileSync(join(ROOT, 'shard.lock'), 'utf8');
 
-/** @type {{ core: string, pro: string, sdk: string }} */
+/** @type {{ core: string, sdk: string }} */
 export const repositoryVersions = {
   core: lockedVersion(lock, 'joobq'),
-  pro: lockedVersion(lock, 'joobq_pro'),
   sdk: shardVersion(readFileSync(join(ROOT, 'shard.yml'), 'utf8')),
 };

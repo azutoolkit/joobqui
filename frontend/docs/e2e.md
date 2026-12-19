@@ -83,15 +83,13 @@ E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=... E2E_PASSWORD=... E2E
 ## In CI
 
 `.github/workflows/ci.yml` runs this as the "real stack" job, next to the Crystal specs, the console checks and a
-Docker build. Three of its jobs need to read the private `azutoolkit/joobq-pro` repository, so the repository needs a
-secret **`JOOBQ_PRO_TOKEN`** (a fine-grained token with *Contents: read* on that repository). Without it those jobs are
-**skipped** (not failed) and the run carries a warning saying so, so a green run without the secret has not run the
-Crystal specs, the real stack or the image build. Pull requests from forks and Dependabot do not receive secrets.
+Docker build. None of them needs a repository secret to fetch the shards: every shard is public (JoobQ Pro is part of
+`joobq`).
 
 ## Gotchas
 
 - **Do not run `crystal spec` against the Redis the stack uses.** The demo worker consumes `wf_activities`, so the
-  engine specs in joobq-pro would see their jobs taken and fail. Give the specs another `REDIS_PORT`, or stop the stack.
+  engine specs of JoobQ Pro would see their jobs taken and fail. Give the specs another `REDIS_PORT`, or stop the stack.
 - The session cookie is `Secure`; Chromium accepts that on `http://localhost`, other browsers or hosts need TLS.
 - A run is a few minutes the first time (Crystal compile, `nuxt generate`) and about 40 s after that.
 

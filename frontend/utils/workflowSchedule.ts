@@ -230,7 +230,7 @@ export function schedulerBanner(status: SchedulerStatus | null, activeSchedules:
   return {
     tone: 'warning',
     title: 'No scheduler is running: schedules do not fire',
-    detail: `${activeSchedules > 0 ? `${activeSchedules} active ${activeSchedules === 1 ? 'schedule waits' : 'schedules wait'} for one. ` : ''}Start a joobq-pro workflow Worker with its scheduler on, or run this server with JOOBQUI_WORKFLOW_SCHEDULER=true. Creating, pausing and editing schedules still works; nothing starts until a scheduler is alive.`,
+    detail: `${activeSchedules > 0 ? `${activeSchedules} active ${activeSchedules === 1 ? 'schedule waits' : 'schedules wait'} for one. ` : ''}Start a JoobQ Pro workflow Worker with its scheduler on, or run this server with JOOBQUI_WORKFLOW_SCHEDULER=true. Creating, pausing and editing schedules still works; nothing starts until a scheduler is alive.`,
   }
 }
 

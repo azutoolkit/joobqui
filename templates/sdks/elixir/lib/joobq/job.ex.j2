@@ -26,7 +26,7 @@
     * `:unique_key`: a job with a live key answers `status: "deduplicated"` and is dropped, for `:unique_ttl_ms`.
     * `:unique_mode`: when the key frees: `:while_locked` (the gateway's default, after its lifetime),
       `:until_executing` (when a worker claims the job) or `:until_executed` (when it completes); the last two
-      answer `402 pro_required` without a JoobQ Pro licence.
+      answer `402 pro_required` from a server before 0.9.0 without a JoobQ Pro key.
     * `:encrypt_fields`: payload fields the gateway seals before it stores the job (atoms or strings).
   """
 

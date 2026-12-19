@@ -1,7 +1,6 @@
-# The console's document lists the Pro routes (workflows, alerts) only in a process that holds a JoobQ Pro licence.
-# The specs run licensed (spec/support/pro_license.cr: a throwaway key, no secret), and spec/golden/openapi.json is
-# that document, so this script must run licensed too: without it the check fails wherever no Pro key is set (CI).
-require "../spec/support/pro_license"
+# Writes, or with --check compares, the canonical OpenAPI 3.1 documents: the control plane's and the console's
+# (spec/golden/openapi.json). JoobQ Pro is always part of the server, so the console's document lists the workflow and
+# alert routes in every process.
 require "../src/cli/control_plane_cli"
 require "../src/services/api"
 

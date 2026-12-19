@@ -1,41 +1,45 @@
 # Licensing: Core and Pro
 
-A self-hosted deployment deals with two keys, and you copy neither. The server checks them itself: no request waits on the portal.
+A self-hosted deployment deals with one key, the JoobQUI licence, and you do not copy it. The server checks it itself:
+no request waits on the portal.
 
-The free offering is the open-source JoobQ Core library. The self-hosted console needs a paid deployment licence, and
-JoobQ can be tried with one 14-day trial per organization: it [licenses one server](/licensing/pro-keys#run-a-server-on-the-trial),
-with JoobQ Pro and no card, until the trial ends.
+JoobQ Core and JoobQ Pro are both open source: one Crystal shard, `joobq`, under the MIT licence. From JoobQ 0.9.0
+JoobQ Pro is part of that shard and needs no key. What is licensed is JoobQUI: the console and the server that the
+SDKs for the other nine languages connect to. A paid plan is that console and server, its deployments, and support.
+JoobQ can be tried with one 14-day trial per organization: it
+[licenses one server](/licensing/pro-keys#run-a-server-on-the-trial), with no card, until the trial ends.
 
-| Key | Where it comes from | What it unlocks | Without it |
-|---|---|---|---|
-| **Deployment licence** | **Sign in with JoobQ** on the server's setup page: the server fetches it from app.joobq.io and keeps it in its data volume | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
-| **JoobQ Pro key** (arrives with the licence check-in, or `JOOBQ_PRO_LICENSE`) | The portal: paid (with the deployment's licence) or trial (during the organization's 14-day trial, once). A Pro key works only for the deployment and organization it was issued to | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
+| | The JoobQUI licence |
+|---|---|
+| Where it comes from | **Sign in with JoobQ** on the server's setup page: the server fetches it from app.joobq.io and keeps it in its data volume |
+| What it unlocks | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it (`402 sso_upgrade_required` when it does not) |
+| Without one | The server serves only its setup page |
+| With one that is not eligible (unpaid, expired, or the server is disabled) | The console's operations routes and `/metrics` answer `402 paid_license_required`. The SDK gateway keeps serving |
 
 ## Which answer a request gets
 
 ```mermaid
 flowchart TD
   request["A request to the server"] --> sdk(["Under /api/v1/sdk?"])
-  sdk -- "yes: SDK gateway" --> proRoute(["A Pro route? workflows, blueprints,<br/>rate-limit, batches, unique release modes,<br/>workflow schedule"])
-  proRoute -- "no" --> core["Served: Core"]
-  proRoute -- "yes" --> proKey(["Pro key valid?"])
-  proKey -- "yes" --> pro["Served: Pro"]
-  proKey -- "no" --> pro402["402 pro_required"]
+  sdk -- "yes: SDK gateway" --> gateway["Served, Core and Pro routes alike"]
   sdk -- "no: console API" --> open(["Sign-in, accounts, users, tokens, 2FA,<br/>recovery, /license, /capabilities,<br/>/openapi.json?"])
   open -- "yes" --> served["Served"]
-  open -- "no" --> licence(["Deployment licence eligible?"])
+  open -- "no" --> licence(["Licence eligible?"])
   licence -- "no" --> lic402["402 paid_license_required<br/>(also /metrics)"]
-  licence -- "yes" --> consolePro(["A console Pro route?<br/>/workflows*, /workflow-*, /alerts*"])
-  consolePro -- "no, or Pro key at start" --> served2["Served"]
-  consolePro -- "yes, no Pro key at start" --> unknown["Not registered:<br/>answered like an unknown path"]
+  licence -- "yes" --> served2["Served, the workflow and<br/>alert routes included"]
 ```
 
-<p class="diagram-caption">The deployment licence gates the console; the Pro key gates the Pro routes. Workers on the SDK
-gateway never need the deployment licence.</p>
+<p class="diagram-caption">The licence gates the console. Workers on the SDK gateway never need it, and no route asks
+for a JoobQ Pro key.</p>
 
 ## Core and Pro
 
-| Core (no Pro key) | Pro |
+The two names say where a feature comes from. **Pro** is JoobQ Pro, the part of the `joobq` shard a Crystal
+application loads with `require "joobq/pro"`; **Core** is the rest. Neither needs a key, and a running JoobQUI server
+always has both: workflows, batches, rate limits, the unique-job release modes, latency percentiles and alerts
+included. The pages keep the Pro badge so that you can tell the two apart.
+
+| Core | Pro |
 |---|---|
 | Jobs: enqueue, [batch enqueue](/develop/batches), delays, `run_at_ms`, `expires_ms`, `timeout_ms`, retries with backoff, non-retryable errors | [Workflows](/develop/workflows/): steps conducted by the engine, sagas, signals, timers, queries, client reads, step options |
 | [Unique jobs](/develop/unique-jobs) with `while_locked` (a `unique_key` held for `unique_ttl_ms`) | Unique jobs with `until_executing` and `until_executed` |
@@ -47,33 +51,13 @@ gateway never need the deployment licence.</p>
 
 The full list, with the exact routes and fields, is the [Pro features index](/reference/pro-index), built from the code.
 
-## What the server does without a Pro key
-
-- It **boots** and serves every Core route. `GET /api/v1/capabilities` reports `features.pro: false` (and the workflow
-  features off), so the console hides the Pro pages.
-- The **SDK gateway's Pro routes** answer `402 Payment Required` with the error code `pro_required`: starting,
-  signalling and reading workflows, registering blueprints, `rate-limit`, batches, a `workflow` schedule, and an enqueue with
-  `unique_mode` `until_executing` or `until_executed`. A plain enqueue, poll and ack of jobs never are.
-- The **console's Pro routes** (`/api/v1/workflows*`, `/api/v1/workflow-*`, `/api/v1/alerts*`) are not registered.
-
-## When the key changes
-
-The server turns its Pro features on **when it starts**, with the key it has then. So:
-
-- a key that arrives later, for example on the first check-in of a new deployment, serves the Pro routes after the next
-  restart;
-- when a key is no longer renewed (the deployment is unpaid, or cannot reach the portal) the server keeps it. Once it
-  has expired and its 7-day grace has passed (a paid key; a trial key has none), new Pro work answers `402`: starting
-  a workflow run, writing a workflow schedule, creating a batch. Rate limits, unique jobs and runs already in flight
-  keep working. See [what a lapsed key still allows](/operate/licence);
-- when the deployment is disabled or its Pro entitlement is withdrawn, the server drops its Pro key, so every Pro route
-  answers `402` and Pro is off at the next start. Core keeps working throughout.
+## The licence over time
 
 ```mermaid
 stateDiagram-v2
   [*] --> Eligible: connected with Sign in with JoobQ
   [*] --> Unlicensed: not connected, or a licence that does not verify
-  Eligible --> Eligible: a check-in every 15 min renews the key
+  Eligible --> Eligible: a check-in every 15 min renews the licence
   Eligible --> Grace: portal unreachable (after a successful check-in)
   Grace --> Eligible: a check-in succeeds
   Grace --> Lapsed: 7 days without a successful check-in, or paid_until passed
@@ -89,14 +73,17 @@ stateDiagram-v2
 
 The deployment licence is renewed every 15 minutes when the server checks in with the portal (`license:refresh` checks
 in now), and a portal that cannot be reached does not end a paid period for up to 7 days after the last successful
-check-in. See [Licence and Pro key](/operate/licence).
+check-in. See [Licence](/operate/licence).
 
 ## Crystal applications
 
-JoobQ Core needs no key. Every JoobQ Pro entry point checks the key itself and raises `JoobQPro::LicenseError` without
-one: `Workflows::Client.new`, `Workflows::Worker.new`, `Workflows::Schedules.new`, `RateLimiter.reserve`, the unique-job
-and batch services, `JoobQ::Timeout.run`, the metrics and the alert manager. Pro reads the key from
-`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. The key is the one the
-portal issued to this deployment: a paid key, or a trial key during the organization's 14-day trial.
+A Crystal application uses the `joobq` shard directly, on Redis: `require "joobq"` for Core, then
+`require "joobq/pro"` for Pro. It needs no key. See [SDKs: install and connect](/develop/#crystal).
 
-[Troubleshooting: 402 pro_required](/troubleshooting/licence#_402-pro-required)
+## Servers before 0.9.0
+
+A server or a worker built before 0.9.0 still needs a second key, the JoobQ Pro key: without a valid one its Pro routes
+answer `402 pro_required`. The portal keeps issuing that key with the licence check-in, and it has no effect on a
+server and workers at 0.9.0 or later. See
+[JoobQ Pro keys for servers before 0.9.0](/licensing/pro-keys#servers-before-0-9-0) and
+[Troubleshooting: 402 pro_required](/troubleshooting/licence#_402-pro-required).

@@ -112,7 +112,7 @@ async function disconnect(force = false) {
           <dt class="text-muted-foreground">Signed check-ins</dt><dd>{{ licence.signed_check_ins ? 'yes (installation key)' : 'no' }}</dd>
         </dl>
         <p v-else-if="licence.trial && !licence.trial.ended" class="text-muted-foreground">This server runs on your organization's trial key until {{ new Date(licence.trial.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) }}, without connecting to JoobQ. Connect it to a paid licence below to keep the console after that; your data and settings stay.</p>
-        <p v-else-if="licence.trial" class="text-muted-foreground">The trial ended on {{ new Date(licence.trial.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) }}. The console is locked and new JoobQ Pro work is refused; workers keep running plain jobs. Connect this server to a paid licence below to open it again.</p>
+        <p v-else-if="licence.trial" class="text-muted-foreground">The trial ended on {{ new Date(licence.trial.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) }}. The console is locked; workers keep running. Connect this server to a paid licence below to open it again.</p>
         <p v-else class="text-muted-foreground">This server has no licence. Connect it to your JoobQ organization; until then the console stays unlicensed, and a restart opens the setup page.</p>
 
         <div v-if="reconnect && reconnect.status === 'pending'" class="space-y-2 rounded-lg border bg-muted/40 p-3" data-testid="reconnect-code">
