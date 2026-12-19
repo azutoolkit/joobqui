@@ -9,9 +9,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Matte Graphite: one token set for the self-hosted console and the licence portal (console/assets/main.css
-   imports this file and repeats the values in its DaisyUI themes). Depth is a 1px border and a surface step: no
-   gradients, glows, blur or shadows. Accent-coloured text is only safe on the canvas, surface and muted steps. */
+/* Matte Graphite: the console's token set. Depth is a 1px border and a surface step: no gradients, glows, blur or
+   shadows. Accent-coloured text is only safe on the canvas, surface and muted steps. */
 :root {
   --radius: 0.5rem;
 }
@@ -21,10 +20,6 @@
 html.light,
 [data-theme='joobqui-light'] {
   color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #fafafa;
-  --color-base-300: #e4e4e7;
-  --color-base-content: #09090b;
 
   --background: #fafafa;
   --foreground: #09090b;
@@ -51,7 +46,6 @@ html.light,
   --compensated: #6d28d9;
 
   --azu-sidebar: #fafafa;
-  --azu-muted: #52525b;
   --azu-nav-active: #efeff1;
   --azu-nav-hover: #f4f4f5;
   --azu-chart-surface: #ffffff;
@@ -70,10 +64,6 @@ html.light,
 .dark,
 [data-theme='joobqui-dark'] {
   color-scheme: dark;
-  --color-base-100: #121417;
-  --color-base-200: #0b0c0e;
-  --color-base-300: #22252a;
-  --color-base-content: #f4f4f5;
 
   --background: #0b0c0e;
   --foreground: #f4f4f5;
@@ -100,7 +90,6 @@ html.light,
   --compensated: #a78bfa;
 
   --azu-sidebar: #0b0c0e;
-  --azu-muted: #8e95a2;
   --azu-nav-active: #1c1f24;
   --azu-nav-hover: #171a1e;
   --azu-chart-surface: #121417;
@@ -182,14 +171,11 @@ html.console-theme-changing *::after {
   transition: none !important;
 }
 
-/* Shell surfaces shared with the licence portal */
+/* Shell surfaces */
 .console-panel {
   border: 1px solid var(--ui-border);
   background: var(--card);
   border-radius: var(--radius);
-}
-.console-muted {
-  color: var(--azu-muted);
 }
 .console-sidebar {
   background: var(--azu-sidebar);
@@ -251,7 +237,7 @@ html.console-theme-changing *::after {
   @apply font-mono text-[0.8125rem] tracking-tight;
 }
 
-/* Reduced motion, one rule for the console and the portal: no transition, no fade, no pulse, no smooth scrolling.
+/* Reduced motion, one rule: no transition, no fade, no pulse, no smooth scrolling.
    A spinner keeps turning: in a button or a panel it is the only sign that work is in progress, and a still one reads
    as an icon. A spin that is decoration (the "running" status mark) opts out with motion-reduce:animate-none. */
 @media (prefers-reduced-motion: reduce) {

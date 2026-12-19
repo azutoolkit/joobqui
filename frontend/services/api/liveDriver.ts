@@ -9,7 +9,7 @@ import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowResult, HistoryEvent, WorkflowDefinitionPage, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { SetupStatus, SetupTestResult } from '~/types/setup'
-import type { Licence, Reconnect, SettingTest, SettingsList } from '~/types/settings'
+import type { SettingTest, SettingsList } from '~/types/settings'
 import type { CreatedWorkerJoinToken, WorkerJoinToken } from '~/types/workerJoin'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
@@ -63,8 +63,6 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       verifyCode: (code) => post<SetupStatus>('/setup/code', { code }),
       test: (connections) => post<SetupTestResult>('/setup/test', connections),
       complete: (input) => post('/setup/complete', input),
-      connect: (publicUrl) => post<SetupStatus>('/setup/connect', { public_url: publicUrl }),
-      trial: (key) => post<SetupStatus>('/setup/trial', { key }),
     },
     workflows: {
       list: (q = {}) => http<WorkflowPage>('GET', v1('/workflows'), { query: { ...q } }),
@@ -178,10 +176,6 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       update: (change, confirm) => http<SettingsList>('PUT', v1('/settings'), { body: { values: change, ...(confirm ? { confirm: true } : {}) } }),
       test: (kind, values, to) => post<SettingTest>(`/settings/test/${kind}`, { values, ...(to ? { to } : {}) }),
       restart: () => post('/settings/restart'),
-      licence: () => http<Licence>('GET', v1('/settings/licence')),
-      disconnect: (force) => post<Licence>('/settings/licence/disconnect', force ? { force: true } : {}),
-      reconnect: () => post<Reconnect>('/settings/licence/reconnect'),
-      reconnectStatus: () => http<Reconnect>('GET', v1('/settings/licence/reconnect')),
     },
     workerJoin: {
       list: () => http<{ items: WorkerJoinToken[] }>('GET', v1('/worker-join-tokens')).then((r) => r.items),

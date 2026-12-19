@@ -62,7 +62,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   )
   const builds = new MockBuilds(features, now)
   const archive = new MockArchive(now)
-  const settings = new MockSettings(now, () => capabilities.features.siem_streaming !== false)
+  const settings = new MockSettings(now)
   const workerJoin = new MockWorkerJoin(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
@@ -112,21 +112,17 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     },
     // The mock server is always set up; the wizard can still be tried at /setup (any 12-character code is right).
     setup: {
-      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null, suggested: setupVerified ? MOCK_SUGGESTED : null })),
+      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], suggested: setupVerified ? MOCK_SUGGESTED : null })),
       verifyCode: (code) => read(() => {
         if (code.replace(/[^A-Za-z0-9]/g, '').length !== 12) throw new ApiError('invalid_setup_code', 'That is not the setup code. It is printed in the server\'s log, and changes on every restart.', 422)
         setupVerified = true
-        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null, suggested: MOCK_SUGGESTED }
+        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], suggested: MOCK_SUGGESTED }
       }),
       test: (connections) => read(() => ({
         redis: connections.redis.url || connections.redis.host ? { ok: true, message: 'Connected to Redis 7.4.1.' } : { ok: false, message: 'Enter the Redis host or URL.' },
         database: /^postgres(ql)?:\/\//.test(connections.database_url) ? { ok: true, message: 'Connected to PostgreSQL 16.4.' } : { ok: false, message: 'The PostgreSQL URL must start with postgres:// or postgresql://.' },
       })),
       complete: () => read(() => undefined),
-      // The mock has no portal to connect to (`connect_available` is false).
-      connect: () => read(() => { throw new ApiError('connect_unavailable', 'This build does not connect to JoobQ.', 404) }),
-      // Nor a key to verify: the mock needs no licence.
-      trial: () => read(() => { throw new ApiError('invalid_trial_key', 'That is not a JoobQ Pro trial key.', 422) }),
     },
     workflows: {
       list: (query) => read(() => features.list(query)),
@@ -223,10 +219,6 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       update: (change, confirm) => read(() => (adminOnly(), settings.update(change, confirm))),
       test: (kind, values, to) => read(() => (adminOnly(), settings.test(kind, values, to))),
       restart: () => read(() => (adminOnly(), settings.restart())),
-      licence: () => read(() => (adminOnly(), settings.licence())),
-      disconnect: () => read(() => (adminOnly(), settings.disconnect())),
-      reconnect: () => read(() => (adminOnly(), settings.reconnect())),
-      reconnectStatus: () => read(() => (adminOnly(), settings.reconnectStatus())),
     },
     workerJoin: {
       list: () => read(() => (adminOnly(), workerJoin.list())),

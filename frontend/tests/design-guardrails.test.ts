@@ -3,14 +3,14 @@ import { extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// The "Look and feel" rules of README.md that a text search can hold: the sources of the operator console and of the
-// licence portal use the theme tokens only, stay flat, and do not move. A finding is printed as file:line.
+// The "Look and feel" rules of README.md that a text search can hold: the console's sources use the theme tokens only,
+// stay flat, and do not move. A finding is printed as file:line.
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 
-/** What ships: the operator console's sources and the whole portal (console/). */
-const SOURCES = ['components', 'pages', 'layouts', 'composables', 'utils', 'assets', 'plugins', 'app.vue', 'console']
-const SKIPPED = new Set(['node_modules', '.nuxt', '.output', 'tests', 'e2e', 'console-e2e', 'docs', 'mock'])
+/** What ships: the console's sources. */
+const SOURCES = ['components', 'pages', 'layouts', 'composables', 'utils', 'assets', 'plugins', 'app.vue']
+const SKIPPED = new Set(['node_modules', '.nuxt', '.output', 'tests', 'e2e', 'docs', 'mock'])
 const TEXT = new Set(['.vue', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.css', '.svg', '.html', '.json'])
 
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose'
@@ -122,16 +122,17 @@ function report(found: Finding[]): string {
 describe('the design guardrails', () => {
   const all = findings()
 
-  it('read the sources of both products', () => {
+  it('read every kind of source the console ships', () => {
     const scanned = SOURCES.flatMap(source => files(join(root, source))).map(path => relative(root, path).split(sep).join('/'))
     expect(scanned).toContain('assets/css/main.css')
-    expect(scanned).toContain('console/assets/main.css')
     expect(scanned).toContain('components/ui/badge/index.ts')
-    expect(scanned).toContain('console/pages/index.vue')
+    expect(scanned).toContain('pages/index.vue')
+    expect(scanned).toContain('layouts/default.vue')
+    expect(scanned).toContain('app.vue')
     expect(scanned.some(path => path.includes('node_modules') || path.startsWith('e2e/') || path.startsWith('mock/'))).toBe(false)
   })
 
-  it('hold in the console and the portal sources', () => {
+  it('hold in the console\'s sources', () => {
     const found = all.filter(finding => !exempt(finding))
     expect(found.length, `\n${report(found)}\n`).toBe(0)
   })

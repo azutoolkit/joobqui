@@ -5,7 +5,7 @@ import { createLiveDriver } from '~/services/api/liveDriver'
 import type { Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 import type { Setting } from '~/types/settings'
-import { activeTab, changeFor, fieldErrors, groupSettings, shownValue, sourceLabel, testValues } from '~/utils/settings'
+import { PENDING_TAB, activeTab, changeFor, fieldErrors, groupSettings, shownValue, sourceLabel, testValues } from '~/utils/settings'
 
 const setting = (over: Partial<Setting>): Setting => ({
   name: 'X', group: 'access', label: 'X', type: 'string', help: '', store: 'database', apply: 'restart', editable: true, locked: false,
@@ -15,17 +15,32 @@ const setting = (over: Partial<Setting>): Setting => ({
 
 describe('settings navigation', () => {
   it('shows the category asked for when it exists, else the first one', () => {
-    const tabs = [{ id: 'licence', label: 'Licence', section: 'Instance' }, { id: 'mail', label: 'Mail', section: 'Server' }]
+    const tabs = [{ id: 'connections', label: 'Connections', section: 'Server' }, { id: 'mail', label: 'Mail', section: 'Server' }, { id: 'workers', label: 'Workers', section: 'Instance' }]
     expect(activeTab(tabs, 'mail')).toBe('mail')
-    expect(activeTab(tabs, 'billing')).toBe('licence')
-    expect(activeTab(tabs, null)).toBe('licence')
+    expect(activeTab(tabs, 'billing')).toBe('connections')
+    expect(activeTab(tabs, 'licence')).toBe('connections')
+    expect(activeTab(tabs, null)).toBe('connections')
     expect(activeTab([], 'mail')).toBe('')
   })
 
-  it('offers only what the server manages: no read-only process settings, no portal names', () => {
+  it('waits for the server\'s groups instead of opening another tab first', () => {
+    const early = [{ id: 'workers', label: 'Workers', section: 'Instance' }, { id: 'appearance', label: 'Appearance', section: 'Console' }]
+    expect(activeTab(early, null, true)).toBe(PENDING_TAB)
+    expect(activeTab(early, 'mail', true)).toBe('mail')
+    expect(activeTab(early, 'workers', true)).toBe('workers')
+    expect(early.map((t) => t.id)).not.toContain(PENDING_TAB)
+    // Once the groups are there the usual rule holds.
+    expect(activeTab([{ id: 'connections', label: 'Connections', section: 'Server' }, ...early], null)).toBe('connections')
+  })
+
+  it('opens on Connections: the first group the server lists', () => {
+    expect(new MockSettings(() => 0).list().groups[0]).toMatchObject({ id: 'connections', label: 'Connections' })
+  })
+
+  it('offers only what the server manages: no read-only process settings', () => {
     const list = new MockSettings(() => 0).list()
     expect(list.items.every((i) => i.store !== 'none')).toBe(true)
-    for (const name of ['HOST', 'PORT', 'CRYSTAL_ENV', 'JOOBQ_ENV', 'LOG_LEVEL', 'JOOBQUI_UI_DIR', 'JOOBQUI_DEPLOYMENT_NAME']) {
+    for (const name of ['HOST', 'PORT', 'CRYSTAL_ENV', 'JOOBQ_ENV', 'LOG_LEVEL', 'JOOBQUI_UI_DIR']) {
       expect(list.items.find((i) => i.name === name)).toBeUndefined()
     }
     expect(groupSettings(list).map((g) => g.id)).toContain('runtime')
@@ -98,6 +113,13 @@ describe('mock settings', () => {
     expect((await api.list()).pending_restart).toEqual([])
   })
 
+  it('changes the public address like any other connection: saved, then applied by a restart', async () => {
+    const api = mock().settings
+    const saved = await api.update({ JOOBQUI_PUBLIC_URL: 'https://queues.example.com' })
+    expect(saved.items.find((i) => i.name === 'JOOBQUI_PUBLIC_URL')).toMatchObject({ editable: true, locked: false, value: 'https://queues.example.com', pending_restart: true })
+    expect(saved.pending_restart.map((p) => p.name)).toEqual(['JOOBQUI_PUBLIC_URL'])
+  })
+
   it('needs confirm to point the server at another database, and starts with a new boot id', async () => {
     const api = mock().settings
     await expect(api.update({ DATABASE_URL: 'postgres://u:p@other/db' })).rejects.toMatchObject({ code: 'invalid_settings', details: { fields: { DATABASE_URL: expect.stringContaining('confirm') } } })
@@ -106,18 +128,6 @@ describe('mock settings', () => {
     const before = saved.boot_id
     await api.restart()
     expect((await api.list()).boot_id).not.toBe(before)
-  })
-
-  it('disconnects and reconnects the licence by code', async () => {
-    let t = 1_000_000
-    const api = createMockDriver({ latencyMs: [0, 0], failureRate: 0, now: () => t }).settings
-    expect((await api.licence()).connected).toBe(true)
-    expect((await api.disconnect()).connected).toBe(false)
-    const started = await api.reconnect()
-    expect([started.status, started.user_code]).toEqual(['pending', 'WDJB-MJHT'])
-    t += 3_000
-    expect((await api.reconnectStatus()).status).toBe('connected')
-    expect((await api.licence()).connected).toBe(true)
   })
 })
 
@@ -134,20 +144,12 @@ describe('live settings driver', () => {
     await api.update({ DATABASE_URL: 'postgres://x' }, true)
     await api.test('smtp', { SMTP_HOST: 'mail' }, 'ada@example.com')
     await api.restart()
-    await api.licence()
-    await api.disconnect(true)
-    await api.reconnect()
-    await api.reconnectStatus()
     expect(calls).toEqual([
       'GET /api/v1/settings null',
       'PUT /api/v1/settings {"values":{"SMTP_HOST":"mail","JOOBQUI_SIGNUP":null}}',
       'PUT /api/v1/settings {"values":{"DATABASE_URL":"postgres://x"},"confirm":true}',
       'POST /api/v1/settings/test/smtp {"values":{"SMTP_HOST":"mail"},"to":"ada@example.com"}',
       'POST /api/v1/settings/restart null',
-      'GET /api/v1/settings/licence null',
-      'POST /api/v1/settings/licence/disconnect {"force":true}',
-      'POST /api/v1/settings/licence/reconnect null',
-      'GET /api/v1/settings/licence/reconnect null',
     ])
   })
 })

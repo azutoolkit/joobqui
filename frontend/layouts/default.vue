@@ -4,9 +4,6 @@ import { ChevronsLeft, ChevronsRight, Cpu, FlaskConical, Layers, LogOut, Menu, M
 const ui = useUiStore()
 const workers = useWorkerStore()
 const ns = useNamespaceFilter()
-// Trial mode: how long the trial key lasts, for the banner.
-const trial = useTrialStatus()
-const trialDays = computed(() => (trial.value ? trialDaysLeft(trial.value) : 0))
 const { role } = useRole()
 const colorMode = useColorMode()
 const mobileNav = ref(false)
@@ -157,23 +154,6 @@ const toggleTheme = () => {
       </header>
 
       <div
-        v-if="trial"
-        class="border-b border-border bg-card/80 px-4 py-1.5 text-xs text-foreground md:px-7"
-        role="status"
-        data-testid="trial-banner"
-      >
-        <template v-if="trialDays > 0">
-          <span class="font-medium">Trial: {{ trialDays }} {{ trialDays === 1 ? 'day' : 'days' }} left.</span>
-          This server runs on your trial key. Connect a paid licence in
-        </template>
-        <template v-else>
-          <span class="font-medium">The trial has ended.</span>
-          The console is locked; workers keep running. Connect a paid licence in
-        </template>
-        <NuxtLink to="/settings?tab=licence" class="underline">Settings</NuxtLink>.
-      </div>
-
-      <div
         v-if="ns.isFiltered.value"
         class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-4 py-1.5 text-xs md:px-7"
         role="status"
@@ -205,7 +185,7 @@ const toggleTheme = () => {
 
       <footer class="mx-4 flex flex-wrap items-center justify-between gap-2 border-t border-border py-4 text-[10px] text-muted-foreground md:mx-7">
         <span class="font-mono tracking-wide">JOOBQUI <span class="mx-2 opacity-40">/</span> Built with Azu</span>
-        <span class="flex items-center gap-1.5"><ShieldCheck class="size-3 text-success" /> Self-hosted licensed deployment</span>
+        <span>Self-hosted deployment</span>
       </footer>
     </div>
 

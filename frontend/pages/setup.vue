@@ -3,7 +3,6 @@ import { CheckCircle2, CircleAlert, Loader2 } from 'lucide-vue-next'
 import { ApiError } from '~/types/api'
 import type { SetupCheck, SetupInput, SetupStatus } from '~/types/setup'
 import { passwordSlot, redisPrefill, withPassword } from '~/utils/setupPrefill'
-import { connectMessage } from '~/utils/connectMessage'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Set up · JoobQ Console' })
@@ -33,49 +32,6 @@ const databasePasswordHint = computed(() => ({
 const checks = ref<{ redis: SetupCheck; database: SetupCheck } | null>(null)
 const restarting = ref(false)
 
-// The connect step comes first when a licence is needed; the connections after it.
-// A trial key stands in for the licence (trial mode): the connections come next, as after a connect.
-const trial = computed(() => status.value?.trial ?? null)
-const needsConnect = computed(() => !!status.value?.license_required && !status.value?.connected && !trial.value)
-const trialUntil = computed(() => (trial.value ? new Date(trial.value.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''))
-const connect = computed(() => status.value?.connect ?? null)
-const connectPending = computed(() => connect.value?.status === 'pending')
-const connectOutcome = computed(() => {
-  switch (connect.value?.status) {
-    case 'denied': return 'The code was denied on the JoobQ portal. If that was not you, tell your organization\'s admins.'
-    case 'expired': return 'The code expired before it was approved.'
-    case 'failed': return connectMessage(connect.value.error)
-    default: return null
-  }
-})
-const minutesLeft = computed(() => Math.max(1, Math.ceil((connect.value?.expires_in ?? 0) / 60)))
-let statusPoll: ReturnType<typeof setInterval> | undefined
-
-// "Sign in with JoobQ": the server asks the portal for a code and polls it; this page shows the code and re-reads the
-// status every two seconds until the code was approved (the licence is then saved) or denied, or expired.
-async function startConnect() {
-  busy.value = true
-  error.value = null
-  try {
-    status.value = await api().setup.connect(publicUrl.value.trim())
-    watchConnect()
-  } catch (e) {
-    error.value = e instanceof ApiError ? (connectMessage(e.code) ?? e.message) : messageOf(e)
-  } finally {
-    busy.value = false
-  }
-}
-function watchConnect() {
-  if (statusPoll) clearInterval(statusPoll)
-  statusPoll = setInterval(async () => {
-    try {
-      status.value = await api().setup.status()
-    } catch { /* the server is restarting or briefly away: try again */ }
-    if (!connectPending.value && statusPoll) { clearInterval(statusPoll); statusPoll = undefined }
-  }, 2000)
-}
-onBeforeUnmount(() => { if (statusPoll) clearInterval(statusPoll) })
-
 // Fills the empty connection fields once from what the server suggests (a Compose file names its own services).
 let prefilled = false
 watch(status, (current) => {
@@ -98,7 +54,6 @@ onMounted(async () => {
   publicUrl.value = window.location.origin
   try {
     status.value = await api().setup.status()
-    if (connectPending.value) watchConnect()
   } catch (e) {
     // A server that is set up has no setup routes: there is nothing to do here.
     notSetupMode.value = e instanceof ApiError && (e.status === 404 || e.status === 401)
@@ -115,7 +70,6 @@ async function submitCode() {
   error.value = null
   try {
     status.value = await api().setup.verifyCode(code.value.trim())
-    if (connectPending.value) watchConnect()
   } catch (e) {
     error.value = messageOf(e)
   } finally {
@@ -127,7 +81,7 @@ function input(): SetupInput {
   const r = redisMode.value === 'url'
     ? { url: redis.url.trim(), tls_verify: redis.tls_verify }
     : { host: redis.host.trim(), port: Number(redis.port) || 6379, user: redis.user.trim() || undefined, password: redis.password || undefined, tls: redis.tls, tls_verify: redis.tls_verify }
-  return { public_url: status.value?.connected?.origin ?? publicUrl.value.trim(), redis: r, database_url: withPassword(databaseUrl.value.trim(), databasePassword.value) }
+  return { public_url: publicUrl.value.trim(), redis: r, database_url: withPassword(databaseUrl.value.trim(), databasePassword.value) }
 }
 
 async function test() {
@@ -191,8 +145,7 @@ async function waitForServer() {
           <Badge variant="outline" class="ml-auto font-mono text-[10px] uppercase">SELF-HOSTED</Badge>
         </div>
         <CardDescription v-if="!status?.code_verified">Enter the setup code printed in the server's log to continue.</CardDescription>
-        <CardDescription v-else-if="needsConnect">Sign in with your JoobQ account to connect this server to your organization's licence.</CardDescription>
-        <CardDescription v-else>Tell the server where its Redis and PostgreSQL are. You can change these later in Settings.</CardDescription>
+        <CardDescription v-else>Tell the server its public address and where its Redis and PostgreSQL are. You can change these later in Settings.</CardDescription>
       </CardHeader>
       <CardContent>
         <div v-if="loading" class="h-36 animate-pulse rounded bg-muted" aria-label="Loading" />
@@ -216,40 +169,7 @@ async function waitForServer() {
           <Button type="submit" :disabled="busy || !code.trim()">Continue</Button>
         </form>
 
-        <div v-else-if="status && needsConnect" class="grid gap-5">
-          <p v-if="status.enrollment_error" class="rounded-lg border border-warning/40 p-3 text-sm text-warning" role="alert">{{ status.enrollment_error }}</p>
-          <template v-if="connectPending && connect">
-            <section class="grid gap-3 rounded-lg border p-4 text-center" aria-live="polite" data-testid="device-code">
-              <p class="text-sm text-muted-foreground">Open the JoobQ portal, signed in as an admin of your organization, and enter this code:</p>
-              <p class="select-all font-mono text-4xl font-bold tracking-[0.2em]" aria-label="Connect code">{{ connect.user_code }}</p>
-              <a :href="connect.verification_uri_complete" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover">Open JoobQ</a>
-              <p class="text-xs text-muted-foreground">or go to <span class="font-mono">{{ connect.verification_uri }}</span>. The code is also in the server's log, works once and expires in {{ minutesLeft }} minute{{ minutesLeft === 1 ? '' : 's' }}.</p>
-              <p class="flex items-center justify-center gap-2 text-xs" role="status"><Loader2 class="size-4 animate-spin" /> Waiting for the code to be approved…</p>
-            </section>
-            <Button type="button" variant="outline" :disabled="busy" @click="startConnect">Get a new code</Button>
-          </template>
-          <template v-else>
-            <section class="grid gap-1.5">
-              <Label for="public-url">Public address</Label>
-              <Input id="public-url" v-model="publicUrl" :disabled="locked('JOOBQUI_PUBLIC_URL')" required placeholder="https://jobs.example.com" />
-              <p class="text-xs text-muted-foreground">The https address people open the console at. The licence is issued for it, and JoobQ sign-ins return to it.</p>
-            </section>
-            <p v-if="connectOutcome" class="text-sm text-danger" role="alert">{{ connectOutcome }}</p>
-            <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
-            <Button type="button" :disabled="busy || !status?.connect_available || !publicUrl.trim()" @click="startConnect">{{ connect ? 'Get a new code' : 'Sign in with JoobQ' }}</Button>
-            <p class="text-xs text-muted-foreground">You get a short code to approve on the JoobQ portal as an admin of an organization with a self-hosted licence or a running trial. Only approve a code this page shows you. No licence key to copy: the server fetches it.</p>
-
-            <p class="border-t pt-4 text-xs text-muted-foreground" data-testid="trial-note">Trying JoobQ? Start the 14-day trial on Deployments &amp; licensing at app.joobq.io, then sign in above: the trial licenses this server like a paid plan until it ends. There is no key to paste.</p>
-          </template>
-        </div>
-
         <form v-else-if="status" class="grid gap-5" @submit.prevent="finish">
-          <p v-if="status.connected" class="flex items-center gap-2 rounded-lg border border-success/40 p-3 text-sm" role="status">
-            <CheckCircle2 class="size-4 shrink-0 text-success" /> <span>Connected to JoobQ<template v-if="status.connected.organization_name"> as <strong>{{ status.connected.organization_name }}</strong></template> ({{ status.connected.tier }} licence) for {{ status.connected.origin }}. Not your organization? Disable the server on the JoobQ licensing page and connect again.</span>
-          </p>
-          <p v-if="!status.connected && trial" class="flex items-center gap-2 rounded-lg border border-success/40 p-3 text-sm" role="status" data-testid="trial-accepted">
-            <CheckCircle2 class="size-4 shrink-0 text-success" /> Trial key accepted: this server runs on it until {{ trialUntil }}.
-          </p>
           <p v-if="!status.data_dir_writable" class="rounded-lg border border-danger/40 p-3 text-sm text-danger" role="alert">
             {{ status.data_dir }} cannot be written. Mount a volume there (or set JOOBQUI_DATA_DIR) and restart the server.
           </p>
@@ -258,7 +178,7 @@ async function waitForServer() {
             {{ status.data_dir }} is not a mounted volume: these settings, and the secrets the server generates, would be lost when the container is recreated. Mount a volume there before you continue.
           </p>
 
-          <section v-if="!status.connected" class="grid gap-1.5">
+          <section class="grid gap-1.5">
             <Label for="public-url">Public address</Label>
             <Input id="public-url" v-model="publicUrl" :disabled="locked('JOOBQUI_PUBLIC_URL')" required placeholder="https://jobs.example.com" />
             <p class="text-xs text-muted-foreground">{{ locked('JOOBQUI_PUBLIC_URL') ? 'Set by the server\'s environment.' : 'The https address people open the console at. Sign-in links and emails use it.' }}</p>

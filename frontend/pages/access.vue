@@ -5,8 +5,6 @@ import type { ApiToken, Member } from '~/types/admin'
 import type { Role } from '~/types/api'
 import { formatDateTime, formatRelative } from '~/utils/format'
 
-const sharedIdentity = useSharedIdentity()
-
 useHead({ title: 'Access · JoobQ Console' })
 const { isAdmin } = useRole()
 const api = () => useJoobqApi()
@@ -19,7 +17,6 @@ const loaded = ref(false)
 const failed = ref<string | null>(null)
 
 async function load() {
-  if (sharedIdentity.live) return
   failed.value = null
   try {
     const [people, keys] = await Promise.all([api().admin.users.list(), api().admin.tokens.list()])
@@ -33,7 +30,6 @@ async function load() {
 }
 onMounted(() => isAdmin.value && load())
 watch(isAdmin, (admin) => admin && !loaded.value && load())
-watch(() => sharedIdentity.live, (live) => !live && isAdmin.value && load())
 
 function replace<T extends { id: number }>(list: Ref<T[]>, row: T) {
   list.value = list.value.map((r) => (r.id === row.id ? row : r))
@@ -105,8 +101,6 @@ const statusVariant = (s: ApiToken['status']) => (s === 'active' ? 'success' : s
 </script>
 
 <template>
-  <SharedIdentityPanel v-if="sharedIdentity.live" title="Access" :issuer="sharedIdentity.issuer.value" :error="sharedIdentity.error.value" />
-  <template v-else>
   <PageHeader title="Access" description="Who can sign in, and the API tokens scripts use." />
 
   <EmptyState v-if="!isAdmin" :icon="Lock" title="Admins only" description="Managing users and API tokens needs the admin role." />
@@ -195,6 +189,5 @@ const statusVariant = (s: ApiToken['status']) => (s === 'active' ? 'success' : s
         <DialogFooter><Button variant="outline" @click="copy"><Copy /> Copy</Button><Button @click="secret = null">Done</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-  </template>
   </template>
 </template>

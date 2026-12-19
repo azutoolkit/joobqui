@@ -1,5 +1,0 @@
-<script setup lang="ts">
-import { ShieldCheck } from 'lucide-vue-next'
-defineProps<{ title: string; issuer: string; error: string }>()
-</script>
-<template><section class="space-y-5"><h1 class="text-xl font-semibold">{{ title }}</h1><div class="rounded-lg border bg-card p-6"><ShieldCheck class="mb-4 size-8 text-muted-foreground" /><h2 class="font-medium">Managed through JoobQUI SaaS</h2><p class="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">All users sign in with their SaaS account. Your organization administrator manages membership and roles centrally. Local passwords, local account roles, and legacy API tokens cannot grant access.</p><p class="mt-3 text-sm text-muted-foreground">A paid self-hosted subscription is checked independently of your login. Signing out of this deployment clears its browser session.</p><p v-if="error" class="mt-4 text-sm text-danger" role="alert">{{ error }}</p><a v-if="issuer" :href="`${issuer}/ui/`" class="mt-5 inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover" rel="noreferrer">Open JoobQUI SaaS</a></div></section></template>

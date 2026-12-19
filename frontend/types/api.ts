@@ -91,11 +91,11 @@ export interface Capabilities {
     workflow_scopes?: boolean
     /** True only while the server has a history archive (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`). */
     workflow_archive?: boolean
-    /** The self-hosted server's settings page and licence card (`/settings`); absent means the server has none. */
+    /** The server's settings page (`/settings`); absent means the server has none. */
     server_settings?: boolean
-    /** Settings → Workers: join tokens for workers started elsewhere (`/worker-join-tokens`); the self-hosted server only. */
+    /** Settings → Workers: join tokens for workers started elsewhere (`/worker-join-tokens`). */
     worker_join?: boolean
-    /** Enterprise: stream the audit log to a SIEM (Settings → Audit streaming); false without an Enterprise licence. */
+    /** Streaming the audit log to a SIEM (Settings → Audit streaming). Always true from server 0.9.0; the console no longer reads it. */
     siem_streaming?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
