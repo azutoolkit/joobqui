@@ -33,7 +33,7 @@ export const enterpriseReady = {
   },
   openSource: {
     title: 'An open-source core',
-    body: 'The JoobQ queue and every worker SDK are MIT licensed. The paid plan licenses the self-hosted JoobQUI server and JoobQ Pro, the workflow engine.',
+    body: 'The JoobQ queue, JoobQ Pro (the workflow engine) and every worker SDK are MIT licensed. The paid plan licenses the self-hosted JoobQUI server.',
     link: { label: 'JoobQ on GitHub', href: 'https://github.com/azutoolkit/joobq' },
   },
   documents: {
@@ -48,7 +48,7 @@ export const enterpriseReady = {
   },
   trial: {
     title: 'Try it in staging first',
-    body: 'A 14-day trial, once per organization, with JoobQ Pro and no card. No sales call: an admin starts it in the portal and connects one server, the same way a paid one connects.',
+    body: 'A 14-day trial of JoobQUI, once per organization, with no card. No sales call: an admin starts it in the portal and connects one server, the same way a paid one connects.',
     primary: { label: 'Start the trial', href: trialUrl },
     secondary: { label: 'Talk to us', href: site.contactUrl },
   },

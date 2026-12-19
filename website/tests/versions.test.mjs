@@ -12,14 +12,25 @@ test('the versions are the ones of shard.yml and shard.lock', () => {
   const yml = readFileSync(new URL('shard.yml', root), 'utf8');
   const lock = readFileSync(new URL('shard.lock', root), 'utf8');
   assert.equal(repositoryVersions.sdk, yml.match(/^version: (.+)$/m)[1]);
-  assert.ok(lock.includes(`joobq:\n    git: https://github.com/azutoolkit/joobq.git\n    version: ${repositoryVersions.core}\n`));
-  assert.ok(lock.includes(`joobq-pro.git\n    version: ${repositoryVersions.pro}\n`));
+  // A lock on a branch or a commit adds `+git.commit.<sha>` to the release number; the site prints the number alone.
+  const pinned = lock.match(/^  joobq:\n    git: https:\/\/github\.com\/azutoolkit\/joobq\.git\n    version: (\d+\.\d+\.\d+)(?:\+git\.commit\.[0-9a-f]+)?\n/m);
+  assert.equal(repositoryVersions.core, pinned?.[1]);
+  // JoobQ Pro is part of the joobq shard from 0.9.0: no shard of its own in the lock, no version of its own on the site.
+  assert.deepEqual(Object.keys(repositoryVersions), ['core', 'sdk']);
+  assert.doesNotMatch(lock, /^  joobq_pro:/m);
 });
 
 test('a manifest without the version fails instead of printing nothing', () => {
   assert.throws(() => shardVersion('name: joobqui\n'));
   assert.throws(() => lockedVersion('shards:\n  redis:\n    version: 2.9.1\n', 'joobq'));
-  assert.equal(lockedVersion('shards:\n  joobq:\n    git: x\n    version: 0.7.0\n\n  joobq_pro:\n    git: y\n    version: 0.5.0\n', 'joobq_pro'), '0.5.0');
+  assert.equal(lockedVersion('shards:\n  jwt:\n    git: y\n    version: 1.7.2\n\n  joobq:\n    git: x\n    version: 0.7.0\n', 'joobq'), '0.7.0');
+});
+
+test('a shard locked to a commit shows its release number, and nothing else is cut', () => {
+  const lock = (version) => `shards:\n  joobq:\n    git: x\n    version: ${version}\n`;
+  assert.equal(lockedVersion(lock('0.9.0+git.commit.3c6dc7e571f698161b16bafc043b58d88cd5107e'), 'joobq'), '0.9.0');
+  assert.equal(lockedVersion(lock('0.9.0'), 'joobq'), '0.9.0');
+  for (const version of ['0.9.0-rc.1', '0.9.0+build.5', '0.9', '+git.commit.3c6dc7e']) assert.throws(() => lockedVersion(lock(version), 'joobq'), version);
 });
 
 test('retries are called randomized from JoobQ 0.7.0 on', () => {

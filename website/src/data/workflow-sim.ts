@@ -3,7 +3,7 @@
 // hero's "Durable Workflow & Saga" tab):
 //   conf-signal: step "before" -> wait_for "approval" (signal "approve", timeout 60 s) -> step "after"
 //   conf-saga:   step "reserve" (compensate: release) -> step "charge", which raises NonRetryableError("card declined")
-// Event names are joobq-pro's EventType values as the console shows them (snake_case, frontend/types/workflow.ts).
+// Event names are JoobQ Pro's EventType values (the joobq shard) as the console shows them (snake_case, frontend/types/workflow.ts).
 // Audit rows are what JoobQUI's audit recorder writes (src/handlers/api/audit_recorder.cr): a call that names no action
 // is recorded as `METHOD /path` with the path as its target, and the outcome is success, failure or denied.
 // Compensation is the engine's own work: it is in the run's history, never an audit row (no one called the API).

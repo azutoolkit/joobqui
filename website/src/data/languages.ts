@@ -1,7 +1,7 @@
 // The languages JoobQ workers are written in. The one list the site counts from: the tiles, the Free card, the
 // install tabs and every "N languages" in the copy read it, so adding a language is one entry here plus its install
 // tab in sdks.ts.
-// - Crystal: the joobq / joobq_pro shards, straight on Redis.
+// - Crystal: the joobq shard (JoobQ Pro included), straight on Redis.
 // - The others: the SDKs in joobqui's sdks/<lang>/ (SdkGenerator::LANGUAGES), which talk to the SDK gateway of a
 //   self-hosted JoobQUI server (/api/v1/sdk).
 // `workflows: false` marks an SDK that runs jobs only (none today: Elixir's sdks/elixir/README.md covers
@@ -15,7 +15,7 @@ export interface Language {
   mark: string;
   /** The language's logo: public/lang-icons/<icon>.svg (Devicon's original-colour set; logos belong to their owners). */
   icon: string;
-  /** Runs on the JoobQ shards, without the gateway. */
+  /** Runs on the JoobQ shard, without the gateway. */
   native?: boolean;
   /** Shown with a "new" tag. */
   isNew?: boolean;

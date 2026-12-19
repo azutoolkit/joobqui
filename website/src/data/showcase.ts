@@ -79,7 +79,7 @@ export const crossLanguage = {
 export const workflowDsl = {
   eyebrow: 'One DSL · JoobQ Pro',
   title: 'The same workflow, spelled in your language',
-  intro: `A saga in each language: reserve, then charge, and release the reservation if a later step fails. Crystal runs it on the engine directly; an SDK declares it and the server’s engine conducts it, sending each step to a worker as its own task. Workflows need a JoobQ Pro key on the server. ${jobsOnlyNote}`.trim(),
+  intro: `A saga in each language: reserve, then charge, and release the reservation if a later step fails. Crystal runs it on the engine directly; an SDK declares it and the server’s engine conducts it, sending each step to a worker as its own task. ${jobsOnlyNote}`.trim(),
   examples: regionTabs(['wf-saga'], 'A two-step saga with a compensation for the first step. From the conformance workers.', 'pro'),
 };
 
@@ -215,7 +215,7 @@ export const workflowShowcase = {
   eyebrow: 'See it work',
   title: 'A workflow in your language, and its run in the console',
   intro: `Each sample is a workflow as the conformance workers declare it, in ${SOURCES.length} languages: the suite starts it against a real server and checks its history. Screenshots are the JoobQUI console with sample data.`,
-  note: 'Crystal declares a workflow with the JoobQ Pro DSL and runs it on the engine. An SDK declares a blueprint; the server’s engine conducts it and sends each step to a worker as its own task. Both need a JoobQ Pro key.',
+  note: 'Crystal declares a workflow with the JoobQ Pro DSL and runs it on the engine. An SDK declares a blueprint; the server’s engine conducts it and sends each step to a worker as its own task. Crystal needs only the `joobq` shard; an SDK needs a JoobQUI server.',
   rows: [
     {
       id: 'wf-ex-steps',

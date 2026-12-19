@@ -46,7 +46,7 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
           <small id="roi-containersAfter-error" class="roi-error" hidden>Enter a number</small>
         </div>
         <fieldset class="roi-billing">
-          <legend>JoobQ Pro billing</legend>
+          <legend>JoobQUI Pro plan billing</legend>
           <label><input type="radio" name="billing" value="yearly" checked /> Yearly, {pro.yearly}</label>
           <label><input type="radio" name="billing" value="monthly" /> Monthly, {pro.monthly}</label>
         </fieldset>
@@ -57,7 +57,7 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
         <dl class="grid gap-2 text-sm">
           <div><dt>Licences you stop paying</dt><dd data-out="licenceSaved">$0</dd></div>
           <div><dt>Compute you stop paying</dt><dd data-out="computeSaved">$0</dd></div>
-          <div><dt data-out="joobqLabel">JoobQ Pro, one deployment (billed {pro.yearly} yearly)</dt><dd data-out="joobqCost">$0</dd></div>
+          <div><dt data-out="joobqLabel">JoobQUI Pro plan, one deployment (billed {pro.yearly} yearly)</dt><dd data-out="joobqCost">$0</dd></div>
         </dl>
         <p class="roi-net" data-tone="empty" aria-live="polite" aria-atomic="true">
           <span data-out="netLabel">Enter a cost to see the difference</span>
@@ -135,7 +135,7 @@ const prices = { monthlyCents: catalog.tiers.pro.prices.monthly.cents, yearlyCen
       );
       const net = form.querySelector<HTMLElement>('.roi-net')!;
       out('joobqCost').textContent = formatNet(billing === 'yearly' ? Math.round(prices.yearlyCents / 12) : prices.monthlyCents).text;
-      out('joobqLabel').textContent = billing === 'yearly' ? yearlyLabel : 'JoobQ Pro, one deployment';
+      out('joobqLabel').textContent = billing === 'yearly' ? yearlyLabel : 'JoobQUI Pro plan, one deployment';
       if (result?.tooLarge) {
         net.dataset.tone = 'empty';
         out('licenceSaved').textContent = out('computeSaved').textContent = '—';

@@ -14,10 +14,14 @@ const facts = pricingFacts(catalog);
 // catalog; its button writes to sales). Pro's button starts the 14-day trial (the portal's sign-up, then Start 14-day
 // trial on Deployments & licensing: no card), so a visitor runs a job before paying; the two links under it open the
 // sign-up with the plan and billing period chosen, for a visitor who has decided.
-// JoobQ Pro with a tier: every eligible deployment's heartbeat returns a paid Pro key (Licensing::Ledger, `mint_paid`,
-// `servers` = the tier's deployments), whatever the tier. Free is JoobQ Core only: the self-hosted server (and with it
-// the SDK gateway) serves only its setup page until an organization admin connects it (Sign in with JoobQ), and
-// registering a deployment needs a paid subscription (`Ledger#register` answers 402 paid_license_required). Prices: OPERATIONS.md "Stripe" (the Stripe products).
+// JoobQ Pro (workflows and sagas, batches, unique jobs, rate limits, metrics and alert rules) is part of the open-source
+// joobq shard, MIT, loaded with `require "joobq/pro"`: no key and no plan (joobq's docs/explanation/pro-features.md). So
+// Free is the whole Crystal library, Pro included, and a paid plan is the JoobQUI server alone, which needs no Pro key:
+// SDK workflows, batches and rate limits work on any connected server. (The portal still returns a Pro key with each
+// check-in, `Licensing::Ledger` `mint_paid`; only servers and workers built on the earlier joobq_pro shard read it.)
+// The self-hosted server (and with it the SDK gateway) serves only its setup page until an organization admin connects
+// it (Sign in with JoobQ), and registering a deployment needs a paid subscription (`Ledger#register` answers 402
+// paid_license_required). Prices: OPERATIONS.md "Stripe" (the Stripe products).
 // So the Free card lists every language, in two groups: Crystal runs with no server; the SDKs are MIT and free to
 // install, and their workers run against a JoobQUI server (a paid plan).
 // Support per tier is the owner's decision of 2026-11-18 (#61): Pro email support; Enterprise priority live support,
@@ -49,7 +53,7 @@ export const pricingHeading = {
   eyebrow: 'Pricing',
   title: 'Free to start. One price per deployment',
   intro:
-    'No seat fees, no per-job fees, no metered workers. JoobQ is open source and free; a paid plan licenses the self-hosted JoobQUI server for each deployment, and every one of them includes JoobQ Pro: there is no separate Pro price.',
+    'No seat fees, no per-job fees, no metered workers. JoobQ and JoobQ Pro are open source and free; a paid plan licenses the self-hosted JoobQUI server for each deployment.',
 };
 
 export const pricing: PricingTier[] = [
@@ -66,6 +70,7 @@ export const pricing: PricingTier[] = [
       'Typed jobs, queues, retries and dead letters',
       'Delayed, recurring and cron jobs',
       'Encrypted job properties',
+      'Durable workflows and sagas, batches, unique jobs and rate limits in Crystal (JoobQ Pro, part of the joobq shard)',
       'A REST management API (off by default)',
       `Open-source SDKs in ${languageCount.sdks} languages, free to install`,
       'Community support on GitHub',
@@ -80,19 +85,19 @@ export const pricing: PricingTier[] = [
     name: 'Pro',
     price: facts.pro.monthly,
     period: '/ month',
-    blurb: `Workflows and the console for one flat fee per deployment, unlimited accounts. ${facts.pro.yearly} a year, or month to month.`,
+    blurb: `The console, and workflows in every SDK language, for one flat fee per deployment, unlimited accounts. ${facts.pro.yearly} a year, or month to month.`,
     features: [
       'Everything in Free',
       `Self-hosted JoobQUI: unlimited console accounts, ${facts.pro.deploymentsLabel}`,
       `Additional deployments, as many as you need (staging counts too): ${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year each, added by our team`,
       `The SDK gateway your workers in the ${languageCount.sdks} SDK languages connect to`,
-      'A JoobQ Pro key, renewed with each licence check-in',
+      'Workflows, batches and rate limits through the SDKs',
       'Live KPIs, workflows, alerts, dead-letter triage',
       'Roles, API tokens, audit log, TOTP (no single sign-on)',
       'Unlimited workers',
       'Email support',
     ],
-    // The trial is the button: licenceTerms below says what it is (14 days, one server, JoobQ Pro, no card). Of the two
+    // The trial is the button: licenceTerms below says what it is (14 days, one server, no card). Of the two
     // ways to buy, yearly comes first: twelve months for the price of ten (the catalog check keeps yearly below 12 x monthly).
     cta: { label: 'Start 14-day trial, no card', href: trialUrl },
     secondaryCtas: [
@@ -100,7 +105,7 @@ export const pricing: PricingTier[] = [
       { label: `Or ${facts.pro.monthly} month to month`, href: signUpUrl('pro', 'monthly') },
     ],
     highlighted: true,
-    product: 'JoobQUI Self-Hosted + JoobQ Pro',
+    product: 'JoobQUI Self-Hosted',
     scope: { seats: facts.pro.seats, deployments: facts.pro.deployments, sso: facts.pro.sso },
   },
   {
@@ -122,7 +127,7 @@ export const pricing: PricingTier[] = [
       'We work through your procurement process',
     ],
     cta: { label: 'Contact sales', href: 'contact' },
-    product: 'JoobQUI Self-Hosted + JoobQ Pro',
+    product: 'JoobQUI Self-Hosted',
     scope: { seats: facts.enterprise.seats, deployments: facts.enterprise.deployments, sso: facts.enterprise.sso },
   },
 ];
@@ -134,7 +139,7 @@ export const licenceTerms = [
   'Seats, deployments, server instances (2 per deployment on Pro) and SSO are the licence’s limits, nothing hidden.',
   'Cancel any time: the licence runs to the end of the paid period.',
   'An unreachable portal does not end a paid period for up to 7 days after the last check-in.',
-  'A 14-day trial, once per organization: one server, connected like a paid one, with JoobQ Pro and no card.',
+  'A 14-day trial of JoobQUI, once per organization: one server, connected like a paid one, no card.',
 ];
 
 /** The enterprise strip under the pricing cards. Every line is backed by docs/site (evaluate/architecture.md,
@@ -148,7 +153,7 @@ export const sovereignty = {
   onePager: { label: 'The one-page brief for your CTO', href: '/enterprise-ready' },
   items: [
     { title: 'Your network, your data', body: 'Jobs, workflow histories and payloads stay in your Redis; accounts and the audit trail in your PostgreSQL. Only the licence check-in leaves.' },
-    { title: 'Workers keep running', body: 'If a licence lapses or a trial ends, the console’s operations stop until you renew, but the SDK gateway keeps serving plain jobs: Core stays free. Pro features (workflows, batches, rate limits) stop taking new work once the Pro key runs out: 7 days after a paid key expires, at once for a trial.' },
+    { title: 'Workers keep running', body: 'If a licence lapses or a trial ends, the console’s operations stop until you renew, but the SDK gateway keeps serving: workers keep running jobs, workflows, batches and rate limits.' },
     { title: 'Keys you hold', body: 'Fields sealed with AES-256-GCM under `JOOBQUI_PAYLOAD_KEYS`; the console shows them as `[encrypted]`.' },
     { title: 'Least privilege', body: 'viewer, operator and admin on every route, OIDC single sign-on, TOTP two-factor, an audit row for every change.' },
   ],

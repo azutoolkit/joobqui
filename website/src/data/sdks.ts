@@ -1,6 +1,6 @@
 // How to add JoobQ to a project, in each language of languages.ts. Shown as tabs on the Languages page (the docs
 // site's SDK page is docs/site/develop/index.md). Every line is checked against the joobqui repository:
-// - Crystal: the shards joobq (MIT) and joobq_pro (commercial, private repository), as in joobqui's shard.yml.
+// - Crystal: the joobq shard (MIT), which carries JoobQ Pro (`require "joobq/pro"`, no key), as in joobqui's shard.yml.
 // - The others: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
 //   (`joobqui-selfhosted sdk:generate [--lang LANG]`). One version for all (site.versions.sdk); published (checked against the
 //   registries' own APIs on 2026-11-17): Python on PyPI (`joobq`), TypeScript on npm (`joobq`), Ruby on RubyGems (`joobq`),
@@ -21,7 +21,7 @@ import { languages, languageCount, sdkNames, sdkNamesDotted, jobsOnlyNote } from
 export const sdkHeading = {
   eyebrow: `${languageCount.TotalWord} languages`,
   title: 'Workers in the language your service is written in',
-  intro: `Crystal jobs and workflows run natively on the JoobQ shards. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.`,
+  intro: `Crystal jobs and workflows run natively on the JoobQ shard. ${sdkNames} workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (\`/api/v1/sdk\`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. SDK workflows run on the server’s engine and need no extra key.`,
   note: `Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (PyPI, npm, RubyGems, the Go module proxy, crates.io, Packagist). Java and .NET are not on Maven Central or NuGet yet: copy the SDK folder from the public repository github.com/azutoolkit/joobq-sdks and reference it by path. Elixir is new and not on Hex yet. ${jobsOnlyNote}`.trim(),
 };
 
@@ -36,21 +36,16 @@ export const sdkInstall: CodeExample[] = [
     id: 'crystal',
     label: 'Crystal',
     badge: 'Native shard',
-    caption: 'JoobQ is a shard; JoobQ Pro (workflows) is a commercial shard in a private repository and brings the joobq revision it was tested with, so list one or the other.',
+    caption: 'One shard, MIT licensed. `require "joobq"` loads the queue; `require "joobq/pro"` adds JoobQ Pro (workflows, batches, rate limits). No licence key.',
     files: [
       {
         filename: 'shard.yml',
         lang: 'yaml',
         code: `dependencies:
-  # Queues and jobs (MIT)
+  # Queues, jobs and JoobQ Pro (MIT)
   joobq:
     github: azutoolkit/joobq
-    version: "= ${site.versions.core}"
-
-  # Or durable workflows, with JoobQ Pro (needs read access to the repository)
-  # joobq_pro:
-  #   github: azutoolkit/joobq-pro
-  #   version: "= ${site.versions.pro}"`,
+    version: "= ${site.versions.core}"`,
       },
       {
         filename: 'terminal',
@@ -58,7 +53,8 @@ export const sdkInstall: CodeExample[] = [
         code: `shards install
 
 # src/worker.cr
-#   require "joobq"         # or: require "joobq_pro"`,
+#   require "joobq"         # queues and jobs
+#   require "joobq/pro"     # JoobQ Pro: workflows, batches, rate limits`,
       },
     ],
   },
@@ -286,7 +282,7 @@ export const sdkFlow = {
   network: 'Your network',
   sdk: { kicker: 'Your SDK workers', title: sdkNamesDotted },
   ops: { kicker: 'Operators', title: 'Browser · console at /ui/' },
-  crystal: { kicker: 'Your Crystal workers', title: 'joobq + joobq_pro shards' },
+  crystal: { kicker: 'Your Crystal workers', title: 'joobq shard, with joobq/pro' },
   server: {
     kicker: 'joobqui-selfhosted · one or more instances',
     title: 'JoobQUI server',

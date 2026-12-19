@@ -23,7 +23,7 @@ export const faqHeading = {
 
 export const faq: FaqItem[] = [
   {
-    // joobq README (Redis URL, TLS), joobq-pro README "Single Redis", joobqui sdk_gateway.cr (claims with LMOVE: Redis 6.2),
+    // joobq README (Redis URL, TLS), joobq's docs/reference/compatibility.md (one Redis, not Redis Cluster), joobqui sdk_gateway.cr (claims with LMOVE: Redis 6.2),
     // joobqui src/initializers/redis/config.cr (the chain and the host name are checked).
     question: 'What Redis do I need?',
     answer: [
@@ -45,8 +45,8 @@ export const faq: FaqItem[] = [
     // templates/sdks/CONTRACT.md (long-poll delivery, engine-conducted workflows), examples/conformance/.
     question: 'Can I write workers in languages other than Crystal?',
     answer: [
-      `Yes, in ${languageCount.sdks} more: ${sdkNames}. Each SDK is a small client of the SDK gateway (\`/api/v1/sdk\`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. Jobs are Core; workflows need a JoobQ Pro key on the server, whose engine conducts them step by step. ${jobsOnlyNote}`.trim(),
-      'Crystal stays first-class: the JoobQ and JoobQ Pro shards run jobs and workflows natively, without the gateway. Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (`pip install joobq`, `npm install joobq`, `gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`, `composer require azutoolkit/joobq`); Java and .NET are not on Maven Central or NuGet yet, so copy `sdks/<language>` from the joobqui repository and reference it by path. Elixir (`joobq_ex`) is new and not on Hex yet. Every language is tested against a real server by the SDK conformance suite.',
+      `Yes, in ${languageCount.sdks} more: ${sdkNames}. Each SDK is a small client of the SDK gateway (\`/api/v1/sdk\`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. The server’s engine conducts workflows step by step, with no extra key. ${jobsOnlyNote}`.trim(),
+      'Crystal stays first-class: the `joobq` shard, JoobQ Pro included, runs jobs and workflows natively, without the gateway. Python, TypeScript, Ruby, Go, Rust and PHP install from their package registries (`pip install joobq`, `npm install joobq`, `gem install joobq`, `go get github.com/azutoolkit/joobq-sdk-go`, `cargo add joobq`, `composer require azutoolkit/joobq`); Java and .NET are not on Maven Central or NuGet yet, so copy `sdks/<language>` from the joobqui repository and reference it by path. Elixir (`joobq_ex`) is new and not on Hex yet. Every language is tested against a real server by the SDK conformance suite.',
     ],
   },
   {
@@ -64,12 +64,12 @@ export const faq: FaqItem[] = [
     short: 'It checks in every 15 minutes. If it cannot, the last good licence stays in force for up to 7 days; after that the console’s operations are refused until it checks in again, while the SDK gateway keeps serving, so workers keep running jobs.',
     answer: [
       'The server checks in every 15 minutes. If the license service cannot be reached, the last good license stays in force for up to 7 days after the server’s last successful check-in, as long as its paid-until date has not passed. A server that has not checked in once since it started gets no such grace.',
-      'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs. JoobQ Pro has its own key: Pro features already running keep running until the process restarts, and a process that restarts without a valid key cannot start the workflow engine or create other Pro objects. Jobs that use timeouts, unique locks or rate reservations fail while the key is missing. `./joobqui license:refresh` checks in on demand.',
+      'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs and workflows. JoobQ Pro needs no key, so workflows, batches and rate limits do not stop with the license; only a server or worker built on the earlier `joobq_pro` shard still depends on the Pro key the portal issues at each check-in. `./joobqui license:refresh` checks in on demand.',
     ],
   },
   {
     // docs/site/operate/scale/benchmarks.md, through src/data/benchmarks.ts (tests/benchmarks.test.mjs keeps the figures
-    // equal to that page). joobq-pro's README: the old 35k jobs/s target is not established, so it is never quoted.
+    // equal to that page). joobq's README: the historical 35,000 jobs/second claim is not established, so it is never quoted.
     question: 'How fast is it?',
     answer: [
       `In our own measurements a Crystal worker drained ${figure('crystal-drain').value} jobs per second straight from Redis, SDK workers up to ${figure('gateway-drain').value} through the gateway, and a job completed ${figure('gateway-p99').value} ms (p99) after its enqueue call. ${benchmarkNote}`,
@@ -77,11 +77,11 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // joobq-pro README "Guarantees and limits".
+    // joobq's docs/reference/delivery-guarantees.md and docs/explanation/pro-features.md.
     question: 'Are jobs and activities exactly-once?',
     answer: [
       'No. JoobQ delivers at least once: after a crash or redelivery a job, or a workflow activity, can run again, so nothing here promises that a job is never duplicated. Write jobs that are safe to repeat; `ctx.dedupe_key` gives workflow activities a stable key to pass to services that support idempotency.',
-      'The open-source queue does not deduplicate enqueues and has no execution timeout: `expires` only stops a job from starting after its deadline. Unique jobs and timeouts come with JoobQ Pro (and `while_locked` uniqueness with the SDK gateway). They narrow duplicates and bound waiting, they do not make a job exactly-once: a unique lock refuses a second enqueue only while it is held, and a timed-out job is failed while its fiber may still be running.',
+      'Without JoobQ Pro, the queue does not deduplicate enqueues and has no execution timeout: `expires` only stops a job from starting after its deadline. Unique jobs and timeouts come with JoobQ Pro, in the same shard (and `while_locked` uniqueness with the SDK gateway). They narrow duplicates and bound waiting, they do not make a job exactly-once: a unique lock refuses a second enqueue only while it is held, and a timed-out job is failed while its fiber may still be running.',
     ],
   },
   {

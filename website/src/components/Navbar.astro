@@ -8,10 +8,10 @@ const { announcement, nav, navMore, navCta, github, versions } = site;
 const here = Astro.url.pathname.replace(/\/$/, '');
 const current = (href: string) => (url(href).replace(/\/$/, '') === here ? 'page' : undefined);
 
-// The announcement text with {core}/{pro}/{crystal}/{sdk} drawn as mono version tags.
+// The announcement text with {core}/{crystal}/{sdk} drawn as mono version tags.
 const tagged = (text: string) =>
-  text.split(/(\{core\}|\{pro\}|\{crystal\}|\{sdk\})/).map((part) => {
-    const key = part.match(/^\{(core|pro|crystal|sdk)\}$/)?.[1] as keyof typeof versions | undefined;
+  text.split(/(\{core\}|\{crystal\}|\{sdk\})/).map((part) => {
+    const key = part.match(/^\{(core|crystal|sdk)\}$/)?.[1] as keyof typeof versions | undefined;
     return key ? { tag: key === 'sdk' ? `v${versions[key]}` : versions[key] } : { text: part };
   });
 // The first sentence always shows; the rest only from the md breakpoint, so the line stays one line on a phone.
