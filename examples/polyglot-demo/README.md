@@ -13,7 +13,7 @@ Each application demonstrates how a real service embeds a `JoobQWorker` using th
 
 ## Quick Start
 
-The demo runs on the local stack of `script/dev-console` (the licence portal and a licensed self-hosted console). From the
+The demo runs on the local stack of `script/dev-console` (the self-hosted server and its console). From the
 repository root, start the stack and wait for its "ready" line:
 
 ```bash

@@ -7,7 +7,7 @@ icon: hand-wave
 
 # Introduction
 
-**JoobQUI** is the self-hosted operations console and SDK gateway for **JoobQ** background queues and **JoobQ Pro** durable workflows. Write typed jobs and workflows in Crystal, or in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir through the SDK gateway, enqueue them into your Redis instance, and use JoobQUI to observe, signal, redrive, schedule, and govern every execution in real time. Its licence comes from the JoobQ portal at app.joobq.io.
+**JoobQUI** is the self-hosted operations console and SDK gateway for **JoobQ** background queues and **JoobQ Pro** durable workflows. Write typed jobs and workflows in Crystal, or in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir through the SDK gateway, enqueue them into your Redis instance, and use JoobQUI to observe, signal, redrive, schedule, and govern every execution in real time. It is free and MIT licensed, and needs no licence key.
 
 Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, schedule recurring jobs, and redrive dead letters. Add **JoobQ Pro** (part of the same open-source `joobq` shard, loaded with `require "joobq/pro"`; no licence key) when your business processes need multi-step workflow orchestration, external approval signals, durable timers, automatic Saga compensations, and zero-downtime worker build rollouts.
 
@@ -73,13 +73,13 @@ Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, sc
 | **Seal PII and secrets with AES-256-GCM before they reach Redis** | [Payload Encryption](how-to/seal-sensitive-job-payloads.md) |
 | **Pause a failing queue and bulk-redrive dead letters** | [Dead Letters (DLQ)](how-to/triage-and-redrive-dead-letters.md) |
 | **Set up Okta / Auth0 OIDC SSO, 2FA, and scoped API tokens** | [SSO, 2FA & RBAC](how-to/configure-rbac-sso-and-mfa.md) |
-| **Run JoobQUI on your own servers with Docker Compose** | [Self-Hosted Setup](how-to/deploy-licensed-self-hosted.md) |
+| **Run JoobQUI on your own servers with Docker Compose** | [Self-Hosted Setup](how-to/deploy-self-hosted.md) |
 
 ---
 
 ## How the pieces fit
 
-Your application enqueues jobs and starts workflows in your Redis instance. Crystal workers run them with the `joobq` shard (JoobQ Pro is part of it), against Redis directly. Workers in the other nine languages never connect to Redis: they long-poll the SDK gateway of your self-hosted JoobQUI server over HTTPS, and the server reads and writes your Redis for them (its workflow engine conducts their workflows step by step). The server checks in with the licence portal every 15 minutes:
+Your application enqueues jobs and starts workflows in your Redis instance. Crystal workers run them with the `joobq` shard (JoobQ Pro is part of it), against Redis directly. Workers in the other nine languages never connect to Redis: they long-poll the SDK gateway of your self-hosted JoobQUI server over HTTPS, and the server reads and writes your Redis for them (its workflow engine conducts their workflows step by step). Nothing leaves your network: the server makes no call to JoobQ.
 
 ```mermaid
 flowchart LR
@@ -95,14 +95,12 @@ flowchart LR
     end
 
     Redis[("Your Redis · Queues & Event History")]
-    Portal["JoobQ Portal · app.joobq.io"]
 
     App --> Redis
     Crystal --> Redis
     Sdk -->|"HTTPS long poll"| Gateway
     Gateway --> Redis
     UI --> Redis
-    UI -->|"Licence heartbeat"| Portal
 ```
 
 ---
@@ -116,4 +114,4 @@ flowchart LR
 | **Zero-downtime build promotion (`build_id`) and archive replay** | [Worker Builds](how-to/zero-downtime-worker-builds.md) & [Operate Workflows](how-to/operate-workflows-in-production.md) |
 | **REST API (`/api/v1`), live WebSockets (`/api/v1/stream`), and `/metrics`** | [REST API & Webhooks](reference/api-and-webhooks.md) |
 | **Role permissions (`viewer`, `operator`, `admin`) across every screen** | [Roles & Permissions](reference/console-and-rbac-matrix.md) |
-| **Architecting & operating the JoobQUI SaaS & Self-Hosted platform itself** | [Monorepo & Local Dev](local-development.md) & [SaaS Control Plane](control-plane-operations.md) |
+| **Working on JoobQUI itself** | [Monorepo & Local Dev](local-development.md) |

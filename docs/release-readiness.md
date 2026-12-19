@@ -1,12 +1,14 @@
-# JoobQUI V1 release validation
+# JoobQUI V1 release validation (history)
+
+This page is a record from 2026-10-31. It describes the hosted console and the licence portal of that time, which are
+no longer part of JoobQUI: the product is now one free, MIT-licensed, self-hosted server (see the root `README.md`).
+Nothing below describes the current release.
 
 The release is a single non-root OCI image with a Crystal/Azu API and prebuilt
 Nuxt SPA. PostgreSQL is mandatory. Customer workers/Redis and optional workflow
 history are outside the deployment. The original self-hosted app remains separate.
 
-See [operations](control-plane-operations.md) for install, bootstrap, migrations,
-credentials, upgrade, rollback and recovery commands. [Preview screenshots](previews/README.md)
-show explicitly marked synthetic fixtures.
+[Preview screenshots](previews/README.md) show explicitly marked synthetic fixtures.
 
 CI definitions cover locked builds, OpenAPI validation, Crystal/TLS integration,
 frontend unit/type checks, browser accessibility/isolation, Compose startup,
@@ -63,8 +65,7 @@ The licensed entrypoint uses SaaS-only authentication and independent paid
 entitlement checks. Local passwords and legacy tokens cannot authorize operations.
 RS256 assertions use an embedded vendor public key ring, request-nonce/token/issuer
 binding and a signed live/test-mode policy. Release CI rejects missing trust and
-known test material. Instance and vendor-key rotation are documented in
-[paid self-hosted operations](paid-self-hosted.md).
+known test material.
 
 Local verification includes the actual non-root, Node-free self-hosted image,
 missing-configuration refusal, one-shot migrations, protected operations/metrics/
@@ -76,8 +77,7 @@ PKCE replay, serialized billing updates and outage recovery.
 Stripe API keys, recurring price and webhook configuration were not supplied in
 this workspace. Real Stripe checkout/renewal remain an external activation check;
 missing configuration fails closed. Local images are validation artifacts, not a
-published release. (History: the hosted operations pages described below were later removed from the portal; see
-[tenant management](tenant-operations.md) for what it has now.)
+published release.
 
 ## Eight-page tenant milestone (history)
 
@@ -97,5 +97,4 @@ audit listing and empty-body DELETE logout. No real Stripe credentials were used
 Run one-shot migration `20261031000007` before the application rollout. The
 locally built `joobqui:tenant-pages` image includes the API and prebuilt SPA and
 is serving the local preview. No public image or Git release was published.
-See [screenshots](previews/README.md#eight-completed-tenant-pages) and
-[tenant management](tenant-operations.md).
+See [screenshots](previews/README.md#eight-completed-tenant-pages).

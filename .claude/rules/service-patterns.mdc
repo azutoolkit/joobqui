@@ -59,7 +59,7 @@ end
 
 ## Command-Line Tasks
 
-`src/cli/self_hosted_cli.cr` (`JoobQUI::Cli`) holds the self-hosted tasks `accounts:create EMAIL USERNAME [--role ROLE]`, `accounts:role EMAIL ROLE`, `accounts:erase EMAIL --yes`, `accounts:mfa:reset EMAIL` and `invites:create [DAYS] [--role ROLE]`. `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after the start-up checks and `JoobQUI.migrate!`; `Cli.run` refuses an unknown one with the usage and exit status 1. Control-plane CLI tasks live in `src/cli/control_plane_cli.cr` (`JoobQUI::ControlPlane::CLI`).
+`src/cli/self_hosted_cli.cr` (`JoobQUI::Cli`) holds the self-hosted tasks `accounts:create EMAIL USERNAME [--role ROLE]`, `accounts:role EMAIL ROLE`, `accounts:erase EMAIL --yes`, `accounts:mfa:reset EMAIL` and `invites:create [DAYS] [--role ROLE]`. `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after the start-up checks and `JoobQUI.migrate!`; `Cli.run` refuses an unknown one with the usage and exit status 1.
 
 ## Redis From a Service
 
@@ -67,7 +67,6 @@ Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `Ses
 
 Shared mutable state in a process (caches, memo tables, counters) is guarded by `Sync::Mutex`; durations use `Time.instant`. Work to do after the response (a mail) goes through `Api::Background.run`, which logs a failure and caps the fibers. Secrets stored in the database are sealed with `Api::Notifications::SecretBox` (key `JOOBQUI_SECRETS_KEY`) bound to where they live (`"mfa:<id>"`, `"<channel id>:<column>"`); never change a binding.
 
-- **Authly custom client stores:** Any custom `Authly::AuthorizableClient` implementation must define `def allowed_grant_type?(client_id : String, grant_type : String) : Bool` (called by `Authly::ResponseType`, `AuthorizationHandler`, and grant strategies).
 - **Clustered Redis sessions:** When instantiating `Session::ClusteredRedisStore`, always pass `config: Session.config.cluster` explicitly (`initialize` defaults to `ClusterConfig.new` with `enabled: false`).
 - **Shutdown order:** Always call `JoobQPro.shutdown(timeout)` **before** `JoobQ.shutdown` (`src/initializers/shutdown.cr`) so workflow workers resign the scheduler leader lease and stop dispatching activities before `JoobQ` drains its queues.
 - **Cooperative fiber timeouts (`JoobQ::Timeout`):** Timed-out job fibers continue running in the background after `JobTimeoutError` is raised; use `ctx.dedupe_key` to keep external side effects idempotent.

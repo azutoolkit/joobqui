@@ -1,8 +1,7 @@
 ---
 description: >-
-  From purchase to a running worker: buy a self-hosted licence on app.joobq.io,
-  deploy joobqui-selfhosted with Docker Compose, finish its setup page with Sign
-  in with JoobQ, set the SDK token, and
+  From an empty host to a running worker: deploy joobqui-selfhosted with Docker
+  Compose, finish its setup page, create the first admin, set the SDK token, and
   connect your first SDK worker in any of 9 languages.
 icon: server
 layout:
@@ -22,12 +21,11 @@ layout:
 
 *How-to · JoobQUI*
 
-Run the JoobQUI server, its PostgreSQL and your first worker on your own infrastructure.
+Run the JoobQUI server, its PostgreSQL and your first worker on your own infrastructure. JoobQUI is free and MIT licensed: there is no licence key and no account to create with JoobQ.
 
 
 ## Prerequisites
 
-- An organization **admin** account on the portal, **https://app.joobq.io/ui/**.
 - A host with Docker Engine and Docker Compose v2, and a domain name pointing at it (`queues.example.com` below).
 - Nothing else: the Compose file starts PostgreSQL and Redis (6.2 or newer is required; the bundled one is 7.4 with `noeviction`) on an internal network. To use your own instead, enter them on the setup page.
 - A checkout of the joobqui repository at the release you deploy: it has the Compose file (`deploy/`), the SDKs (`sdks/`) and the example worker.
@@ -35,12 +33,6 @@ Run the JoobQUI server, its PostgreSQL and your first worker on your own infrast
 ---
 
 {% stepper %}
-{% step %}
-### Buy the licence
-
-Buy a self-hosted licence on the portal's **Deployments & licensing** page ([Get a licence and connect your deployment](get-a-licence-and-connect.md), step 1). There is no key to copy: the server fetches its licence when you sign in with JoobQ after it starts.
-{% endstep %}
-
 {% step %}
 ### Choose the database password
 
@@ -69,11 +61,11 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile
 
 The server applies its database migrations itself when it starts. The `https` profile starts Caddy in front of the server; it obtains the certificate for `JOOBQUI_SELF_HOSTED_DOMAIN` from Let's Encrypt, so ports 80 and 443 must be reachable from the internet. Behind your own load balancer, leave the profile out and send its traffic to the `app` service's loopback ports (4100 and up).
 
-The server keeps its saved settings (the licence, the connections and its generated secrets) in the `selfhosted_data` volume at `/data`: back it up with the database.
+The server keeps its saved settings (the connections and its generated secrets) in the `selfhosted_data` volume at `/data`: back it up with the database.
 {% endstep %}
 
 {% step %}
-### Sign in with JoobQ and finish the setup page
+### Finish the setup page
 
 Until it is set up, the server serves only its setup page and prints a one-time setup code in its log (it changes on every restart until setup is finished):
 
@@ -83,7 +75,7 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app 
 ```
 {% endcode %}
 
-Open **https://queues.example.com/**, enter the code and the public address (`https://queues.example.com`), and choose **Sign in with JoobQ**. The page shows a short code; approve it at app.joobq.io as an organization admin (**Open JoobQ**, then **Approve**). The server fetches its licence and saves it encrypted in `/data`. (Unattended: start the server with `JOOBQUI_ENROLLMENT_TOKEN` from the portal's licensing page instead.) See [Get a licence and connect your deployment](get-a-licence-and-connect.md) for what the portal does.
+Open **https://queues.example.com/** and enter the code and the public address (`https://queues.example.com`).
 
 The page then asks for the connections, filled in with the bundled services: Redis at `redis:6379` and PostgreSQL at `postgres://joobqui@postgres:5432/joobqui`. Type the PostgreSQL password from `deploy/.env`, choose **Test connections**, then **Save and start**: the server saves them, generates its secrets and restarts into the console.
 
@@ -92,27 +84,26 @@ Check the server:
 {% code title="Check" %}
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env ps        # app: healthy
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui license:status
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 ```
 {% endcode %}
 
-`license:status` prints the tier, the seats and `"eligible": true`; `doctor` prints `"status": "ok"` when the database, Redis, the session secret and the licence are all usable.
+`doctor` prints `"status": "ok"` when the database, Redis and the session secret are all usable.
 {% endstep %}
 
 {% step %}
-### Sign in, and set the SDK token
+### Create the first admin, and set the SDK token
 
-Open **https://queues.example.com/ui/** and choose **Sign in with JoobQ**: members of your organization sign in with their JoobQ account and get their portal role. Local accounts work beside it; sign-up is closed by default, and the first account made from the command line is an admin:
+Sign-up is closed by default, so make the first account from the command line. The first account is an admin:
 
-{% code title="A local admin (optional)" %}
+{% code title="The first admin" %}
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app \
   ./joobqui accounts:create admin@example.com admin
 ```
 {% endcode %}
 
-It asks for the password twice (or reads `JOOBQUI_ACCOUNT_PASSWORD`). Invite the rest of your team from the **Access** page, or with `./joobqui invites:create`.
+It asks for the password twice (or reads `JOOBQUI_ACCOUNT_PASSWORD`). Open **https://queues.example.com/ui/** and sign in. Invite the rest of your team from the **Access** page, or with `./joobqui invites:create`. To sign people in with your own identity provider, see [Configure RBAC, SSO and MFA](configure-rbac-sso-and-mfa.md).
 
 Then, as an admin, open **Settings → Security** and save an **SDK gateway token** (`openssl rand -hex 32`; at least 32 characters). Every SDK worker and producer sends it; until it is set the gateway answers `503 sdk_token_not_configured`. It applies within seconds.
 {% endstep %}
@@ -298,25 +289,15 @@ Caddy (`deploy/Caddyfile.selfhosted`) sends requests round robin to every replic
 
 ---
 
-## When the licence lapses
-
-The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` while the licence is not paid or the deployment is disabled in the portal. **The SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers and producers keep running jobs and workflows.** Renew in the portal, then run `./joobqui license:refresh` (or wait up to 15 minutes for the next heartbeat). If the portal cannot be reached, a server that has checked in since it started keeps its licence for up to 7 days after its last successful heartbeat, while the paid period lasts.
-
----
-
 ## Troubleshooting
 
 | What you see | Why | What to do |
 | :--- | :--- | :--- |
 | A worker or producer gets `503 sdk_token_not_configured` | The server has no SDK token | Save one on **Settings → Security** (**SDK gateway token**); it applies within seconds |
 | `401 sdk_token_required` | The worker sends no token, or not the server's | Set the worker's `JOOBQUI_SDK_TOKEN` to the token saved in Settings (no newline added) |
-| The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` | The licence is unpaid, expired or the deployment is disabled | `./joobqui license:status`; renew or re-enable it in the portal, then `./joobqui license:refresh` |
-| The server serves only the setup page (`JoobQ is not set up yet` in its log) | It has no licence: never connected, a new or lost `/data` volume, or another server was connected at the same address | Enter the setup code and **Sign in with JoobQ** again; check that `selfhosted_data` is mounted at `/data` |
-| With `JOOBQUI_SETUP=off`: `ERROR: this server is not connected to JoobQ` | The same, with the setup page turned off | Start it without `JOOBQUI_SETUP=off` and sign in with JoobQ |
-| `ERROR: the saved licence cannot be used (...)` | The saved licence does not verify for this server | Start the server and sign in with JoobQ again on the setup page |
-| The portal's connect page says the organization needs an active paid self-hosted licence | No paid self-hosted licence yet | Buy the licence on **Deployments & licensing**, or ask an admin to connect the server |
+| The server serves only the setup page (`JoobQ is not set up yet` in its log) | Nothing says where PostgreSQL or Redis is: setup was never finished, or the `/data` volume is new or lost | Check that `selfhosted_data` is mounted at `/data`; enter the setup code and finish the page again |
+| `WARNING: JOOBQUI_ENROLLMENT_TOKEN is set but no longer read` (or another licence variable) | A variable an earlier version read for its licence is still set | Remove it from the environment; the server runs either way |
 | `ERROR: JOOBQUI_SDK_TOKEN is too weak for production` | A token set in the environment is shorter than 32 characters | Use `openssl rand -hex 32`, or remove the variable and save the token in Settings (which refuses a weak one) |
-| `ERROR: JOOBQUI_LICENSE_DEV_BYPASS is on` | The development bypass is set in production | Remove it |
 | The server exits after a minute naming PostgreSQL or Redis | It could not reach them for `JOOBQUI_BOOT_WAIT_SECONDS` (60 s) | `docker compose ... ps` (are `postgres` and `redis` healthy?); a connection changed on **Settings → Connections** is tested before it is saved |
 | A worker starts but never shows on **Workers** | It cannot reach the server; SDK workers retry quietly (250 ms, doubling up to 5 s) | From the worker's host: `curl -sS "$JOOBQ_GATEWAY_URL/api/v1/sdk/openapi.json" -o /dev/null -w '%{http_code}\n'` must print `200`; then check the token |
 | The worker is listed but a job stays queued | No worker serves that queue or job name, or the queue is paused | Compare the job's `queue` and `job_type` with what the worker registers; resume the queue on **Queues** |

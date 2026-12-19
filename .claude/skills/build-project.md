@@ -15,7 +15,7 @@ Build JoobQUI (the server and the console) for development or production.
 ```bash
 shards build joobqui-selfhosted                  # bin/joobqui-selfhosted
 # the same as: crystal build src/self_hosted.cr -o bin/joobqui-selfhosted
-shards build                            # both targets: bin/joobqui-control-plane and bin/joobqui-selfhosted
+shards build                            # the same: joobqui-selfhosted is the only target
 ```
 
 ### Production Build

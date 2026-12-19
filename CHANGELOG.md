@@ -1,7 +1,6 @@
 # Changelog
 
-Releases of JoobQUI (the self-hosted server, the control plane that serves the portal, and the nine SDKs, which share one
-version). Newest first. The docs site shows this file at [Changelog](https://www.joobq.io/docs/operate/changelog).
+Releases of JoobQUI (the self-hosted server and the nine SDKs, which share one version). Newest first. The docs site shows this file at [Changelog](https://www.joobq.io/docs/operate/changelog).
 Before 0.7.2 there were no tagged releases: see the Git history.
 
 Only the latest release is supported, and fixes (security fixes too) ship in new releases only: see
@@ -9,13 +8,29 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ## Unreleased
 
+### Removed
+
+- The licence portal (`joobqui-control-plane`, app.joobq.io) is no longer part of JoobQUI: its code, console, image, deploy files, runbooks, specs and CI are gone from the repository. `shards build` makes one binary, `joobqui-selfhosted`.
+- Licensing in the self-hosted server. The server needs no licence and makes no outbound call to JoobQ. Gone: the licence gate and its `402 paid_license_required`, **Sign in with JoobQ** (`/api/v1/saas/*`), the licence check-ins and their offline grace, the trial, the Licence card of the Settings page with its `/api/v1/settings/licence*` routes, `GET /api/v1/license`, and the setup routes `POST /api/v1/setup/connect` and `POST /api/v1/setup/trial`. The live stream is no longer closed when a licence ends.
+- Tier limits. Single sign-on (`402 sso_upgrade_required`), audit streaming to a SIEM (`403 enterprise_required`) and the number of accounts (`license_user_limit_reached`) no longer depend on a plan: every server has all three, without limit.
+- The `joobqui-selfhosted` commands `connect`, `disconnect`, `setup:import-license`, `license:status` and `license:refresh`.
+- The build flag `-Ddev_bypass`.
+- The environment variables `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`), `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQUI_LICENSE_PUBLIC_KEYS` (`_FILE`), `JOOBQ_PRO_PUBLIC_KEYS` and `JOOBQ_PRO_LICENSE` (`_FILE`). At start the server prints one warning for each of them that is set, and carries on.
+- The `licence` and `pro` fields of the worker-join bundle.
+
 ### Changed
 
+- JoobQUI is MIT licensed (`LICENSE`). JoobQ, JoobQ Pro, JoobQUI and the SDKs are free.
+- `joobqui-selfhosted version` no longer prints `licensing` or `license_keys`, and `doctor` reports no licence.
+- The SDK gateway's token check (`JOOBQUI_SDK_TOKEN`, `JOOBQUI_SDK_MIN_VERSION`) moved to a handler of its own, `src/handlers/sdk_gate.cr`. Its answers (`sdk_token_not_configured`, `sdk_token_required`, `sdk_too_old`) are unchanged.
+- Error codes that are no longer raised stay in the registry (`errors/codes.json`), marked retired in 0.9.0.
+- `GET /api/v1/capabilities` reports `siem_streaming: true` on every server.
+- The setup page asks for the public address, Redis and PostgreSQL only. `JOOBQUI_PUBLIC_URL` is an ordinary setting and is no longer locked.
+- Upgrading from a licensed server: upgrade the web process and its `--worker` processes together, and make sure an admin can sign in with a local account or your own single sign-on before you upgrade. `joobqui:license:*` keys in Redis and the licence fields of the bootstrap file are harmless leftovers. See "Upgrading to JoobQ 0.9" in `OPERATIONS.md`.
+
 - JoobQ 0.9.0: JoobQ Pro (durable workflows, batches, unique jobs, rate limits across processes, metrics and alert rules) is part of the open-source `joobq` shard (MIT, `require "joobq/pro"`). The server no longer depends on the `joobq_pro` shard, and JoobQ Pro checks no licence key. The `JoobQPro::*` names, the `joobq_pro:` Redis keys and the JQ-7xx codes are unchanged; JQ-601 to JQ-605 are retired.
-- Workflows, batches, rate limits, unique-job modes, latency percentiles and alerts are always available on a running server. No route answers `402 pro_required` any more (JQ-840, retired). `GET /api/v1/capabilities` keeps `pro` (always `true`) and `pro_lapsed` (always `false`) for consoles and SDKs built earlier. The JoobQUI licence is unchanged: without an eligible one the console API still answers `402 paid_license_required`, and the SDK gateway keeps serving workers.
-- The portal still issues a Pro key at each licence check-in, and the server still verifies it, stores it in Redis and passes it on in the worker-join bundle: servers and `--worker` processes built before 0.9.0 need it. On 0.9.0 and later the key has no effect.
+- Workflows, batches, rate limits, unique-job modes, latency percentiles and alerts are always available on a running server. No route answers `402 pro_required` any more (JQ-840, retired). `GET /api/v1/capabilities` keeps `pro` (always `true`) and `pro_lapsed` (always `false`) for consoles and SDKs built earlier.
 - Builds need no GitHub token. Remove `--secret id=github_token,...` from your `docker build` commands, `--build-secret github_token=...` from `fly deploy` and `GITHUB_TOKEN` from a Render service. `script/e2e` and `script/sdk-conformance` no longer make a Pro key.
-- Upgrading: upgrade the server and its `--worker` processes in any order. A worker built before 0.9.0 keeps working on the Pro key the server passes on. `JOOBQ_PRO_LICENSE` and `JOOBQ_PRO_LICENSE_FILE` can be removed from the environment of a 0.9.0 server that is connected to the portal.
 
 - Portal members join by invitation. An admin enters an email and a role; an address that is not a member is mailed a one-use link (7 days), and the person becomes a member only by accepting it while signed in to the account that owns the address. `PUT /v1/tenant/access/:id` answers `{"invited": true|false}` and no longer `422 account_not_found`: the answer is the same whether or not the address has an account. New routes: `GET /v1/tenant/invitations`, `DELETE /v1/tenant/invitations/:id`, `POST /v1/invitations/preview`, `POST /v1/invitations/accept`. Changing a member's role is unchanged. Migration `20261123000001_organization_invitations`.
 
