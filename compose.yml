@@ -4,7 +4,6 @@ x-app: &app
   build:
     context: .
     secrets:
-      - github_token
       - proxy_ca
   environment:
     DATABASE_URL_FILE: /run/secrets/database_url
@@ -77,7 +76,6 @@ secrets:
   database_url: {file: ./secrets/database_url}
   encryption_keys: {file: ./secrets/encryption_keys}
   metrics_token: {file: ./secrets/metrics_token}
-  github_token: {file: '${JOOBQUI_BUILD_TOKEN_FILE:-./secrets/github_token}'}
   proxy_ca: {file: '${JOOBQUI_BUILD_CA_FILE:-./secrets/proxy_ca}'}
 volumes:
   secrets_data:

@@ -73,9 +73,10 @@ def main():
         run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", PRIVATE / "authly_signing.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         run(["openssl", "pkey", "-in", PRIVATE / "authly_signing.pem", "-pubout", "-out", PRIVATE / "authly_public.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         (PRIVATE / "authly_public_keys.json").write_text(json.dumps({"local": (PRIVATE / "authly_public.pem").read_text()}))
-    # A JoobQ Pro signing key of this stack's own, so workflows run locally: the portal signs the deployment's Pro key
-    # with it, and the self-hosted processes (development builds) verify against its public half instead of the
-    # embedded keys. It never leaves this machine and unlocks nothing elsewhere.
+    # A JoobQ Pro signing key of this stack's own, so the local portal issues Pro keys as the hosted one does: it signs
+    # the deployment's Pro key with it, and the self-hosted processes (development builds) verify that key against its
+    # public half instead of the embedded keys. Workflows need no key. It never leaves this machine and unlocks nothing
+    # elsewhere.
     pro_signing_key = PRIVATE / "pro_signing.pem"
     if not pro_signing_key.exists():
         run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", pro_signing_key], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -117,9 +118,7 @@ def main():
             shutil.copy2(prebuilt, binary)
         if args.build or not binary.exists():
             print(f"Building {name}…", flush=True)
-            # The local self-hosted server runs Pro on the key in JOOBQ_PRO_LICENSE (issued by the local portal, see
-            # pro_signing.pem above), which only a -Ddev_bypass build reads by itself (the shipped binary binds Pro
-            # keys to its verified licence).
+            # The local self-hosted server is a -Ddev_bypass build (local and CI only, never shipped).
             flags = ["-Ddev_bypass"] if name == "selfhosted" else []
             run(["crystal", "build", *flags, source, "-o", binary], env=env)
     for name, control in (("console-ui", "true"), ("selfhosted-ui", "false")):
@@ -135,8 +134,6 @@ def main():
             shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
     run([STATE / "prepare"], env=issuer_env)
     deployment = json.loads((PRIVATE / "environment.json").read_text())
-    if not deployment.get("pro_token"):
-        raise RuntimeError("The local builds predate the stack's own JoobQ Pro key. Rebuild them once: ./script/dev-console --build")
     queue_config = STATE / "joobq.yml"
     if not queue_config.exists():
         queue_config.write_text('''joobq:
@@ -195,10 +192,9 @@ def main():
         JOOBQUI_SDK_TOKEN=os.environ.get("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token"),
         JOOBQUI_API_TOKEN=os.environ.get("JOOBQUI_API_TOKEN", "demo-admin-token"),
         JOOBQUI_API_TOKEN_ROLE=os.environ.get("JOOBQUI_API_TOKEN_ROLE", "admin"),
-        # Workflows and the other Pro features: the key the local portal issued this deployment, and the public half
-        # of the key that signed it.
+        # The public half of the local portal's Pro signing key: the server verifies the Pro keys that portal issues
+        # against it.
         JOOBQ_PRO_PUBLIC_KEYS=pro_public_keys,
-        JOOBQ_PRO_LICENSE=deployment["pro_token"],
     )
     print(
         f"Control Plane Portal : {ISSUER}/ui/\n"
@@ -265,8 +261,7 @@ def main():
 
         worker_env = dict(selfhost_env)
         del worker_env["JOOBQ_CONFIG_FILE"]
-        # Runs on the stack's own JoobQ Pro key (JOOBQ_PRO_LICENSE above). Should that key be refused it stops at once,
-        # which does not stop the stack.
+        # The demo workflow worker is optional: should it stop, the stack keeps running.
         start("workflow-worker", [STATE / "selfhosted", "--demo-worker"], worker_env, required=False)
         start("queue-worker", [STATE / "selfhosted", "--worker"], selfhost_env)
         start("selfhosted", [STATE / "selfhosted"], selfhost_env)

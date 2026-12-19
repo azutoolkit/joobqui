@@ -20,8 +20,6 @@ jobs:
     name: Compose deployment and two replicas
     runs-on: ubuntu-latest-m
     timeout-minutes: 60
-    env:
-      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -31,7 +29,6 @@ jobs:
           context: .
           load: true
           tags: joobqui:ci
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=joobqui
       - name: Build the test-only integration artifact
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -40,7 +37,6 @@ jobs:
           target: integration
           load: true
           tags: joobqui:integration
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=joobqui-integration
           cache-to: type=gha,scope=joobqui-integration,mode=max
       - name: Verify Compose deployment and two replicas

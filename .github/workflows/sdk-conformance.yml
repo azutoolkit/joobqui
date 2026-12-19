@@ -82,10 +82,6 @@ jobs:
             ~/.nuget/packages
             lib
           key: conformance-${{ hashFiles('shard.lock', 'examples/conformance/rust/Cargo.lock', 'examples/quickstart/rust/Cargo.lock', 'sdks/rust/Cargo.toml') }}
-      - name: Access to the private joobq-pro repository
-        env:
-          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - run: shards install --frozen
       # The conformance harness boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, so this test binary opts
       # into the bypass with -Ddev_bypass. The shipped image (Dockerfile.selfhosted) is built WITHOUT the flag, so it
@@ -105,8 +101,6 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/joobqui_conformance
           REDIS_HOST: localhost
           REDIS_PORT: 6379
-          # JOOBQUI_LICENSE_DEV_BYPASS opens the JoobQUI licence gate; it does NOT bypass JoobQ Pro. The wf_* scenarios
-          # need a Pro key: script/sdk-conformance makes one for the run, so no secret is involved.
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

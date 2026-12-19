@@ -29,38 +29,18 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  # azutoolkit/joobq-pro is private and joobqui depends on it, so every job that builds the Crystal side needs a token
-  # that can read it. Without one (a fork, a repository that has not added the secret yet) those jobs are skipped,
-  # loudly, rather than failed on a manual run: nothing is wrong with the change itself. A push to master must run every
-  # gate, so there a missing token fails the run.
-  #
-  # The same job classifies what the push changed. A path is code unless it is known to be documentation or ignorable,
-  # so a path nobody classified runs everything, and a change to a workflow runs everything. A manual run, a new or
-  # force-pushed ref and an API error run everything too.
+  # Classifies what the push changed. A path is code unless it is known to be documentation or ignorable, so a path
+  # nobody classified runs everything, and a change to a workflow runs everything. A manual run, a new or force-pushed
+  # ref and an API error run everything too.
   plan:
-    name: plan (private repository access, changed paths)
+    name: plan (changed paths)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
-      available: ${{ steps.check.outputs.available }}
       code: ${{ steps.classify.outputs.code }}
       frontend: ${{ steps.classify.outputs.frontend }}
       sdk: ${{ steps.classify.outputs.sdk }}
     steps:
-      - id: check
-        env:
-          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ -n "$TOKEN" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = push ]; then
-            echo "::error title=No gate ran::Secret JOOBQ_PRO_TOKEN is not set, so the specs, the real-stack run, the SDK conformance and the image build cannot run on this push."
-            exit 1
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Crystal specs, real-stack run and image build did not run::Secret JOOBQ_PRO_TOKEN is not available here, and azutoolkit/joobq-pro is private. Add a repository secret with that name (fine-grained token, Contents: read on joobq-pro) to run them."
-          fi
       - id: classify
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +89,7 @@ jobs:
       matrix:
         group: [api-a-l, api-m-z, golden, control, rest, boot-smoke]
     needs: plan
-    if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest-m
     timeout-minutes: 60
     container:
@@ -147,10 +127,6 @@ jobs:
         # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
         # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
         run: createdb -h postgres -U postgres control_ci
-      - name: Access to the private joobq-pro repository
-        env:
-          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Install dependencies
         run: shards install --frozen
       - name: Format
@@ -172,7 +148,7 @@ jobs:
   foundation:
     name: control plane (migrations, OpenAPI, identity, binary)
     needs: plan
-    if: needs.plan.outputs.available == 'true' && needs.plan.outputs.code == 'true'
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest-m
     timeout-minutes: 45
     container:
@@ -195,13 +171,6 @@ jobs:
       SESSION_SECRET: control-plane-ci-only-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Configure private dependency access
-        env:
-          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: |
-          if [ -n "$TOKEN" ]; then
-            git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
-          fi
       - run: shards install --frozen
       - run: crystal tool format --check src spec
       # Every compile in this job is --no-debug --threads 2, as in the specs job: a default build of a program this
@@ -296,7 +265,7 @@ jobs:
   stack:
     name: real stack (joobqui + Redis + Postgres + worker + browser)
     needs: plan
-    if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true')
+    if: needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # The CI image has Crystal, the system libraries, redis-server, psql and what Chromium needs: nothing is installed
@@ -335,30 +304,21 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - name: Browser
         run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
-      - name: Access to the private joobq-pro repository
-        env:
-          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-        run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: script/e2e
         run: script/e2e
         env:
           DATABASE_URL: postgres://postgres:postgres@postgres:5432/joobqui_e2e
           E2E_REDIS_PORT: 6379
-          # The workflow scenarios need a Pro key: script/e2e makes one for the run (a development build trusts the
-          # public key it is given), so no secret is involved.
 
   # The images, built once each with BuildKit's GitHub Actions cache (scope per image): the control-plane image
   # (Dockerfile) and the licensed self-hosted image (Dockerfile.selfhosted). They used to be built in two workflows and again in the publish job; the
-  # publish job below now finds every layer in the cache. The token reaches the build as a BuildKit secret: it is never
-  # written into an image layer.
+  # publish job below now finds every layer in the cache.
   image:
     name: docker image builds
     needs: plan
-    if: needs.plan.outputs.available == 'true' && (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true')
+    if: needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -368,7 +328,6 @@ jobs:
           context: .
           load: true
           tags: joobqui:ci
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=joobqui
           cache-to: type=gha,scope=joobqui,mode=max
       - name: Build the licensed self-hosted image
@@ -378,7 +337,6 @@ jobs:
           file: Dockerfile.selfhosted
           load: true
           tags: joobqui:selfhosted-ci
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=selfhosted
           cache-to: type=gha,scope=selfhosted,mode=max
       - name: Verify the self-hosted image (version, user, health check)
@@ -391,16 +349,14 @@ jobs:
       # compose-smoke.yml. Compiling its runner needs about 11 GiB, more than this runner has.
 
   # Every green master build publishes the self-hosted image that deploy/selfhosted.compose.yml defaults to. Only
-  # after every other job passed (a job skipped for want of the joobq-pro token skips this one too; a job the diff
-  # skipped does not), and one publish at a time so two master pushes land in order. Versioned tags (:vX.Y.Z) come
-  # from release-image.yml.
+  # after every other job passed (a job the diff skipped does not hold it back), and one publish at a time so two
+  # master pushes land in order. Versioned tags (:vX.Y.Z) come from release-image.yml.
   publish-selfhosted-image:
     name: publish ghcr.io self-hosted image (master)
     needs: [plan, version, specs, foundation, console, stack, image]
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
-      needs.plan.outputs.available == 'true' &&
       (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true') &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
@@ -414,7 +370,6 @@ jobs:
     env:
       LOCAL_IMAGE: joobqui:selfhosted-publish
       SMOKE_CONTAINER: joobqui-selfhosted-publish-smoke
-      JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -426,7 +381,6 @@ jobs:
           file: Dockerfile.selfhosted
           load: true
           tags: joobqui:selfhosted-publish
-          secret-envs: github_token=JOOBQ_PRO_TOKEN
           cache-from: type=gha,scope=selfhosted
       - name: Verify the image (version, user, health check)
         run: |
@@ -478,7 +432,6 @@ jobs:
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
-      needs.plan.outputs.available == 'true' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
       contents: read

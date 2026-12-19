@@ -13,15 +13,11 @@ RUN NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false 
 
 FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
 WORKDIR /app
-# Never embed private repository credentials in image layers or build arguments.
+# Every shard is public: the build needs no credentials.
 COPY shard.yml shard.lock ./
-RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
+RUN --mount=type=secret,id=proxy_ca \
     set -eu; \
     if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi; \
-    if [ -s /run/secrets/github_token ]; then \
-      export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="https://github.com/" \
-        GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf"; \
-    fi; \
     shards install --frozen
 COPY src/ ./src/
 COPY config/ ./config/

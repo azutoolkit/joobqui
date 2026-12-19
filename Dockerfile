@@ -11,23 +11,11 @@ RUN NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false p
 
 FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
 WORKDIR /app
-# Never embed private repository credentials in image layers. The joobq-pro token comes from the BuildKit secret
-# `github_token` (docker build --secret, compose) or, where a platform only offers build arguments (Render passes
-# service environment variables as build args), from GITHUB_TOKEN. The ARG is declared in this stage only: the
-# runtime stage never sees it, so it is not in the deployed image. Read it with `printenv`, never as a shell
-# variable reference: Render prints the RUN line with build-arg references expanded, which put the token in the log.
-ARG GITHUB_TOKEN
+# Every shard is public: the build needs no credentials.
 COPY shard.yml shard.lock ./
-RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
+RUN --mount=type=secret,id=proxy_ca \
     set -eu; \
     if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi; \
-    token=""; source=none; \
-    if [ -s /run/secrets/github_token ]; then token="$(cat /run/secrets/github_token)"; source="build secret"; \
-    elif token="$(printenv GITHUB_TOKEN || true)" && [ -n "$token" ]; then source="build arg"; fi; \
-    echo "joobq-pro credentials: $source"; \
-    if [ -z "$token" ]; then echo "No GitHub token for azutoolkit/joobq-pro: pass --secret id=github_token or GITHUB_TOKEN" >&2; exit 1; fi; \
-    export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="https://github.com/" \
-      GIT_CONFIG_KEY_0="url.https://x-access-token:${token}@github.com/.insteadOf"; \
     shards install --frozen
 COPY src/ ./src/
 COPY config/ ./config/
