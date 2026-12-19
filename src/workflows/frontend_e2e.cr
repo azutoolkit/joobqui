@@ -2,7 +2,7 @@ require "http/client"
 require "json"
 require "socket"
 require "sync/mutex"
-require "joobq_pro"
+require "joobq/pro"
 
 module JoobQUI::Workflows
   extend JoobQPro::Workflows::DSL

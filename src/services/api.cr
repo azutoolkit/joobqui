@@ -29,7 +29,7 @@ require "authly"
 require "azu"
 require "db"
 require "joobq"
-require "joobq_pro"
+require "joobq/pro"
 
 # 3. Initializers & Infrastructure Primitives
 require "../version"

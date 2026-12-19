@@ -3,15 +3,17 @@ require "sync/mutex"
 require "./pro_token"
 
 module JoobQUI::Licensing
-  # Decides which JoobQ Pro key a self-hosted process runs on. A Pro key is honoured only for the licence it belongs
-  # to: issued to the licence's organization (`sub`), and a paid key to the licence's own deployment (`dep`). One key
-  # pair signs every customer's keys, so without this check any valid key (another customer's) would unlock Pro.
+  # Decides which JoobQ Pro key a self-hosted process holds, and holds it. From JoobQ 0.9.0 nothing in this process
+  # needs the key: JoobQ Pro is part of the `joobq` shard and has no licence check. The key is kept only to be passed
+  # on, in the worker-join bundle (`Api::WorkerJoin::Bundle`), to `--worker` processes built before 0.9.0, whose
+  # joobq-pro 0.8 refuses new Pro work without one. The portal still issues it at each licence check-in.
   #
-  # Candidates, in order: the paid key the deployment's check-in delivered (kept in Redis under
-  # `DeploymentVerifier::PRO_REDIS_PREFIX`), then `JOOBQ_PRO_LICENSE`, then `JOOBQ_PRO_LICENSE_FILE`. The chosen one is
-  # handed to joobq-pro as its explicit key (`JoobQPro::Licensing.key=`), which takes precedence over the environment
-  # and the file; when none is acceptable the explicit key is empty, which joobq-pro reads as "no key". So joobq-pro
-  # never picks up a key by itself in a self-hosted process.
+  # A Pro key is held only for the licence it belongs to: issued to the licence's organization (`sub`), and a paid key
+  # to the licence's own deployment (`dep`). One key pair signs every customer's keys, so without this check a server
+  # could pass on another customer's key.
+  #
+  # Candidates, in order: a join bundle's key, then the paid key the deployment's check-in delivered (kept in Redis
+  # under `DeploymentVerifier::PRO_REDIS_PREFIX`), then `JOOBQ_PRO_LICENSE`, then `JOOBQ_PRO_LICENSE_FILE`.
   module ProKeyBinding
     Log = ::Log.for("joobqui.pro_key")
 
@@ -21,11 +23,12 @@ module JoobQUI::Licensing
     MAX_FILE_BYTES = ProToken::MAX_TOKEN_BYTES
 
     # What this process runs the binding on, as one value: whether it is enforced (every process of the self-hosted
-    # binary, web and `--worker`, sets it at its start, before anything builds a Pro object; other binaries, the control
-    # plane and specs, leave joobq-pro as it is), and for a `--worker` that joined by token (`Bootstrap::Join`) the
-    # licence and the Pro key of its server's bundle. The join fiber replaces it whole under the lock and readers take
-    # one snapshot, so a refresh never pairs one bundle's licence with another's key.
-    record State, enforced : Bool = false, joined : Bool = false, licence : Settings? = nil, bundled : String? = nil
+    # binary, web and `--worker`, sets it at its start; other binaries, the control plane and specs, hold no key), for
+    # a `--worker` that joined by token (`Bootstrap::Join`) the licence and the Pro key of its server's bundle, and the
+    # key chosen last (`current`). The join fiber replaces it whole under the lock and readers take one snapshot, so a
+    # refresh never pairs one bundle's licence with another's key.
+    record State, enforced : Bool = false, joined : Bool = false, licence : Settings? = nil, bundled : String? = nil,
+      current : String? = nil
 
     @@state = State.new
     @@lock = Sync::Mutex.new
@@ -55,9 +58,9 @@ module JoobQUI::Licensing
     # was checked names the organization and deployment to compare with: ids from the environment could be copied out
     # of any Pro key (its claims are readable), so they bind nothing.
     #
-    # `expired_ok`: an expired key of this licence is still handed to joobq-pro, which honours a paid key for 7 days
-    # past its expiry and after that refuses only new Pro work (runs in flight finish, rate limits and uniqueness keep
-    # working). Whose key it is gets checked either way.
+    # `expired_ok`: an expired key of this licence is still kept and passed on. joobq-pro 0.8 (a worker built before
+    # 0.9.0) honours a paid key for 7 days past its expiry and after that refuses only new Pro work (runs in flight
+    # finish, rate limits and uniqueness keep working). Whose key it is gets checked either way.
     def self.refusal(claims : ProToken::Claims, settings : Settings?, now : Time = Time.utc, expired_ok : Bool = false) : String?
       return "this process has no verified licence key" unless settings && settings.verified?
       return "it has expired" if claims.expired?(now) && !expired_ok
@@ -84,23 +87,21 @@ module JoobQUI::Licensing
       state.bundled
     end
 
-    # Records the bundle's licence (its JWT) and Pro key; a licence that does not verify means no Pro (Core runs). A
-    # worker that joined by token always runs on the binding, whatever the build: its key comes from the network.
+    # Records the bundle's licence (its JWT) and Pro key; with a licence that does not verify no key is held.
     #
     # The licence identifies whom a Pro key must belong to, as on the web process (whose `Settings.from_store` does not
-    # look at the licence's expiry either): whether Pro runs is the Pro key's own expiry, which the server stops renewing
-    # once the licence lapses (after `DeploymentVerifier::GRACE_WINDOW` without a check-in).
+    # look at the licence's expiry either).
     def self.join(licence : String?, pro : String?, public_keys : Hash(String, String) | String? = TrustedKeys.resolve) : Nil
       verified = licence.try do |jwt|
         begin
           Settings.from_claims(jwt, public_keys)
         rescue Failure
-          Log.warn { "The licence the server sent cannot be verified; JoobQ Pro stays off on this worker." }
+          Log.warn { "The licence the server sent cannot be verified; this worker holds no JoobQ Pro key." }
           nil
         end
       end
       bundled = pro.try(&.strip.presence)
-      update { State.new(enforced: true, joined: true, licence: verified, bundled: bundled) }
+      update { |state| State.new(enforced: true, joined: true, licence: verified, bundled: bundled, current: state.current) }
     end
 
     # Specs only.
@@ -111,9 +112,9 @@ module JoobQUI::Licensing
     # The first acceptable key among the candidates, or nil. Logs one line for each key it skips (never the key).
     #
     # A key that is still valid always wins. With none, the first EXPIRED key of this licence is kept instead of no
-    # key at all: joobq-pro reads its expiry itself (7 days of grace for a paid key, then only new Pro work is
-    # refused), so a lapse or a restart does not fail the work in flight. A key of another organization or
-    # deployment, or one that does not verify, is never kept.
+    # key at all: joobq-pro 0.8 reads its expiry itself (7 days of grace for a paid key, then only new Pro work is
+    # refused), so a lapse or a restart does not fail the work in flight on a worker built before 0.9.0. A key of
+    # another organization or deployment, or one that does not verify, is never kept.
     def self.choose(settings : Settings?, delivered : String?, env = ENV, keys : Hash(String, Bytes) = trusted_keys,
                     now : Time = Time.utc, bundled : String? = state.bundled) : String?
       candidates = {
@@ -148,25 +149,15 @@ module JoobQUI::Licensing
       {} of String => Bytes
     end
 
-    # Development, test and CI builds only (`TrustedKeys::OVERRIDE_ALLOWED`: never a release build, which ignores the
-    # variable): when `JOOBQ_PRO_PUBLIC_KEYS` is set, joobq-pro verifies Pro keys against those keys too, as this
-    # binary already does. Without it a key signed by a local portal (`script/dev-console`) passes the checks here and
-    # is then refused by joobq-pro, which knows only its embedded keys. joobq-pro itself refuses the replacement in
-    # production. Returns whether the keys were handed over.
-    def self.trust_override!(env = ENV, override_allowed : Bool = TrustedKeys::OVERRIDE_ALLOWED,
-                             install : Hash(String, Bytes) -> Nil = ->(keys : Hash(String, Bytes)) { JoobQPro::Licensing.trusted_keys = keys }) : Bool
-      return false unless override_allowed && env["JOOBQ_PRO_PUBLIC_KEYS"]?.try(&.strip.presence)
-      install.call(ProTrustedKeys.resolve(env, override_allowed))
-      Log.warn { "JoobQ Pro keys are verified against JOOBQ_PRO_PUBLIC_KEYS, not the embedded keys (a development build)." }
-      true
-    rescue ex : ProToken::Error | JoobQPro::LicenseError
-      Log.warn { "JOOBQ_PRO_PUBLIC_KEYS is not used: #{ex.message}." }
-      false
+    # Holds the chosen key (nil when there is none) for `current`.
+    def self.install(token : String?) : Nil
+      held = token.try(&.strip.presence)
+      update(&.copy_with(current: held))
     end
 
-    # Hands joobq-pro the key to run on (an empty explicit key when there is none).
-    def self.install(token : String?) : Nil
-      JoobQPro::Licensing.key = token || ""
+    # The Pro key this process holds, or nil: what the worker-join bundle passes on.
+    def self.current : String?
+      state.current
     end
 
     # The paid key the web process stored for this deployment, or nil. Raises when Redis cannot be read, so a refresh
@@ -177,8 +168,8 @@ module JoobQUI::Licensing
       JoobQ::RedisStore.instance.redis.get("#{DeploymentVerifier::PRO_REDIS_PREFIX}#{settings.client_id}")
     end
 
-    # Chooses and installs this process's Pro key. A no-op unless enforced. At start (`apply!`) a licence or Redis
-    # that cannot be read means no Pro; `refresh` keeps the current key on such errors instead.
+    # Chooses and holds this process's Pro key. A no-op unless enforced. At start (`apply!`) a licence or Redis
+    # that cannot be read means no key; `refresh` keeps the current key on such errors instead.
     def self.apply! : Nil
       snapshot = state
       apply!(current_settings(snapshot), snapshot)
@@ -213,24 +204,18 @@ module JoobQUI::Licensing
     end
 
     # Re-applies in the background (a `--worker` process): it picks up its first key within a minute of the web
-    # process's first check-in, follows renewals and revocations, and its own key's expiry. The worker's Pro features
-    # read the key per job (`Pro::LicensedMetrics`, joobq-pro's call-time checks), so no restart is needed.
+    # process's first check-in, and follows renewals and revocations.
     def self.refresh : Nil
       return unless enforced?
       spawn(name: "joobqui-pro-key-refresh") do
         loop do
-          sleep refresh_interval(!JoobQPro::Licensing.key.to_s.empty?)
+          sleep refresh_interval(!current.nil?)
           begin
             snapshot = state
             settings = current_settings(snapshot)
             install(choose(settings, delivered(settings, snapshot.joined), bundled: snapshot.bundled))
           rescue ex
             Log.warn { "Could not refresh the JoobQ Pro key (#{ex.class.name}); keeping the current one." }
-          end
-          begin
-            JoobQUI::Pro.start_metrics # a first key: start the metrics collector and alert evaluator now
-          rescue ex
-            Log.warn { "Could not start the JoobQ Pro metrics (#{ex.class.name})." }
           end
         end
       end

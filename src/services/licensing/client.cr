@@ -889,14 +889,14 @@ module JoobQUI::Licensing
     end
 
     # When this process starts without a stored Pro key (its first start, or after a revocation), checks in once
-    # before the server builds its Pro objects (workflow client, conductor, alerts), waiting at most `wait`, so a
-    # first-time deployment runs Pro without a restart. True when a check-in was started here: the background loop
-    # then waits a full interval before its own. Errors are left to the background loop, as there.
+    # before the server starts, waiting at most `wait`, so the key is there for the first worker that joins (only a
+    # worker built before 0.9.0 needs it). True when a check-in was started here: the background loop then waits a
+    # full interval before its own. Errors are left to the background loop, as there.
     def first_check_in!(wait : Time::Span = 10.seconds) : Bool
       return false if Settings.dev_bypass? || @settings.source == "dev_bypass"
       return false if @settings.trial? # no deployment at the portal: nothing to check in
       return false unless active_pro_token.nil?
-      return false if JoobQPro::Licensing.licensed? # already has Pro (a hand-set trial key of this licence)
+      return false unless ProKeyBinding.current.nil? # already holds a key (a hand-set trial key of this licence)
       done = ::Channel(Nil).new(1)
       spawn(name: "joobqui-license-first-check-in") do
         begin

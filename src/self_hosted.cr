@@ -195,9 +195,8 @@ else
   JoobQUI::Settings::Boot.remember
 end
 
-# Every process of this binary runs only on a JoobQ Pro key issued to its own licence (`ProKeyBinding`); set before
-# the initializers build any Pro object. A `-Ddev_bypass` build (local and CI only, never shipped, licensing skipped)
-# leaves joobq-pro to read its key itself.
+# Every process of this binary holds only a JoobQ Pro key issued to its own licence (`ProKeyBinding`), to pass on to
+# workers built before 0.9.0. A `-Ddev_bypass` build (local and CI only, never shipped, licensing skipped) holds none.
 require "./services/licensing/pro_key_binding"
 {% unless flag?(:dev_bypass) %}
   JoobQUI::Licensing::ProKeyBinding.enforce!

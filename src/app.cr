@@ -37,10 +37,10 @@ JoobQUI::KeyspaceCheck.run # a Redis from before JoobQ 0.8 reads as empty: say s
 license_settings = license_settings.not_nil!
 license_verifier = JoobQUI::Licensing::DeploymentVerifier.current || JoobQUI::Licensing::DeploymentVerifier.new(license_settings)
 JoobQUI::Licensing::DeploymentVerifier.current = license_verifier
-# A deployment with no stored Pro key checks in before the server builds its Pro objects, so its first start has Pro.
+# A deployment with no stored Pro key checks in before the server starts, so the key is there for a worker built
+# before 0.9.0 that joins it (nothing in this process needs the key).
 checked_in = license_verifier.first_check_in!
 license_verifier.start_background_heartbeat!(first_after: checked_in ? 15.minutes : Time::Span.zero)
-JoobQUI::Pro.start_metrics # the alert evaluator and collector, when the first check-in brought the key
 
 # The Settings page and the Licence card (admins, console sessions): saved settings, connection tests, the restart.
 settings_admin = JoobQUI::Settings.self_hosted(license_verifier, JoobQUI::Bootstrap::JoobQConnect.new)
