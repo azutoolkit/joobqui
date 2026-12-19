@@ -34,7 +34,7 @@ shards:
 
   joobq:
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.9.0+git.commit.3c6dc7e571f698161b16bafc043b58d88cd5107e
+    version: 0.9.0
 
   jwt:
     git: https://github.com/crystal-community/jwt.git

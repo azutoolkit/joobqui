@@ -34,8 +34,7 @@ dependencies:
     github: azutoolkit/joobq
     # 0.9.0 carries JoobQ Pro inside this shard (MIT, `require "joobq/pro"`, no licence key and no `joobq_pro` shard).
     # `JoobQPro::*` names, `joobq_pro:` Redis keys and JQ-7xx codes are unchanged; `JoobQPro::Licensing` is gone.
-    # TEMPORARY: the branch that becomes 0.9.0. Replace with `version: "= 0.9.0"` once that release is tagged.
-    branch: claude/merge-joobq-pro
+    version: "= 0.9.0"
   # Used directly (Ed25519 and RSA keys: src/services/licensing/pro_crypto.cr, src/services/identity/settings.cr,
   # src/services/api/sso/jose.cr). It used to arrive only through joobq_pro and authly's jwt.
   openssl_ext:
