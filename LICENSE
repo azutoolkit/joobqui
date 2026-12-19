@@ -1,23 +1,21 @@
-JOOBQUI PROPRIETARY LICENSE NOTICE
+MIT License
 
-Copyright (c) JoobQ LLC. All rights reserved.
+Copyright (c) 2026 JoobQ LLC
 
-JoobQUI (the JoobQ operator console, the self-hosted server and the licence
-portal) is proprietary software. It is not open source and it is not licensed
-under the MIT License. JoobQ OSS (the azutoolkit/joobq repository) is a separate
-product and remains MIT licensed.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-You may install and use JoobQUI only under a valid subscription or license issued by
-JoobQ and only under the terms of the JoobQ License Agreement and the JoobQ Terms
-of Service:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-  https://www.joobq.io/license
-  https://www.joobq.io/terms
-
-Without such a subscription or license you have no right to use, copy, modify,
-distribute, sublicense or sell this software or any part of it.
-
-The client libraries in the sdks/ directory are not covered by this notice. Each
-carries its own MIT license file and is licensed under it.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
