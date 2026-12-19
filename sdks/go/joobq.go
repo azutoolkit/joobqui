@@ -1501,11 +1501,12 @@ func (c *Client) SignalWorkflow(ctx context.Context, workflowID, signalName stri
 	return c.post(ctx, workflowPath(workflowID, "/signal"), body, nil)
 }
 
-// UpdateWorkflow sends an update to a running workflow's update handler (Pro; 402 without a licence) via POST
-// /api/v1/sdk/workflows/:id/updates and waits up to waitMs (100 to 30000; 0 leaves the server's default, 10000) for
-// its outcome: {update_id, name, status, result, error, reason, message}. status is completed, rejected (Validate
-// failed: reason, message), failed, or accepted when the handler had not answered in time (a 202, not an error: send
-// again with the same updateID to wait for the same update). An empty updateID lets the server pick one.
+// UpdateWorkflow sends an update to a running workflow's update handler (Pro; 402 from a server before 0.9.0 without a
+// Pro key) via POST /api/v1/sdk/workflows/:id/updates and waits up to waitMs (100 to 30000; 0 leaves the server's
+// default, 10000) for its outcome: {update_id, name, status, result, error, reason, message}. status is completed,
+// rejected (Validate failed: reason, message), failed, or accepted when the handler had not answered in time (a 202,
+// not an error: send again with the same updateID to wait for the same update). An empty updateID lets the server pick
+// one.
 func (c *Client) UpdateWorkflow(ctx context.Context, workflowID, name string, input any, updateID string, waitMs int64) (map[string]any, error) {
 	body := map[string]any{"name": name, "input": input}
 	if updateID != "" {
@@ -1524,26 +1525,26 @@ func workflowPath(workflowID, suffix string) string {
 	return "/api/v1/sdk/workflows/" + url.PathEscape(workflowID) + suffix
 }
 
-// DescribeWorkflow returns one run (Pro; 402 without a licence) via GET /api/v1/sdk/workflows/:id: {id, name, status,
-// closed, run, started_at, closed_at, continued_to, output, failure, attributes, queries}. Payload fields with
-// secret-looking names are masked, as in the console.
+// DescribeWorkflow returns one run (Pro; 402 from a server before 0.9.0 without a Pro key) via GET
+// /api/v1/sdk/workflows/:id: {id, name, status, closed, run, started_at, closed_at, continued_to, output, failure,
+// attributes, queries}. Payload fields with secret-looking names are masked, as in the console.
 func (c *Client) DescribeWorkflow(ctx context.Context, workflowID string) (map[string]any, error) {
 	var out map[string]any
 	err := c.get(ctx, workflowPath(workflowID, ""), &out)
 	return out, err
 }
 
-// WorkflowResult returns the run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence),
-// waiting up to waitMs (at most 25000) for it to close; same shape as DescribeWorkflow. "closed" false means it was
-// still open when the wait ended.
+// WorkflowResult returns the run at the end of the workflow's continue-as-new chain (Pro; 402 from a server before
+// 0.9.0 without a Pro key), waiting up to waitMs (at most 25000) for it to close; same shape as DescribeWorkflow.
+// "closed" false means it was still open when the wait ended.
 func (c *Client) WorkflowResult(ctx context.Context, workflowID string, waitMs int64) (map[string]any, error) {
 	var out map[string]any
 	err := c.get(ctx, workflowPath(workflowID, fmt.Sprintf("/result?wait_ms=%d", waitMs)), &out)
 	return out, err
 }
 
-// WorkflowHistory returns the run's events after afterSeq (Pro; 402 without a licence), at most limit (200 when 0 or
-// less), oldest first.
+// WorkflowHistory returns the run's events after afterSeq (Pro; 402 from a server before 0.9.0 without a Pro key), at
+// most limit (200 when 0 or less), oldest first.
 func (c *Client) WorkflowHistory(ctx context.Context, workflowID string, afterSeq int64, limit int) ([]map[string]any, error) {
 	if limit <= 0 {
 		limit = 200
@@ -1558,7 +1559,8 @@ func (c *Client) WorkflowHistory(ctx context.Context, workflowID string, afterSe
 	return out.Items, err
 }
 
-// QueryWorkflow asks the run a read-only question (Pro; 402 without a licence) and returns the answer (any JSON).
+// QueryWorkflow asks the run a read-only question (Pro; 402 from a server before 0.9.0 without a Pro key) and returns
+// the answer (any JSON).
 func (c *Client) QueryWorkflow(ctx context.Context, workflowID, name string) (any, error) {
 	var out struct {
 		Result any `json:"result"`
@@ -1567,8 +1569,8 @@ func (c *Client) QueryWorkflow(ctx context.Context, workflowID, name string) (an
 	return out.Result, err
 }
 
-// UpsertWorkflowAttributes sets and/or removes search attributes of the workflow's open run (Pro; 402 without a
-// licence); a nil set or remove is sent as null. Returns {id, attributes}.
+// UpsertWorkflowAttributes sets and/or removes search attributes of the workflow's open run (Pro; 402 from a server
+// before 0.9.0 without a Pro key); a nil set or remove is sent as null. Returns {id, attributes}.
 func (c *Client) UpsertWorkflowAttributes(ctx context.Context, workflowID string, set map[string]any, remove []string) (map[string]any, error) {
 	var out map[string]any
 	err := c.post(ctx, workflowPath(workflowID, "/search-attributes"), map[string]any{"set": set, "remove": remove}, &out)
@@ -1702,7 +1704,7 @@ func mergeContext(base, over map[string]any) map[string]any {
 // CreateBatch creates a Pro batch via POST /api/v1/sdk/batches: 1 to 1000 member jobs (without a UniqueKey) and the
 // callback jobs of o. OnFailure is enqueued at the first dead member, OnComplete once every member completed or was
 // dead-lettered, OnSuccess then too when none was dead; each once, with {"batch": {id, kind, total, succeeded,
-// failed}} merged into its payload. 402 pro_required without a Pro licence.
+// failed}} merged into its payload. 402 pro_required from a server before 0.9.0 without a Pro key.
 func (c *Client) CreateBatch(ctx context.Context, jobs []EnqueueJobInput, o BatchOptions) (BatchCreated, error) {
 	members := make([]EnqueueJobInput, len(jobs))
 	for i, j := range jobs {
@@ -2379,8 +2381,8 @@ func (w *Worker) register(ctx context.Context, concurrency int) error {
 	return w.Client.RegisterWorker(ctx, w.WorkerID, w.TaskQueues, concurrency)
 }
 
-// reportRefusal says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, no Pro key): it
-// goes on retrying, and without this line it would sit idle with nothing in its output.
+// reportRefusal says once, on stderr, that the gateway refuses this worker (a wrong or rotated token, or no Pro key on
+// a server before 0.9.0): it goes on retrying, and without this line it would sit idle with nothing in its output.
 func (w *Worker) reportRefusal(what string, err error) {
 	var gw *GatewayError
 	if !errors.As(err, &gw) || gw.Status < 400 || gw.Status >= 500 || gw.Status == 408 || gw.Status == 429 {

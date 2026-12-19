@@ -1074,7 +1074,7 @@ final class JoobQClient
      * `description` and a `context`. `on_failure` is enqueued at the first dead member, `on_complete` once every member
      * completed or was dead-lettered, `on_success` then too when none was dead; each once, with
      * `['batch' => [id, kind, total, succeeded, failed]]` merged into its payload. Answers `['batch_id', 'total',
-     * 'jobs']`; 402 pro_required without a Pro licence.
+     * 'jobs']`; 402 pro_required from a server before 0.9.0 without a Pro key.
      */
     public function createBatch(array $jobs, array $options = []): array
     {
@@ -1195,11 +1195,11 @@ final class JoobQClient
     }
 
     /**
-     * Sends an update to a running workflow's update handler `$name` (Pro; 402 without a licence) and waits up to
-     * `$waitMs` (100 to 30000, default 10000) for its outcome: `['update_id', 'name', 'status', 'result', 'error',
-     * 'reason', 'message']`. `status` is completed, rejected (validate failed: `reason`, `message`), failed, or accepted
-     * when the handler had not answered in time (the gateway's 202; send again with the same `$updateId` to wait for the
-     * same update).
+     * Sends an update to a running workflow's update handler `$name` (Pro; 402 from a server before 0.9.0 without a Pro
+     * key) and waits up to `$waitMs` (100 to 30000, default 10000) for its outcome: `['update_id', 'name', 'status',
+     * 'result', 'error', 'reason', 'message']`. `status` is completed, rejected (validate failed: `reason`, `message`),
+     * failed, or accepted when the handler had not answered in time (the gateway's 202; send again with the same
+     * `$updateId` to wait for the same update).
      */
     public function updateWorkflow(string $id, string $name, mixed $input = null, ?string $updateId = null, ?int $waitMs = null): array
     {
@@ -1214,9 +1214,9 @@ final class JoobQClient
     }
 
     /**
-     * One run (Pro; 402 without a licence): `['id', 'name', 'status', 'closed', 'run', 'started_at', 'closed_at',
-     * 'continued_to', 'output', 'failure', 'attributes', 'queries']`. Payload fields with secret-looking names are
-     * masked, as in the console.
+     * One run (Pro; 402 from a server before 0.9.0 without a Pro key): `['id', 'name', 'status', 'closed', 'run',
+     * 'started_at', 'closed_at', 'continued_to', 'output', 'failure', 'attributes', 'queries']`. Payload fields with
+     * secret-looking names are masked, as in the console.
      */
     public function describeWorkflow(string $id): array
     {
@@ -1224,23 +1224,29 @@ final class JoobQClient
     }
 
     /**
-     * The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to `$waitMs`
-     * (at most 25000) for it to close; same shape as `describeWorkflow`. `closed` false means it was still open when
-     * the wait ended.
+     * The run at the end of the workflow's continue-as-new chain (Pro; 402 from a server before 0.9.0 without a Pro
+     * key), waiting up to `$waitMs` (at most 25000) for it to close; same shape as `describeWorkflow`. `closed` false
+     * means it was still open when the wait ended.
      */
     public function workflowResult(string $id, int $waitMs = 0): array
     {
         return $this->get('/api/v1/sdk/workflows/' . rawurlencode($id) . '/result?wait_ms=' . $waitMs);
     }
 
-    /** The run's events after `$afterSeq` (Pro; 402 without a licence), at most `$limit`, oldest first. */
+    /**
+     * The run's events after `$afterSeq` (Pro; 402 from a server before 0.9.0 without a Pro key), at most `$limit`,
+     * oldest first.
+     */
     public function workflowHistory(string $id, int $afterSeq = 0, int $limit = 200): array
     {
         $res = $this->get('/api/v1/sdk/workflows/' . rawurlencode($id) . "/history?after_seq={$afterSeq}&limit={$limit}");
         return (array)($res['items'] ?? []);
     }
 
-    /** Asks the run the read-only query `$name` (Pro; 402 without a licence); answers its result (any JSON value). */
+    /**
+     * Asks the run the read-only query `$name` (Pro; 402 from a server before 0.9.0 without a Pro key); answers its
+     * result (any JSON value).
+     */
     public function queryWorkflow(string $id, string $name): mixed
     {
         return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/query', ['name' => $name])['result'] ?? null;
@@ -1248,7 +1254,7 @@ final class JoobQClient
 
     /**
      * Sets (`$set`, name => value) and/or removes (`$remove`, names) search attributes of the workflow's open run (Pro;
-     * 402 without a licence). Answers `['id', 'attributes']`.
+     * 402 from a server before 0.9.0 without a Pro key). Answers `['id', 'attributes']`.
      */
     public function upsertWorkflowAttributes(string $id, ?array $set = null, ?array $remove = null): array
     {

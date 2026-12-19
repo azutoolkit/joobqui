@@ -976,7 +976,7 @@ namespace JoobQ
         public Task<BatchStatus> GetBatchAsync(string batchId, CancellationToken ct = default)
             => Client.GetBatchAsync(batchId, ct);
 
-        /// <summary>One run (Pro; 402 without a licence). See <see cref="JoobQClient.DescribeWorkflowAsync"/>.</summary>
+        /// <summary>One run (Pro; 402 from a server before 0.9.0 without a Pro key). See <see cref="JoobQClient.DescribeWorkflowAsync"/>.</summary>
         public Task<JsonNode?> DescribeWorkflowAsync(string workflowId, CancellationToken ct = default)
             => Client.DescribeWorkflowAsync(workflowId, ct);
 
@@ -1102,8 +1102,8 @@ namespace JoobQ
         /// Creates a Pro batch with <c>POST /sdk/batches</c>: 1 to 1000 member jobs (without a unique key) and callback jobs.
         /// <paramref name="onFailure"/> is enqueued at the first dead member, <paramref name="onComplete"/> once every member
         /// completed or was dead-lettered, <paramref name="onSuccess"/> then too when none was dead; each once, with
-        /// <c>{"batch": {id, kind, total, succeeded, failed}}</c> merged into its payload. 402 pro_required without a Pro
-        /// licence.
+        /// <c>{"batch": {id, kind, total, succeeded, failed}}</c> merged into its payload. 402 pro_required from a server
+        /// before 0.9.0 without a Pro key.
         /// </summary>
         public async Task<BatchCreated> CreateBatchAsync(IEnumerable<BatchJob> jobs, BatchJob? onComplete = null, BatchJob? onSuccess = null,
             BatchJob? onFailure = null, string? description = null, Dictionary<string, object?>? context = null, CancellationToken ct = default)
@@ -1169,11 +1169,12 @@ namespace JoobQ
         }
 
         /// <summary>
-        /// Sends an update to a running workflow's update handler (Pro; 402 without a licence) and waits up to
-        /// <paramref name="waitMs"/> (100 to 30000, default 10000) for its outcome: <c>{update_id, name, status, result,
-        /// error, reason, message}</c>. <c>status</c> is <c>completed</c>, <c>rejected</c> (validate failed: <c>reason</c>,
-        /// <c>message</c>), <c>failed</c>, or <c>accepted</c> when the handler had not answered in time (the gateway's 202,
-        /// not an error: send again with the same <paramref name="updateId"/> to wait for the same update).
+        /// Sends an update to a running workflow's update handler (Pro; 402 from a server before 0.9.0 without a Pro key)
+        /// and waits up to <paramref name="waitMs"/> (100 to 30000, default 10000) for its outcome: <c>{update_id, name,
+        /// status, result, error, reason, message}</c>. <c>status</c> is <c>completed</c>, <c>rejected</c> (validate
+        /// failed: <c>reason</c>, <c>message</c>), <c>failed</c>, or <c>accepted</c> when the handler had not answered in
+        /// time (the gateway's 202, not an error: send again with the same <paramref name="updateId"/> to wait for the same
+        /// update).
         /// </summary>
         public Task<JsonNode?> UpdateWorkflowAsync(string workflowId, string name, object? input = null, string? updateId = null, long? waitMs = null, CancellationToken ct = default)
         {
@@ -1184,35 +1185,42 @@ namespace JoobQ
         }
 
         /// <summary>
-        /// One run (Pro; 402 without a licence): <c>{id, name, status, closed, run, started_at, closed_at, continued_to,
-        /// output, failure, attributes, queries}</c>. Payload fields with secret-looking names are masked, as in the console.
+        /// One run (Pro; 402 from a server before 0.9.0 without a Pro key): <c>{id, name, status, closed, run, started_at,
+        /// closed_at, continued_to, output, failure, attributes, queries}</c>. Payload fields with secret-looking names are
+        /// masked, as in the console.
         /// </summary>
         public Task<JsonNode?> DescribeWorkflowAsync(string workflowId, CancellationToken ct = default)
             => GetAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}", ct);
 
         /// <summary>
-        /// The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to
-        /// <paramref name="waitMs"/> (at most 25000) for it to close; same shape as <see cref="DescribeWorkflowAsync"/>.
-        /// <c>closed</c> false means it was still open when the wait ended.
+        /// The run at the end of the workflow's continue-as-new chain (Pro; 402 from a server before 0.9.0 without a Pro
+        /// key), waiting up to <paramref name="waitMs"/> (at most 25000) for it to close; same shape as
+        /// <see cref="DescribeWorkflowAsync"/>. <c>closed</c> false means it was still open when the wait ended.
         /// </summary>
         public Task<JsonNode?> WorkflowResultAsync(string workflowId, long waitMs = 0, CancellationToken ct = default)
             => GetAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/result?wait_ms={waitMs}", ct);
 
-        /// <summary>The run's events after <paramref name="afterSeq"/> (Pro; 402 without a licence), at most <paramref name="limit"/>, oldest first.</summary>
+        /// <summary>
+        /// The run's events after <paramref name="afterSeq"/> (Pro; 402 from a server before 0.9.0 without a Pro key),
+        /// at most <paramref name="limit"/>, oldest first.
+        /// </summary>
         public async Task<JsonArray> WorkflowHistoryAsync(string workflowId, long afterSeq = 0, int limit = 200, CancellationToken ct = default)
         {
             var res = await GetAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/history?after_seq={afterSeq}&limit={limit}", ct);
             return res?["items"]?.DeepClone() as JsonArray ?? new JsonArray();
         }
 
-        /// <summary>Asks the run a read-only question (Pro; 402 without a licence); returns the answer (any JSON).</summary>
+        /// <summary>Asks the run a read-only question (Pro; 402 from a server before 0.9.0 without a Pro key); returns the answer (any JSON).</summary>
         public async Task<JsonNode?> QueryWorkflowAsync(string workflowId, string name, CancellationToken ct = default)
         {
             var res = await PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/query", new Dictionary<string, object?> { ["name"] = name }, ct);
             return res?["result"]?.DeepClone();
         }
 
-        /// <summary>Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); returns <c>{id, attributes}</c>.</summary>
+        /// <summary>
+        /// Sets and/or removes search attributes of the workflow's open run (Pro; 402 from a server before 0.9.0 without
+        /// a Pro key); returns <c>{id, attributes}</c>.
+        /// </summary>
         public Task<JsonNode?> UpsertWorkflowAttributesAsync(string workflowId, Dictionary<string, object?>? set = null, IEnumerable<string>? remove = null, CancellationToken ct = default)
             => PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/search-attributes",
                 new Dictionary<string, object?> { ["set"] = set, ["remove"] = remove?.ToArray() }, ct);

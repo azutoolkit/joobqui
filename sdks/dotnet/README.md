@@ -50,8 +50,9 @@ Both read the server's origin and its SDK token from `JOOBQ_GATEWAY_URL` and `JO
 
 A thin worker and producer client for the JoobQ SDK gateway of a self-hosted JoobQUI server: register jobs and
 workflow blueprints, run their tasks with retries, heartbeats and graceful shutdown, and enqueue jobs (up to 500 in one
-call with `EnqueueManyAsync`) or start workflows. With JoobQ Pro on the server: batches with completion callbacks (`CreateBatchAsync`,
-`GetBatchAsync`) and a shared sliding-window rate limit (`RateLimitAsync`).
+call with `EnqueueManyAsync`) or start workflows. Also: batches with completion callbacks (`CreateBatchAsync`,
+`GetBatchAsync`) and a shared sliding-window rate limit (`RateLimitAsync`). Workflows, batches and rate limits are JoobQ
+Pro features: built into the server from 0.9.0; a server before 0.9.0 needs a JoobQ Pro key.
 JoobQUI version 0.8.0; an SDK talks to a server of its own version or later.
 
 - Requirements: .NET 8 or newer; no dependencies outside the base class library.
