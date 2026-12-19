@@ -1,5 +1,5 @@
 // Grid classes for N pricing cards: a column count is used only where it divides N, so there is never an empty column or a
-// card alone on a row. No card is raised above the others: the plans are equals, and the button says which one to buy.
+// card alone on a row. No card is raised above the others: the cards are equals, and the primary button marks the next step.
 // Class names are written out in full so Tailwind finds them.
 const STEPS = [
   { columns: 2, grid: 'md:grid-cols-2' },

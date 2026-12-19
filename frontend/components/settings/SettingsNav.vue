@@ -15,6 +15,9 @@ const sections = computed(() => {
   return out
 })
 
+// The tab the Tab key reaches: the chosen one, or the first while none of the listed ones is chosen (the server's groups are still loading).
+const reachable = computed(() => (props.tabs.some((t) => t.id === props.modelValue) ? props.modelValue : props.tabs[0]?.id))
+
 // On a narrow screen the tabs are one scrolling row: keep the chosen one in view.
 watch(() => props.modelValue, (id) => nextTick(() => document.getElementById(`settings-tab-${id}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })), { flush: 'post' })
 onMounted(() => document.getElementById(`settings-tab-${props.modelValue}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }))
@@ -39,7 +42,7 @@ function move(event: KeyboardEvent) {
         <p class="hidden px-3 pb-1 pt-4 text-[10px] font-semibold tracking-[.12em] text-muted-foreground uppercase first:pt-0 lg:block" aria-hidden="true">{{ section.title }}</p>
         <button
           v-for="tab in section.tabs" :id="`settings-tab-${tab.id}`" :key="tab.id" type="button" role="tab"
-          :aria-selected="tab.id === modelValue" :aria-controls="`settings-panel-${tab.id}`" :tabindex="tab.id === modelValue ? 0 : -1"
+          :aria-selected="tab.id === modelValue" :aria-controls="`settings-panel-${tab.id}`" :tabindex="tab.id === reachable ? 0 : -1"
           :data-testid="`settings-tab-${tab.id}`"
           class="flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-left text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring lg:w-full"
           :class="tab.id === modelValue ? 'border-border bg-muted font-medium text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'"

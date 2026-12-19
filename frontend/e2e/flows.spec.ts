@@ -194,18 +194,26 @@ test('graph chrome follows the theme (minimap is not white)', async ({ page }) =
   expect(bg).not.toBe('rgb(255, 255, 255)')
 })
 
-test('server settings: locked values, a live save, a restart for the rest, and the licence card', async ({ page }) => {
+test('server settings: locked values, a live save, and a restart for the rest', async ({ page }) => {
   await visit(page, '/settings')
   const tab = (name: string) => page.getByRole('tab', { name })
+  // An admin lands on Connections, the first of the server's groups, without asking for it; no Licence tab exists.
+  await expect(tab('Connections')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('settings-group-connections')).toBeVisible()
+  await expect(page).not.toHaveURL(/tab=/)
+  await expect(tab('Licence')).toHaveCount(0)
+  await expect(page.getByRole('tab').first()).toHaveText('Connections')
   // One category at a time, chosen on the left; nothing the server does not manage is listed.
-  await expect(page.getByTestId('licence-card')).toBeVisible()
   await expect(page.getByTestId('settings-group-mail')).toBeHidden()
+  await expect(page.getByTestId('worker-join-card')).toHaveCount(0)
   await expect(page.getByText('Server capabilities')).toHaveCount(0)
   await expect(page.getByTestId('setting-PORT')).toHaveCount(0)
+  await tab('Access').click()
+  await expect(page).toHaveURL(/tab=access/)
   await tab('Connections').click()
   await expect(tab('Connections')).toHaveAttribute('aria-selected', 'true')
   await expect(page).toHaveURL(/tab=connections/)
-  await expect(page.getByTestId('licence-card')).toBeHidden()
+  await expect(page.getByTestId('settings-group-access')).toBeHidden()
   await expect(page.getByTestId('setting-REDIS_HOST').getByText('set by environment')).toBeVisible()
   await expect(page.getByTestId('setting-DATABASE_URL').getByText('set', { exact: true })).toBeVisible()
 
@@ -240,14 +248,39 @@ test('server settings: locked values, a live save, a restart for the rest, and t
   await page.getByTestId('settings-group-connections').getByRole('button', { name: 'Test PostgreSQL' }).click()
   await expect(page.getByTestId('test-postgres')).toContainText('Connected to PostgreSQL')
 
-  const licence = page.getByTestId('licence-card')
-  await tab('Licence').click()
-  await licence.getByRole('button', { name: 'Disconnect' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
-  await expect(licence.getByText('not connected')).toBeVisible()
-  await licence.getByRole('button', { name: 'Connect' }).click()
-  await expect(page.getByTestId('reconnect-code')).toContainText('WDJB-MJHT')
-  await expect(licence.getByText('Acme')).toBeVisible({ timeout: 10_000 })
+  // Audit streaming is an ordinary group: both fields are open, with no notice in their place.
+  const audit = page.getByTestId('settings-group-audit')
+  await tab('Audit streaming').click()
+  await expect(page.getByTestId('audit-streaming-locked')).toHaveCount(0)
+  await audit.getByLabel('SIEM address').fill('https://siem.example.test/ingest')
+  await audit.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved; it applies within seconds.').last()).toBeVisible()
+  await expect(audit.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await expect(audit.getByLabel('SIEM address')).toHaveValue('https://siem.example.test/ingest')
+})
+
+test('setup: the code, then the public address with the connections, and nothing else to connect', async ({ page }) => {
+  await visit(page, '/setup')
+  await page.getByLabel('Setup code').fill('ABCD1234EFGH')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  // The public address is always asked for, prefilled with the address the page was opened at.
+  await expect(page.getByLabel('Public address')).toHaveValue(new URL(page.url()).origin)
+  await expect(page.getByLabel('Public address')).toBeEnabled()
+  await expect(page.getByLabel('PostgreSQL URL')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Test connections' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save and start' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: /Sign in with JoobQ|Get a new code/ })).toHaveCount(0)
+  await expect(page.getByTestId('device-code')).toHaveCount(0)
+  await expect(page.getByTestId('trial-note')).toHaveCount(0)
+})
+
+test('sign-in: the password form at once, with no other sign-in offered by default', async ({ page }) => {
+  await visit(page, '/login')
+  await expect(page.getByLabel('Username')).toBeVisible()
+  await expect(page.getByLabel('Password')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
+  await expect(page.getByText(/Sign in with/)).toHaveCount(0)
+  await expect(page.getByLabel('Checking sign-in policy')).toHaveCount(0)
 })
 
 test('worker join tokens: the token once with a ready command, then revoked', async ({ page }) => {

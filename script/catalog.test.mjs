@@ -1,15 +1,15 @@
+// The catalog is frozen (nothing is sold): it stays for the legal texts, which print its amounts through
+// website/src/legal/legal-config.mjs. These specs keep its tool honest until both go (see the head of catalog.mjs).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { pricingFacts } from '../website/src/lib/pricing-facts.mjs';
-import { DOC_FILES, MARKER, validate } from './catalog.mjs';
+import { validate } from './catalog.mjs';
 
 const real = () => JSON.parse(readFileSync(new URL('../catalog/pricing.json', import.meta.url), 'utf8'));
-const { pro, enterprise } = pricingFacts(real());
 const errors = (mutate) => {
   const catalog = real();
   mutate(catalog);
@@ -18,7 +18,7 @@ const errors = (mutate) => {
 
 test('the committed catalog is valid', () => assert.deepEqual(validate(real()), []));
 
-test('it holds the five Stripe prices the portal sells', () => {
+test('the frozen catalog still holds the five prices the legal texts were written against', () => {
   const { tiers } = real();
   const keys = [
     ...Object.values(tiers).flatMap((t) => Object.values(t.prices).map((p) => p.lookup_key)),
@@ -96,7 +96,10 @@ test('the command line exits 0 on the committed catalog, 2 on an unknown command
   assert.equal(run('nope').status, 2);
 });
 
-test('check passes when the generated copies match the catalog', () => assert.equal(run('check').status, 0));
+test('check passes on the repository: the generated copy matches, no price is typed and no price marker is left', () => {
+  const result = run('check');
+  assert.equal(result.status, 0, result.stderr);
+});
 
 test('a tier name with regular-expression characters is reported, never thrown', () => {
   assert.doesNotThrow(() => errors((c) => (c.tiers['pro('] = c.tiers.pro)));
@@ -108,11 +111,6 @@ function scratchRoot(t, mutate = () => {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'catalog'));
   mkdirSync(join(root, 'website/src/data'), { recursive: true });
-  mkdirSync(join(root, 'frontend/console/utils'), { recursive: true });
-  for (const doc of DOC_FILES) {
-    mkdirSync(dirname(join(root, doc)), { recursive: true });
-    writeFileSync(join(root, doc), 'Pro is <!--price:pro.monthly-->$1<!--/price--> a month.\n');
-  }
   const catalog = real();
   mutate(catalog);
   writeFileSync(join(root, 'catalog/pricing.json'), JSON.stringify(catalog));
@@ -126,43 +124,28 @@ test('generate writes nothing for an invalid catalog', (t) => {
   assert.equal(existsSync(generated), false);
 });
 
-test('generate fills the price markers in the docs, check names a doc whose marker is stale, an unknown marker is refused', (t) => {
-  const { root } = scratchRoot(t);
-  const doc = join(root, DOC_FILES[0]);
+const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]));
+
+test('generate writes one file, the copy the website reads, and leaves every doc alone', (t) => {
+  const { root, generated } = scratchRoot(t);
+  const doc = 'Pro is <!--price:pro.monthly-->$1<!--/price--> a month.\n';
+  writeFileSync(join(root, 'OPERATIONS.md'), doc);
   assert.equal(runIn(root, 'generate').status, 0);
-  assert.equal(readFileSync(doc, 'utf8'), 'Pro is <!--price:pro.monthly-->$149<!--/price--> a month.\n');
-  writeFileSync(doc, 'Pro is <!--price:pro.monthly-->$80<!--/price--> a month.\n');
-  const stale = runIn(root, 'check');
-  assert.equal(stale.status, 1);
-  assert.match(stale.stderr, new RegExp(`${DOC_FILES[0]} is out of date`));
+  assert.deepEqual(filesUnder(root).sort(), [join(root, 'OPERATIONS.md'), join(root, 'catalog/pricing.json'), generated].sort());
+  assert.equal(readFileSync(join(root, 'OPERATIONS.md'), 'utf8'), doc);
+  assert.match(readFileSync(generated, 'utf8'), /^\/\/ Generated from catalog\/pricing\.json/);
 });
 
-test('generate refuses unknown or unpaired markers and a missing doc, and writes nothing then', (t) => {
+test('check refuses a price marker left in a doc, whatever amount it holds', (t) => {
   const { root } = scratchRoot(t);
-  const [first, second] = DOC_FILES.map((doc) => join(root, doc));
-  const old = 'Pro is <!--price:pro.monthly-->$80<!--/price--> a month.\n';
-  writeFileSync(first, old);
-  for (const [bad, message] of [['<!--price:pro.nope-->$1<!--/price-->\n', /unknown price marker/], ['<!--price:pro.monthly-->$1\n', /unpaired/], ['<!--price:pro-monthly-->$1<!--/price-->\n', /unpaired/]]) {
-    writeFileSync(second, bad);
-    const result = runIn(root, 'generate');
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, message);
-    assert.equal(readFileSync(first, 'utf8'), old);
-  }
-  rmSync(second);
-  assert.match(runIn(root, 'generate').stderr, /is missing/);
-  assert.equal(readFileSync(first, 'utf8'), old);
+  assert.equal(runIn(root, 'generate').status, 0);
+  writeFileSync(join(root, 'OPERATIONS.md'), 'ok\nPro is <!--price:pro.monthly-->$1<!--/price--> a month.\n');
+  const result = runIn(root, 'check');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /OPERATIONS\.md:2: price marker/);
 });
 
-test('the docs type no catalog price outside a marker', () => {
-  const amounts = [pro.monthly, pro.yearly, pro.extraMonthly, pro.extraYearly, enterprise.monthlyEquivalent, enterprise.yearly];
-  for (const doc of DOC_FILES) {
-    const text = readFileSync(new URL(`../${doc}`, import.meta.url), 'utf8').replace(MARKER, '');
-    for (const amount of amounts) assert.doesNotMatch(text, new RegExp(`${amount.replace(/[$]/g, '\\$')}(?!\\d|,\\d)`), `${doc} types ${amount}`);
-  }
-});
-
-test('check refuses a price typed outside the catalog, its markers and the tests', (t) => {
+test('check refuses a price typed outside the catalog and the tests, inside a marker too', (t) => {
   const { root } = scratchRoot(t);
   assert.equal(runIn(root, 'generate').status, 0);
   mkdirSync(join(root, 'src/web'), { recursive: true });
@@ -177,7 +160,8 @@ test('check refuses a price typed outside the catalog, its markers and the tests
   assert.match(result.stderr, /notes\.md:1: hand-typed price \$1,490/);
   assert.match(result.stderr, /notes\.md:1: hand-typed price \$9,000/);
   assert.doesNotMatch(result.stderr, /page\.test|node_modules/);
-  assert.doesNotMatch(result.stderr, /notes\.md:1: hand-typed price \$149(?!\d)/);
+  assert.match(result.stderr, /notes\.md:1: hand-typed price \$149: /);
+  assert.match(result.stderr, /notes\.md:1: price marker/);
 });
 
 test('the guard reads hidden config folders and nested lib folders, skips build output, and reports an unreadable file without losing the rest', (t) => {
@@ -202,7 +186,7 @@ test('the guard reads hidden config folders and nested lib folders, skips build 
   assert.doesNotMatch(result.stderr, /lib\/vendored|cache\/deps/);
 });
 
-test('check fails when a generated copy is missing or stale, and passes after generate', (t) => {
+test('check fails when the generated copy is missing or stale, and passes after generate', (t) => {
   const { root, generated } = scratchRoot(t);
   assert.equal(runIn(root, 'check').status, 1);
   assert.equal(runIn(root, 'generate').status, 0);

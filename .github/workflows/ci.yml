@@ -1,6 +1,6 @@
 name: CI
 
-# Pushes to master and manual runs (no pull requests). This workflow also holds what used to be control-plane.yml.
+# Pushes to master and manual runs (no pull requests).
 # Which jobs run follows the git diff of the push (see the `plan` job): documentation-only pushes do not start it
 # at all (docs.yml and website.yml check those), a console-only push runs the console and the stack, an SDK-only
 # push runs none of these jobs (the SDK conformance suite is sdk-conformance.yml, run on request), and anything else
@@ -77,17 +77,17 @@ jobs:
   # than one: CI_SPECS_WORKERS=4 script/ci-specs runs that on request.
   # The spec groups (the groups of script/ci-specs) run one at a time (max-parallel: 1), each on a runner of its own
   # that GitHub discards when the job ends, with its Redis and PostgreSQL; script/ci-specs deletes the binary and the
-  # compiler cache after each program and prints the memory and disk left. Some programs need 9 to 11 GiB to compile
-  # and the standard runner has 7.7 GiB, so these jobs run on the organization's larger runner ubuntu-latest-m
-  # (4 cores, 16 GB; runner group Default, which must allow this repository). It is requested by its label alone:
-  # naming a runner group it is not in leaves the job queued for ever.
+  # compiler cache after each program and prints the memory and disk left. A program that loads the whole application
+  # needs 9 to 11 GiB to compile and the standard runner has 7.7 GiB, so these jobs run on the organization's larger
+  # runner ubuntu-latest-m (4 cores, 16 GB; runner group Default, which must allow this repository). It is requested
+  # by its label alone: naming a runner group it is not in leaves the job queued for ever.
   specs:
     name: specs (${{ matrix.group }})
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        group: [api-a-l, api-m-z, golden, control, rest, boot-smoke]
+        group: [api-a-l, api-m-z, golden, rest, boot-smoke]
     needs: plan
     if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest-m
@@ -123,17 +123,12 @@ jobs:
       SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Control-plane database
-        # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
-        # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
-        run: createdb -h postgres -U postgres control_ci
       - name: Install dependencies
         run: shards install --frozen
       - name: Format
         run: crystal tool format --check src spec
       - name: Specs (${{ matrix.group }})
         env:
-          CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
           # One program per group: a group cut into several programs compiles the application several times.
           CI_SPECS_MAX_FILES: "40"
           # spec/redis_tls_spec.cr is in the rest group: the CI image has openssl and a TLS redis-server, so a missing
@@ -143,51 +138,35 @@ jobs:
         # settings start-order smoke (Settings::Boot before the app is loaded), a program of its own.
         run: script/ci-specs ${{ matrix.group }}
 
-  # The control plane: migrations, OpenAPI, identity and its own binary (was control-plane.yml). It runs on the larger
-  # runner, ubuntu-latest-m, like the specs job above: spec/db and the binary load the whole control plane.
-  foundation:
-    name: control plane (migrations, OpenAPI, identity, binary)
+  # The console's OpenAPI 3.1 document: spec/golden/openapi.json is what the server generates (scripts/openapi.cr
+  # --check) and a valid OpenAPI 3.1 document (scripts/validate-openapi.py). The migrations spec (spec/db) runs in
+  # the rest group of the specs job. Compiling the API needs about 5 GiB, so this job runs on the larger runner too.
+  openapi:
+    name: OpenAPI document and tooling
     needs: plan
     if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest-m
-    timeout-minutes: 45
+    timeout-minutes: 30
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
-    services:
-      postgres:
-        image: postgres:17.9-alpine
-        env:
-          POSTGRES_PASSWORD: integration-only
-          POSTGRES_DB: control_test
-        options: >-
-          --health-cmd "pg_isready -U postgres -d control_test"
-          --health-interval 5s --health-timeout 3s --health-retries 20
     env:
-      CONTROL_TEST_DATABASE_URL: postgres://postgres:integration-only@postgres/control_test
-      # spec/db boots the app's initializers, and src/initializers/session.cr stops without a session secret.
-      SESSION_SECRET: control-plane-ci-only-0123456789abcdef0123456789abcdef
+      # The application's session initializer stops without a session secret.
+      SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: shards install --frozen
-      - run: crystal tool format --check src spec
-      # Every compile in this job is --no-debug --threads 2, as in the specs job: a default build of a program this
-      # size is killed for memory on the runner.
-      - name: Verify CQL migration upgrades and profile isolation
-        run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec --no-debug --threads 2 spec/db
       - name: Validate OpenAPI 3.1
+        # --no-debug --threads 2, as in the specs job: a default build is killed for memory on the runner.
         run: |
           crystal run --no-debug --threads 2 scripts/openapi.cr -- --check
           python3 -m venv /tmp/openapi
           /tmp/openapi/bin/pip install -r tools/openapi-requirements.txt
           /tmp/openapi/bin/python scripts/validate-openapi.py
-      - name: Verify Authly identity against PostgreSQL
-        run: crystal spec --no-debug --threads 2 spec/identity
-      - run: crystal build --no-debug --threads 2 src/control.cr -o /tmp/joobqui
-      - run: /tmp/joobqui version
       - name: Verify official tooling
+        # The Azu CLI pinned in tools/shard.yml builds with this Crystal and runs.
         run: scripts/azu version
 
   # One number for the server, the console, the SDKs and the hand-written install pins: shard.yml is the source and
@@ -203,7 +182,7 @@ jobs:
           persist-credentials: false
       - run: script/version-check
 
-  # The console, both builds of it (self-hosted and control plane): one job instead of one in each of two workflows.
+  # The console (frontend/).
   console:
     name: console (types, unit tests, builds, browser)
     needs: plan
@@ -231,13 +210,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Type check (self-hosted console)
-        run: NUXT_CONTROL_PLANE=false pnpm typecheck
-      - name: Type check (control plane)
-        run: NUXT_CONTROL_PLANE=true pnpm typecheck
+      - name: Type check
+        run: pnpm typecheck
       - name: Unit tests
         run: pnpm test
-      - name: Prices (catalog, generated copies, no typed price)
+      - name: Prices (catalog, generated copy, no typed price)
         run: node ../script/catalog.mjs check
       - name: Build
         run: pnpm build
@@ -257,10 +234,8 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for _ in $(seq 1 30); do curl -sf http://localhost:3101 >/dev/null && break; sleep 1; done
           E2E_LIVE=1 E2E_BASE_URL=http://localhost:3101 pnpm exec playwright test e2e/live-contract.spec.ts
-      - run: NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ pnpm generate
-      - run: NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ pnpm generate
-      - name: Browser tests (control plane console)
-        run: pnpm exec playwright test -c playwright.console.config.ts
+      - name: Static build (what the server serves under /ui/)
+        run: NUXT_APP_BASE_URL=/ui/ pnpm generate
 
   stack:
     name: real stack (joobqui + Redis + Postgres + worker + browser)
@@ -304,17 +279,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - name: Browser
         run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
+      # The real joobqui-selfhosted binary; the script creates the local admin account and the API token it signs in with.
       - name: script/e2e
         run: script/e2e
         env:
           DATABASE_URL: postgres://postgres:postgres@postgres:5432/joobqui_e2e
           E2E_REDIS_PORT: 6379
 
-  # The images, built once each with BuildKit's GitHub Actions cache (scope per image): the control-plane image
-  # (Dockerfile) and the licensed self-hosted image (Dockerfile.selfhosted). They used to be built in two workflows and again in the publish job; the
-  # publish job below now finds every layer in the cache.
+  # The self-hosted image (Dockerfile.selfhosted), built once with BuildKit's GitHub Actions cache: the publish job
+  # below finds every layer in the cache.
   image:
-    name: docker image builds
+    name: docker image build
     needs: plan
     if: needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -322,15 +297,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build the control-plane image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          load: true
-          tags: joobqui:ci
-          cache-from: type=gha,scope=joobqui
-          cache-to: type=gha,scope=joobqui,mode=max
-      - name: Build the licensed self-hosted image
+      - name: Build the self-hosted image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
@@ -342,18 +309,16 @@ jobs:
       - name: Verify the self-hosted image (version, user, health check)
         run: |
           expected=$(awk '/^version:/{print $2; exit}' shard.yml)
-          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
+          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["authentication"]=="local" and value["crystal"], value; print("Self-hosted image verified: joobqui", value["joobqui"], "built with Crystal", value["crystal"])' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q healthz
-      # The Compose smoke (the test-only integration image and the two-replica check) runs on request:
-      # compose-smoke.yml. Compiling its runner needs about 11 GiB, more than this runner has.
 
   # Every green master build publishes the self-hosted image that deploy/selfhosted.compose.yml defaults to. Only
   # after every other job passed (a job the diff skipped does not hold it back), and one publish at a time so two
   # master pushes land in order. Versioned tags (:vX.Y.Z) come from release-image.yml.
   publish-selfhosted-image:
     name: publish ghcr.io self-hosted image (master)
-    needs: [plan, version, specs, foundation, console, stack, image]
+    needs: [plan, version, specs, openapi, console, stack, image]
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
@@ -385,7 +350,7 @@ jobs:
       - name: Verify the image (version, user, health check)
         run: |
           expected=$(awk '/^version:/{print $2; exit}' shard.yml)
-          docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")' "$expected"
+          docker run --rm "$LOCAL_IMAGE" ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["authentication"]=="local" and value["crystal"], value; print("Self-hosted image verified: joobqui", value["joobqui"], "built with Crystal", value["crystal"])' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' "$LOCAL_IMAGE")" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' "$LOCAL_IMAGE" | grep -q healthz
       - name: Boot smoke (an empty /data opens the setup page)
@@ -428,7 +393,7 @@ jobs:
   # request, sdk-conformance.yml): run it before raising the version.
   publish-sdks:
     name: publish SDKs (master)
-    needs: [plan, version, specs, foundation, console, stack, image]
+    needs: [plan, version, specs, openapi, console, stack, image]
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&

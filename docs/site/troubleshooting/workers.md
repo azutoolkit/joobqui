@@ -80,9 +80,10 @@ Look at the error class and frames on the dead-letter page: a non-retryable erro
 
 ## 402 pro_required
 
-Only a server before 0.9.0 answers this: the call needs a JoobQ Pro key there and the server has none (workflows, rate
-limiting, Pro batches, the `until_executing` and `until_executed` unique modes, workflow schedules). A server at 0.9.0
-or later needs no such key. See [Setup and licence](./licence.md#_402-pro-required).
+Only a server before 0.9.0 answers this, to a call of a JoobQ Pro feature (workflows, rate limiting, Pro batches, the
+`until_executing` and `until_executed` unique modes, workflow schedules). A server at 0.9.0 or later serves them all
+and needs no key: upgrade the server, see [Moving to JoobQ 0.9](/operate/upgrading#moving-to-joobq-0-9).
+`GET /api/v1/capabilities` (no sign-in needed) shows the server's version under `versions`.
 
 ## 422 batch_member_unique
 

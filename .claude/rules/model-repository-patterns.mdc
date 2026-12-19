@@ -6,13 +6,12 @@ alwaysApply: false
 
 # Model and Migration Patterns
 
-Self-hosted PostgreSQL holds `accounts`, `tokens`, `audit_events`, `notification_channels`, `mfa_recovery_codes`, `authly_request_replays` and `cql_schema_migrations`. Control-plane tables live in `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`. Everything else for self-hosted queues/workflows (jobs, queues, workflows, session revocations, invites, throttles, schedule state, leases) lives in Redis.
+PostgreSQL holds `accounts`, `tokens`, `audit_events`, `notification_channels`, `mfa_recovery_codes`, `settings`, `worker_join_tokens`, `authly_request_replays` (unused; every database has it) and `cql_schema_migrations`. Everything else for queues/workflows (jobs, queues, workflows, session revocations, invites, throttles, schedule state, leases) lives in Redis.
 
 ## CQL Model Pattern
 
 Models in JoobQUI use CQL and **must be structs**:
-- Self-hosted models (`src/models/`): `AccountRecord`, `AuditEventRecord`, `MfaRecoveryCodeRecord`, `NotificationChannelRecord`, `TokenRecord` (mapped against `JOOBQ_DB` in `src/db/schema.cr`).
-- Control-plane models (`src/models/control_plane/`): `JoobQUI::ControlPlane::Records::*` (mapped against `CONTROL_PLANE_DB` in `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`).
+- Models (`src/models/`): `AccountRecord`, `AuditEventRecord`, `MfaRecoveryCodeRecord`, `NotificationChannelRecord`, `SettingRecord`, `TokenRecord`, `WorkerJoinTokenRecord` (mapped against `JOOBQ_DB` in `src/db/schema.cr`).
 
 ```crystal
 require "cql"
@@ -44,13 +43,13 @@ end
 ## Database Schema and Migrations
 
 Shared database pool and `CQL::MigratorConfig` helpers live in `src/initializers/database.cr`:
-- Self-hosted schema: `src/db/schema.cr`; migrations in `src/db/migrations/` under `JoobQUI::Migrations`, applied by `JoobQUI.migrate!`.
-- Control-plane schema: `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`; migrations in `src/db/migrations/control_plane/` under `JoobQUI::ControlPlane::Migrations`, applied by `JoobQUI::ControlPlane::Migrations.run(db)`.
+- Schema: `src/db/schema.cr`; migrations in `db/migrations/` (the repository root) under `JoobQUI::Migrations`, applied by `JoobQUI.migrate!`.
+- A migration that customers have applied is never deleted, even when nothing reads its table any more (`20261031000009_authly_request_replays.cr`).
 - **Migrator isolation:** Keep `auto_sync: false` in `CQL::MigratorConfig` (so runtime migrations do not rewrite `src/db/schema.cr`) and filter by `migration_namespace` (`JoobQUI::ProfileMigrator`).
 - **Nullability defaults (`table` vs `alter`):** Columns inside `schema.table :t` default to `null: false`, whereas `add_column` inside `schema.alter :t` defaults to `null: true`.
 
-Every change to an existing table requires a timestamped `CQL::Migration(<version>_i64)` class in `src/db/migrations/` (or `src/db/migrations/control_plane/`) implementing `up` and `down`, plus corresponding updates to the schema file and model struct.
+Every change to an existing table requires a timestamped `CQL::Migration(<version>_i64)` class in `db/migrations/` implementing `up` and `down`, plus corresponding updates to the schema file and model struct.
 
 ## Specs
 
-Specs such as `spec/services/account_service_spec.cr` and `spec/db/migrations_spec.cr` call `JoobQUI.migrate!` against a throwaway database named by `DATABASE_URL` (or `CONTROL_TEST_DATABASE_URL`). Never point test database URLs at a non-disposable database.
+Specs such as `spec/services/account_service_spec.cr` and `spec/db/migrations_spec.cr` call `JoobQUI.migrate!` against a throwaway database named by `DATABASE_URL`. Never point test database URLs at a non-disposable database.

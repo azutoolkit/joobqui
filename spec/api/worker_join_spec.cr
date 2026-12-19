@@ -1,4 +1,5 @@
 require "./access_support"
+require "../../src/services/bootstrap/join"
 
 # Settings → Workers: join tokens (admins in a console session) and the bundle a worker fetches with one.
 module JoinSpec
@@ -16,12 +17,10 @@ module JoinSpec
   }
 
   class_property environment : Hash(String, String) = ENVIRONMENT.dup
-  class_property pro : String? = "pro-key-1"
   class_getter store = WJ::MemoryStore.new
 
   def self.reset : Nil
     @@environment = ENVIRONMENT.dup
-    @@pro = "pro-key-1"
     @@store = WJ::MemoryStore.new
     # The failure counts and the refusal marks are in Redis: each example starts without any.
     redis = JoobQ::RedisStore.instance.redis
@@ -37,7 +36,7 @@ module JoinSpec
 
   def self.server(tls : Bool = false) : JoobQUI::Api::Server
     store = @@store
-    AccessSpec.server(worker_join: WJ::Setup.new(store, -> { WJ::Bundle.build(JoinSpec.environment, "header.claims.signature", JoinSpec.pro) }, tls))
+    AccessSpec.server(worker_join: WJ::Setup.new(store, -> { WJ::Bundle.build(JoinSpec.environment) }, tls))
   end
 
   # One request with a socket peer (*remote*), as the worker's would have.
@@ -155,7 +154,7 @@ describe "worker join tokens" do
     JoinSpec.call(server, "POST", "/api/v1/worker-join-tokens/999/revoke", body: "{}").status.should eq(404)
   end
 
-  it "serves the bundle with the Redis connection, the payload keys, the licence and the Pro key, and nothing else" do
+  it "serves the bundle with the Redis connection and the payload keys, and nothing else: no licence, no Pro key" do
     server = JoinSpec.server
     secret = JoinSpec.create(server)["secret"].as_s
     reply = JoinSpec.fetch(server, secret)
@@ -169,8 +168,7 @@ describe "worker join tokens" do
     values["REDIS_POOL_SIZE"].as_s.should eq("40")
     values["JOOBQUI_PAYLOAD_KEYS"].as_s.should start_with("k1:")
     values["JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS"].as_s.should eq("true")
-    bundle["licence"].as_s.should eq("header.claims.signature")
-    bundle["pro"].as_s.should eq("pro-key-1")
+    bundle.as_h.keys.sort.should eq(%w[v values])
     (values.keys & (JoinSpec::FORBIDDEN + %w[SMTP_PASSWORD JOOBQUI_SDK_TOKEN])).should be_empty
     %w[pg-very-secret smtp-very-secret sdk-very-secret].each { |text| reply.body.should_not contain(text) }
     values.keys.all? { |name| JoobQUI::Settings::Catalog.worker_names.includes?(name) }.should be_true
@@ -183,12 +181,14 @@ describe "worker join tokens" do
     etag = first.headers["ETag"]
     JoinSpec.fetch(server, secret, headers: {"If-None-Match" => etag}).status.should eq(304)
     JoinSpec.fetch(server, secret, headers: {"If-None-Match" => %("other")}).status.should eq(200)
-    JoinSpec.pro = "pro-key-2"
+    JoinSpec.environment["REDIS_POOL_SIZE"] = "41"
     changed = JoinSpec.fetch(server, secret, headers: {"If-None-Match" => etag})
     changed.status.should eq(200)
     changed.headers["ETag"].should_not eq(etag)
-    JoinSpec.environment["REDIS_POOL_SIZE"] = "41"
-    JoinSpec.fetch(server, secret, headers: {"If-None-Match" => changed.headers["ETag"]}).status.should eq(200)
+    JoinSpec.fetch(server, secret, headers: {"If-None-Match" => changed.headers["ETag"]}).status.should eq(304)
+    # A setting a worker does not read is not part of the bundle: changing it changes nothing for a worker.
+    JoinSpec.environment["SMTP_PASSWORD"] = "another-smtp-secret"
+    JoinSpec.fetch(server, secret, headers: {"If-None-Match" => changed.headers["ETag"]}).status.should eq(304)
   end
 
   it "answers one 401 to a malformed, unknown, revoked or expired token, and audits only the known ones" do
@@ -345,17 +345,25 @@ describe "the join bundle of the self-hosted server" do
     store = JoobQUI::Settings::MemoryStore.new
     checked = JoobQUI::Bootstrap::ConnectionCheck::Result.new(false, "Not tested.")
     admin = JoobQUI::Settings::Admin.new(JoobQUI::Bootstrap::Store.new(dir, {} of String => String), store,
-      JoobQUI::Settings::NoSealer.new, env: env, operator: Set{"REDIS_HOST"}, started: {} of String => String?, started_license: nil,
+      JoobQUI::Settings::NoSealer.new, env: env, operator: Set{"REDIS_HOST"}, started: {} of String => String?,
       redis_check: ->(_values : Hash(String, String)) { checked }, postgres_check: ->(_url : String) { checked },
       smtp_check: ->(_values : Hash(String, String), _to : String) { checked })
     # Saved in the console, waiting for a restart of the web process: the worker gets it already.
     store.put("REDIS_POOL_SIZE", "77", "admin")
-    bundle = JoobQUI::Settings.worker_bundle(admin, nil)
+    bundle = JoobQUI::Settings.worker_bundle(admin)
     bundle.values["REDIS_POOL_SIZE"].should eq("77")
     bundle.values["REDIS_HOST"].should eq("redis.internal")
     bundle.values["JOOBQUI_PAYLOAD_KEYS"].should start_with("k1:")
     (bundle.values.keys & JoinSpec::FORBIDDEN).should be_empty
     bundle.to_json.should_not contain("pg-very-secret")
     bundle.to_json.should_not contain("smtp-very-secret")
+    JSON.parse(bundle.to_json).as_h.keys.sort.should eq(%w[v values])
+  end
+
+  it "is read by a worker as sent: the server's document and the worker's parser agree" do
+    sent = JoobQUI::Api::WorkerJoin::Bundle.build(JoinSpec::ENVIRONMENT)
+    read = JoobQUI::Bootstrap::Join.parse(sent.to_json, sent.etag)
+    read.values.should eq(sent.values)
+    read.etag.should eq(sent.etag)
   end
 end

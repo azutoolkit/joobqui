@@ -1,3 +1,5 @@
+// The catalog is frozen: nothing is sold, and only the legal texts still print its amounts (src/legal/legal-config.mjs).
+// The site's own copy types no amount at all.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -20,8 +22,8 @@ test('usd refuses what is not a whole, non-negative number of cents', () => {
   for (const bad of [7950.5, -50, NaN, '7900']) assert.throws(() => usd(bad), RangeError);
 });
 
-test('the facts are the amounts the cards show today', () => {
-  // The cap on extra Pro deployments is leaving the catalogue (null: no cap); nothing on the website prints it.
+test('the frozen catalog still gives the amounts the legal texts print', () => {
+  // The cap on extra Pro deployments is null (no cap); nothing on the website prints it.
   const cap = catalog.tiers.pro.extra_deployment.max;
   assert.deepEqual(pricingFacts(catalog), {
     pro: { monthly: '$149', yearly: '$1,490', extraMonthly: '$75', extraYearly: '$750', extraMax: cap === null ? null : String(cap), extraTotal: cap === null ? null : String(1 + cap), deployments: '1', deploymentsLabel: '1 deployment', seats: 'Unlimited', sso: false },
@@ -45,9 +47,12 @@ test('the deployment and seat labels follow the catalog', () => {
   assert.equal(facts.pro.seats, '5');
 });
 
-test('pricing.ts types no price of its own', () => {
-  const source = read('../src/data/pricing.ts');
-  assert.deepEqual(source.match(/\$(?!0\b)\d[\d,]*/g), null);
+test('no data file of the site types an amount of money, and none reads the catalog', () => {
+  for (const name of ['pricing', 'faq', 'home', 'pages', 'comparison', 'enterprise-ready', 'benchmarks', 'site.config']) {
+    const source = read(`../src/data/${name}.ts`);
+    assert.deepEqual(source.match(/\$(?!0\b)\d[\d,]*/g), null, `${name}.ts types an amount`);
+    assert.doesNotMatch(source, /from '[^']*(catalog\.generated|pricing-facts)/, `${name}.ts reads the price catalog`);
+  }
 });
 
 test('the unused placeholder badge is gone', () => {

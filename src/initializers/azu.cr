@@ -1,7 +1,7 @@
 module JoobQUI::Api
   # The API's authentication rules written as an Azu configuration: who is refused with which code, the role order, the
   # second-factor enrolment gate and the CSRF header. The API owns a private `Azu::Configuration` (not the global one) so
-  # its router, hooks and error codes do not touch the control plane or the redirects.
+  # its router, hooks and error codes do not touch anything else in the process.
   module AzuAuth
     def self.configure(config : Azu::Configuration) : Azu::Configuration
       # The API's defaults in one call: the error envelope, a 405 with `Allow`, no method override, and the body hygiene

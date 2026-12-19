@@ -1,3 +1,7 @@
+// The legal texts are counsel's and are not edited with the site: they still describe paid plans and print the amounts
+// of the frozen catalog (catalog/pricing.json) through {{tokens}}. Nothing is sold any more, so the site's own pages
+// no longer agree with them (the pricing page is free cards and a support card). These tests only keep the tokens
+// filled and the texts free of typed amounts until the texts are rewritten; then they go, with the catalog.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -42,7 +46,7 @@ test('the legal config offers the catalog deployment limits as tokens', () => {
 });
 
 test('the terms state the deployment limits from the catalog, and no cap on extra Pro deployments', () => {
-  for (const page of ['../src/data/pricing.ts', '../src/data/faq.ts', '../src/components/RoiCalculator.astro', '../src/legal/terms-of-service.md', '../src/legal/refund-policy.md']) {
+  for (const page of ['../src/data/pricing.ts', '../src/data/faq.ts', '../src/legal/terms-of-service.md', '../src/legal/refund-policy.md']) {
     const text = readFileSync(new URL(page, import.meta.url), 'utf8');
     assert.ok(!/further deployments|more is Enterprise|more than that is Enterprise|extraDeploymentsMax|deploymentsProTotal|extraMax|extraTotal/.test(text), `${page} still caps the extra Pro deployments`);
   }
@@ -68,13 +72,7 @@ test('the legal config no longer offers an Enterprise monthly equivalent', () =>
   }
 });
 
-test("the Terms' Enterprise row, the refund row and the pricing card agree: by quote, no amount", () => {
-  const card = readFileSync(new URL('../src/data/pricing.ts', import.meta.url), 'utf8');
-  const enterpriseCard = card.slice(card.indexOf("id: 'enterprise'"));
-  assert.ok(enterpriseCard.includes("price: 'Contact us for a quote'"), 'the Enterprise card does not say Contact us for a quote');
-  assert.ok(!enterpriseCard.slice(0, enterpriseCard.indexOf('features:')).includes('facts.enterprise.yearly'), 'the Enterprise card still quotes the yearly price');
-  assert.match(enterpriseCard, /period: ''/);
-
+test("the Terms' Enterprise row and the refund row agree: by quote, no amount", () => {
   const row = terms.split('\n').find((line) => line.startsWith('| **Enterprise** |'));
   assert.ok(row, 'the Terms have no Enterprise row');
   const price = row.split('|')[2].trim();

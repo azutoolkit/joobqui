@@ -1,10 +1,9 @@
 import { languageCount, sdkNames, jobsOnlyNote } from './languages';
-import catalog from './catalog.generated.mjs';
-import { pricingFacts } from '../lib/pricing-facts.mjs';
 import { figure, benchmarkNote } from './benchmarks';
+import { site } from './site.config';
 
-// The Pro deployment limits, from catalog/pricing.json: never typed here.
-const { pro } = pricingFacts(catalog);
+// The address a team writes to for paid support (site.config.ts `contactUrl`), as text.
+const contactAddress = site.contactUrl.replace(/^mailto:/, '');
 
 // Frequently asked questions. Answers are plain text; `code` spans use backticks.
 // Sources are noted per answer so they can be re-checked when behaviour changes.
@@ -32,12 +31,12 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // joobqui README, OPERATIONS.md "What lives where", licensing/client.cr heartbeat! (origin, active_users, version, instance_id, worker_count, pro_features).
+    // joobqui README, OPERATIONS.md "What lives where". The server has no licence client: it makes no call to JoobQ.
     question: 'Where does my data live with the self-hosted console?',
-    short: 'In your Redis and your PostgreSQL. The only traffic to us is the licence check-in, every 15 minutes: the server’s address and version, account and worker counts, the Pro features in use and an instance id.',
+    short: 'In your Redis and your PostgreSQL. The server makes no call to JoobQ, so nothing about your jobs, accounts or workers reaches us.',
     answer: [
       'In your infrastructure. Jobs, workflow histories and live events stay in your Redis; accounts, API token hashes, the audit log and notification channels go to your PostgreSQL.',
-      'The only traffic to us is the licence check-in, every 15 minutes: the server’s address, its version, the number of active accounts, the number of workers, which Pro features are in use and an instance id. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
+      'The server makes no call to JoobQ, so nothing about your jobs, accounts or workers reaches us. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
     ],
   },
   {
@@ -58,13 +57,14 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // joobqui src/services/licensing/client.cr (GRACE_WINDOW = 7.days, kept in memory, heartbeat every 15 minutes),
-    // src/handlers/licensed_gate.cr, docs/site/operate/licence.md.
-    question: 'What happens if the console cannot reach the license service?',
-    short: 'It checks in every 15 minutes. If it cannot, the last good licence stays in force for up to 7 days; after that the console’s operations are refused until it checks in again, while the SDK gateway keeps serving, so workers keep running jobs.',
+    // The server has no licence client and no licence gate (src/handlers/sdk_gate.cr authenticates SDKs only). What it
+    // calls is what an admin configures: docs/site/operate/access.md (OIDC), operate/audit-streaming.md (SIEM), and the
+    // notification channels of the comparison table.
+    question: 'Does the server need to reach JoobQ?',
+    short: 'No. It needs no licence key and makes no call to JoobQ. It talks to your Redis and your PostgreSQL, and to what you configure: your identity provider, your alert channels, your SIEM.',
     answer: [
-      'The server checks in every 15 minutes. If the license service cannot be reached, the last good license stays in force for up to 7 days after the server’s last successful check-in, as long as its paid-until date has not passed. A server that has not checked in once since it started gets no such grace.',
-      'After that, or when the license is expired, unpaid or disabled, the console’s operations routes of `/api/v1` and `/metrics` answer `402 paid_license_required`; sign-in and account routes keep working, and so does the SDK gateway (`/api/v1/sdk/*`), so workers keep running jobs and workflows. JoobQ Pro needs no key, so workflows, batches and rate limits do not stop with the license; only a server or worker built on the earlier `joobq_pro` shard still depends on the Pro key the portal issues at each check-in. `./joobqui license:refresh` checks in on demand.',
+      'No. The server needs no licence key and makes no call to JoobQ, and nothing in it expires.',
+      'It talks to your Redis and your PostgreSQL, and to the services you configure: your OpenID Connect provider for single sign-on, your alert channels (email, Slack, PagerDuty, webhooks) and your SIEM for audit log streaming.',
     ],
   },
   {
@@ -85,19 +85,22 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // src/services/licensing/ledger_connect.cr (every connected console is a deployment), catalog/pricing.json, the Terms 2.3.
-    question: 'What does one licence cover?',
-    short: 'One deployment: one self-hosted installation, with up to 2 server instances at once on Pro. Console accounts, workers, queues and jobs are not counted, and nothing is billed by usage.',
+    // The LICENSE of the joobq and joobqui repositories and of each SDK (MIT); docs/site/operate/access.md and
+    // operate/audit-streaming.md (single sign-on and audit streaming are part of every server).
+    question: 'Is anything limited or paid?',
+    short: `No. JoobQ, JoobQ Pro, the SDKs and the JoobQUI server are MIT licensed and free to run. Accounts, deployments, server instances, workers, queues and jobs are not counted, and single sign-on and audit log streaming are included.`,
     answer: [
-      `One deployment: one self-hosted JoobQUI installation. On Pro it may run up to 2 server instances at once (replicas, a blue/green switch); Enterprise sets no instance limit. Console accounts, workers, queues and jobs are unlimited, all ${languageCount.sdks} SDK languages are included, and nothing is billed by usage.`,
-      `Every connected server counts as a deployment, a staging server included. As many additional deployments as you need are added to a Pro subscription, at the price per deployment shown on the pricing page; our team adds them on request.`,
+      `No. JoobQ, JoobQ Pro, the ${languageCount.sdks} worker SDKs and the self-hosted JoobQUI server are MIT licensed and free to run. Console accounts, deployments, server instances, workers, queues and jobs are not counted, and nothing is billed by usage.`,
+      'Single sign-on (OpenID Connect) and audit log streaming to a SIEM are part of every server. What you pay for is your own infrastructure: the server, Redis and PostgreSQL.',
     ],
   },
   {
-    // The Terms (how Enterprise is ordered) and the Enterprise order form.
-    question: 'Can you sign our contract or fill in a vendor form?',
+    // The owner's decision: paid support by contact, with no published price. site.config.ts `contactUrl`.
+    question: 'Can we pay for support?',
+    short: `Yes, by arrangement. Write to ${contactAddress} and say what you run and what you need.`,
     answer: [
-      'On Pro, no: it is bought by card under the published terms, which is what keeps it at this price. Custom legal reviews, vendor forms and purchase-order invoicing are reserved for Enterprise plans.',
+      `Yes, by arrangement. Write to ${contactAddress} and say what you run and what you need: paid support, or help with a deployment in a larger organization. There is no price list and nothing to buy on this site.`,
+      'Without it, the software is the same: every feature is in the MIT releases.',
     ],
   },
 ];

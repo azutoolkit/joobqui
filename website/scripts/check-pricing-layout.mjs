@@ -1,6 +1,7 @@
 // Checks the pricing cards of the built site's /pricing page (dist/, after `astro build`) in a real browser at 360, 768, 1024 and 1440 px
 // (the site has one theme): no horizontal scroll, no card whose content overflows it, no empty column, no card alone
-// on a row, every plan on one row from desktop width. `pnpm check:pricing`; exits 1 on a failure. Needs Playwright (not a
+// on a row, every card on one row from desktop width; and under them exactly one support card, whose only link is the
+// contact address, with no amount on it. `pnpm check:pricing`; exits 1 on a failure. Needs Playwright (not a
 // dependency of the site): without it the check is skipped, unless REQUIRE_PLAYWRIGHT=1. PRICING_DIST points at another
 // build, which must be built for the domain root (no BASE_PATH).
 import { createServer } from 'node:http';
@@ -8,12 +9,12 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import catalog from '../src/data/catalog.generated.mjs';
 
 const dist = resolve(process.env.PRICING_DIST ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon' };
-// The free card plus one per paid tier of the catalog.
-const PLANS = Object.keys(catalog.tiers).length + 1;
+// One card per entry of `pricing` in src/data/pricing.ts (tests/pricing-copy.test.mjs names them): all free.
+const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'data', 'pricing.ts'), 'utf8');
+const CARDS = (source.slice(source.indexOf('export const pricing:'), source.indexOf('export const support')).match(/^\s+id: '/gm) ?? []).length;
 
 let chromium;
 try {
@@ -51,7 +52,14 @@ const measure = () => {
   if (cards.length === 0) return { count: 0 };
   const rows = new Map();
   for (const card of cards) rows.set(card.offsetTop, (rows.get(card.offsetTop) ?? 0) + 1);
+  const support = [...document.querySelectorAll('#pricing [data-support]')];
+  const supportLinks = support.flatMap((card) => [...card.querySelectorAll('a')].map((a) => a.getAttribute('href')));
   return {
+    support: support.length,
+    supportLinks,
+    supportAmount: support.some((card) => /[$€£]\s?\d/.test(card.textContent)),
+    supportOverflowing: support.filter((card) => card.scrollWidth > card.clientWidth + 1).length,
+    portalLinks: [...document.querySelectorAll('a[href*="app.joobq.io"]')].length,
     count: cards.length,
     columns: new Set(cards.map((card) => card.offsetLeft)).size,
     perRow: [...rows.values()],
@@ -73,15 +81,20 @@ try {
       await page.evaluate(() => document.fonts.ready);
       const m = await page.evaluate(measure);
       const at = `${width}px`;
-      if (m.count !== PLANS) {
-        failures.push(`${at}: found ${m.count} pricing cards, expected ${PLANS} (the free plan and ${PLANS - 1} paid)`);
+      if (m.count !== CARDS) {
+        failures.push(`${at}: found ${m.count} pricing cards, expected ${CARDS} (the entries of pricing.ts)`);
         continue;
       }
+      if (m.support !== 1) failures.push(`${at}: found ${m.support} support cards, expected 1`);
+      if (m.supportLinks.length !== 1 || !/^mailto:[^@]+@joobq\.io$/.test(m.supportLinks[0] ?? '')) failures.push(`${at}: the support card's links are [${m.supportLinks.join(', ')}], expected one mailto: contact link`);
+      if (m.supportAmount) failures.push(`${at}: the support card shows an amount of money`);
+      if (m.supportOverflowing > 0) failures.push(`${at}: the support card's content is wider than the card`);
+      if (m.portalLinks > 0) failures.push(`${at}: ${m.portalLinks} link(s) to the licence portal`);
       if (m.scrollX > 0) failures.push(`${at}: the page scrolls sideways by ${m.scrollX}px`);
       if (m.overflowing > 0) failures.push(`${at}: ${m.overflowing} card(s) have content wider than the card`);
-      if (m.columns > m.count || m.emptyRight > 24) failures.push(`${at}: an empty column (${m.columns} columns for ${m.count} plans, ${m.emptyRight}px unused at the right)`);
+      if (m.columns > m.count || m.emptyRight > 24) failures.push(`${at}: an empty column (${m.columns} columns for ${m.count} cards, ${m.emptyRight}px unused at the right)`);
       if (m.perRow.some((n) => n !== m.columns)) failures.push(`${at}: rows of ${m.perRow.join(', ')} cards in ${m.columns} columns (a card alone or a short row)`);
-      if (width >= 1024 && m.perRow.length !== 1) failures.push(`${at}: the ${m.count} plans do not share one row`);
+      if (width >= 1024 && m.perRow.length !== 1) failures.push(`${at}: the ${m.count} cards do not share one row`);
     } finally {
       await page.close();
     }

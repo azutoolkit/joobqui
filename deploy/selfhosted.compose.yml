@@ -1,14 +1,14 @@
-# Licensed self-hosted JoobQUI with its own PostgreSQL and Redis: docs/site/quickstart.md walks through it.
+# Self-hosted JoobQUI with its own PostgreSQL and Redis: docs/site/quickstart.md walks through it.
 #
 #   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/.env       # the only value to choose
 #   echo "JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com" >> deploy/.env    # with the https profile
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app   # the one-time setup code
 #
-# Then open the server, enter the setup code and Sign in with JoobQ. The setup page offers the bundled Redis and
-# PostgreSQL (type the PostgreSQL password from deploy/.env); the server applies its migrations itself, generates its
-# own secrets and keeps them, the licence and the connections encrypted in the selfhosted_data volume (/data): back it
-# up with the database. Everything else is set on the console's Settings page; a variable set here would win over it.
+# Then open the server and enter the setup code. The setup page offers the bundled Redis and PostgreSQL (type the
+# PostgreSQL password from deploy/.env); the server applies its migrations itself, generates its own secrets and keeps
+# them and the connections encrypted in the selfhosted_data volume (/data): back it up with the database. Everything
+# else is set on the console's Settings page; a variable set here would win over it.
 #
 # Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker; set
 # JOOBQUI_SDK_TOKEN in deploy/.env to the token saved in Settings → Security), join-worker (a Crystal --worker that joined
@@ -83,7 +83,7 @@ services:
       # header it overwrites; with none, set it empty there (JOOBQUI_CLIENT_IP_HEADER=). Compose cannot give one service
       # a value per profile, so the default is the https profile's.
       JOOBQUI_CLIENT_IP_HEADER: ${JOOBQUI_CLIENT_IP_HEADER-X-Real-IP}
-    # The setup page's saved settings: the licence, the connections and the secrets the server generated.
+    # The setup page's saved settings: the connections and the secrets the server generated.
     volumes: ['selfhosted_data:/data']
     networks: [default, backend]
     # One host port per replica, on loopback only: Caddy (or your own proxy) is the way in from outside.

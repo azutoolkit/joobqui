@@ -6,7 +6,7 @@ from your browser to keep a copy.
 
 ## 1. What runs where
 
-Everything that touches your jobs runs in your network. We host one thing: the licence portal.
+Everything runs in your network. We host no part of it.
 
 ```mermaid
 flowchart LR
@@ -19,43 +19,33 @@ flowchart LR
     server --> redis
     server --> pg
   end
-  server -->|licence check-in, every 15 minutes| portal[Licence portal: app.joobq.io]
 ```
 
 - **Redis** holds queues, jobs, dead letters, workflow histories and leases. **PostgreSQL** holds accounts, API token
   hashes, the audit log and notification channels. Both are yours. See [Architecture](/evaluate/architecture).
-- **The check-in** is the server's only connection to us. It sends the server's address, its version, the number of
-  active accounts, an id for the running instance, a worker count and a list of Pro features in use. The last two are
-  sent empty today.
-- **Never sent:** job payloads, job or queue names, workflow data, or anything else from Redis or PostgreSQL.
-- **Connecting a server** to your licence sends its address, the name you gave it, its version and a public key.
-- **Other outbound connections are ones you configure:** your mail server (STARTTLS), your alert webhooks, your
+- **The server makes no outbound call to JoobQ.** It needs no licence key, checks nothing online, sends no telemetry
+  and looks for no updates. It runs the same on a network with no route to the internet.
+- **The outbound connections are the ones you configure:** your mail server (STARTTLS), your alert webhooks, your
   OpenID Connect provider, your log collector for audit streaming. Webhook and audit-streaming addresses must be
   `https`; internal addresses are refused and redirects are not followed.
-
-We do not claim "no telemetry": the check-in above is the telemetry, and that list is all of it.
-See [what the portal knows](/licensing/).
+- **The console loads nothing from another site.** Its content security policy allows scripts, styles, fonts and
+  images from the server itself only.
 
 ## 2. What keeps working without us
 
-Your workers never depend on the portal. The SDK gateway checks its own token, not the licence.
+Everything that runs. The server, the console, the SDK gateway and your workers depend on your Redis and your
+PostgreSQL, and on nothing of ours.
 
-| If | The console | Workers and jobs |
+What you fetch from us, and when:
+
+| What | From | When |
 |---|---|---|
-| The portal cannot be reached | Works for up to 7 days after the last successful check-in | Keep running |
-| The licence is unpaid or expired | Answers `402 paid_license_required` until renewed | Keep running |
-| The server is disabled in the portal | Answers `402 paid_license_required` | Keep running |
+| The server image | `ghcr.io/azutoolkit/joobqui-selfhosted` | When you install or upgrade |
+| The SDKs | Each language's package registry, or the repository | When you build your application |
+| This documentation and the error-code pages | joobq.io | When you read them |
 
-Workflows, batches and rate limits are served by the SDK gateway like jobs, and need no key: they keep running in all
-three cases. A server before 0.9.0 needs a JoobQ Pro key for them, which runs out when it is no longer renewed: see
-[When a key expires](/licensing/pro-keys#when-a-key-expires).
-
-Two limits to know:
-
-- **The console's 7 days are kept in memory.** A server restarted while the portal is unreachable has no grace: its
-  console is locked until a check-in succeeds. Its workers still run. Do not restart console servers during a portal
-  outage.
-- **Signing in with your portal account and connecting a new server** need the portal. Local accounts do not.
+A registry that cannot be reached stops none of your servers or workers: it delays an install or an upgrade. Keep a
+copy of the image you run in a registry of your own if that matters to you.
 
 ## 3. Delivery guarantees
 
@@ -104,7 +94,7 @@ See [Jobs](/develop/jobs), [Dead letters](/develop/dead-letters) and [Best pract
 - **Three roles** (viewer, operator, admin) on every route. See [Roles and permissions](/reference/roles).
 - **Two-factor authentication** (TOTP with recovery codes), which you can require per role.
 - **Single sign-on** with OpenID Connect (authorization code with PKCE), mapping your provider's groups to roles.
-  Enterprise plan. SAML is not supported.
+  SAML is not supported.
 - **API tokens** are created and revoked in the console, stored as SHA-256 hashes, and stop working at once when
   revoked. Workers use one separate token that can call only the SDK gateway.
 - **Sign-in is throttled:** five attempts per five minutes, with limits on two-factor attempts too.
@@ -112,21 +102,17 @@ See [Jobs](/develop/jobs), [Dead letters](/develop/dead-letters) and [Best pract
   as an intent first and is refused if that cannot be written. A row never holds a request body, a password, a token,
   a code or an address. Rows are kept 365 days by default. We do not call the log tamper-proof: it is a table in your
   PostgreSQL. See [Auditing](/operate/auditing).
-- **Audit streaming** to your log collector, at least once, on the Enterprise plan.
-  See [Audit streaming](/operate/audit-streaming).
+- **Audit streaming** to your log collector, at least once. See [Audit streaming](/operate/audit-streaming).
 
-## 6. Licence integrity
+## 6. Software integrity
 
-- **Verified in your server, with keys built into it.** The licence is a signed token (RS256). A release build checks
-  it against public keys compiled into the binary and accepts no other. The JoobQ Pro key the portal still sends for
-  workers built before 0.9.0 is another signed token (Ed25519), checked the same way before the server stores it or
-  passes it on.
-- **What they bind to.** The licence names your organization and the one server it was issued to. A JoobQ Pro key is
-  kept only if it was issued to that organization and, for a paid key, that server.
-- **Check-ins are authenticated** with the server's own secret, and signed with a key pair the server makes when it
-  connects; the private half stays in the server's encrypted settings file. A copy of the whole volume can still check in: the key identifies an installation, it does
-  not prevent cloning.
-- **Nothing is checked online.** No call to us is made when a job or a workflow runs, and JoobQ Pro needs no key.
+- **MIT licensed.** JoobQ Core, JoobQ Pro, the SDKs and the JoobQUI server are MIT licensed. No feature is held back
+  for a paid edition: single sign-on, audit streaming and every JoobQ Pro feature are on in every server, and accounts
+  are not limited.
+- **Signed release images.** A release image (`ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z`) is signed by digest with
+  cosign (keyless) and carries an SBOM and build provenance. Pin a release tag: see
+  [Image tags](/operate/upgrading#image-tags).
+- **Nothing is checked online.** No call to us is made when the server starts, or when a job or a workflow runs.
 
 ## 7. Reporting a vulnerability
 
@@ -137,11 +123,9 @@ We have no bug bounty.
 ## 8. What we do not have
 
 - No SOC 2 or ISO 27001 report, and no other certification.
-- No independent security audit or penetration test yet. The licensing code has had an internal review; an outside
-  review has not been done.
-- No service-level agreement and no uptime guarantee for the licence portal.
+- No independent security audit or penetration test yet.
+- No service-level agreement.
 - No Redis Sentinel or Redis Cluster support.
 - No SAML: single sign-on is OpenID Connect only.
 
-The legal terms, including the data processing addendum and our subprocessors, are linked in the footer of
-[joobq.io](https://www.joobq.io/).
+The legal terms are linked in the footer of [joobq.io](https://www.joobq.io/).

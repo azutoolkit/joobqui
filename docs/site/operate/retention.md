@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   subgraph stores["What the server keeps, and where"]
-    data[("/data volume<br/>licence · connections<br/>generated secrets and their key")]
+    data[("/data volume<br/>connections · public address<br/>generated secrets and their key")]
     pg[("PostgreSQL<br/>accounts · tokens · audit<br/>channels · settings")]
     redis[("Redis<br/>queues · dead letters<br/>workflow histories")]
     archive[("Workflow archive<br/>optional directory")]
@@ -24,7 +24,7 @@ Three stores, backed up together and from the same time if you can:
 
 | Store | Holds | How |
 |---|---|---|
-| The `/data` volume | The licence, the connections, the generated secrets (`joobqui.conf`) and the file's key (`joobqui.key`) | Copy the directory. If you set `JOOBQUI_BOOTSTRAP_KEY` instead of keeping `joobqui.key`, keep a copy of the variable too: the file cannot be opened without it |
+| The `/data` volume | The connections, the public address, the generated secrets (`joobqui.conf`) and the file's key (`joobqui.key`) | Copy the directory. If you set `JOOBQUI_BOOTSTRAP_KEY` instead of keeping `joobqui.key`, keep a copy of the variable too: the file cannot be opened without it |
 | PostgreSQL | Accounts, tokens, the audit trail, notification channels, saved settings | `pg_dump`, or your provider's snapshots, while the server runs |
 | Redis | Queues, dead letters, workflow histories | Its own persistence files (AOF or RDB), or a managed Redis with persistence. The server does not configure it |
 

@@ -1,8 +1,8 @@
 module JoobQUI::Api::Siem
-  # The fiber that streams the audit log: one `Streamer#pass` per tick, only while this instance leads the `siem` lease,
-  # the deployment is on Enterprise and a destination is configured (all three read on every tick).
+  # The fiber that streams the audit log: one `Streamer#pass` per tick, only while this instance leads the `siem` lease
+  # and a destination is configured (both read on every tick).
   class Runner
-    def initialize(@streamer : Streamer, @backoff : Backoff, @leader : -> Bool, @enterprise : -> Bool,
+    def initialize(@streamer : Streamer, @backoff : Backoff, @leader : -> Bool,
                    @configured : -> Bool, @sleeper : Time::Span -> Nil, @idle : Time::Span = 5.seconds,
                    @stop_wait : Time::Span = 20.seconds)
       @lock = Sync::Mutex.new
@@ -13,8 +13,7 @@ module JoobQUI::Api::Siem
 
     # One iteration; returns how long to wait before the next.
     def tick : Time::Span
-      leader, enterprise, configured = @leader.call, @enterprise.call, @configured.call
-      return @idle unless leader && enterprise && configured
+      return @idle unless @leader.call && @configured.call
 
       case @streamer.pass
       when :failed

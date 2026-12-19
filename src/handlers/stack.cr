@@ -5,13 +5,12 @@ module JoobQUI
   # - the session is loaded before `Authentication` looks at it: each request has its own session, and
   #   `Authentication` asks it whether the user is signed in, so it must already be there.
   #
-  # A product varies the stack in three places, named here so no entry point edits the array by position:
-  # - *request_log* replaces the access log (the licensed products log without the query string);
-  # - *outermost* sees every request before anything else, even before errors are rescued (the operations
-  #   agent's credential gate);
-  # - *probes* answers `/healthz` and `/readyz` right after the security headers, before *before_console*, so a
-  #   lapsed licence still reports health;
-  # - *before_console* sits after the security headers and before the console and the API (the license gate).
+  # An entry point varies the stack in four places, named here so none edits the array by position:
+  # - *request_log* replaces the access log (the server logs without the query string: `Handlers::SafeRequestLog`);
+  # - *outermost* sees every request before anything else, even before errors are rescued;
+  # - *probes* answers `/healthz` and `/readyz` right after the security headers, before *before_console*;
+  # - *before_console* sits after the security headers and before the console and the API (the server puts
+  #   `Handlers::SdkGate` there: the SDK gateway's token check).
   def self.handler_stack(api : Api::Server, request_log : HTTP::Handler = Handler::Logger.new,
                          outermost : HTTP::Handler? = nil, before_console : HTTP::Handler? = nil,
                          probes : HTTP::Handler? = nil) : Array(HTTP::Handler)
@@ -55,9 +54,11 @@ module JoobQUI
   end
 
   # Azu's handler with this console's policy. HSTS is sent in production only, as before; the two cross-origin
-  # policies Azu adds by default are left off so the response headers keep their contract.
+  # policies Azu adds by default are left off so the response headers keep their contract. No referrer is sent
+  # anywhere: a console address can name a queue, a job or a workflow.
   def self.security_headers : Azu::Handler::SecurityHeaders
     Azu::Handler::SecurityHeaders.new(
+      referrer_policy: "no-referrer",
       content_security_policy: content_security_policy,
       hsts: ENV["CRYSTAL_ENV"]? == "production",
       cross_origin_opener_policy: nil,

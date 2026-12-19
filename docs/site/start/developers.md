@@ -14,7 +14,7 @@ is what is tested.
 ## Your first hour
 
 <CardGrid>
-<Card title="Run a server" link="/quickstart" icon="rocket">From the licence to a running server, a worker and a first job.</Card>
+<Card title="Run a server" link="/quickstart" icon="rocket">From nothing to a running server, a worker and a first job.</Card>
 <Card title="Install an SDK and connect" link="/develop/" icon="terminal">Reference the SDK, give it the origin and the SDK token, start a worker.</Card>
 <Card title="Define and enqueue jobs" link="/develop/jobs" icon="layers">Retries with backoff, delays, run-at, options, the dead letter queue.</Card>
 <Card title="Write a workflow" link="/develop/workflows/" icon="workflow" tag="Pro">Steps the engine conducts, with references between them.</Card>

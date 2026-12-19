@@ -1,66 +1,14 @@
 require "./access_support"
 
-# The Settings page and the Licence card of the self-hosted server (`Resources::ServerSettings`, `Settings::Admin`), on a
-# temporary data directory, an in-memory settings table and a fake portal.
+# The Settings page of the self-hosted server (`Resources::ServerSettings`, `Settings::Admin`), on a temporary data
+# directory and an in-memory settings table.
 module SettingsSpec
   alias Admin = JoobQUI::Settings::Admin
   alias Result = JoobQUI::Bootstrap::ConnectionCheck::Result
 
-  SEALER     = JoobQUI::Settings::BoxSealer.new(JoobQUI::Api::Notifications::SecretBox.new("settings-spec-key"))
-  DB_URL     = "postgres://app:pg-very-secret@db.internal:5432/joobqui"
-  SMTP_PASS  = "smtp-very-secret"
-  OLD_KEY    = "jq_lic_old"
-  INSTALLKEY = Base64.strict_encode(Bytes.new(32, 7_u8))
-
-  class Portal < JoobQUI::Bootstrap::Connector
-    property approve = true
-    property refuse_disconnect : {String, Int32?}? = nil
-    property refuse_authorize : String? = nil
-    getter disconnected = [] of String
-    getter authorized = [] of String
-
-    def public_key(seed : Bytes) : String
-      "pk"
-    end
-
-    def authorize(origin : String, name : String, public_key : String) : Authorization
-      @authorized << origin
-      if code = @refuse_authorize
-        raise Refused.new(code, "The portal refused the connect.")
-      end
-      Authorization.new("device-secret", "ABCD-EFGH", "https://portal.example/ui/connect", "https://portal.example/ui/connect?code=ABCD-EFGH", 600, 1)
-    end
-
-    def poll(device_code : String, origin : String) : Connected?
-      @approve ? Connected.new("jq_lic_new", "org-1", "team", origin, "Acme") : nil
-    end
-
-    def enroll(token : String, origin : String, name : String, public_key : String) : Connected
-      raise Refused.new("invalid_enrollment_token", "no")
-    end
-
-    def describe(license_key : String) : Connected?
-      Connected.new(license_key, "org-1", "team", "https://q.example")
-    end
-
-    def disconnect(license_key : String, seed : Bytes?) : Nil
-      if refused = @refuse_disconnect
-        raise Refused.new(refused[0], "The portal refused.", refused[1])
-      end
-      @disconnected << license_key
-    end
-  end
-
-  # A Redis that cannot be reached.
-  class BrokenBoard < JoobQUI::Settings::ReconnectBoard
-    def put(state : JoobQUI::Api::Views::Reconnect) : Nil
-      raise IO::Error.new("down")
-    end
-
-    def get : JoobQUI::Api::Views::Reconnect?
-      raise IO::Error.new("down")
-    end
-  end
+  SEALER    = JoobQUI::Settings::BoxSealer.new(JoobQUI::Api::Notifications::SecretBox.new("settings-spec-key"))
+  DB_URL    = "postgres://app:pg-very-secret@db.internal:5432/joobqui"
+  SMTP_PASS = "smtp-very-secret"
 
   class Probe
     property redis_ok = true
@@ -74,34 +22,30 @@ module SettingsSpec
   end
 
   record Built, server : JoobQUI::Api::Server, admin : Admin, store : JoobQUI::Settings::MemoryStore,
-    bootstrap : JoobQUI::Bootstrap::Store, portal : Portal, probe : Probe
+    bootstrap : JoobQUI::Bootstrap::Store, probe : Probe
 
   def self.build(env = {} of String => String, operator = Set(String).new, started = {} of String => String?,
-                 license : String? = OLD_KEY, file = {"DATABASE_URL" => DB_URL, "REDIS_HOST" => "redis.internal", "JOOBQUI_PUBLIC_URL" => "https://q.example"},
-                 sealer : JoobQUI::Settings::Sealer = SEALER, board : JoobQUI::Settings::ReconnectBoard = JoobQUI::Settings::MemoryBoard.new,
-                 not_applied = [] of JoobQUI::Settings::Checks::Skipped,
+                 file = {"DATABASE_URL" => DB_URL, "REDIS_HOST" => "redis.internal", "JOOBQUI_PUBLIC_URL" => "https://q.example"},
+                 sealer : JoobQUI::Settings::Sealer = SEALER, not_applied = [] of JoobQUI::Settings::Checks::Skipped,
                  redis_check : Proc(Hash(String, String), Result)? = nil, bootstrap_dir : String? = nil,
-                 enterprise : Proc(Bool)? = nil, egress : JoobQUI::Api::Notifications::Egress? = nil) : Built
+                 egress : JoobQUI::Api::Notifications::Egress? = nil) : Built
     # What the process started with: the file's values (as the bootstrap step put them in its environment), then *started*.
     started = file.transform_values(&.as(String?)).merge(started)
     dir = bootstrap_dir || File.tempname("joobqui-settings-spec")
     bootstrap = JoobQUI::Bootstrap::Store.new(dir, {} of String => String)
-    bootstrap.save(file, license, INSTALLKEY)
+    bootstrap.save(file)
     store = JoobQUI::Settings::MemoryStore.new
-    portal = Portal.new
     probe = Probe.new
-    options = {env: env, operator: operator, started: started, started_license: license,
-               connector: portal,
-               runtime: -> { JoobQUI::Settings::Runtime.new("active", true, "team", Time.unix(1_800_000_000)).as(JoobQUI::Settings::Runtime?) },
+    options = {env: env, operator: operator, started: started,
                notify: -> { raise "redis down" if probe.notify_fails; probe.notified += 1; nil },
                restart: -> { probe.restarted += 1; nil },
                redis_check: redis_check || ->(values : Hash(String, String)) { probe.redis << values; Result.new(probe.redis_ok, probe.redis_ok ? "Connected to Redis 7.4." : "Redis: connection refused") },
                postgres_check: ->(url : String) { probe.postgres << url; Result.new(probe.postgres_ok, probe.postgres_ok ? "Connected to PostgreSQL 16." : "PostgreSQL: password authentication failed") },
                smtp_check: ->(values : Hash(String, String), to : String) { probe.mails << {values, to}; Result.new(true, "Sent a test message to #{to}.") },
-               pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied,
+               not_applied: not_applied,
                egress: egress || JoobQUI::Api::Notifications::Egress.new}
     admin = Admin.new(bootstrap, store, sealer, **options)
-    Built.new(AccessSpec.server(settings: admin, enterprise: enterprise), admin, store, bootstrap, portal, probe)
+    Built.new(AccessSpec.server(settings: admin), admin, store, bootstrap, probe)
   end
 
   def self.admin : Hash(String, String)
@@ -128,8 +72,7 @@ describe "the Settings API" do
   it "is for admins in a console session only, reading included" do
     built = SettingsSpec.build
     routes = [{"GET", "/api/v1/settings"}, {"PUT", "/api/v1/settings"}, {"POST", "/api/v1/settings/test/redis"},
-              {"POST", "/api/v1/settings/restart"}, {"GET", "/api/v1/settings/licence"}, {"POST", "/api/v1/settings/licence/disconnect"},
-              {"POST", "/api/v1/settings/licence/reconnect"}, {"GET", "/api/v1/settings/licence/reconnect"}]
+              {"POST", "/api/v1/settings/restart"}]
     routes.each do |method, path|
       body = method == "GET" ? nil : "{}"
       ApiSpec.call(method, path, body, headers: {} of String => String, on: built.server).status.should eq(401)
@@ -140,7 +83,6 @@ describe "the Settings API" do
       ApiSpec.browser.user = nil
     end
     built.probe.restarted.should eq(0)
-    built.portal.disconnected.should be_empty
     ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server).status.should eq(200)
   end
 
@@ -181,7 +123,7 @@ describe "the Settings API" do
     signup = SettingsSpec.item(listed, "JOOBQUI_SIGNUP")
     {signup["source"].as_s, signup["value"].raw, signup["default"].as_s, signup["options"].as_a.map(&.as_s)}.should eq({"default", nil, "closed", %w[closed invite open]})
     names = listed["items"].as_a.map(&.["name"].as_s)
-    %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL JOOBQUI_DEPLOYMENT_NAME].each { |name| names.should_not contain(name) }
+    %w[HOST PORT CRYSTAL_ENV JOOBQ_ENV LOG_LEVEL].each { |name| names.should_not contain(name) }
     listed["items"].as_a.all?(&.["store"].as_s.in?("file", "database")).should be_true
     SettingsSpec.item(listed, "SMTP_HOST")["apply"].as_s.should eq("live")
     listed.body.should_not contain("pg-very-secret")
@@ -247,7 +189,7 @@ describe "the Settings API" do
     ApiSpec.call("PUT", "/api/v1/settings", %({"values": [1]}), headers: SettingsSpec.admin, on: built.server).status.should eq(422)
   end
 
-  it "tests a connection before saving it, then writes it to the bootstrap file and keeps the licence" do
+  it "tests a connection before saving it, then writes it to the bootstrap file beside what it already held" do
     built = SettingsSpec.build
     built.probe.redis_ok = false
     refused = SettingsSpec.put(built, {"REDIS_HOST" => "new-redis", "REDIS_PASS" => "redis-secret"})
@@ -264,8 +206,8 @@ describe "the Settings API" do
     document = built.bootstrap.load.not_nil!
     document.values["REDIS_HOST"].should eq("new-redis")
     document.values["REDIS_PASS"].should eq("redis-secret")
-    document.license.should eq(SettingsSpec::OLD_KEY)
-    document.installation_key.should eq(SettingsSpec::INSTALLKEY)
+    document.values["DATABASE_URL"].should eq(SettingsSpec::DB_URL)
+    document.values["JOOBQUI_PUBLIC_URL"].should eq("https://q.example")
     AccessSpec.audit.events.map(&.to_json).join.should_not contain("redis-secret")
 
     built.probe.postgres_ok = false
@@ -277,14 +219,27 @@ describe "the Settings API" do
     built.bootstrap.load.not_nil!.values["DATABASE_URL"].should eq(SettingsSpec::DB_URL)
   end
 
-  it "does not move the public address under a licence issued for it" do
+  it "saves a new public address like any other connection setting: no licence holds it in place" do
     built = SettingsSpec.build
-    refused = SettingsSpec.put(built, {"JOOBQUI_PUBLIC_URL" => "https://new.example"})
-    refused["error"]["details"]["fields"]["JOOBQUI_PUBLIC_URL"].as_s.should contain("Disconnect")
+    saved = SettingsSpec.put(built, {"JOOBQUI_PUBLIC_URL" => "https://new.example/"})
+    saved.status.should eq(200)
+    address = SettingsSpec.item(saved, "JOOBQUI_PUBLIC_URL")
+    {address["editable"].as_bool, address["locked"].as_bool, address["source"].as_s, address["value"].as_s}.should eq({true, false, "file", "https://new.example"})
+    built.bootstrap.load.not_nil!.values["JOOBQUI_PUBLIC_URL"].should eq("https://new.example")
     SettingsSpec.put(built, {"JOOBQUI_PUBLIC_URL" => "https://q.example/path"})["error"]["details"]["fields"]["JOOBQUI_PUBLIC_URL"].as_s.should contain("without a path")
-    unlicensed = SettingsSpec.build(license: nil)
-    SettingsSpec.put(unlicensed, {"JOOBQUI_PUBLIC_URL" => "https://new.example/"}).status.should eq(200)
-    unlicensed.bootstrap.load.not_nil!.values["JOOBQUI_PUBLIC_URL"].should eq("https://new.example")
+    built.bootstrap.load.not_nil!.values["JOOBQUI_PUBLIC_URL"].should eq("https://new.example")
+  end
+
+  it "has no licence routes: the card's four routes are not routes of this API" do
+    built = SettingsSpec.build
+    [{"GET", "/api/v1/settings/licence"}, {"POST", "/api/v1/settings/licence/disconnect"},
+     {"POST", "/api/v1/settings/licence/reconnect"}, {"GET", "/api/v1/settings/licence/reconnect"}].each do |method, path|
+      gone = ApiSpec.call(method, path, method == "GET" ? nil : "{}", headers: SettingsSpec.admin, on: built.server)
+      {method, path, gone.status, gone["error"]["code"].as_s}.should eq({method, path, 404, "not_found"})
+    end
+    listed = ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)
+    listed["pending_restart"].as_a.should be_empty
+    listed["items"].as_a.map(&.["name"].as_s).select(&.downcase.includes?("licen")).should be_empty
   end
 
   it "tests Redis, PostgreSQL and mail with unsaved values over the saved ones" do
@@ -327,113 +282,6 @@ describe "the Settings API" do
     {restarting.status, restarting["restarting"].as_bool}.should eq({202, true})
     built.probe.restarted.should eq(1)
     AccessSpec.audit.events.map(&.action).should contain("settings.restart")
-  end
-
-  it "shows the licence, disconnects it the way the command line does, and asks for force when the portal no longer knows it" do
-    built = SettingsSpec.build
-    licence = ApiSpec.get("/api/v1/settings/licence", headers: SettingsSpec.admin, on: built.server)
-    {licence["connected"].as_bool, licence["organization_id"].as_s, licence["tier"].as_s, licence["signed_check_ins"].as_bool,
-     licence["last_check_in"].as_i64, licence["restart_pending"].as_bool}.should eq({true, "org-1", "team", true, 1_800_000_000_000, false})
-    licence.body.should_not contain(SettingsSpec::OLD_KEY)
-
-    built.portal.refuse_disconnect = {"unauthorized", 401}
-    refused = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
-    {refused.status, refused["error"]["code"].as_s, refused["error"]["details"]["force_available"].as_bool}.should eq({409, "invalid_license_credentials", true})
-    built.bootstrap.load.not_nil!.license.should eq(SettingsSpec::OLD_KEY)
-    # A clock the portal finds off is fixed on this host: no force is offered for it.
-    built.portal.refuse_disconnect = {"signature_clock_skew", 401}
-    skewed = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
-    {skewed.status, skewed["error"]["code"].as_s}.should eq({502, "signature_clock_skew"})
-    skewed["error"]["message"].as_s.should_not contain("force")
-    built.portal.refuse_disconnect = {"license_service_unavailable", nil}
-    ApiSpec.post("/api/v1/settings/licence/disconnect", {force: true}, headers: SettingsSpec.admin, on: built.server).status.should eq(502)
-    built.bootstrap.load.not_nil!.license.should eq(SettingsSpec::OLD_KEY)
-
-    built.portal.refuse_disconnect = nil
-    gone = ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server)
-    {gone.status, gone["connected"].as_bool, gone["restart_pending"].as_bool}.should eq({200, false, true})
-    built.portal.disconnected.should eq([SettingsSpec::OLD_KEY])
-    built.bootstrap.load.not_nil!.license.should be_nil
-    built.bootstrap.load.not_nil!.values["DATABASE_URL"].should eq(SettingsSpec::DB_URL)
-    ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server).status.should eq(409)
-    AccessSpec.audit.events.count { |e| e.action == "licence.disconnect" && e.outcome != "pending" }.should eq(5)
-  end
-
-  it "answers each portal refusal with the API code it means, keeping the portal's message and force_available" do
-    built = SettingsSpec.build
-    disconnect = -> { ApiSpec.post("/api/v1/settings/licence/disconnect", {} of String => String, headers: SettingsSpec.admin, on: built.server) }
-
-    # The portal no longer accepts the deployment's credentials (or the installation key's signature): forceable.
-    {"unauthorized", "signature_invalid", "signature_required", "signature_replayed"}.each do |portal_code|
-      built.portal.refuse_disconnect = {portal_code, 401}
-      refused = disconnect.call
-      {refused.status, refused["error"]["code"].as_s, refused["error"]["message"].as_s, refused["error"]["details"]["force_available"].as_bool}
-        .should eq({409, "invalid_license_credentials", "The portal refused. Disconnect with force to remove the licence here anyway.", true})
-      refused["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("invalid_license_credentials").not_nil!)
-    end
-
-    # The portal's own codes with no meaning here (rate_limited is also the API's code for this server's own limit).
-    {"rate_limited" => 429, "licensing_unavailable" => 503, "something_new" => 400}.each do |portal_code, status|
-      built.portal.refuse_disconnect = {portal_code, status}
-      foreign = disconnect.call
-      {foreign.status, foreign["error"]["code"].as_s, foreign["error"]["message"].as_s}.should eq({502, "license_service_unavailable", "The portal refused."})
-      foreign["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("license_service_unavailable").not_nil!)
-    end
-
-    built.portal.refuse_disconnect = {"deployment_disabled", 403}
-    disabled = disconnect.call
-    {disabled.status, disabled["error"]["code"].as_s}.should eq({502, "deployment_disabled"})
-    disabled["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq("deployment_disabled").not_nil!)
-
-    built.portal.refuse_disconnect = {"invalid_license_configuration", nil}
-    unreadable = disconnect.call
-    {unreadable.status, unreadable["error"]["code"].as_s}.should eq({502, "invalid_license_configuration"})
-  end
-
-  it "answers the portal's refusal of a reconnect with its own code when the API has one for it" do
-    built = SettingsSpec.build
-    reconnect = -> { ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server) }
-
-    {"https_origin_required", "invalid_installation_key", "too_many_pending_requests"}.each do |portal_code|
-      built.portal.refuse_authorize = portal_code
-      refused = reconnect.call
-      {refused.status, refused["error"]["code"].as_s, refused["error"]["message"].as_s}.should eq({502, portal_code, "The portal refused the connect."})
-      refused["error"]["jq_code"].as_s.should eq(JoobQUI::Api::ErrorCodes.jq(portal_code).not_nil!)
-    end
-    built.portal.refuse_authorize = "rate_limited"
-    reconnect.call["error"]["code"].as_s.should eq("license_service_unavailable")
-  end
-
-  it "reconnects by device code from the console, saves the new licence and restarts to use it" do
-    built = SettingsSpec.build
-    ApiSpec.get("/api/v1/settings/licence/reconnect", headers: SettingsSpec.admin, on: built.server).status.should eq(404)
-    started = ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server)
-    {started.status, started["user_code"].as_s, started["verification_uri_complete"].as_s}.should eq({200, "ABCD-EFGH", "https://portal.example/ui/connect?code=ABCD-EFGH"})
-    started.body.should_not contain("device-secret")
-    built.portal.authorized.should eq(["https://q.example"])
-    50.times do
-      break if ApiSpec.get("/api/v1/settings/licence/reconnect", headers: SettingsSpec.admin, on: built.server)["status"].as_s == "connected"
-      sleep 20.milliseconds
-    end
-    ApiSpec.get("/api/v1/settings/licence/reconnect", headers: SettingsSpec.admin, on: built.server)["status"].as_s.should eq("connected")
-    document = built.bootstrap.load.not_nil!
-    {document.license, document.installation_key}.should eq({"jq_lic_new", SettingsSpec::INSTALLKEY})
-    # The old credentials stopped working on the portal: the instance restarts by itself with the new licence.
-    built.probe.restarted.should eq(1)
-    licence = ApiSpec.get("/api/v1/settings/licence", headers: SettingsSpec.admin, on: built.server)
-    {licence["restart_pending"].as_bool, licence["organization_name"].as_s}.should eq({true, "Acme"})
-    ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)["pending_restart"].as_a.map(&.["name"].as_s).should eq(["licence"])
-    AccessSpec.audit.events.map(&.action).should contain("licence.reconnect")
-  end
-
-  it "reconnects at the licence's own address when no public address is saved, and needs one without a licence" do
-    built = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL})
-    ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server).status.should eq(200)
-    built.portal.authorized.should eq(["https://q.example"])
-    unlicensed = SettingsSpec.build(license: nil, file: {"DATABASE_URL" => SettingsSpec::DB_URL})
-    refused = ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: unlicensed.server)
-    refused["error"]["details"]["fields"]["JOOBQUI_PUBLIC_URL"].as_s.should contain("must be set")
-    unlicensed.portal.authorized.should be_empty
   end
 
   it "refuses a change the next start would refuse, but not one the environment already broke" do
@@ -606,13 +454,6 @@ describe "the Settings API" do
     built.bootstrap.load.not_nil!.values["REDIS_HOST"].should eq("other-redis")
   end
 
-  it "shows this instance's reconnect when the board cannot be read" do
-    built = SettingsSpec.build(board: SettingsSpec::BrokenBoard.new)
-    built.portal.approve = false
-    ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server).status.should eq(200)
-    built.admin.reconnect_state.not_nil!.user_code.should eq("ABCD-EFGH")
-  end
-
   it "shows saved values the start left out, with why, and does not count them as waiting for a restart" do
     skipped = [JoobQUI::Settings::Checks::Skipped.new("JOOBQUI_SIGNUP", "email verification could not be applied", "sign-up is CLOSED for this run")]
     built = SettingsSpec.build(not_applied: skipped, started: {"JOOBQUI_SIGNUP" => "closed".as(String?)})
@@ -639,22 +480,6 @@ describe "the Settings API" do
     built = SettingsSpec.build
     SettingsSpec.put(built, {"JOOBQUI_API_TOKENS" => "my-plain-token"})["error"]["details"]["fields"]["JOOBQUI_API_TOKENS"].as_s.should contain("SHA-256")
     SettingsSpec.put(built, {"JOOBQUI_API_TOKENS" => "#{"a" * 64}:viewer,#{"b" * 64}"}).status.should eq(200)
-  end
-
-  it "shows a newer reconnect from the board over this instance's finished one" do
-    board = JoobQUI::Settings::MemoryBoard.new
-    built = SettingsSpec.build(board: board)
-    built.portal.approve = false
-    ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server)
-    built.admin.reconnect_state.not_nil!.status.should eq("pending")
-    # Another instance starts a new code while this one is still pending: this one is shown.
-    board.put(JoobQUI::Api::Views::Reconnect.new("pending", "NEWC-ODE1", "https://portal.example/ui/connect", "https://portal.example/ui/connect?code=NEWC-ODE1", 600, nil))
-    built.admin.reconnect_state.not_nil!.user_code.should eq("ABCD-EFGH") # still pending here: this one
-    built.portal.approve = true
-    50.times { break if board.get.try(&.status) == "connected"; sleep 20.milliseconds }
-    # This one finished; a newer one started elsewhere wins.
-    board.put(JoobQUI::Api::Views::Reconnect.new("pending", "NEWC-ODE1", "https://portal.example/ui/connect", "https://portal.example/ui/connect?code=NEWC-ODE1", 600, nil))
-    built.admin.reconnect_state.not_nil!.user_code.should eq("NEWC-ODE1")
   end
 
   it "takes the last test slot atomically when many ask at once" do
@@ -709,23 +534,6 @@ describe "the Settings API" do
     JoobQUI::Settings::Admin.coarse("Redis", JoobQUI::Bootstrap::ConnectionCheck::Result.new(true, "Connected to Redis 7.4.")).message.should eq("Connected to Redis 7.4.")
   end
 
-  it "audits how a reconnect ended, and shows its status on every instance" do
-    board = JoobQUI::Settings::MemoryBoard.new
-    built = SettingsSpec.build(board: board)
-    built.portal.approve = false
-    ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server).status.should eq(200)
-    # Another instance (its own admin, same board) sees the pending code, never the device code.
-    other = SettingsSpec.build(board: board)
-    seen = ApiSpec.get("/api/v1/settings/licence/reconnect", headers: SettingsSpec.admin, on: other.server)
-    {seen.status, seen["status"].as_s, seen["user_code"].as_s}.should eq({200, "pending", "ABCD-EFGH"})
-    seen.body.should_not contain("device-secret")
-    built.portal.approve = true
-    50.times { break if board.get.try(&.status) == "connected"; sleep 20.milliseconds }
-    ApiSpec.get("/api/v1/settings/licence/reconnect", headers: SettingsSpec.admin, on: other.server)["status"].as_s.should eq("connected")
-    finish = AccessSpec.audit.events.find! { |e| e.action == "licence.reconnect.finish" }
-    {finish.actor, finish.outcome, finish.detail}.should eq({"admin@example.com", "success", "connected"})
-  end
-
   it "counts a value as pending only when it really differs from the one the process started with" do
     built = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL, "REDIS_TLS" => "true"}, started: {"REDIS_TLS" => "True"})
     listed = ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)
@@ -756,15 +564,10 @@ describe "the Settings API" do
   end
 end
 
-# The audit-streaming destination (`JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN`) is an Enterprise setting: the licence is read
-# live (`Api::Server.new(enterprise: -> Bool)`), on each call, so an upgrade or a downgrade applies without a restart.
+# The audit-streaming destination (`JOOBQUI_SIEM_URL`, `JOOBQUI_SIEM_TOKEN`): a setting of every server, for admins.
 module SiemSpec
   URL   = "https://siem.example.test/ingest"
   TOKEN = "s3cret-token-value"
-
-  class Licence
-    property enterprise = true
-  end
 
   OTHER_URL = "https://other.example.test/ingest"
 
@@ -776,10 +579,10 @@ module SiemSpec
     end
   end
 
-  # The server whose licence is `licence`; its address check resolves through `resolver`. It reads
-  # JOOBQUI_ALLOW_PRIVATE_WEBHOOKS when it is built, like every `Egress.new`.
-  def self.build(licence : Licence, resolver : JoobQUI::Api::Notifications::Egress::Resolver = self.resolver) : SettingsSpec::Built
-    SettingsSpec.build(enterprise: -> { licence.enterprise }, egress: JoobQUI::Api::Notifications::Egress.new(resolver: resolver))
+  # A server whose address check resolves through `resolver`. It reads JOOBQUI_ALLOW_PRIVATE_WEBHOOKS when it is
+  # built, like every `Egress.new`.
+  def self.build(resolver : JoobQUI::Api::Notifications::Egress::Resolver = self.resolver) : SettingsSpec::Built
+    SettingsSpec.build(egress: JoobQUI::Api::Notifications::Egress.new(resolver: resolver))
   end
 
   def self.both : Hash(String, String)
@@ -811,22 +614,16 @@ describe "the audit streaming settings" do
 
   after_each { JoobQUI::Settings::Live.reset }
 
-  it "reports the siem_streaming capability from the licence, read on each call" do
-    licence = SiemSpec::Licence.new
-    built = SiemSpec.build(licence)
+  it "says siem_streaming in the capabilities of every server, whatever is configured" do
+    built = SiemSpec.build
     ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_true
-    licence.enterprise = false
-    ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_false
-    licence.enterprise = true
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
     ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_true
+    ApiSpec.get("/api/v1/capabilities", on: SettingsSpec.build.server)["features"]["siem_streaming"].as_bool.should be_true
   end
 
-  it "is false in the capabilities of a server built with the default licence check" do
-    ApiSpec.get("/api/v1/capabilities", on: SettingsSpec.build.server)["features"]["siem_streaming"].as_bool.should be_false
-  end
-
-  it "lets an Enterprise admin set both, shows the token as set and never its value, and audits the intent by name only" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+  it "lets an admin set both, shows the token as set and never its value, and audits the intent by name only" do
+    built = SiemSpec.build
     saved = SettingsSpec.put(built, SiemSpec.both)
     saved.status.should eq(200)
     saved.body.should_not contain(SiemSpec::TOKEN)
@@ -849,42 +646,21 @@ describe "the audit streaming settings" do
     AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::URL)
   end
 
-  it "refuses both values without an Enterprise licence: 403 enterprise_required, nothing saved, no value audited" do
-    licence = SiemSpec::Licence.new
-    licence.enterprise = false
-    built = SiemSpec.build(licence)
-    refused = SettingsSpec.put(built, SiemSpec.both)
-    {refused.status, refused["error"]["code"].as_s}.should eq({403, "enterprise_required"})
-    refused.body.should_not contain(SiemSpec::TOKEN)
-    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_URL")
-    built.store.rows.map(&.name).should_not contain("JOOBQUI_SIEM_TOKEN")
-    built.probe.notified.should eq(0)
-    AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::TOKEN)
-    AccessSpec.audit.events.map(&.to_json).join.should_not contain(SiemSpec::URL)
-  end
-
-  it "refuses one value without an Enterprise licence" do
-    licence = SiemSpec::Licence.new
-    licence.enterprise = false
-    built = SiemSpec.build(licence)
+  it "saves one value without the other, and clears either alone: no licence is asked for" do
+    built = SiemSpec.build
     {"JOOBQUI_SIEM_URL" => SiemSpec::URL, "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN}.each do |name, value|
-      refused = SettingsSpec.put(built, {name => value})
-      {refused.status, refused["error"]["code"].as_s}.should eq({403, "enterprise_required"})
+      saved = SettingsSpec.put(built, {name => value})
+      saved.status.should eq(200)
+      saved.body.should_not contain(SiemSpec::TOKEN)
     end
-    built.store.rows.map(&.name).should be_empty
-  end
+    built.store.rows.map(&.name).sort.should eq(%w[JOOBQUI_SIEM_TOKEN JOOBQUI_SIEM_URL])
 
-  it "lets an admin clear both after a downgrade, and refuses clearing only one" do
-    licence = SiemSpec::Licence.new
-    built = SiemSpec.build(licence)
-    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
-
-    licence.enterprise = false
-    ApiSpec.get("/api/v1/capabilities", on: built.server)["features"]["siem_streaming"].as_bool.should be_false
     one = SettingsSpec.put(built, {"JOOBQUI_SIEM_TOKEN" => nil})
-    {one.status, one["error"]["code"].as_s}.should eq({403, "enterprise_required"})
-    built.store.rows.map(&.name).should contain("JOOBQUI_SIEM_TOKEN")
+    one.status.should eq(200)
+    SettingsSpec.item(one, "JOOBQUI_SIEM_TOKEN")["set"].as_bool.should be_false
+    built.store.rows.map(&.name).should eq(["JOOBQUI_SIEM_URL"])
 
+    SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
     cleared = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => nil, "JOOBQUI_SIEM_TOKEN" => nil})
     cleared.status.should eq(200)
     SettingsSpec.item(cleared, "JOOBQUI_SIEM_TOKEN")["set"].as_bool.should be_false
@@ -893,7 +669,7 @@ describe "the audit streaming settings" do
   end
 
   it "refuses changing only the URL: the saved token must be entered again in the same change" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+    built = SiemSpec.build
     SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
     sealed = SiemSpec.stored(built, "JOOBQUI_SIEM_TOKEN")
 
@@ -908,7 +684,7 @@ describe "the audit streaming settings" do
   end
 
   it "accepts a new URL with the token, a new token alone, and the same URL again" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+    built = SiemSpec.build
     SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
 
     SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => SiemSpec::URL}).status.should eq(200)
@@ -924,7 +700,7 @@ describe "the audit streaming settings" do
 
   %w[https://10.0.0.1/ingest https://127.0.0.1/ingest https://localhost/ingest].each do |internal|
     it "refuses #{internal} at save time: 422, nothing saved, the value not audited" do
-      built = SiemSpec.build(SiemSpec::Licence.new)
+      built = SiemSpec.build
       refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => internal, "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
       refused.status.should eq(422)
       refused["error"]["code"].as_s.should eq("invalid_settings")
@@ -939,7 +715,7 @@ describe "the audit streaming settings" do
 
   it "accepts an internal address when JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true (development)" do
     SiemSpec.with_private_webhooks do
-      built = SiemSpec.build(SiemSpec::Licence.new)
+      built = SiemSpec.build
       saved = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => "https://10.0.0.1/ingest", "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
       saved.status.should eq(200)
       SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq("https://10.0.0.1/ingest")
@@ -947,13 +723,13 @@ describe "the audit streaming settings" do
   end
 
   it "accepts a public https host (its name resolved by the injected resolver, no DNS)" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+    built = SiemSpec.build
     SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
     SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should eq(SiemSpec::URL)
   end
 
   it "refuses a query string or fragment in the URL: a key there would be stored unsealed and shown in the settings" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+    built = SiemSpec.build
     ["#{SiemSpec::URL}?api_key=abc123", "#{SiemSpec::URL}#frag"].each do |url|
       refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => url, "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
       refused.status.should eq(422)
@@ -964,7 +740,7 @@ describe "the audit streaming settings" do
   end
 
   it "refuses credentials in the URL and echoes neither the user nor the password" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+    built = SiemSpec.build
     refused = SettingsSpec.put(built, {"JOOBQUI_SIEM_URL" => "https://bob:hunter2@siem.example.test/ingest", "JOOBQUI_SIEM_TOKEN" => SiemSpec::TOKEN})
     refused.status.should eq(422)
     refused.body.should_not contain("hunter2")
@@ -979,7 +755,7 @@ describe "the audit streaming settings" do
       asked << host
       [Socket::IPAddress.new("93.184.216.34", 0)]
     end
-    built = SiemSpec.build(SiemSpec::Licence.new, resolver)
+    built = SiemSpec.build(resolver)
     SettingsSpec.put(built, SiemSpec.both).status.should eq(200)
     asked.clear
 
@@ -988,8 +764,8 @@ describe "the audit streaming settings" do
     SiemSpec.stored(built, "JOOBQUI_SIEM_URL").should be_nil
   end
 
-  it "keeps the settings admin-only: an operator cannot set them, even on an Enterprise server" do
-    built = SiemSpec.build(SiemSpec::Licence.new)
+  it "keeps the settings admin-only: an operator cannot set them" do
+    built = SiemSpec.build
     AccessSpec.login(JoobQUI::Api::Role::Operator)
     reply = ApiSpec.call("PUT", "/api/v1/settings", {values: SiemSpec.both}.to_json, headers: {} of String => String, on: built.server)
     {reply.status, reply["error"]["code"].as_s}.should eq({403, "forbidden_role"})

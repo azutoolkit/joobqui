@@ -26,28 +26,6 @@ const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(lin
         <section class="card p-6 sm:p-8" aria-labelledby="brief-cost">
           <h2 id="brief-cost" class="text-xl font-semibold tracking-tight">{brief.cost.title}</h2>
           <p class="mt-2 text-sm leading-relaxed text-muted">{brief.cost.body}</p>
-          <div class="mt-5 overflow-x-auto">
-            <table class="w-full min-w-[34rem] text-left text-sm">
-              <thead>
-                <tr class="label">
-                  <th scope="col" class="pb-2 pr-4 font-normal">Plan</th>
-                  <th scope="col" class="pb-2 pr-4 font-normal">Price</th>
-                  <th scope="col" class="pb-2 font-normal">Covers</th>
-                </tr>
-              </thead>
-              <tbody>
-                {
-                  brief.cost.rows.map((row) => (
-                    <tr class="border-t border-line align-top">
-                      <th scope="row" class="py-3 pr-4 font-semibold text-ink">{row.plan}</th>
-                      <td class="py-3 pr-4 font-mono text-[0.82rem] text-ink">{row.price}</td>
-                      <td class="py-3 text-muted">{row.scope}</td>
-                    </tr>
-                  ))
-                }
-              </tbody>
-            </table>
-          </div>
           <p class="mt-4 text-[0.82rem] text-faint">{brief.cost.note}</p>
         </section>
 
@@ -63,13 +41,6 @@ const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(lin
               ))
             }
           </dl>
-        </section>
-
-        <section class="card p-6 sm:p-8" aria-labelledby="brief-licence">
-          <h2 id="brief-licence" class="text-xl font-semibold tracking-tight">{brief.licence.title}</h2>
-          <ul class="mt-4 grid gap-2.5 text-sm leading-relaxed text-muted">
-            {brief.licence.items.map((item) => <li class="term">{item}</li>)}
-          </ul>
         </section>
 
         <div class="grid gap-4 md:grid-cols-2">
@@ -96,17 +67,17 @@ const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(lin
           </section>
         </div>
 
-        <section class="trial card grid gap-6 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" aria-labelledby="brief-trial">
+        <section class="card grid gap-6 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" aria-labelledby="brief-next">
           <div>
-            <h2 id="brief-trial" class="text-xl font-semibold tracking-tight">{brief.trial.title}</h2>
-            <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{brief.trial.body}</p>
+            <h2 id="brief-next" class="text-xl font-semibold tracking-tight">{brief.next.title}</h2>
+            <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{brief.next.body}</p>
           </div>
           <div class="no-print flex flex-wrap gap-2 md:flex-col">
-            <a href={href(brief.trial.primary.href)} class="btn btn-primary justify-center">
-              {brief.trial.primary.label}
+            <a href={href(brief.next.primary.href)} class="btn btn-primary justify-center">
+              {brief.next.primary.label}
               <ArrowRight size={15} aria-hidden="true" />
             </a>
-            <a href={href(brief.trial.secondary.href)} class="btn btn-secondary justify-center">{brief.trial.secondary.label}</a>
+            <a href={href(brief.next.secondary.href)} class="btn btn-secondary justify-center">{brief.next.secondary.label}</a>
           </div>
         </section>
       </div>
@@ -119,19 +90,6 @@ const href = (link: string) => (/^(https?:|mailto:)/.test(link) ? link : url(lin
 </script>
 
 <style>
-  .term {
-    position: relative;
-    padding-left: 1.1rem;
-  }
-  .term::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0.6em;
-    width: 0.375rem;
-    height: 0.375rem;
-    background: var(--muted);
-  }
   /* The page is the PDF: on paper, drop the site chrome and the buttons, and keep each card whole. */
   @media print {
     :global(header.site-header),

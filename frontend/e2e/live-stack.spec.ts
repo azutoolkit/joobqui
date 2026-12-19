@@ -1,6 +1,8 @@
 /**
- * End to end against the REAL stack: joobqui (serving the built console under /ui/), Redis, Postgres,
- * and a workflow worker. Only the remote SaaS identity provider is a test fixture. Run with `script/e2e` (see frontend/docs/e2e.md), or by hand:
+ * End to end against the REAL stack: joobqui-selfhosted (serving the built console under /ui/), Redis, Postgres,
+ * and a workflow worker. Nothing is faked. The browser signs in with a local admin account (E2E_USER, E2E_PASSWORD) and
+ * the direct API calls use a bearer token whose SHA-256 hash is in JOOBQUI_API_TOKENS (E2E_TOKEN). Run with
+ * `script/e2e` (see frontend/docs/e2e.md), which sets all of that up, or by hand:
  *
  *   E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=e2e@example.com E2E_PASSWORD=... \
  *   E2E_TOKEN=e2e-token E2E_REDIS_PORT=6390 pnpm exec playwright test e2e/live-stack.spec.ts --workers=1
@@ -22,17 +24,25 @@ const headers = { Authorization: `Bearer ${TOKEN}`, 'X-Requested-With': 'joobqui
 const api = async <T = any>(request: APIRequestContext, path: string): Promise<T> => (await request.get(`${BASE}/api/v1${path}`, { headers })).json()
 const redis = (...args: string[]) => execFileSync('redis-cli', ['-p', REDIS_PORT, ...args]).toString()
 
-/** Simulate completion at the test-only SaaS provider; engine HTTP and licensed guards remain real.
- * PKCE and signed provider responses are covered by the dedicated licensing suites.
- */
-async function signIn(page: Page, user = USER, password = PASSWORD) {
+/** Opens the sign-in page and waits for the public capabilities it reads (they decide which links and buttons it shows). */
+async function openSignIn(page: Page) {
+  const capabilities = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v1/capabilities')
   await page.goto(ui('/login'))
-  await expect(page.getByRole('link', { name: 'Sign in with JoobQUI SaaS' })).toBeVisible()
-  const response = await page.request.post(`${BASE}/__e2e/saas/session`, {
-    headers: { 'X-Requested-With': 'joobqui-e2e' }, data: { user, password },
-  })
-  if (response.ok()) await page.goto(ui('/'))
-  return response
+  return (await capabilities).json()
+}
+
+/** Fills in and sends the console's own sign-in form. */
+async function submitSignIn(page: Page, user: string, password: string) {
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+}
+
+/** Signs in with the local account script/e2e created, the way a person does, and waits for the overview. */
+async function signIn(page: Page) {
+  await page.goto(ui('/login'))
+  await submitSignIn(page, USER, PASSWORD)
+  await expect(page).toHaveURL(/\/ui\/?$/)
 }
 
 /** Opens a console page and waits until the session has been read: role-gated controls are final from then on. */
@@ -55,14 +65,17 @@ async function startFromConsole(page: Page, name: string, input: unknown): Promi
 const stepStatus = (page: Page, id: string) => page.getByTestId(`step-${id}`)
 
 test.describe('real stack', () => {
-  test('shared sign-in: local passwords are closed, the SaaS fixture refuses invalid credentials and grants a live session', async ({ page, context }) => {
-    const local = await page.request.post(`${BASE}/api/v1/session`, { data: { user: USER, password: PASSWORD } })
-    expect(local.status()).toBe(403)
-    expect((await signIn(page, USER, 'definitely-wrong')).status()).toBe(401)
+  test('local sign-in: a wrong password is refused, the right one grants a live session', async ({ page, context, request }) => {
+    const wrong = await request.post(`${BASE}/api/v1/session`, { headers: { 'X-Requested-With': 'joobqui' }, data: { user: USER, password: 'definitely-wrong' } })
+    expect(wrong.status()).toBe(401)
+
+    await openSignIn(page)
+    await submitSignIn(page, USER, 'definitely-wrong')
+    await expect(page.getByRole('alert').filter({ hasText: 'Invalid credentials' })).toBeVisible()
     await expect(page).toHaveURL(/\/ui\/login/)
 
-    await signIn(page)
-    await expect(page).toHaveURL(/\/ui\/?$/)
+    await submitSignIn(page, USER, PASSWORD)
+    await expect(page).toHaveURL(/\/ui\/?$/) // the overview, not /security: an admin need not enrol a second factor here
     await expect(page.getByText(/Mock mode/)).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible() // a real WebSocket is open
     const cookies = await context.cookies()
@@ -299,13 +312,24 @@ test.describe('real stack', () => {
     redis('DEL', 'joobq:v1:queue:wf_activities_dead')
   })
 
-  test('the old front doors lead to shared sign-in and never offer local signup', async ({ page }) => {
+  test('the old front doors lead to local sign-in, which offers no shared sign-in and no sign-up while it is closed', async ({ page }) => {
     await page.goto(`${BASE}/`)
     await expect(page).toHaveURL(/\/ui\/login$/)
 
+    // The sign-in page is the local one: a password form, no "Sign in with ..." button or link (no single sign-on is
+    // configured), and no sign-up link (JOOBQUI_SIGNUP=closed).
+    const capabilities = await openSignIn(page)
+    expect(capabilities.sign_up).toBe('closed')
+    expect(capabilities.sso?.enabled ?? false).toBe(false)
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Sign in with|JoobQUI SaaS/i)).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(0)
+
+    // The old sign-up address leads to the console's sign-up page, which says it is closed and has no form.
     await page.goto(`${BASE}/accounts/new`)
-    await expect(page).toHaveURL(/\/ui\/login$/)
-    await expect(page.getByRole('link', { name: 'Sign in with JoobQUI SaaS' })).toBeVisible()
+    await expect(page).toHaveURL(/\/ui\/signup$/)
+    await expect(page.getByRole('status').filter({ hasText: 'New accounts are made by an administrator' })).toBeVisible()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
   })
 
   test('a page left open is sent to sign-in when its session is signed out somewhere else', async ({ page, context, request }) => {

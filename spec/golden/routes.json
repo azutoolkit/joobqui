@@ -1718,65 +1718,6 @@
             "required": "array",
             "type": "string"
           },
-          "JoobQUI.Api.Views.Licence": {
-            "properties": {
-              "connected": {
-                "type": "string"
-              },
-              "deployment_id": {
-                "type": "string"
-              },
-              "eligible": {
-                "type": "string"
-              },
-              "last_check_in": {
-                "format": "string",
-                "type": "string"
-              },
-              "organization_id": {
-                "type": "string"
-              },
-              "organization_name": {
-                "type": "string"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "reconnect": {
-                "$ref": "string"
-              },
-              "restart_pending": {
-                "type": "string"
-              },
-              "signed_check_ins": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "tier": {
-                "type": "string"
-              },
-              "trial": {
-                "$ref": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
-          "JoobQUI.Api.Views.LicenceTrial": {
-            "properties": {
-              "ended": {
-                "type": "string"
-              },
-              "expires_at": {
-                "format": "string",
-                "type": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
           "JoobQUI.Api.Views.MigrationView": {
             "properties": {
               "from": {
@@ -2036,31 +1977,6 @@
               },
               "workers_total": {
                 "format": "string",
-                "type": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
-          "JoobQUI.Api.Views.Reconnect": {
-            "properties": {
-              "error": {
-                "type": "string"
-              },
-              "expires_in": {
-                "format": "string",
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "user_code": {
-                "type": "string"
-              },
-              "verification_uri": {
-                "type": "string"
-              },
-              "verification_uri_complete": {
                 "type": "string"
               }
             },
@@ -3592,12 +3508,6 @@
           },
           "JoobQUI.Api.WorkerJoin.Bundle": {
             "properties": {
-              "licence": {
-                "type": "string"
-              },
-              "pro": {
-                "type": "string"
-              },
               "v": {
                 "format": "string",
                 "type": "string"
@@ -7365,167 +7275,6 @@
               },
               "required": "boolean"
             },
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "415": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence": {
-          "get": {
-            "operationId": "string",
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence/disconnect": {
-          "post": {
-            "operationId": "string",
-            "requestBody": {
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "properties": {
-                      "force": {}
-                    },
-                    "type": "string"
-                  }
-                }
-              },
-              "required": "boolean"
-            },
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "415": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence/reconnect": {
-          "get": {
-            "operationId": "string",
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          },
-          "post": {
-            "operationId": "string",
             "responses": {
               "200": {
                 "content": {
@@ -12483,32 +12232,6 @@
     "request_id": true,
     "status": 403
   },
-  "admin GET /settings/licence": {
-    "body": {
-      "error": {
-        "code": "session_required",
-        "details": null,
-        "message": "Server settings need a signed-in session in the console, not an API token."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
-  },
-  "admin GET /settings/licence/reconnect": {
-    "body": {
-      "error": {
-        "code": "session_required",
-        "details": null,
-        "message": "Server settings need a signed-in session in the console, not an API token."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
-  },
   "admin GET /telemetry/summary": {
     "body": {
       "kpis": {
@@ -13305,32 +13028,6 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
-  },
-  "admin POST /settings/licence/disconnect": {
-    "body": {
-      "error": {
-        "code": "session_required",
-        "details": null,
-        "message": "Server settings need a signed-in session in the console, not an API token."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
-  },
-  "admin POST /settings/licence/reconnect": {
-    "body": {
-      "error": {
-        "code": "session_required",
-        "details": null,
-        "message": "Server settings need a signed-in session in the console, not an API token."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
   },
   "admin POST /settings/restart": {
     "body": {
@@ -15565,65 +15262,6 @@
             "required": "array",
             "type": "string"
           },
-          "JoobQUI.Api.Views.Licence": {
-            "properties": {
-              "connected": {
-                "type": "string"
-              },
-              "deployment_id": {
-                "type": "string"
-              },
-              "eligible": {
-                "type": "string"
-              },
-              "last_check_in": {
-                "format": "string",
-                "type": "string"
-              },
-              "organization_id": {
-                "type": "string"
-              },
-              "organization_name": {
-                "type": "string"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "reconnect": {
-                "$ref": "string"
-              },
-              "restart_pending": {
-                "type": "string"
-              },
-              "signed_check_ins": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "tier": {
-                "type": "string"
-              },
-              "trial": {
-                "$ref": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
-          "JoobQUI.Api.Views.LicenceTrial": {
-            "properties": {
-              "ended": {
-                "type": "string"
-              },
-              "expires_at": {
-                "format": "string",
-                "type": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
           "JoobQUI.Api.Views.MigrationView": {
             "properties": {
               "from": {
@@ -15883,31 +15521,6 @@
               },
               "workers_total": {
                 "format": "string",
-                "type": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
-          "JoobQUI.Api.Views.Reconnect": {
-            "properties": {
-              "error": {
-                "type": "string"
-              },
-              "expires_in": {
-                "format": "string",
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "user_code": {
-                "type": "string"
-              },
-              "verification_uri": {
-                "type": "string"
-              },
-              "verification_uri_complete": {
                 "type": "string"
               }
             },
@@ -17439,12 +17052,6 @@
           },
           "JoobQUI.Api.WorkerJoin.Bundle": {
             "properties": {
-              "licence": {
-                "type": "string"
-              },
-              "pro": {
-                "type": "string"
-              },
               "v": {
                 "format": "string",
                 "type": "string"
@@ -21212,167 +20819,6 @@
               },
               "required": "boolean"
             },
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "415": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence": {
-          "get": {
-            "operationId": "string",
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence/disconnect": {
-          "post": {
-            "operationId": "string",
-            "requestBody": {
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "properties": {
-                      "force": {}
-                    },
-                    "type": "string"
-                  }
-                }
-              },
-              "required": "boolean"
-            },
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "415": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence/reconnect": {
-          "get": {
-            "operationId": "string",
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          },
-          "post": {
-            "operationId": "string",
             "responses": {
               "200": {
                 "content": {
@@ -26339,32 +25785,6 @@
     "request_id": true,
     "status": 401
   },
-  "anonymous GET /settings/licence": {
-    "body": {
-      "error": {
-        "code": "unauthenticated",
-        "details": null,
-        "message": "Sign in required."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 401
-  },
-  "anonymous GET /settings/licence/reconnect": {
-    "body": {
-      "error": {
-        "code": "unauthenticated",
-        "details": null,
-        "message": "Sign in required."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 401
-  },
   "anonymous GET /telemetry/summary": {
     "body": {
       "error": {
@@ -27170,32 +26590,6 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
-  },
-  "anonymous POST /settings/licence/disconnect": {
-    "body": {
-      "error": {
-        "code": "unauthenticated",
-        "details": null,
-        "message": "Sign in required."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 401
-  },
-  "anonymous POST /settings/licence/reconnect": {
-    "body": {
-      "error": {
-        "code": "unauthenticated",
-        "details": null,
-        "message": "Sign in required."
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 401
   },
   "anonymous POST /settings/restart": {
     "body": {
@@ -29404,65 +28798,6 @@
             "required": "array",
             "type": "string"
           },
-          "JoobQUI.Api.Views.Licence": {
-            "properties": {
-              "connected": {
-                "type": "string"
-              },
-              "deployment_id": {
-                "type": "string"
-              },
-              "eligible": {
-                "type": "string"
-              },
-              "last_check_in": {
-                "format": "string",
-                "type": "string"
-              },
-              "organization_id": {
-                "type": "string"
-              },
-              "organization_name": {
-                "type": "string"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "reconnect": {
-                "$ref": "string"
-              },
-              "restart_pending": {
-                "type": "string"
-              },
-              "signed_check_ins": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "tier": {
-                "type": "string"
-              },
-              "trial": {
-                "$ref": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
-          "JoobQUI.Api.Views.LicenceTrial": {
-            "properties": {
-              "ended": {
-                "type": "string"
-              },
-              "expires_at": {
-                "format": "string",
-                "type": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
           "JoobQUI.Api.Views.MigrationView": {
             "properties": {
               "from": {
@@ -29722,31 +29057,6 @@
               },
               "workers_total": {
                 "format": "string",
-                "type": "string"
-              }
-            },
-            "required": "array",
-            "type": "string"
-          },
-          "JoobQUI.Api.Views.Reconnect": {
-            "properties": {
-              "error": {
-                "type": "string"
-              },
-              "expires_in": {
-                "format": "string",
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "user_code": {
-                "type": "string"
-              },
-              "verification_uri": {
-                "type": "string"
-              },
-              "verification_uri_complete": {
                 "type": "string"
               }
             },
@@ -31278,12 +30588,6 @@
           },
           "JoobQUI.Api.WorkerJoin.Bundle": {
             "properties": {
-              "licence": {
-                "type": "string"
-              },
-              "pro": {
-                "type": "string"
-              },
               "v": {
                 "format": "string",
                 "type": "string"
@@ -35051,167 +34355,6 @@
               },
               "required": "boolean"
             },
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "415": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence": {
-          "get": {
-            "operationId": "string",
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence/disconnect": {
-          "post": {
-            "operationId": "string",
-            "requestBody": {
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "properties": {
-                      "force": {}
-                    },
-                    "type": "string"
-                  }
-                }
-              },
-              "required": "boolean"
-            },
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "415": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          }
-        },
-        "/api/v1/settings/licence/reconnect": {
-          "get": {
-            "operationId": "string",
-            "responses": {
-              "200": {
-                "content": {
-                  "application/json": {
-                    "schema": {
-                      "$ref": "string"
-                    }
-                  }
-                },
-                "description": "string"
-              },
-              "400": {
-                "$ref": "string"
-              },
-              "401": {
-                "$ref": "string"
-              },
-              "403": {
-                "$ref": "string"
-              },
-              "405": {
-                "$ref": "string"
-              },
-              "422": {
-                "$ref": "string"
-              }
-            },
-            "security": "array",
-            "summary": "string",
-            "tags": "array",
-            "x-required-role": "string"
-          },
-          "post": {
-            "operationId": "string",
             "responses": {
               "200": {
                 "content": {
@@ -40169,32 +39312,6 @@
     "request_id": true,
     "status": 403
   },
-  "operator GET /settings/licence": {
-    "body": {
-      "error": {
-        "code": "forbidden_role",
-        "details": null,
-        "message": "Insufficient permissions"
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
-  },
-  "operator GET /settings/licence/reconnect": {
-    "body": {
-      "error": {
-        "code": "forbidden_role",
-        "details": null,
-        "message": "Insufficient permissions"
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
-  },
   "operator GET /telemetry/summary": {
     "body": {
       "kpis": {
@@ -40997,32 +40114,6 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
-  },
-  "operator POST /settings/licence/disconnect": {
-    "body": {
-      "error": {
-        "code": "forbidden_role",
-        "details": null,
-        "message": "Insufficient permissions"
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
-  },
-  "operator POST /settings/licence/reconnect": {
-    "body": {
-      "error": {
-        "code": "forbidden_role",
-        "details": null,
-        "message": "Insufficient permissions"
-      }
-    },
-    "cache-control": "no-store",
-    "content-type": "application/json",
-    "request_id": true,
-    "status": 403
   },
   "operator POST /settings/restart": {
     "body": {

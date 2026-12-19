@@ -10,10 +10,10 @@ worker builds). The table of every route and its role is [Roles and permissions]
 
 ## Accounts and sign-up
 
-- Members of the organization the server is connected to can use **Sign in with JoobQ** on the login page; their role
-  on the server is their portal role (viewer, operator or admin).
-- Local accounts keep working beside it. Their sign-in is by email (`POST /api/v1/session {user, password}`); emails are
-  stored trimmed and lower-cased.
+- Accounts live in the server's own PostgreSQL. There is no limit on how many. Sign-in is by email
+  (`POST /api/v1/session {user, password}`); emails are stored trimmed and lower-cased.
+- The first account is made from the command line (`accounts:create`) and is an admin: see
+  [First sign-in](./deploy/first-steps.md).
 - A password needs 8 or more characters (at most 72 bytes) with upper and lower case letters, a digit and a special
   character; a username is 3 to 30 letters, digits or underscores.
 - `JOOBQUI_SIGNUP` decides who may sign up through the API: `closed` (default, `403 sign_up_closed`), `invite` (a one-use
@@ -50,9 +50,7 @@ second factor needs `JOOBQUI_SECRETS_KEY`, which the setup page generates (`503 
 
 ## Single sign-on (OpenID Connect)
 
-Single sign-on is part of the Enterprise plan. Two-factor authentication, roles and local accounts are in every plan.
-
-Configure it on the console's **Settings → Sign-in & SSO** page: the issuer, the client id and secret the provider gave
+Every server has single sign-on. Configure it on the console's **Settings → Sign-in & SSO** page: the issuer, the client id and secret the provider gave
 you, and the options below. Each field is also an environment variable (`JOOBQUI_OIDC_*`); one set in the environment
 wins and shows there as set by the environment. The issuer, the client id, the client secret and the public address
 (`JOOBQUI_PUBLIC_URL`, saved by the setup page) are needed together: the console refuses to save an incomplete set, and
@@ -68,5 +66,3 @@ token must be signed RS256 or ES256 and carry a true `email_verified`.
   tokens and sessions.
 - `JOOBQUI_OIDC_ONLY=true` keeps passwords for admins only. A role in `JOOBQUI_MFA_REQUIRED_ROLES` still enrols a local
   factor unless `JOOBQUI_MFA_SSO_EXEMPT=true`.
-- Single sign-on needs the **Enterprise plan**. On any other licence it answers `402 sso_upgrade_required`
-  (`license:status` shows `sso_allowed`).

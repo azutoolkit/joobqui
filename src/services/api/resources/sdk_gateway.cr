@@ -157,7 +157,7 @@ module JoobQUI::Api::Resources
     SDK_HEADER_PARAMETER = Doc::Map{"name" => SdkVersion::HEADER, "in" => "header", "required" => false, "schema" => Doc::Map{"type" => "string"},
                                     "description" => "The calling SDK, <lang>/<X.Y.Z> (e.g. python/0.7.0). Optional: a call without it is served."}
 
-    # The licence gate's 426 body: `{error: {code, jq_code, docs_url, message, details: {min, server, sdk}}}`.
+    # The 426 body of `Handlers::SdkGate`: `{error: {code, jq_code, docs_url, message, details: {min, server, sdk}}}`.
     def self.sdk_too_old_response : Doc::Map
       text = Doc::Map{"type" => "string"}
       object = ->(properties : Doc::Map) { Doc::Map{"type" => "object", "properties" => properties}.as(Doc::Value) }
@@ -167,7 +167,7 @@ module JoobQUI::Api::Resources
                "content"     => Doc::Map{"application/json" => Doc::Map{"schema" => body}}}
     end
 
-    # The licence gate reads `X-JoobQ-SDK` on every SDK call (not this document) and, with `JOOBQUI_SDK_MIN_VERSION`
+    # `Handlers::SdkGate` reads `X-JoobQ-SDK` on every SDK call (not this document) and, with `JOOBQUI_SDK_MIN_VERSION`
     # set, refuses an older SDK with 426: neither is an endpoint's contract, so both are added here.
     private def describe_sdk_version!(root : Doc::Map) : Nil
       components = root["components"].as(Doc::Map)
@@ -281,8 +281,7 @@ module JoobQUI::Api::Resources
     end
 
     # Counts a batch member that just ended (`completed` or `dead`) in its batch. Raises when Redis does: the caller keeps
-    # the job's outcome retryable, and the count is idempotent (a jid counts once). No licence check: a batch created
-    # under a licence still counts its members and fires its callbacks if the licence lapses before it finishes.
+    # the job's outcome retryable, and the count is idempotent (a jid counts once).
     private def count_in_batch(doc : Hash(String, JSON::Any)?, outcome : String) : Nil
       return unless doc
       batch_id = doc["batch_id"]?.try(&.as_s?) || return

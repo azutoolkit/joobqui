@@ -45,8 +45,8 @@ module JoobQUI::Api
 end
 
 class Azu::ErrorEnvelopeConfiguration
-  # Whether the envelope names the JQ code of its `code` (`Api::ErrorCodes`). The API's configuration turns it on; the
-  # control plane and the redirects keep Azu's envelope as it is.
+  # Whether the envelope names the JQ code of its `code` (`Api::ErrorCodes`). The API's configuration turns it on; any
+  # other configuration keeps Azu's envelope as it is.
   property? jq_codes : Bool = false
 end
 

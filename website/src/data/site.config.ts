@@ -53,10 +53,7 @@ export interface SiteConfig {
   name: string;
   title: string;
   description: string;
-  /** The SaaS control plane's console sign-in page: the navbar's "Control Plane Login" button. */
-  controlPlaneUrl: string;
-  controlPlaneLogin: string;
-  /** Where "Contact sales" and Enterprise CTAs point. */
+  /** The address the support card of the pricing page and every "contact us" link write to. */
   contactUrl: string;
   /** The open-source repository: the navbar's plain link. */
   github: { label: string; href: string };
@@ -80,27 +77,13 @@ export interface SiteConfig {
   notFound: { title: string; body: string; home: string; docs: string };
 }
 
-// The control plane (Dockerfile, `joobqui-control-plane`) serves its console under /ui/ (NUXT_APP_BASE_URL=/ui/,
-// `/` redirects there: src/handlers/control_plane/http.cr). The console has no separate login route: for a
-// signed-out visitor frontend/console/app.vue renders the sign-in form at the console root.
-// Its final address is app.joobq.io (render.yaml `domains`), also the Authly issuer in every licence key.
-export const controlPlaneUrl = 'https://app.joobq.io/ui/';
-/** Opens the portal's sign-up form with a plan and a billing period chosen (frontend/console/app.vue reads `signup`, `plan` and `billing`). */
-export const signUpUrl = (plan: 'pro', billing: 'monthly' | 'yearly'): string => `${controlPlaneUrl}?signup=1&plan=${plan}&billing=${billing}`;
-/**
- * Opens the portal's sign-up form with no plan chosen: the way into the 14-day trial, which an admin then starts on the
- * portal's Deployments & licensing page (docs/site/quickstart.md, steps 1 and 2). A signed-in visitor lands in the portal.
- */
-export const trialUrl = `${controlPlaneUrl}?signup=1`;
-
 export const site: SiteConfig = {
   name: 'JoobQ',
   title: `JoobQ: job queues and durable workflows for ${languageCount.total} languages, first-class in Crystal`,
   description:
-    `Background jobs and durable sagas on your own Redis: open-source queues for Crystal, worker SDKs for ${languageCount.sdks} more languages, and a self-hosted console, for one flat price per deployment.`,
-  controlPlaneUrl,
-  controlPlaneLogin: 'Licence portal',
-  // An alias of support@joobq.io (confirmed by the owner, 2026-11-18); the console's NUXT_PUBLIC_SALES_URL uses the same address.
+    `Background jobs and durable sagas on your own Redis: open-source queues for Crystal, worker SDKs for ${languageCount.sdks} more languages, and a self-hosted console. All of it is free and MIT licensed.`,
+  // An alias of support@joobq.io (confirmed by the owner, 2026-11-18). Nothing is sold on the site: this is where a
+  // team asks for paid support or help with a deployment (the support card of src/data/pricing.ts).
   contactUrl: 'mailto:sales@joobq.io',
   // core is the joobq release joobqui is built on (shard.lock), JoobQ Pro included: Pro is part of that shard and has
   // no version of its own. sdk is joobqui's own version (shard.yml), which every SDK in sdks/ carries. Both are read
@@ -140,18 +123,18 @@ export const site: SiteConfig = {
     // The languages are languages.ts: Crystal (the joobq shard, JoobQ Pro included) plus the SDKs in joobqui's sdks/, which
     // talk to the JoobQUI SDK gateway (/api/v1/sdk). No number in the headline: the measured ones are in the strip
     // under the hero, each with its conditions (src/data/benchmarks.ts).
-    // The pitch of the competitor scan (2026-12-12): the edge is every language under one licence at a flat price.
     // "Any language": the SDKs above, and the gateway's HTTP API (/api/v1/sdk) for the rest.
-    headline: 'Background jobs and sagas in any language. One flat price.',
-    // The trial is the hero's one button: the portal's sign-up, then Start 14-day trial (pricing.ts licenceTerms: one
-    // server, no card). The docs stay one click away in the header and the command link below.
-    subheadline: `JoobQ runs queues, retries and sagas with compensations on your own Redis. Write workers in Crystal or ${languageCount.sdks} other languages, watch every run from a console you host, and pay one flat price per deployment.`,
-    primary: { label: 'Start 14-day trial, no card', href: trialUrl },
-    // frontend/utils/links.ts SELF_HOSTED_RUN: the one-container trial the console's own pages name. The server
+    headline: 'Background jobs and sagas in any language.',
+    // The queue (JoobQ Pro included), the SDKs and the JoobQUI server are MIT licensed (the LICENSE of each repository);
+    // the server needs no licence key. The hero's one button is the quickstart, whose first step is the command below.
+    subheadline: `JoobQ runs queues, retries and sagas with compensations on your own Redis. Write workers in Crystal or ${languageCount.sdks} other languages and watch every run from a console you host. The queue, the SDKs and the console are free and MIT licensed.`,
+    primary: { label: 'Start the quickstart', href: '/docs/quickstart.html' },
+    // frontend/utils/links.ts SELF_HOSTED_RUN: the one-container start the console's own pages name. The server
     // starts on its setup page, which asks for the Redis and PostgreSQL to use (docs/site/quickstart.md).
     command: 'docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest',
     commandNote: 'One container. Its setup page asks for your Redis and PostgreSQL.',
-    commandLink: { label: 'Or the Compose file with both', href: '/docs/quickstart.html' },
+    // docs/site/operate/deploy/compose.md: the Compose file with the server, PostgreSQL and Redis.
+    commandLink: { label: 'Or the Compose file with both', href: '/docs/operate/deploy/compose.html' },
   },
   guaranteesHeading: { eyebrow: 'Engineering guarantees', title: 'Architecture specs, not adjectives' },
   guarantees: [
@@ -185,7 +168,7 @@ export const site: SiteConfig = {
       // applies its own migrations at start (no migrate service).
       label: 'Deployment',
       title: 'One docker compose stack',
-      detail: 'The server, PostgreSQL and Redis in one file, with Caddy for HTTPS as an optional profile. Settings and licence persist in a /data volume.',
+      detail: 'The server, PostgreSQL and Redis in one file, with Caddy for HTTPS as an optional profile. Connection settings and generated secrets persist in a /data volume.',
       specs: ['selfhosted.compose.yml', '--profile https', '/data'],
       tone: 'warn',
     },
@@ -221,7 +204,6 @@ export const site: SiteConfig = {
         { label: 'REST API & metrics', href: '/docs/reference/rest-api.html' },
         { label: 'Changelog', href: '/docs/operate/changelog.html' },
         { label: 'Error codes', href: '/errors' },
-        { label: 'Licence portal', href: controlPlaneUrl },
       ],
     },
     {
@@ -235,7 +217,7 @@ export const site: SiteConfig = {
       ],
     },
   ],
-  copyright: 'JoobQ and JoobQ Pro are MIT licensed. JoobQUI is commercial software.',
+  copyright: 'JoobQ, JoobQ Pro and JoobQUI are MIT licensed.',
   // The company behind the site, from the legal pages' one setting; the year is the build's.
   legalName: legalConfig.companyName,
   copyrightLine: `© ${new Date().getFullYear()} ${legalConfig.companyName}`,

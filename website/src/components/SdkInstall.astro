@@ -96,7 +96,7 @@ const Heading = page ? 'h1' : 'h2';
             ))
           }
         </ul>
-        <p class="checkin mt-3 font-mono">{sdkFlow.server.checkin}</p>
+        <p class="outbound mt-3 font-mono">{sdkFlow.server.outbound}</p>
       </div>
 
       <div class="link link-short" style="grid-area: l3">
@@ -231,9 +231,9 @@ const Heading = page ? 'h1' : 'h2';
     padding: 0.35rem 0.55rem;
     font-size: 0.75rem;
   }
-  .checkin {
+  .outbound {
     font-size: 0.6rem;
-    color: var(--warn);
+    color: var(--muted);
     border-top: 1px dashed var(--line-strong);
     padding-top: 0.5rem;
   }

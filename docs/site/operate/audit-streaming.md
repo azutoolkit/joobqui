@@ -1,7 +1,7 @@
 # Audit streaming to a SIEM
 
-Enterprise only. The server sends every audit event to your SIEM as it is written, so the trail also lives outside
-PostgreSQL. What an event holds is on [Auditing](./auditing.md).
+The server sends every audit event to your SIEM as it is written, so the trail also lives outside PostgreSQL. Every
+server has it; it is off until you set an address. What an event holds is on [Auditing](./auditing.md).
 
 ## Turn it on
 
@@ -12,9 +12,6 @@ In **Settings → Audit streaming** set the address and the token; they apply wi
 | `JOOBQUI_SIEM_URL` | An `https` address, without a query string or fragment. The token has its own field. |
 | `JOOBQUI_SIEM_TOKEN` | Sent as `Authorization: Bearer <token>`. Write-only: never shown again. |
 | `JOOBQUI_SIEM_MAX_BACKLOG` | Unsent events kept while the SIEM is away: 100000 by default, 1000 to 10 million. Applies at restart. |
-
-Saving them without an Enterprise licence is refused (`403 enterprise_required`); with a licence that is no longer
-Enterprise, streaming stops until it is.
 
 ## What is sent
 

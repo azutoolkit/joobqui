@@ -8,8 +8,8 @@ pnpm install
 pnpm dev       # http://localhost:4321
 pnpm build     # astro check + static build into dist/, then the docs site into dist/docs
 pnpm check:links  # after a build: every internal link and #anchor of dist/ resolves
-pnpm test      # node specs: pricing facts, grid, copy, legal prices (CI runs them, and `node --test script/*.test.mjs` from the root)
-pnpm check:pricing # after a build, needs Playwright: the cards of /pricing at 360-1440 px (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
+pnpm test      # node specs: pricing copy (free cards, one support card, no plan or portal), grid, the frozen catalog, legal prices (CI runs them, and `node --test script/*.test.mjs` from the root)
+pnpm check:pricing # after a build, needs Playwright: the cards of /pricing at 360-1440 px, and its one support card with one mailto link (REQUIRE_PLAYWRIGHT=1 fails without it); not in CI
 pnpm check:layout # after a build, needs Playwright: every page and six docs pages at 360-1280 px: no sideways scroll, nothing cut off at the right edge; not in CI
 pnpm preview   # serve dist/
 ```
@@ -36,9 +36,10 @@ Any failing step fails the build. `pnpm build:docs` reruns only that script (aft
   gates and the VitePress build); `cd docs && npm run dev` serves it alone. The rules (every claim checked against the
   code, samples from the conformance workers, `docs/features.yml` rows, `<ProNote />` on Pro pages) are in `docs/PLAN.md`.
 - **Old URLs**: `scripts/docs-redirects.json` maps every URL the earlier `/docs` had (the JoobQ book, the console catalog,
-  `/docs/self-hosted/*`, `/docs/reference/sdk-installation`; the portal pages `/docs/control-plane/*`, which are not
-  published, go to the licence page) to its page in the new site,
-  else `/docs/`. Keep the keys: links to them exist. When a page of `docs/site` moves, add its old path here; a target
+  `/docs/self-hosted/*`, `/docs/reference/sdk-installation`) to its page in the new site, else `/docs/`. The addresses
+  of pages that no longer exist go to the nearest page that does: the licence portal's and the licensing pages'
+  (`/docs/control-plane/*`, `/docs/licensing/*`, `/docs/operate/licence`) to the quickstart, "Core and Pro"
+  (`/docs/evaluate/licensing`) to `/docs/evaluate/`. Keep the keys: links to them exist. When a page of `docs/site` moves, add its old path here; a target
   that does not exist fails the build.
 - **Look**: the docs site takes the website's logo (`docs/site/public/joobq-logo.svg`, a copy of `public/favicon.svg`)
   and its accent (`--vp-c-brand-*` in `docs/site/.vitepress/theme/style.css`, the values of `--accent` below). Keep
@@ -55,24 +56,30 @@ The console has no documentation of its own: its Documentation link opens `https
 
 ## 2. Update pricing, comparison or features
 
+JoobQ, JoobQ Pro and JoobQUI are free and MIT licensed. The site sells nothing: no plan, no trial, no checkout, and no
+link to a licence portal (there is none). `/pricing` shows the free cards and one support card, which names no amount
+and links the contact address (`contactUrl` in `src/data/site.config.ts`). Do not promise a response time or a service
+level there: nothing in the repository backs one. `tests/pricing-copy.test.mjs` fails on a plan, a trial, a portal link
+or a second contact card.
+
 | What | File |
 | --- | --- |
-| Prices, limits, Stripe lookup keys | `../catalog/pricing.json` only, then `node script/catalog.mjs generate` from the repository root: it rewrites the generated copies (website, console) and every price marker in the docs and OPERATIONS.md; `check` (CI, `script/docs-check`) fails on a stale copy or a price typed anywhere else. A price in prose is `<!--price:pro.monthly-->$79<!--/price-->`, in a legal page `{{priceProMonthly}}` |
+| The frozen price catalog | `../catalog/pricing.json` is not a price list any more. It stays, unchanged, only because the legal pages still print its amounts as `{{priceProMonthly}}`-style tokens, filled by `src/legal/legal-config.mjs` from the generated copy (`src/data/catalog.generated.mjs`, written by `node script/catalog.mjs generate`) through `src/lib/pricing-facts.mjs`; the build stops on a token it cannot fill. No page or data file of the site reads it (`tests/pricing-facts.test.mjs`). `node script/catalog.mjs check` (CI, `script/docs-check`) fails on a stale copy, on one of its amounts typed anywhere in the repository, and on a price marker left in a doc. Delete the catalog, the tool, the copy and `pricing-facts.mjs` together once the legal texts quote no price |
 | Pages of the navigation (Features, Languages, Workflows, Console, Comparison, Pricing) | One file each in `src/pages/<slug>.astro`, composed of the section components with `page` (their heading becomes the page's `h1`) and closed by `PageCta.astro`. Titles, meta descriptions and the teaser `PageCta` shows are `src/data/pages.ts`. The header shows four links (`nav` in `src/data/site.config.ts`: Docs, Benchmarks, Console, Pricing); the other pages are `navMore` (the phone menu) and the footer's Product column. A new page: the `.astro` file, an entry in `pages.ts`, a nav link (the sitemap follows `pages.ts`) |
 | Examples and screenshots on the Features and Languages pages | `src/data/showcase.ts` (copy, which regions and screenshots). The code is read at build time by `src/lib/samples.mjs` from `../examples/quickstart/<language>/` (whole files) and the `region NAME` blocks of `../examples/conformance/<language>/`, the samples the docs use (`../docs/snippets.yml`): never paste code into the site, and a missing region fails the build. Screenshots are the docs' (`../docs/site/public/screenshots`, both themes), through `Shot.astro`, whose glob names the ones bundled |
-| Home page | `src/pages/index.astro`, six parts in `src/components/home/` (and `ConsolePreview.astro`): the hero with the saga in every language (`SagaSwitcher.astro`), the measured figures (`NumbersStrip.astro`), the schematic (`Schematic.astro`), the console frame, the edition rows (`HomeEditions.astro`) and pricing with four short answers (`HomePricing.astro`). Its copy and its picks are `src/data/home.ts`, which states no fact of its own: rows come from `comparison.ts`, answers from `faq.ts` (`short`), terms and tiers from `pricing.ts`. A name it picks that no longer exists fails the build |
+| Home page | `src/pages/index.astro`, six parts in `src/components/home/` (and `ConsolePreview.astro`): the hero with the saga in every language (`SagaSwitcher.astro`), the measured figures (`NumbersStrip.astro`), the schematic (`Schematic.astro`), the console frame, the edition rows (`HomeEditions.astro`) and pricing with four short answers (`HomePricing.astro`). Its copy and its picks are `src/data/home.ts`, which states no fact of its own: rows come from `comparison.ts`, answers from `faq.ts` (`short`), the cards and the support line from `pricing.ts`. A name it picks that no longer exists fails the build |
 | Measured figures (the strip under the hero, the FAQ's "How fast is it?") | `src/data/benchmarks.ts`: cells of `../docs/site/operate/scale/benchmarks.md`. `tests/benchmarks.test.mjs` fails when a figure is not what that page says. Never print a number that page does not have, and never call the results reproducible while it says the harness is unpublished |
 | Languages (the list, every "N languages", the Free card's chips) | `src/data/languages.ts`: one entry per language (`native`, `isNew`, `workflows: false` for an SDK that runs jobs only), plus its install tab in `src/data/sdks.ts`. List a language only when its SDK exists, and say so when it is not on its registry yet |
-| Card copy and bullets | `src/data/pricing.ts` (amounts and limits come from the catalog through `src/lib/pricing-facts.mjs`; the grid follows the number of plans, `src/lib/pricing-grid.mjs`) |
+| Card copy and bullets, the support card | `src/data/pricing.ts`: `pricing` (the free cards; the grid follows their number, `src/lib/pricing-grid.mjs`) and `support` (one card: `href: 'contact'` is the contact address). No amount is typed there |
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false`, a short string or `{ text, partial?, note? }` (footnotes in `comparisonNotes`). The first group is the summary shown folded |
 | Feature grids (Features, Workflows) | `src/data/features.ts`: text cells (edition, title, body), no icons |
 | Hero code tabs | `src/components/home/SagaSwitcher.astro`: the `wf-saga` region of every conformance worker and, for Crystal, the workflow of `../src/workflows/demo/order_fulfilment.cr` (`block` in `src/lib/samples.mjs`), read at build time. The panels are stacked in one grid cell (`data-tabs-stack`), so changing language never changes the frame's size |
 | SDK install tabs, language tiles and data-flow diagram | `src/data/sdks.ts`: only install methods that work today (registry installs for Python, TypeScript, Ruby, Go and Rust; path copies for Java, PHP and .NET until they are on Maven Central, Packagist and NuGet); the diagram follows `docs/site/evaluate/architecture.md` |
 | Console replica (#console) | `src/data/console-preview.ts` (sample data; the pages copy `frontend/pages`), styles in `src/styles/console-replica.css` |
 | Saga / signal simulator, the #workflows contrast card | `src/data/workflow-sim.ts` |
-| Licence terms and the sovereignty strip under pricing | `src/data/pricing.ts` (`licenceTerms`, `sovereignty`) |
+| The sovereignty strip under pricing, the brief at `/enterprise-ready` | `src/data/pricing.ts` (`sovereignty`), `src/data/enterprise-ready.ts` |
 | FAQ | `src/data/faq.ts` |
-| Hero copy, nav, footer, links, versions, the Control Plane Login URL (`controlPlaneUrl`) | `src/data/site.config.ts` |
+| Hero copy, nav, footer, links, versions, the contact address (`contactUrl`) | `src/data/site.config.ts` |
 
 ## 3. Toggle or change the release banner
 
@@ -115,9 +122,8 @@ In components use `url()` from `src/lib/url.ts`, which adds `BASE_PATH`; the doc
 
 One dark theme, flat on purpose. Every colour is a CSS variable in `src/styles/global.css`, mapped to Tailwind names in
 `@theme inline` (`bg-surface`, `bg-raised`, `text-muted`, `text-accent`, `border-line`, ...). Components never use raw
-colours. The same values are the dark theme of the console and the portal (`../frontend/assets/css/main.css`,
-`../frontend/console/assets/main.css`) and of the docs (`../docs/site/.vitepress/theme/style.css`): change a value in
-all of them.
+colours. The same values are the dark theme of the console (`../frontend/assets/css/main.css`) and of the docs
+(`../docs/site/.vitepress/theme/style.css`): change a value in all of them.
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -147,7 +153,7 @@ all of them.
   Under `prefers-reduced-motion: reduce` there is no transition and no animation at all, on the site and in the docs
   theme (`global.css`, `docs/site/.vitepress/theme/style.css`); a guard test checks both blocks are there.
 - Focus: the global `:focus-visible` ring (2px accent) is the only focus style. Never add `focus:outline-none`; a field
-  may drop its own outline only when its wrapper draws the ring with `:focus-within` (the calculator's fields).
+  may drop its own outline only when its wrapper draws the ring with `:focus-within`.
 - Narrow screens: no page scrolls sideways at 360 px, and nothing is cut off at the right edge. A grid that holds a
   wide table needs `grid-cols-1` (a track that may shrink) and the table a scrolling wrapper; a long identifier in
   running text needs `[overflow-wrap:anywhere]`. `pnpm check:layout` checks every page, the docs nav bar included
@@ -159,7 +165,9 @@ all of them.
   (`../docs/site/public/joobq-logo.svg`) and `public/og.png` (`node scripts/og-image.mjs`) draw the same one.
 - Trust cues are `guarantees` in `src/data/site.config.ts` (the Features page). Only claims the source backs: no
   certifications, SLAs, customer logos or "tamper-proof" audit, no figure that `src/data/benchmarks.ts` does not hold,
-  and never "no telemetry" (the server checks in with the licence portal every 15 minutes).
+  and for what leaves the network, the sentence the code backs: "the server makes no call to JoobQ" (it has no licence
+  client). Do not widen it to "no outbound traffic": the server calls what an admin configures (the identity provider,
+  alert channels, a SIEM).
 
 ## 6. Interactive parts
 

@@ -101,7 +101,6 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | :--- | :--- | :--- | :--- |
 | `JOOBQUI_PAYLOAD_KEYS` | *none* | `id:key,id2:key2` | 32-byte keys (64 hex or base64) for `encrypted_property` job fields. First key seals; all open. |
 | `JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS` | `false` | Boolean | Allow workers to run `encrypted_property` jobs whose payload was stored in plain text during migration. |
-| `JOOBQ_PRO_LICENSE` | *none* | License string (Ed25519-signed JWT) | A JoobQ Pro key. From 0.9.0 JoobQ Pro is part of the `joobq` shard and has no licence check: the workflow engine, workflow schedules, the rate limiter, the `until_executing`/`until_executed` unique-job modes, batches with callbacks, timeouts, alerting and metrics are always available, and a server connected to the portal does not need this variable. The server still reads it (or `JOOBQ_PRO_LICENSE_FILE`) for two things: the legacy trial mode, in which a server that never connected to the portal starts on its organization's trial key, and as a key to pass on to `--worker` processes built before 0.9.0, which normally get the key the portal delivers with the licence check-in. A key is kept only if it was issued to the licence's organization, and a paid key only to the licence's deployment; any other key, and every developer key, is ignored with a log line. |
 | `JOOBQ_PRO_BUILD_ID` | *none* | Build identifier | Worker build ID read by JoobQ Pro workflow workers for build pinning. |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | Boolean | Run the JoobQ Pro workflow scheduler loop inside the web process. |
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | *none* | `name:type,...` | Search attributes to register at startup (`keyword`, `int`, `float`, `bool`, `time`). |
@@ -129,20 +128,15 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 
 ---
 
-## 6. Licensing (self-hosted)
+## 6. Setup and saved settings
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `JOOBQUI_DATA_DIR` | `/data` | Where the setup page saves its settings, encrypted (`joobqui.conf`): the licence from **Sign in with JoobQ**, the connections, and the secrets the server generates (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`). Mount a volume there and back it up with the database. A variable set in the environment always wins over a saved value. |
+| `JOOBQUI_DATA_DIR` | `/data` | Where the setup page saves its settings, encrypted (`joobqui.conf`): the connections, the public address, and the secrets the server generates (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`). Mount a volume there and back it up with the database. A variable set in the environment always wins over a saved value. |
 | `JOOBQUI_BOOTSTRAP_KEY` | a generated `joobqui.key` beside the file | The key of the saved settings file (32 bytes, base64). |
-| `JOOBQUI_SETUP` | on | `off` skips the setup page. The page opens when nothing configures the server, or whenever it has no licence yet (then only to **Sign in with JoobQ**); with `off`, a server without a licence refuses to start and says to sign in with JoobQ. |
-| `JOOBQUI_DEPLOYMENT_NAME` | *none* | The name the server proposes to the portal when it connects (shown in the portal's list of servers). |
-| `JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_ENROLLMENT_TOKEN_FILE` | none | Unattended installs: an enrollment token from the portal's licensing page. A web process with no licence connects itself with it before starting (needs `JOOBQUI_PUBLIC_URL`); with the connections in the environment too there is no setup page. A secret: single use and 24 hours by default; removed from the process environment once tried. |
-| `JOOBQUI_PORTAL_URL` | `https://app.joobq.io` | Development and CI builds only (a release build ignores it): the portal the server connects to and checks in with. |
-| `JOOBQUI_LICENSE_PUBLIC_KEYS`, `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE` | the compiled-in keys | Development and CI builds only: the keys a licence is verified against. |
-| `JOOBQUI_LICENSE_DEV_BYPASS` | off | With a `-Ddev_bypass` build, `1`, `true`, `yes` or `on` skips licensing for local development; with `CRYSTAL_ENV=production` the server refuses to start. |
+| `JOOBQUI_SETUP` | on | `off` (or `false`, `0`, `no`) skips the setup page and starts the server from the environment alone. The page opens on a web process when nothing is saved and none of `DATABASE_URL`, `REDIS_URL` and `REDIS_HOST` is set. |
 
-There is no licence key variable: the server gets its licence when an organization admin approves the code its setup page shows after **Sign in with JoobQ** (or `joobqui-selfhosted connect`), or with an enrollment token (see [Get a licence and connect your deployment](../how-to/get-a-licence-and-connect.md)). It checks in with the portal every 15 minutes; if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
+There is no licence variable: JoobQUI needs no licence and makes no call to JoobQ. A server that still has one of the variables an earlier version read for its licence (`JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQUI_LICENSE_PUBLIC_KEYS`, `JOOBQ_PRO_PUBLIC_KEYS`, `JOOBQ_PRO_LICENSE` and their `_FILE` forms) prints one warning for each that is set, at start, and carries on. Remove them.
 
 ---
 

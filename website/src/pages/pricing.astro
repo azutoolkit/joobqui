@@ -1,7 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PricingCards from '../components/PricingCards.astro';
-import RoiCalculator from '../components/RoiCalculator.astro';
 import FAQ from '../components/FAQ.astro';
 import PageCta from '../components/PageCta.astro';
 import { page } from '../data/pages';
@@ -11,7 +10,6 @@ const meta = page('pricing');
 
 <BaseLayout title={meta.title} description={meta.description}>
   <PricingCards page />
-  <RoiCalculator />
   <FAQ />
   <PageCta slug="pricing" />
 </BaseLayout>

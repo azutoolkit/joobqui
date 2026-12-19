@@ -1,23 +1,22 @@
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 
-const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
 const root = fileURLToPath(new URL('.', import.meta.url))
-// The JoobQ mark (website/public/favicon.svg, components/common/JoobQBrandMark.vue) as the tab icon of both consoles.
+// The JoobQ mark (website/public/favicon.svg, components/common/JoobQBrandMark.vue) as the tab icon.
 // Inline, so it needs no public file and works under any base URL.
 const favicon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0B0C0E"/><rect x="0.5" y="0.5" width="31" height="31" rx="5.5" fill="none" stroke="#2E3238"/><path d="M8 11h10M8 16h16M8 21h7" stroke="#F4F4F5" stroke-width="2.5"/><rect x="19.5" y="18.5" width="5" height="5" fill="#EA580C"/></svg>')}`
 
 export default defineNuxtConfig({
-  srcDir: controlPlane ? 'console' : '.',
+  srcDir: '.',
   alias: { '~': root, '@': root },
   compatibilityDate: '2025-07-15',
-  // Both consoles initialize session/API drivers in browser-only plugins.
+  // The session and the API drivers are initialized in browser-only plugins.
   ssr: false,
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
-  css: controlPlane ? [`${root}console/assets/main.css`, `${root}console/assets/operations.css`] : ['~/assets/css/main.css'],
-  components: [...(controlPlane ? [{ path: `${root}console/components`, pathPrefix: false }] : []), { path: `${root}components`, pathPrefix: false, ignore: ['ui/**'] }],
-  imports: { dirs: [...(controlPlane ? ['composables', 'utils'] : []), `${root}composables`, `${root}stores`, `${root}utils`] },
+  css: ['~/assets/css/main.css'],
+  components: [{ path: `${root}components`, pathPrefix: false, ignore: ['ui/**'] }],
+  imports: { dirs: [`${root}composables`, `${root}stores`, `${root}utils`] },
   vite: {
     plugins: [tailwindcss()],
     optimizeDeps: { include: ['@vue-flow/background', '@vue-flow/controls', '@vue-flow/core', '@vue-flow/minimap', 'chart.js', 'chartjs-adapter-date-fns', 'class-variance-authority', 'clsx', 'lucide-vue-next', 'reka-ui', 'tailwind-merge', 'vue-chartjs', 'vue-sonner'] },
@@ -35,10 +34,8 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     // Server only: where /api/v1 is proxied to in live mode.
-    ...(controlPlane ? {} : { joobqUpstream: 'http://localhost:8080' }),
-    // salesUrl: the console's "Contact sales" link for tiers without a Stripe price (NUXT_PUBLIC_SALES_URL).
-    public: controlPlane ? { controlPlane: true, mockMode: false, apiBase: '', salesUrl: 'mailto:sales@joobq.io' } : {
-      controlPlane: false,
+    joobqUpstream: 'http://localhost:8080',
+    public: {
       // true = built-in synthetic data, no backend needed (NUXT_PUBLIC_MOCK_MODE)
       mockMode: true,
       // Share of mock commands that fail on purpose, to show optimistic updates rolling back (NUXT_PUBLIC_MOCK_FAILURE_RATE)

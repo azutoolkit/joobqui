@@ -64,7 +64,6 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
 
     <div class="ml-auto flex items-center gap-5 lg:ml-0">
       <a href={github.href} class="link-quiet hidden font-mono text-[0.8125rem] lg:inline">{github.label}</a>
-      <a href={site.controlPlaneUrl} class="link-quiet hidden text-sm sm:inline">{site.controlPlaneLogin}</a>
       <a href={url(navCta.href)} class="btn btn-primary !py-1.5">{navCta.label}</a>
 
       <details class="relative lg:hidden">
@@ -84,9 +83,6 @@ const more = cut === -1 ? [] : tagged(announcement.text.slice(cut + 1));
             }
             <li class="mt-1 border-t border-line pt-1">
               <a href={github.href} class="menu-link block rounded px-3 py-2 font-mono text-[0.8125rem] text-muted hover:bg-raised hover:text-ink">{github.label}</a>
-            </li>
-            <li>
-              <a href={site.controlPlaneUrl} class="menu-link block rounded px-3 py-2 text-muted hover:bg-raised hover:text-ink">{site.controlPlaneLogin}</a>
             </li>
           </ul>
         </div>

@@ -14,8 +14,8 @@ docker run -d --name joobqui --restart unless-stopped \
 docker logs joobqui     # the one-time setup code
 ```
 
-Then finish [the setup page](./index.md#the-setup-page): it asks for the public address, the licence sign-in, Redis
-and PostgreSQL. Put [a TLS proxy](./proxy.md) in front of port 4000 first.
+Then finish [the setup page](./index.md#the-setup-page): it asks for the public address, Redis and PostgreSQL. Put
+[a TLS proxy](./proxy.md) in front of port 4000 first.
 
 The image runs as UID 10001, listens on port 4000 (`PORT`), sets `CRYSTAL_ENV=production` and checks its own health
 with `GET /healthz`.
@@ -31,12 +31,13 @@ docker run -d --name joobqui --restart unless-stopped \
   -v "$PWD/secrets:/run/secrets:ro" \
   -e DATABASE_URL_FILE=/run/secrets/database_url \
   -e REDIS_URL_FILE=/run/secrets/redis_url \
+  -e SESSION_SECRET_FILE=/run/secrets/session_secret \
   -e JOOBQUI_PUBLIC_URL=https://jobs.example.com \
   ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z
 ```
 
-`NAME_FILE` reads a value from a file, for `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET`, `JOOBQUI_SDK_TOKEN` and
-`JOOBQUI_ENROLLMENT_TOKEN`. The files must be readable by UID 10001.
+`NAME_FILE` reads a value from a file, for `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET` and `JOOBQUI_SDK_TOKEN`. The
+files must be readable by UID 10001.
 
 | Connection | Forms |
 |---|---|
@@ -46,6 +47,10 @@ docker run -d --name joobqui --restart unless-stopped \
 Over TLS the server checks Redis's certificate chain and that it was issued for the host you connect to (a DNS or IP address in the certificate); `REDIS_CA_FILE` adds a CA of your own to the system's. The
 secrets the server would generate can be given too (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`):
 then keep them, since they are no longer in `/data`. See [Secrets](../secrets.md).
+
+The setup page is what generates those secrets. A server that gets its connections from the environment before it was
+ever set up shows no setup page, so it has none: that is why the command above gives it `SESSION_SECRET`. Without one
+it stops with "SESSION_SECRET is not set". [Unattended install](./unattended.md) lists what such a server needs.
 
 ## Without a container runtime
 
@@ -67,7 +72,7 @@ curl -fsS https://jobs.example.com/healthz
 | `GET /healthz` | `200 {"status":"ok"}` | The process answers; nothing else |
 | `GET /readyz` | `200 {"status":"ok"}`, or `503 {"status":"unavailable","checks":{"redis":"ok","database":"fail"}}` | Redis, PostgreSQL and that the migrations are applied |
 
-Both are public, work with a lapsed licence, and show no error text, host or version. `/readyz` caches its answer for a
+Both are public and show no error text, host or version. `/readyz` caches its answer for a
 second and gives each check 500 ms. While the setup page is showing, `/healthz` is `200` and `/readyz` is
 `503 {"status":"setup_required"}`. A `--worker` process listens on no port, so it has no probe.
 

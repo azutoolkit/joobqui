@@ -2,7 +2,7 @@ require "../utils/mail_palette"
 
 module JoobQUI
   class EmailService < BaseService
-    # The mails' colours and typeface: the one set the portal's mails use too.
+    # The mails' colours and typeface.
     private alias P = MailPalette
     # A link in the body, and the one button a mail has: the accent, white text on it.
     LINK   = "color: #{P::ACCENT};"
@@ -10,10 +10,9 @@ module JoobQUI
     BODY   = "font-family: #{P::FONT}; max-width: 600px; margin: 0 auto; padding: 20px; color: #{P::INK}; line-height: 1.6;"
     H3     = "margin: 24px 0 8px; font-size: 16px; font-weight: 600; color: #{P::INK};"
 
-    # Where the links in a message point: the public website, the licence portal (billing), the address for
-    # questions, and this server's own console (only when its public address is known).
+    # Where the links in a message point: the public website, the address for questions, and this server's own
+    # console (only when its public address is known).
     WEBSITE = "https://www.joobq.io"
-    PORTAL  = "https://app.joobq.io/ui/"
     CONTACT = "mailto:sales@joobq.io"
 
     # This server's console, from its public address (`AccountRecovery.public_url`), when that is an http(s) URL.
@@ -96,18 +95,6 @@ module JoobQUI
         "Confirm this address to activate your JoobQ account. The link works once and expires in 24 hours; you will be asked for the password you chose when you signed up.",
         "Confirm email address", link,
         "If you did not create an account, ignore this message."))
-    end
-
-    def send_beta_invite_email(email : String, username : String) : Hash(String, String | Bool)
-      deliver_campaign("send_beta_invite_email", email, "beta invite", "You're Invited to the JoobQ Beta Program", "Beta invite email") do
-        build_beta_invite_body(username)
-      end
-    end
-
-    def send_subscription_confirmation_email(email : String, username : String, plan : String) : Hash(String, String | Bool)
-      deliver_campaign("send_subscription_confirmation_email", email, "subscription", "JoobQ #{HTML.escape(plan.capitalize)} Plan - Subscription Confirmed", "Subscription confirmation email") do
-        build_subscription_body(username, plan)
-      end
     end
 
     # Sends one message for the alert and recovery channels. Unlike the `send_*_email` methods it raises when it cannot (an
@@ -208,54 +195,11 @@ module JoobQUI
           <ul style="line-height: 1.8;">
             #{console_item}
             <li><a href="#{WEBSITE}/docs/quickstart.html" style="#{LINK}">Quickstart</a></li>
-            <li><a href="#{WEBSITE}/pricing" style="#{LINK}">View Plans</a></li>
           </ul>
 
           <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="#{LINK}">sales@joobq.io</a>.</p>
 
           <p>Happy monitoring!<br>The JoobQ Team</p>
-        HTML
-      end
-    end
-
-    def build_beta_invite_body(username : String) : String
-      render_layout("You're In! JoobQ Beta", username) do
-        <<-HTML
-          <p>You've been invited to the <strong>JoobQ Beta Program</strong>. You now have full access to all Pro features for 30 days at no cost.</p>
-
-          <h3 style="#{H3}">What's Included</h3>
-          <ul style="line-height: 1.8;">
-            <li>Advanced percentile analytics (p50, p95, p99)</li>
-            <li>Real-time alerting with configurable thresholds</li>
-            <li>Per-queue health monitoring and drill-down</li>
-            <li>Job batching, rate limiting, and unique jobs</li>
-            <li>CSV/JSON data export</li>
-          </ul>
-
-          <h3 style="#{H3}">We Want Your Feedback</h3>
-          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features by writing to <a href="#{CONTACT}" style="#{LINK}">sales@joobq.io</a>.</p>
-
-          #{console_button}
-          <p>Thank you for being an early adopter!<br>The JoobQ Team</p>
-        HTML
-      end
-    end
-
-    def build_subscription_body(username : String, plan : String) : String
-      render_layout("Subscription Confirmed", username) do
-        <<-HTML
-          <p>Your <strong>JoobQ #{HTML.escape(plan.capitalize)}</strong> subscription is now active. You have full access to all #{HTML.escape(plan.capitalize)} plan features.</p>
-
-          <h3 style="#{H3}">Your Plan</h3>
-          <div style="background: #{P::TINT}; border: 1px solid #{P::LINE}; border-radius: 8px; padding: 20px; margin: 15px 0;">
-            <p style="margin: 0; font-size: 18px; font-weight: 600; color: #{P::INK};">JoobQ #{HTML.escape(plan.capitalize)}</p>
-            <p style="margin: 5px 0 0; color: #{P::MUTED};">All Pro features included</p>
-          </div>
-
-          <h3 style="#{H3}">Manage Your Subscription</h3>
-          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="#{PORTAL}" style="#{LINK}">licence portal</a>.</p>
-
-          <p>Thank you for choosing JoobQ!<br>The JoobQ Team</p>
         HTML
       end
     end

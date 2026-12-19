@@ -17,9 +17,19 @@ export interface SettingsTab {
   dirty?: number
 }
 
-/** The tab to show: the one asked for when it exists, else the first. */
-export function activeTab(tabs: SettingsTab[], wanted: string | null | undefined): string {
-  return tabs.find((t) => t.id === wanted)?.id ?? tabs[0]?.id ?? ''
+/** The id shown while the server's groups have not arrived and no tab was asked for: none of the tabs, so the settings panel shows its placeholder. */
+export const PENDING_TAB = ''
+
+/**
+ * The tab to show: the one asked for when it exists, else the first. While *pending* (the server's groups have not
+ * arrived yet) a tab that is not listed stays as asked, or is `PENDING_TAB`: the page waits for the groups instead of
+ * opening another tab first.
+ */
+export function activeTab(tabs: SettingsTab[], wanted: string | null | undefined, pending = false): string {
+  const found = tabs.find((t) => t.id === wanted)?.id
+  if (found !== undefined) return found
+  if (pending) return wanted || PENDING_TAB
+  return tabs[0]?.id ?? ''
 }
 
 /** The groups in the server's order, each with its settings; empty groups are left out. */
@@ -80,19 +90,4 @@ export function testValues(kind: 'redis' | 'postgres' | 'smtp', items: Setting[]
   const prefix = kind === 'redis' ? 'REDIS_' : kind === 'smtp' ? 'SMTP_' : 'DATABASE_URL'
   const change = changeFor(items.filter((i) => i.name.startsWith(prefix)), draft)
   return Object.fromEntries(Object.entries(change).filter(([, v]) => v !== null))
-}
-
-const SIEM_NAMES = ['JOOBQUI_SIEM_URL', 'JOOBQUI_SIEM_TOKEN']
-
-/**
- * The Audit streaming group without an Enterprise licence is read-only, with the reason; *clear* is the change that removes a
- * destination saved earlier (both names to null, the one change the server still takes), or null when nothing is saved or the
- * environment sets a name (the server refuses to change that one, so the button would only fail: *environment* says so).
- */
-export function auditStreaming(supported: boolean, items: Setting[]): { editable: boolean; message: string | null; clear: SettingsChange | null; environment: boolean } {
-  if (supported) return { editable: true, message: null, clear: null, environment: false }
-  const siem = items.filter((i) => SIEM_NAMES.includes(i.name))
-  const environment = siem.some((i) => i.locked)
-  const saved = !environment && siem.some((i) => i.set)
-  return { editable: false, message: 'Streaming the audit log to a SIEM needs an Enterprise licence', clear: saved ? Object.fromEntries(SIEM_NAMES.map((n) => [n, null])) : null, environment }
 }

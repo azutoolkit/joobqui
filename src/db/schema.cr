@@ -98,6 +98,11 @@ JOOBQ_DB = CQL::Schema.define(
     varchar :last_used_from, size: 64, null: true
     column :revoked_at, Time, null: true, sql_type: :timestamptz
   end
-end
 
-JoobQUI::Identity.replay_table(JOOBQ_DB)
+  # Unused: every database has it (see db/migrations/20261031000009_authly_request_replays.cr), so it stays mapped.
+  table :authly_request_replays do
+    primary :key_hash, String, auto_increment: false, sql_type: :text
+    timestamp :expires_at, sql_type: :timestamptz
+    index [:expires_at], name: "authly_request_replays_expiry"
+  end
+end

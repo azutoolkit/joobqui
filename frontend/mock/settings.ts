@@ -1,5 +1,5 @@
 import { ApiError } from '~/types/api'
-import type { Licence, Reconnect, Setting, SettingGroup, SettingsChange, SettingsList, SettingTest, SettingTestKind } from '~/types/settings'
+import type { Setting, SettingGroup, SettingsChange, SettingsList, SettingTest, SettingTestKind } from '~/types/settings'
 
 type Entry = Omit<Setting, 'editable' | 'locked' | 'set' | 'value' | 'source' | 'pending_restart' | 'updated_at' | 'updated_by'> & { readonly?: boolean }
 
@@ -16,8 +16,6 @@ const GROUPS: SettingGroup[] = [
   { id: 'runtime', label: 'Runtime', critical: false },
 ]
 
-const SIEM_URL = 'JOOBQUI_SIEM_URL'
-const SIEM_TOKEN = 'JOOBQUI_SIEM_TOKEN'
 const LIVE = ' Applies within seconds on every web instance; --worker processes pick it up when they restart.'
 
 function entry(name: string, group: string, label: string, type: Setting['type'], store: Setting['store'], apply: Setting['apply'], help: string,
@@ -33,7 +31,7 @@ const CATALOG: Entry[] = [
   entry('REDIS_PORT', 'connections', 'Redis port', 'int', 'file', 'restart', 'TCP port of Redis.', { default: '6379', min: 1, max: 65535 }),
   entry('REDIS_PASS', 'connections', 'Redis password', 'secret', 'file', 'restart', 'Password of Redis (or of the ACL user).'),
   entry('REDIS_TLS', 'connections', 'Redis over TLS', 'bool', 'file', 'restart', 'Connect to Redis over TLS.', { default: 'false' }),
-  entry('JOOBQUI_PUBLIC_URL', 'connections', 'Public address', 'url', 'file', 'restart', 'The https address people open the console at. The licence is issued for it: disconnect before moving it.'),
+  entry('JOOBQUI_PUBLIC_URL', 'connections', 'Public address', 'url', 'file', 'restart', 'The https address people open the console at. Sign-in links and emails use it.'),
   entry('JOOBQUI_SIGNUP', 'access', 'Sign-up', 'enum', 'database', 'restart', 'Who may create an account.', { default: 'closed', options: ['closed', 'invite', 'open'] }),
   entry('JOOBQUI_SESSION_TTL_MINUTES', 'access', 'Session lifetime (minutes)', 'int', 'database', 'restart', 'How long a console session lasts.', { default: '60', min: 5, max: 1440 }),
   entry('JOOBQUI_CLIENT_IP_HEADER', 'access', 'Client address header', 'string', 'database', 'live', 'The header your reverse proxy sets to the caller\'s address.' + LIVE),
@@ -49,8 +47,8 @@ const CATALOG: Entry[] = [
   entry('JOOBQUI_AUDIT_RETENTION_DAYS', 'retention', 'Audit events kept (days)', 'int', 'database', 'restart', 'Purged at start and then daily.', { default: '365', min: 1, max: 36500 }),
   entry('JOOBQUI_WORKFLOW_SCHEDULER', 'workflows', 'Fire workflow schedules here', 'bool', 'database', 'restart', 'The web process also fires workflow schedules.', { default: 'false' }),
   entry('JOOBQUI_ALERT_NOTIFICATIONS', 'alerts', 'Send alert notifications', 'enum', 'database', 'restart', 'off stops sending alert notifications.', { default: 'on', options: ['on', 'off'] }),
-  entry(SIEM_URL, 'audit', 'SIEM address', 'url', 'database', 'live', 'The https address the audit log is streamed to, one JSON object per line. Enterprise only.' + LIVE),
-  entry(SIEM_TOKEN, 'audit', 'SIEM token', 'secret', 'database', 'live', 'The bearer token sent to the SIEM address. Write-only: it is never shown again.' + LIVE),
+  entry('JOOBQUI_SIEM_URL', 'audit', 'SIEM address', 'url', 'database', 'live', 'The https address the audit log is streamed to, one JSON object per line.' + LIVE),
+  entry('JOOBQUI_SIEM_TOKEN', 'audit', 'SIEM token', 'secret', 'database', 'live', 'The bearer token sent to the SIEM address. Write-only: it is never shown again.' + LIVE),
   entry('JOOBQUI_STREAM_PING_SECONDS', 'runtime', 'Live stream check (seconds)', 'int', 'database', 'restart', 'How often the live stream checks that a connection\'s session is still valid.', { default: '25', min: 1, max: 3600 }),
   entry('JOOBQUI_BOOT_WAIT_SECONDS', 'runtime', 'Start-up wait (seconds)', 'int', 'database', 'restart', 'How long start-up waits for PostgreSQL and Redis before it gives up.', { default: '60', min: 0, max: 3600 }),
 ]
@@ -60,7 +58,7 @@ const ENVIRONMENT: Record<string, string> = { REDIS_HOST: 'redis' }
 
 interface Saved { value: string; updated_at: number; updated_by: string }
 
-/** The Settings page and the Licence card against an in-browser server. */
+/** The Settings page against an in-browser server. */
 export class MockSettings {
   private saved = new Map<string, Saved>([
     ['DATABASE_URL', { value: 'postgres://joobqui:secret@postgres:5432/joobqui', updated_at: 0, updated_by: 'setup' }],
@@ -68,16 +66,12 @@ export class MockSettings {
     ['SMTP_HOST', { value: 'smtp.example.net', updated_at: 0, updated_by: 'admin@example.com' }],
   ])
   private started = new Map<string, string | null>()
-  private connected = true
-  private licenceStarted = true
-  private session: (Reconnect & { at: number }) | null = null
   /** Saved values the (simulated) start left out; empty unless a test sets it. */
   notApplied: { name: string; reason: string; effect: string }[] = []
   private bootId = 'mock-boot-1'
   private boots = 1
 
-  /** *siemAllowed*: whether the (simulated) licence is Enterprise, so audit streaming may be set. */
-  constructor(private readonly now: () => number, private readonly siemAllowed: () => boolean = () => true) {
+  constructor(private readonly now: () => number) {
     for (const e of CATALOG) this.started.set(e.name, this.current(e))
   }
 
@@ -103,7 +97,6 @@ export class MockSettings {
       }
     })
     const pending = items.filter((i) => i.pending_restart).map((i) => ({ name: i.name, label: i.label }))
-    if (this.connected !== this.licenceStarted) pending.push({ name: 'licence', label: 'Licence' })
     return { groups: GROUPS, items, pending_restart: pending, unreadable: [], boot_id: this.bootId, not_applied: this.notApplied }
   }
 
@@ -122,13 +115,8 @@ export class MockSettings {
         else wanted[name] = problem
       }
     }
-    if ('JOOBQUI_PUBLIC_URL' in wanted && this.connected) fields.JOOBQUI_PUBLIC_URL = 'cannot change while the server is connected: disconnect it on the Licence card first'
     if ('DATABASE_URL' in wanted && !confirm) fields.DATABASE_URL = 'needs confirm: true: another database has other accounts and other saved settings (an empty one has none, so nobody could sign in)'
     if ('REDIS_URL' in wanted && wanted.REDIS_URL?.includes('unreachable')) fields.REDIS_URL = 'was not saved: Redis: timed out.'
-    const siem = [SIEM_URL, SIEM_TOKEN].filter((n) => n in change)
-    if (siem.length && !this.siemAllowed() && !(siem.length === 2 && siem.every((n) => change[n] === null))) {
-      throw new ApiError('enterprise_required', 'Audit streaming needs an Enterprise licence.', 403)
-    }
     if (Object.keys(fields).length) throw new ApiError('invalid_settings', `Settings cannot be saved: ${Object.entries(fields).map(([n, m]) => `${n} ${m}`).join('; ')}`, 422, { fields })
     for (const [name, value] of Object.entries(wanted)) {
       if (value === null) this.saved.delete(name)
@@ -153,48 +141,6 @@ export class MockSettings {
   restart(): void {
     this.bootId = `mock-boot-${++this.boots}`
     for (const e of CATALOG) this.started.set(e.name, this.current(e))
-    this.licenceStarted = this.connected
-  }
-
-  licence(): Licence {
-    const s = this.reconnectState()
-    if (s?.status === 'connected' && !this.connected) {
-      this.connected = true
-      this.restart()
-    }
-    return this.connected
-      ? { connected: true, organization_id: 'org-acme', organization_name: 'Acme', deployment_id: '6f1c2a90-0000-4000-8000-000000000001', tier: 'pro', status: 'active', eligible: true, origin: 'https://jobs.example.com', last_check_in: this.now() - 4 * 60_000, signed_check_ins: true, restart_pending: this.connected !== this.licenceStarted, reconnect: s }
-      : { connected: false, organization_id: null, organization_name: null, deployment_id: null, tier: null, status: null, eligible: null, origin: null, last_check_in: null, signed_check_ins: false, restart_pending: this.connected !== this.licenceStarted, reconnect: s }
-  }
-
-  disconnect(): Licence {
-    if (!this.connected) throw new ApiError('conflict', 'This server is not connected to JoobQ.', 409)
-    this.connected = false
-    this.session = null
-    return this.licence()
-  }
-
-  /** The mock portal approves the code three seconds after it was asked for. */
-  reconnect(): Reconnect {
-    this.session = { status: 'pending', user_code: 'WDJB-MJHT', verification_uri: 'https://app.joobq.io/ui/connect', verification_uri_complete: 'https://app.joobq.io/ui/connect?code=WDJB-MJHT', expires_in: 600, error: null, at: this.now() }
-    return this.reconnectState()!
-  }
-
-  reconnectStatus(): Reconnect {
-    const s = this.reconnectState()
-    if (!s) throw new ApiError('not_found', 'No reconnect was started on this instance.', 404)
-    if (s.status === 'connected') {
-      this.connected = true
-      this.restart() // the server restarts by itself with the new licence
-    }
-    return s
-  }
-
-  private reconnectState(): Reconnect | null {
-    if (!this.session) return null
-    const elapsed = this.now() - this.session.at
-    const { at: _at, ...rest } = this.session
-    return { ...rest, status: elapsed >= 3000 ? 'connected' : 'pending', expires_in: Math.max(0, 600 - Math.floor(elapsed / 1000)) }
   }
 }
 

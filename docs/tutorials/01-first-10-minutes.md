@@ -9,7 +9,7 @@ icon: rocket
 
 *Tutorial · Core · JoobQUI*
 
-You will run a worker whose job fails, find the failed job on JoobQUI's **Dead letters** page, fix the cause and re-drive it until it succeeds. You need the `order_worker` project (see [Jobs](https://www.joobq.io/docs/develop/jobs.html)), a self-hosted JoobQUI you can sign in to as an operator ([Deploy self-hosted JoobQUI](../how-to/deploy-licensed-self-hosted.md)), and the URL of the Redis it uses.
+You will run a worker whose job fails, find the failed job on JoobQUI's **Dead letters** page, fix the cause and re-drive it until it succeeds. You need the `order_worker` project (see [Jobs](https://www.joobq.io/docs/develop/jobs.html)), a self-hosted JoobQUI you can sign in to as an operator ([Deploy self-hosted JoobQUI](../how-to/deploy-self-hosted.md)), and the URL of the Redis it uses.
 
 {% stepper %}
 {% step %}

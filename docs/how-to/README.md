@@ -28,5 +28,4 @@ layout:
 | [Roll out worker builds](zero-downtime-worker-builds.md) | Version workflow workers with `JOOBQ_PRO_BUILD_ID`, promote and retire builds. |
 | [Seal sensitive job payloads](seal-sensitive-job-payloads.md) | Encrypt fields at rest in Redis and dead letters. |
 | [Configure RBAC, SSO and MFA](configure-rbac-sso-and-mfa.md) | Roles, single sign-on and two-factor authentication. |
-| [Deploy self-hosted JoobQUI](deploy-licensed-self-hosted.md) | Run the server, its database and your first worker. |
-| [Get a licence and connect your deployment](get-a-licence-and-connect.md) | Buy the licence on the portal and give the key to your server. |
+| [Deploy self-hosted JoobQUI](deploy-self-hosted.md) | Run the server, its database and your first worker. |

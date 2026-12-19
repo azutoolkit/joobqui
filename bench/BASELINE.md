@@ -38,7 +38,7 @@ It flushes Redis: use a throwaway one.
 # SDK gateway throughput (`script/sdk-gateway-bench`)
 
 Measured on the branch of PR #36 (gateway as merged there, no tuning), server built with `--release`, Crystal 1.22.2,
-`CRYSTAL_WORKERS=4`, development settings with `JOOBQUI_LICENSE_DEV_BYPASS` (as `script/sdk-conformance` boots it), local
+`CRYSTAL_WORKERS=4`, development settings (as `script/sdk-conformance` boots it), local
 Redis 7 and PostgreSQL 16. **One shared 4-core machine with 16 GB** ran everything at once: the server instances,
 Redis, PostgreSQL, the producer threads and the workers. Treat the numbers as indicative (orders of magnitude, how they
 move with workers and instances), not as what a production deployment does. Reproduce with:

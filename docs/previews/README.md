@@ -1,4 +1,8 @@
-# DaisyUI console preview
+# DaisyUI console preview (history)
+
+These captures are a record of the hosted console of 2026-10-31. That console and the licence portal are no longer part
+of JoobQUI, and the commands below no longer work: the console of the self-hosted server is in `frontend/` (see
+`frontend/README.md`).
 
 Captured from the **production image served by Azu** on 2026-10-31. The new Nuxt 4
 console uses DaisyUI 5.7.50 with original AI-Ops-style dark/light themes. Data is
@@ -42,7 +46,6 @@ Redis with isolated fixture data. They do not show customer production data.
 Hosted customers use this tenant UI. The licensed self-hosted entrypoint now requires shared SaaS login and paid
 Stripe eligibility. Earlier self-hosted screenshots show the preserved original
 navigation in explicit mock mode, not evidence of live license activation.
-These pages were removed from the portal; [tenant management](../tenant-operations.md) describes what it has now.
 
 ## Eight completed tenant pages
 
@@ -61,7 +64,7 @@ payment activation evidence or customer production data.
 
 Every original navigation destination is now clickable. The active item scrolls
 into view on shorter screens. The archive and workflow-engine views have explicit
-read-only boundaries (history: these hosted pages were later removed, see [tenant management](../tenant-operations.md)).
+read-only boundaries.
 
 ## Azu-branded shell and dashboard
 

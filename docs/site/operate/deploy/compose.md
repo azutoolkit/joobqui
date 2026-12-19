@@ -1,7 +1,7 @@
 # Docker Compose
 
 The Compose file, `deploy/selfhosted.compose.yml`, runs the server with its own PostgreSQL and Redis on one host, with
-`deploy/Caddyfile.selfhosted` beside it for HTTPS. The [Quickstart](/quickstart#_3-get-joobq) has both files in full and
+`deploy/Caddyfile.selfhosted` beside it for HTTPS. The [Quickstart](/quickstart#_1-get-joobq) has both files in full and
 walks through a first start; this page is what the file contains and how to run it in production.
 
 ```mermaid
@@ -11,7 +11,7 @@ flowchart TB
   app --> postgres[("postgres 17<br/>volume selfhosted_postgres")]
   app --> redis[("redis 7.4<br/>appendonly, noeviction")]
   worker["your SDK workers<br/>their own containers, any host"] -- "HTTPS :443 · SDK token" --> caddy
-  data[("volume selfhosted_data at /data<br/>licence, connections, generated secrets")] -.-> app
+  data[("volume selfhosted_data at /data<br/>connections, generated secrets")] -.-> app
 ```
 
 <p class="diagram-caption">The services of the Compose file. PostgreSQL and Redis are on an internal network that only

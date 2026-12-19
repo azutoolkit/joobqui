@@ -241,16 +241,8 @@ module JoobQUI
     on
   end
 
-  # Whether this deployment runs on an eligible Enterprise licence (audit streaming), asked on each call so a licence
-  # change applies without a restart. A process without a licence verifier has none.
-  def self.enterprise_licence? : Bool
-    return true if Licensing::Settings.dev_bypass?
-    verifier = Licensing::DeploymentVerifier.current
-    !verifier.nil? && verifier.eligible? && verifier.tier == "enterprise"
-  end
-
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
-  def self.api_server(authenticator : Api::Authenticator = api_authenticator, shared_saas_identity : Bool = false,
+  def self.api_server(authenticator : Api::Authenticator = api_authenticator,
                       settings : ::JoobQUI::Settings::Admin? = nil, worker_join : Api::WorkerJoin::Setup? = nil) : Api::Server
     sso = Api::Sso::Config.from_env
     required = Api::Mfa::Service.required_from_env # a name that is no role stops the start
@@ -262,12 +254,12 @@ module JoobQUI
     audit_store = database_configured? ? AuditStore.new : RedisAuditStore.new
     channel_store = database_configured? ? PgChannelStore.new : RedisChannelStore.new
     Api::Server.new(authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: shared_saas_identity ? 5.seconds : stream_ping, sign_up: shared_saas_identity ? Api::SignUp::Closed : Api::SignUp.from_env, identity_info: shared_saas_identity ? Api::Sso::Info.new(true, "JoobQUI SaaS", true) : nil, audit: audit_store, tokens: TokenRepository.new, directory: AccountDirectory.new,
+      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: stream_ping, sign_up: Api::SignUp.from_env, audit: audit_store, tokens: TokenRepository.new, directory: AccountDirectory.new,
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: channel_store, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
       workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env, settings: settings,
-      worker_join: worker_join, enterprise: -> { enterprise_licence? })
+      worker_join: worker_join)
       .register(Workflows.smoke_test)
       .register(Workflows.frontend_e2e)
   end

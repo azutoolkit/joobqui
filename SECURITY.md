@@ -1,7 +1,7 @@
 # Security policy
 
-JoobQUI handles licences, payments and the operator console of job queues. If you find a vulnerability, please report it
-to us privately rather than in a public issue or pull request.
+JoobQUI is the operator console of JoobQ job queues and workflows: it holds accounts, API tokens and access to job
+data. If you find a vulnerability, please report it to us privately rather than in a public issue or pull request.
 
 ## Reporting a vulnerability
 
@@ -14,7 +14,7 @@ until we have fixed it or the disclosure date below has passed.
 
 Include, as far as you can:
 
-- what is affected (the portal at `app.joobq.io`, the self-hosted server, an SDK, the website) and its version or commit;
+- what is affected (the server, an SDK, the website) and its version or commit;
 - the steps to reproduce it, or a proof of concept;
 - what an attacker could do with it;
 - how to reach you, and whether you want to be named when the fix is published.
@@ -26,8 +26,7 @@ describe where it is and we will rotate it.
 
 In scope:
 
-- the portal and licence server at `app.joobq.io` (the control plane: accounts, organizations, billing, licensing);
-- the self-hosted server (`joobqui-selfhosted`): its `/api/v1` API, the console it serves, the setup wizard and the
+- the server (`joobqui-selfhosted`): its `/api/v1` API, the console it serves, the setup wizard and the
   command-line tasks;
 - the SDKs in [`sdks/`](sdks/) (generated from `templates/sdks/`) and the SDK gateway they talk to;
 - the website at `www.joobq.io`.
@@ -35,14 +34,14 @@ In scope:
 Out of scope:
 
 - the open-source job queue, [JoobQ](https://github.com/azutoolkit/joobq), which has its own policy in that repository;
-- other customers' deployments and accounts: test only your own self-hosted deployment (Section 2.4 and Section 4 of the
-  Acceptable Use Policy), never someone else's or the production portal beyond what is needed to show the problem;
+- other people's deployments and accounts: test only your own deployment (Section 2.4 and Section 4 of the
+  Acceptable Use Policy), never someone else's;
 - denial of service, volumetric or load testing, and social engineering or physical attacks against our staff or
   customers;
 - reports that rely on an already compromised administrator account, host, Redis or PostgreSQL;
 - automated scanner output with no demonstrated impact, and missing hardening headers or settings with no exploit;
 - a vulnerable third-party dependency with no path to it in our code (send the advisory and we will look at it anyway);
-- third-party services we use (payment, mail, hosting): report those to their vendors.
+- third-party services we use (hosting, mail): report those to their vendors.
 <!-- OWNER: confirm the scope lists, in particular whether JoobQ Pro and the website are in scope for reports. -->
 
 ## Safe harbour

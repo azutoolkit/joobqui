@@ -28,7 +28,7 @@ reasonable time. The [Changelog](./changelog.md) lists every release; security f
 |---|---|
 | `ghcr.io/azutoolkit/joobqui-selfhosted:vX.Y.Z` | A release. Pin one of these in production |
 | `ghcr.io/azutoolkit/joobqui-selfhosted:sha-<12 characters>` | One build, named by its commit |
-| `ghcr.io/azutoolkit/joobqui-selfhosted:latest` (also `:master`) | The newest build. It changes without notice, so use it for trials only |
+| `ghcr.io/azutoolkit/joobqui-selfhosted:latest` (also `:master`) | The newest build. It changes without notice, so use it for a first look only |
 
 Set the tag with `JOOBQUI_SELF_HOSTED_IMAGE` in `deploy/.env`. To upgrade, change the tag and follow the order below.
 
@@ -52,14 +52,37 @@ Nothing moves in Redis: the `joobq_pro:` keys are unchanged, so this move has no
 - **Workflows, batches, rate limits, the unique-job release modes, latency percentiles and alerts are always
   available.** The server no longer answers `402 pro_required`. `GET /api/v1/capabilities` keeps `features.pro` (now
   always `true`) and `features.pro_lapsed` (now always `false`) for consoles and SDKs built earlier.
-- **The licence is unchanged.** The server still needs its JoobQUI licence, and a lapsed one still locks the console
-  with `402 paid_license_required` while the SDK gateway keeps serving: see [Licence](./licence.md).
-- **Servers and workers built before 0.9.0 still need their JoobQ Pro key** until they are upgraded. The portal keeps
-  issuing it at each check-in, and a server at 0.9.0 or later stores it and passes it on to workers that joined by
-  token. Once every process is at 0.9.0 or later the key has no effect: see
-  [Servers before 0.9.0](/licensing/pro-keys#servers-before-0-9-0).
 - **A Crystal application of your own** replaces the `joobq_pro` shard with `require "joobq/pro"`: see
   [SDKs: install and connect](/develop/#crystal).
+
+### Coming from a licensed server
+
+From 0.9.0 the server needs no licence. It is MIT licensed, it never contacts the licence portal, and every feature is
+on: single sign-on, audit streaming, any number of accounts and instances. Upgrading a server that was connected to
+the portal needs no step of its own: replace the image as in [Order](#order). Your accounts, settings, jobs and the
+`/data` volume stay as they are.
+
+What is different after the upgrade:
+
+- **No licence, no check-in.** The server makes no outbound call to JoobQ. You can close its outbound access to
+  app.joobq.io.
+- **No answer depends on a licence.** `402 paid_license_required`, `402 sso_upgrade_required`,
+  `403 enterprise_required` and the account limit are gone. `GET /api/v1/capabilities` keeps `features.siem_streaming`,
+  now always `true`.
+- **Sign in with JoobQ is gone.** People who used it have no account on the server. If the server has no admin with
+  a password yet, make one from the command line (`./joobqui accounts:create EMAIL USERNAME --role admin`). Then give
+  the others an account, an invite or your own single sign-on: see [Accounts, SSO, 2FA, roles](./access.md).
+- **The Licence card and the licence commands are gone.** **Settings** has no Licence category, and the binary has no
+  `connect`, `disconnect`, `license:status` or `license:refresh`. `doctor` reports `database`, `redis` and `session`.
+- **The public address is an ordinary setting.** Change it in **Settings → Connections** and restart.
+- **These variables are no longer read.** The server warns once at start when one is set, and carries on. Remove them:
+  `JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_ENROLLMENT_TOKEN_FILE`, `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`,
+  `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQUI_LICENSE_PUBLIC_KEYS`, `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE`,
+  `JOOBQ_PRO_PUBLIC_KEYS`, `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE`, and the older `JOOBQUI_LICENSE`,
+  `JOOBQUI_LICENSE_FILE`, `JOOBQUI_LICENSE_PATH`, `JOOBQUI_SAAS_ISSUER`, `JOOBQUI_SAAS_ORGANIZATION_ID`,
+  `JOOBQUI_SAAS_CLIENT_ID`, `JOOBQUI_SAAS_CLIENT_SECRET` and `JOOBQUI_SAAS_CLIENT_SECRET_FILE`.
+- **The saved licence is ignored.** The settings file in `/data` keeps working: its licence fields are not read, and
+  the next save leaves them out.
 
 ## Moving to JoobQ 0.8
 
@@ -169,7 +192,7 @@ What else changes with it:
 ## Check it worked
 
 ```sh
-./joobqui doctor      # on every instance: database, Redis, session secret, licence
+./joobqui doctor      # on every instance: database, Redis, session secret
 ```
 
 Then look at the console's **Workers** page: every worker is back, at the version you expect.

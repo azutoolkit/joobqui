@@ -273,7 +273,9 @@ export function cliTasks() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Errors: the error codes of frontend/docs/api-contract.md ("**Errors**"), the licence gate and the SDK contract.
+// Errors: the error codes of frontend/docs/api-contract.md ("**Errors**") and of the SDK gateway's gate.
+const SDK_GATE = 'src/handlers/sdk_gate.cr';
+
 export function errorCodes() {
   const contract = read('frontend/docs/api-contract.md');
   const para = contract.match(/\*\*Errors\*\* ([\s\S]*?)\n\n/);
@@ -287,11 +289,14 @@ export function errorCodes() {
     const rest = text.slice(m.index + m[0].length, end).replace(/\s*·\s*$/, '').trim().replace(/^\((.*)\)$/s, '$1');
     codes.push({ status: +m[1], code: m[2], text: rest, source: 'frontend/docs/api-contract.md' });
   });
-  const gate = read('src/handlers/licensed_gate.cr');
-  const messages = Object.fromEntries([...gate.matchAll(/when "([a-z_]+)"\s+then "([^"]+)"/g)].map((m) => [m[1], m[2]]));
-  for (const m of gate.matchAll(/Failure\.new\((\d{3}), "([a-z_]+)"\)/g)) {
+  // The gate refuses with `Refused.new(status, "code", ...)`; its MESSAGES table holds the text of each code.
+  const gate = read(SDK_GATE);
+  const messages = Object.fromEntries([...gate.matchAll(/"([a-z_]+)"\s*=>\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
+  const refusals = [...gate.matchAll(/Refused\.new\((\d{3}), "([a-z_]+)"/g)];
+  if (!refusals.length) throw new Error(`${SDK_GATE}: no Refused.new(status, "code") found`);
+  for (const m of refusals) {
     if (codes.some((c) => c.code === m[2] && c.status === +m[1])) continue;
-    codes.push({ status: +m[1], code: m[2], text: messages[m[2]] || '', source: 'src/handlers/licensed_gate.cr' });
+    codes.push({ status: +m[1], code: m[2], text: messages[m[2]] || '', source: SDK_GATE });
   }
   return codes;
 }
