@@ -14,15 +14,14 @@ ensure
 end
 
 private ALLOWED = ["https://www.joobq.io/terms", "https://www.joobq.io/privacy", "https://www.joobq.io/docs/quickstart.html",
-                   "https://www.joobq.io/pricing", JoobQUI::EmailService::PORTAL, JoobQUI::EmailService::CONTACT]
+                   JoobQUI::EmailService::CONTACT]
 
 private def bodies : Array(String)
-  service = JoobQUI::EmailService.new
-  [service.build_welcome_body("ada"), service.build_beta_invite_body("ada"), service.build_subscription_body("ada", "team")]
+  [JoobQUI::EmailService.new.build_welcome_body("ada")]
 end
 
 describe JoobQUI::EmailService do
-  it "links only to pages that exist: the website, the licence portal, the contact address and this server's console" do
+  it "links only to pages that exist: the website, the contact address and this server's console" do
     with_public_url("https://queues.example.com/") do
       links = bodies.flat_map { |body| hrefs(body) }
       links.should_not be_empty
@@ -32,6 +31,14 @@ describe JoobQUI::EmailService do
       ALLOWED.each { |link| links.should contain(link) }
       links.should contain("https://queues.example.com/ui/")
       links.none?(&.starts_with?("https://joobq.io/")).should be_true
+    end
+  end
+
+  it "sends no one to plans, prices or a portal: the welcome mail links to nothing to pay for" do
+    with_public_url("https://queues.example.com/") do
+      body = bodies.join
+      hrefs(body).none? { |link| link.includes?("pricing") || link.includes?("app.joobq.io") }.should be_true
+      body.downcase.should_not match(/view plans|subscription|licen[cs]e portal/)
     end
   end
 

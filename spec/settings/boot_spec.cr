@@ -74,10 +74,10 @@ describe JoobQUI::Settings::Boot do
   end
 
   it "remembers the names the operator's environment sets, before anything fills the rest" do
-    JoobQUI::Bootstrap.remember_environment({"DATABASE_URL" => "postgres://x", "EMPTY" => " ", "JOOBQUI_ENROLLMENT_TOKEN" => "once"})
-    JoobQUI::Bootstrap.operator_environment.should eq(Set{"DATABASE_URL", "JOOBQUI_ENROLLMENT_TOKEN"})
-    # A restart from the console starts from this environment again, without the one-time enrollment token.
-    JoobQUI::Bootstrap.original_environment.should eq({"DATABASE_URL" => "postgres://x", "EMPTY" => " "})
+    JoobQUI::Bootstrap.remember_environment({"DATABASE_URL" => "postgres://x", "EMPTY" => " ", "SMTP_HOST" => "mail.example"})
+    JoobQUI::Bootstrap.operator_environment.should eq(Set{"DATABASE_URL", "SMTP_HOST"})
+    # A restart from the console starts from this environment again, as it was.
+    JoobQUI::Bootstrap.original_environment.should eq({"DATABASE_URL" => "postgres://x", "EMPTY" => " ", "SMTP_HOST" => "mail.example"})
   ensure
     JoobQUI::Bootstrap.remember_environment({} of String => String)
   end

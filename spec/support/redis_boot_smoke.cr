@@ -7,8 +7,7 @@
 require "../../src/initializers/secret_files"
 require "../../src/services/bootstrap"
 require "../../src/services/bootstrap/join"
-require "../../src/services/bootstrap/joobq_connect"
-require "../../src/services/bootstrap/enrollment"
+require "../../src/services/bootstrap/setup_server"
 
 # What `Bootstrap.apply` does with the saved connections.
 ENV["REDIS_HOST"] = ENV["SMOKE_REDIS_HOST"]

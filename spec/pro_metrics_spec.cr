@@ -20,7 +20,6 @@ describe JoobQUI::Pro::Metrics do
   end
 
   it "runs the job and records its queue's metrics, with no JoobQ Pro key in the process" do
-    JoobQUI::Licensing::ProKeyBinding.current.should be_nil
     job = MetricsProbeJob.new
     queue = JoobQ::Queue(MetricsProbeJob).new(job.queue, 1)
     middleware = JoobQUI::Pro::Metrics.new

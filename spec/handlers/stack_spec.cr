@@ -1,5 +1,7 @@
+require "log/spec"
 require "../../src/joobqui"
 require "../api/support"
+require "../api/route_support"
 
 # The real pipeline, with a last handler that records whether a request got through to the application.
 private def through_stack(stack : Array(HTTP::Handler), path : String, cookies : HTTP::Cookies? = nil, method : String = "GET", headers : Hash(String, String) = {} of String => String, &reached : HTTP::Server::Context -> _) : HTTP::Server::Context
@@ -44,13 +46,13 @@ end
 private class StackSpecBeforeConsole < StackSpecLog
 end
 
-# Answers every request with 402 and never calls the next handler: the licence gate of a server without a licence.
-private class StackSpecLicenceGate
+# Answers every request with 503 and never calls the next handler: a gate before the console that lets nothing through.
+private class StackSpecClosedGate
   include HTTP::Handler
 
   def call(context : HTTP::Server::Context) : Nil
-    context.response.status_code = 402
-    context.response.print(%({"error":{"code":"license_required"}}))
+    context.response.status_code = 503
+    context.response.print(%({"error":{"code":"closed"}}))
   end
 end
 
@@ -124,15 +126,15 @@ describe "the request pipeline" do
   describe "the probes" do
     probes = JoobQUI::Handlers::Probes.new({"redis" => -> { true }, "database" => -> { true }})
 
-    it "sit right after the security headers, before the licence gate and the console" do
+    it "sit right after the security headers, before the gate in front of the console and the console" do
       with_probes = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecBeforeConsole.new, probes: probes)
 
       names(with_probes)[0..4].should eq(%w[Rescuer Logger SecurityHeaders Probes StackSpecBeforeConsole])
       names(JoobQUI.handler_stack(JoobQUI.api_server, probes: probes)).should eq(%w[Rescuer Logger SecurityHeaders Probes StaticUi SessionManager Authentication Handler Handler JoobQGuard JoobQHealth])
     end
 
-    it "answer 200 for /healthz and /readyz when the licence gate refuses everything, with no cookie or token" do
-      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecLicenceGate.new, probes: probes)
+    it "answer 200 for /healthz and /readyz when the gate before the console refuses everything, with no cookie or token" do
+      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecClosedGate.new, probes: probes)
 
       ["/healthz", "/readyz"].each do |path|
         reached = false
@@ -144,13 +146,82 @@ describe "the request pipeline" do
       end
 
       queues = through_stack(gated, "/api/v1/queues") { |_| }
-      queues.response.status_code.should eq(402)
+      queues.response.status_code.should eq(503)
     end
 
     it "are not in the stack unless given" do
-      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecLicenceGate.new)
+      gated = JoobQUI.handler_stack(JoobQUI.api_server, before_console: StackSpecClosedGate.new)
 
-      through_stack(gated, "/healthz") { |_| }.response.status_code.should eq(402)
+      through_stack(gated, "/healthz") { |_| }.response.status_code.should eq(503)
+    end
+  end
+
+  # What `src/app.cr` builds: the access log without query strings, the probes, and the SDK gateway's token check
+  # before the console and the API.
+  describe "as the server runs it" do
+    probes = JoobQUI::Handlers::Probes.new({"redis" => -> { true }, "database" => -> { true }})
+    served = nil.as(Array(HTTP::Handler)?)
+
+    before_each do
+      served ||= JoobQUI.handler_stack(JoobQUI.api_server, request_log: JoobQUI::Handlers::SafeRequestLog.new,
+        before_console: JoobQUI::Handlers::SdkGate.new, probes: probes)
+    end
+
+    after_each { JoobQUI::Settings::Live.reset }
+
+    it "has this order, with no licence gate anywhere in it" do
+      names(served.not_nil!).should eq(%w[Rescuer SafeRequestLog SecurityHeaders Probes SdkGate StaticUi SessionManager Authentication Handler Handler JoobQGuard JoobQHealth])
+    end
+
+    it "builds the same stack in src/app.cr" do
+      source = File.read(File.join(__DIR__, "../../src/app.cr"))
+      source.should contain("request_log: JoobQUI::Handlers::SafeRequestLog.new")
+      source.should contain("before_console: JoobQUI::Handlers::SdkGate.new")
+      source.should contain("probes: JoobQUI::Handlers::Probes.default")
+    end
+
+    it "sends no referrer and the console's policy on every answer: a page, an API error, a probe, a refused SDK call" do
+      JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => nil.as(String?)})
+      {"/private" => 302, "/api/v1/queues" => 401, "/healthz" => 200, "/api/v1/sdk/tasks" => 503}.each do |path, status|
+        context = through_stack(served.not_nil!, path) { |_| }
+        {path, context.response.status_code}.should eq({path, status})
+        context.response.headers["Referrer-Policy"].should eq("no-referrer")
+        context.response.headers["X-Content-Type-Options"].should eq("nosniff")
+        context.response.headers["Content-Security-Policy"].should contain("default-src 'self'")
+      end
+    end
+
+    it "asks only the SDK gateway for the SDK token, and answers nothing with 402" do
+      JoobQUI::Settings::Live.replace({"JOOBQUI_SDK_TOKEN" => "t" * 40} of String => String?)
+      running = served.not_nil!
+      through_stack(running, "/api/v1/sdk/tasks") { |_| }.response.status_code.should eq(401)
+      through_stack(running, "/api/v1/sdk/tasks", headers: {"Authorization" => "Bearer wrong"}) { |_| }.response.status_code.should eq(401)
+      # The gateway's public description needs no token.
+      through_stack(running, "/api/v1/sdk/openapi.json") { |_| }.response.status_code.should eq(200)
+      # The console and its API are the session's and the API's to guard, as without the gate.
+      through_stack(running, "/api/v1/capabilities") { |_| }.response.status_code.should eq(200)
+      through_stack(running, "/api/v1/queues") { |_| }.response.status_code.should eq(401)
+      through_stack(running, "/api/v1/queues", headers: {"Authorization" => "Bearer #{"t" * 40}"}) { |_| }.response.status_code.should eq(401)
+      # The licence and "Sign in with JoobQ" routes are no routes: they are answered as any unknown API path is (401
+      # before sign-in), and the API's router has nothing under them.
+      unknown = through_stack(running, "/api/v1/no-such-route") { |_| }.response.status_code
+      unknown.should eq(401)
+      %w[/api/v1/license /api/v1/saas/start /api/v1/saas/callback].each do |path|
+        {path, through_stack(running, path) { |_| }.response.status_code}.should eq({path, unknown})
+      end
+      ApiSpec.entries(JoobQUI.api_server.router).map(&.pattern).select(&.matches?(%r{\A/(license|saas|settings/licence)})).should be_empty
+      reached = false
+      through_stack(running, "/private", signed_in_browser) { |_| reached = true }
+      reached.should be_true
+    end
+
+    it "logs each request without its query string" do
+      Log.capture do |logs|
+        through_stack(served.not_nil!, "/api/v1/sso/callback?code=sso-code-very-secret&state=s") { |_| }
+        line = logs.@entries.map(&.message).find!(&.includes?(%("event":"request")))
+        JSON.parse(line)["method"].as_s.should eq("GET")
+        line.should_not contain("sso-code-very-secret")
+      end
     end
   end
 end

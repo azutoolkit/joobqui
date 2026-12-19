@@ -1,18 +1,16 @@
 require "./access_support"
 
-# JoobQ Pro is part of the `joobq` shard from 0.9.0 and has no licence check: a server serves workflows, schedules,
-# batches and rate limits whether or not it holds a JoobQ Pro key, and nothing answers `402 pro_required`. The specs
-# install no key (`Licensing::ProKeyBinding.current` is nil), so each example here runs as a server without one.
+# JoobQ Pro is part of the `joobq` shard from 0.9.0 and has no licence check, and the server has no licence either:
+# every server serves workflows, schedules, batches and rate limits, and nothing answers `402`.
 private def register_blueprint(server : JoobQUI::Api::Server, name : String) : Nil
   ApiSpec.post("/api/v1/sdk/blueprints", {name: name, sdk_language: "python", blueprint: {nodes: [{name: "a", kind: "step"}]}},
     headers: ApiSpec::HEADER, on: server).status.should eq(200)
 end
 
-describe "JoobQ Pro without a key" do
+describe "JoobQ Pro on every server" do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     AccessSpec.reset
-    JoobQUI::Licensing::ProKeyBinding.current.should be_nil
   end
 
   it "reports pro on and never lapsed in /capabilities, with every Pro feature" do
@@ -24,16 +22,14 @@ describe "JoobQ Pro without a key" do
     end
   end
 
-  it "reports the same while it holds a key for older workers, expired or not" do
-    server = AccessSpec.server
-    begin
-      JoobQUI::Licensing::ProKeyBinding.install("a-key-for-older-workers")
-      feats = ApiSpec.get("/api/v1/capabilities", on: server).json["features"]
-      feats["pro"].as_bool.should be_true
-      feats["pro_lapsed"].as_bool.should be_false
-    ensure
-      JoobQUI::Licensing::ProKeyBinding.install(nil)
-    end
+  it "reports every server the same: audit streaming on, and nothing about a licence, a tier or a trial" do
+    capabilities = ApiSpec.get("/api/v1/capabilities", on: AccessSpec.server).json
+    feats = capabilities["features"]
+    {feats["siem_streaming"].as_bool, feats["pro"].as_bool, feats["pro_lapsed"].as_bool}.should eq({true, true, false})
+    # Read without signing in, and the same for a server built with nothing but its defaults.
+    anonymous = ApiSpec.get("/api/v1/capabilities", headers: {} of String => String, on: ApiSpec.server).json["features"]
+    {anonymous["siem_streaming"].as_bool, anonymous["pro"].as_bool, anonymous["pro_lapsed"].as_bool}.should eq({true, true, false})
+    %w[licen tier trial enterprise paid seat].each { |word| capabilities.to_json.downcase.should_not contain(word) }
   end
 
   it "starts a workflow" do
@@ -106,5 +102,31 @@ describe "JoobQ Pro without a key" do
       reply.status.should_not eq(402)
       reply.body.should_not contain("pro_required")
     end
+  end
+
+  # Every route, as the golden contract calls it (an empty JSON object, `x` for each path parameter), for a caller who
+  # is not signed in, the operator token, the admin token and an admin in the console.
+  it "answers no route with 402, whoever calls: there is no licence to pay for" do
+    callers = {
+      "anonymous" => {} of String => String,
+      "operator"  => {"Authorization" => "Bearer #{ApiSpec::TOKEN}"},
+      "admin"     => {"Authorization" => "Bearer #{AccessSpec::ENV_ADMIN}"},
+      "console"   => {} of String => String,
+    }
+    refused = [] of String
+    called = 0
+    callers.each do |caller, headers|
+      AccessSpec.reset
+      ApiSpec.entries(AccessSpec.api.router).sort_by { |entry| "#{entry.pattern} #{entry.method}" }.each do |entry|
+        AccessSpec.login(JoobQUI::Api::Role::Admin) if caller == "console"
+        path = "/api/v1" + entry.pattern.gsub(/:\w+/, "x")
+        reply = ApiSpec.call(entry.method, path, entry.method == "GET" ? nil : "{}", headers: headers, on: AccessSpec.api)
+        called += 1
+        licensed = %w[paid_license_required license_required enterprise_required sso_upgrade_required license_user_limit_reached pro_required]
+        refused << "#{caller} #{entry.method} #{entry.pattern}: #{reply.status}" if reply.status == 402 || licensed.any? { |code| reply.body.includes?(code) }
+      end
+    end
+    refused.should be_empty
+    called.should be > 400
   end
 end

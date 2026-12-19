@@ -13,12 +13,9 @@ module ErrorCodesSpec
     "src/handlers/api/**/*.cr",
     "src/requests/api/**/*.cr",
     "src/responses/api/**/*.cr",
-    "src/handlers/licensed_gate.cr",
-    # Read only for their codes: the licence client's failures reach the gate's envelope, the connector's refusals and
-    # the settings' own refusals reach the Settings API (`Resources::ServerSettings#translate`).
-    "src/services/licensing/client.cr",
-    "src/services/bootstrap/connect*.cr",
-    "src/services/bootstrap/joobq_connect.cr",
+    # The SDK gateway's gate: it answers before the API's handlers, with the same envelope.
+    "src/handlers/sdk_gate.cr",
+    # Read only for its codes: the settings' own refusals reach the Settings API (`Resources::ServerSettings#translate`).
     "src/services/settings/admin.cr",
   ]
 
@@ -36,12 +33,6 @@ module ErrorCodesSpec
     "mfa_enrolment_required"  => "src/initializers/azu.cr",
     "sso_refused"             => "src/initializers/api.cr",
     "setup_invalid"           => "src/services/bootstrap/setup_server.cr",
-    # Reached only while a reconnect polls the portal: the licence card shows them as the reconnect's `error`.
-    "deployment_already_connected" => "src/services/bootstrap/joobq_connect.cr",
-    "installation_key_required"    => "src/services/bootstrap/joobq_connect.cr",
-    "installation_key_mismatch"    => "src/services/bootstrap/joobq_connect.cr",
-    # The licence portal's sign-up (the control plane answers `error.code` without a jq_code, like its other codes).
-    "terms_not_accepted" => "src/services/control_plane/password_login.cr",
   }
 
   # Api error classes whose constructor takes the message first and the code second (`Forbidden.new("msg", "code")`).
@@ -49,15 +40,11 @@ module ErrorCodesSpec
     UpgradeRequired TooManyRequests Unavailable].join("|")
 
   # The literal forms of an error code: `code: "x"` (and so `super(..., code: "x")`), a default `code : String = "x"`,
-  # `Api.error(422, "x"`, `Failure.new(402, "x"` and a Failure's `super(426, "x"`, an Api error's positional code
-  # `Forbidden.new("message", "x"`, and the code-first `Refused.new("x", ...` / `Unavailable.new("x", ...` of the
-  # connector and the settings.
-  LITERAL = Regex.new(%q[(?:\bcode: |\bcode : String = |\bApi\.error\(\s*\d+,\s*|\b(?:Failure\.new|super)\(\s*\d+,\s*|] +
+  # `Api.error(422, "x"`, the SDK gate's status-first `Refused.new(401, "x"` (and a `super(426, "x"`), an Api error's
+  # positional code `Forbidden.new("message", "x"`, and the code-first `Unavailable.new("x", ...` of the settings.
+  LITERAL = Regex.new(%q[(?:\bcode: |\bcode : String = |\bApi\.error\(\s*\d+,\s*|\b(?:Refused\.new|super)\(\s*\d+,\s*|] +
                       %q[\b(?:Api::)?(?:] + API_ERRORS + %q[)\.new\(\s*"(?:[^"\\]|\\.)*",\s*|] +
                       %q[\b(?:Refused|Unavailable)\.new\(\s*(?="[a-z][a-z0-9_]*",))"([a-z][a-z0-9_]*)"])
-
-  # The API code each portal refusal is answered with on the Settings API (any other portal code: license_service_unavailable).
-  PORTAL = JoobQUI::Api::Resources::ServerSettings::PORTAL_CODES
 
   def self.entries : Array(JSON::Any)
     JSON.parse(File.read(REGISTRY))["codes"].as_a.select(&.["api_code"]?)
@@ -76,9 +63,9 @@ module ErrorCodesSpec
     text.scan(LITERAL).map { |match| match[1] }.uniq!.sort!
   end
 
-  # Every code an API answer can carry from the scanned source: its literals and the codes portal refusals become.
+  # Every code an API answer can carry from the scanned source: the codes it spells in a literal form.
   def self.used_codes : Array(String)
-    (literal_codes + PORTAL.values).uniq!.sort!
+    literal_codes
   end
 
   # Whether *code* is in the API's ranges: JQ-800..899 (closed) or its four-digit overflow JQ-8000..8999.
@@ -209,21 +196,34 @@ describe "the registry's API and console codes" do
     ErrorCodesSpec.api_range?("JQ-0801").should be_false
   end
 
-  it "finds a code passed positionally after the message, and a code-first refusal" do
+  it "finds a code passed positionally after the message, a code-first refusal and a status-first one" do
     sample = %(raise Forbidden.new("Task lease belongs to another worker", "lease_owner_mismatch")\n) +
-             %(raise Refused.new("untrusted_license_signer", "The licence could not be verified.")\n) +
+             %(raise Unavailable.new("settings_unavailable", "The settings could not be saved.")\n) +
+             %(raise Refused.new(401, "sdk_token_required")\n) +
+             %(raise Unavailable.new("The data store is not answering; try again.")\n) +
              %(raise Rejected.new("claims", "issuer")\n)
 
-    ErrorCodesSpec.literal_codes(sample).should eq ["lease_owner_mismatch", "untrusted_license_signer"]
+    ErrorCodesSpec.literal_codes(sample).should eq ["lease_owner_mismatch", "sdk_token_required", "settings_unavailable"]
     ErrorCodesSpec.literal_codes.should contain("lease_owner_mismatch")
     ErrorCodesSpec.literal_codes.should contain("secrets_key_required")
-    ErrorCodesSpec.literal_codes.should contain("remote_deadline_exceeded")
+    ErrorCodesSpec.literal_codes.should contain("sdk_token_not_configured")
+    ErrorCodesSpec.literal_codes.should contain("sdk_too_old")
   end
 
-  it "registers every code a portal refusal keeps on the Settings API" do
-    missing = ErrorCodesSpec::PORTAL.values - ErrorCodesSpec.entries.map { |e| e["api_code"].as_s }
+  it "reads every file it names: a path that matches nothing would hide that file's codes" do
+    ErrorCodesSpec::SOURCE_GLOBS.each do |glob|
+      Dir.glob(File.join(ErrorCodesSpec::ROOT, glob)).should_not be_empty, "#{glob} matches no file"
+    end
+  end
 
-    missing.should be_empty, "portal codes without a registry entry: #{missing.join(", ")}"
+  it "keeps a retired code in the registry, with its api_code, though nothing answers it any more" do
+    retired = ErrorCodesSpec.entries.select(&.["retired"]?).map { |e| e["api_code"].as_s }
+
+    %w[pro_required paid_license_required enterprise_required license_service_unavailable terms_not_accepted].each do |code|
+      retired.should contain(code)
+    end
+    (retired & ErrorCodesSpec.used_codes).should be_empty, "retired codes the source still answers with"
+    retired.each { |code| JoobQUI::Api::ErrorCodes.jq(code).should_not be_nil, "#{code} lost its JQ code" }
   end
 
   it "has no stale entry: every live api_code is still spelled in a literal form (or comes from ELSEWHERE)" do
@@ -256,7 +256,7 @@ describe "the registry's API and console codes" do
 end
 
 describe "the envelope outside the API" do
-  it "has no jq_code under a configuration that does not ask for it (the control plane's, Azu's default)" do
+  it "has no jq_code under a configuration that does not ask for it (Azu's default)" do
     Azu::ErrorEnvelopeConfiguration.new.jq_codes?.should be_false
     Azu::CONFIG.error_envelope.jq_codes?.should be_false
 

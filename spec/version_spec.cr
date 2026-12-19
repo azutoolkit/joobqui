@@ -16,8 +16,7 @@ describe "JoobQUI::VERSION" do
 
   it "has no second copy of the number in src/" do
     own = File.join(SRC_DIR, "version.cr")
-    control_plane = File.join(SRC_DIR, "cli", "control_plane_cli.cr") # its own product and number
-    copies = Dir.glob(File.join(SRC_DIR, "**", "*.cr")).reject { |path| path == own || path == control_plane }
+    copies = Dir.glob(File.join(SRC_DIR, "**", "*.cr")).reject { |path| path == own }
       .select { |path| File.read(path).includes?(%("#{JoobQUI::VERSION}")) }
     copies.should be_empty
   end

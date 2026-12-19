@@ -1,13 +1,13 @@
 require "./support"
 
-# Slice 6 of #93 (RED): only the leader streams, and only on Enterprise. Interface assumed (the Implementer follows it):
-#   Siem::Runner.new(streamer, backoff, leader : -> Bool, enterprise : -> Bool, configured : -> Bool, sleeper : Time::Span -> Nil,
+# Only the leader streams, on every server that has a destination. The interface:
+#   Siem::Runner.new(streamer, backoff, leader : -> Bool, configured : -> Bool, sleeper : Time::Span -> Nil,
 #     idle : Time::Span = 5.seconds, stop_wait : Time::Span = 20.seconds); #tick : Time::Span is one iteration: unless leader AND
-#     enterprise AND configured (read on every tick) it runs no pass and returns `idle`; else ONE `streamer.pass`, and returns
+#     configured (read on every tick) it runs no pass and returns `idle`; else ONE `streamer.pass`, and returns
 #     :failed -> backoff.failure(retry: last_failure == :retryable), :sent -> backoff.success + 0 s, else backoff.success + `idle`.
 #     #start : self loops `sleeper.call(tick)` in a fiber; #stop : Nil ends it after the pass in progress, waiting at most `stop_wait`.
-#   Server.new(..., siem_egress : Notifications::Egress? = nil); `#start` runs the runner (leader `Leaders.start("siem", redis)`, the
-#     `enterprise` proc, `Settings::Live.value("JOOBQUI_SIEM_URL" / "_TOKEN")`, the Server's audit log), `#stop` stops it.
+#   Server.new(..., siem_egress : Notifications::Egress? = nil); `#start` runs the runner (leader `Leaders.start("siem", redis)`,
+#     `Settings::Live.value("JOOBQUI_SIEM_URL" / "_TOKEN")`, the Server's audit log), `#stop` stops it.
 # Two real Servers share one Leaders registry per process, so two Runners on two Leaders stand in for them.
 private alias Api = JoobQUI::Api
 
@@ -88,7 +88,6 @@ private class Rig
   getter redis : ::Redis::PooledClient = ApiSpec.store.redis
   property url : String? = URL
   property token : String? = TOKEN
-  property enterprise = true
   @leaders = {} of String => JoobQUI::Leader
 
   def leader(owner : String) : JoobQUI::Leader # claims the `siem` lease when it is free
@@ -98,7 +97,7 @@ private class Rig
   def runner(owner : String = "a", egress : Api::Notifications::Egress = @dest) : Runner
     lead = leader(owner)
     streamer = Api::Siem::Streamer.new(@audit, @redis, egress, -> { {url: @url, token: @token} }, -> { Time.utc }, owner)
-    Runner.new(streamer, Api::Siem::Backoff.new, -> { lead.leader? }, -> { @enterprise }, -> { !@url.nil? && !@token.nil? },
+    Runner.new(streamer, Api::Siem::Backoff.new, -> { lead.leader? }, -> { !@url.nil? && !@token.nil? },
       ->(_span : Time::Span) { sleep 5.milliseconds }, stop_wait: 300.milliseconds)
   end
 
@@ -130,7 +129,7 @@ describe "the SIEM runner" do
     {ids(rig.dest.posts), rig.redis.get(CURSOR), b.tick, a.tick, rig.dest.posts.size}.should eq({(1_i64..5_i64).to_a, "#{FP}:5", IDLE, IDLE, 2})
   end
 
-  {"is not the leader" => ->(rig : Rig) { rig.leader("a").stop }, "is not on Enterprise" => ->(rig : Rig) { rig.enterprise = false },
+  {"is not the leader" => ->(rig : Rig) { rig.leader("a").stop },
    "has no URL" => ->(rig : Rig) { rig.url = nil }, "has no token" => ->(rig : Rig) { rig.token = nil }}.each do |why, undo|
     it "makes no call and moves no cursor while this instance #{why}, and waits the idle time" do
       rig = Rig.new
@@ -142,15 +141,15 @@ describe "the SIEM runner" do
     end
   end
 
-  it "reads the Enterprise flag before every batch: turning it off between two batches stops the stream at once" do
+  it "reads the destination before every batch: clearing the token between two batches stops the stream at once" do
     rig = Rig.new
     runner = rig.runner
     runner.tick
     rig.rows(600)
     runner.tick.should eq(0.seconds)
-    rig.enterprise = false
+    rig.token = nil
     {runner.tick, ids(rig.dest.posts).size, rig.redis.get(CURSOR)}.should eq({IDLE, 500, "#{FP}:500"})
-    rig.enterprise = true
+    rig.token = TOKEN
     runner.tick.should eq(0.seconds)
     ids(rig.dest.posts).should eq((1_i64..600_i64).to_a)
   end
@@ -231,7 +230,7 @@ private def built(egress : Api::Notifications::Egress) : Api::Server
   authenticator = Api::Authenticators.new([Api::BearerTokens.new([Api::BearerTokens.hash(ApiSpec::TOKEN)])] of Api::Authenticator)
   {% if Api::Server.methods.any? { |m| m.name == "initialize" && m.args.any? { |a| a.name == "siem_egress" } } %}
     Api::Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, Api::StaticQueues.new({"default" => 4}), ApiSpec.store,
-      audit: Api::MemoryAuditLog.new, enterprise: -> { true }, siem_egress: egress)
+      audit: Api::MemoryAuditLog.new, siem_egress: egress)
   {% else %}
     raise "Api::Server does not take siem_egress yet (slice 6)"
   {% end %}
