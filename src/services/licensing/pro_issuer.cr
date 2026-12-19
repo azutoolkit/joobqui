@@ -2,8 +2,8 @@ require "./pro_token"
 
 module JoobQUI::Licensing
   # The policy that decides a Pro token's shape. Pure given a signing key: the ledger supplies org state, this
-  # computes claims and mints. `nil` when the portal has no signing key (then no Pro token is distributed and the
-  # deployment runs Core only, exactly as an unlicensed one).
+  # computes claims and mints. `nil` when the portal has no signing key (then no Pro token is distributed: a
+  # deployment built before 0.9.0 runs Core only; later builds need no token).
   class ProIssuer
     # The licence's offline grace (7 days) plus one: a copy that ignores refusals keeps Pro only that long.
     DEFAULT_TTL_DAYS =    8

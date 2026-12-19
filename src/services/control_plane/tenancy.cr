@@ -1,5 +1,5 @@
 # Portable contracts: no Azu, Redis or SQL dependency. Kept in this application
-# until a joobq-pro release publishes them; never reopen engine singleton state.
+# until a JoobQ release publishes them (JoobQ Pro is part of the `joobq` shard); never reopen engine singleton state.
 module JoobQPro::Tenancy
   enum Role
     Viewer

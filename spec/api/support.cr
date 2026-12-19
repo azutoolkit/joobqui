@@ -1,8 +1,5 @@
 require "spec"
 require "azu/testing"
-# A throwaway Pro developer licence, installed before any Server/Client is built, so the API specs exercise the
-# licensed path (joobq-pro 0.3.0 enforces the licence at every Pro entry point). Idempotent; install runs at require.
-require "../support/pro_license"
 require "../../src/services/api"
 require "../../src/workflows/smoke_test"
 

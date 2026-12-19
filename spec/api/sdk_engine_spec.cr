@@ -624,15 +624,4 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
     bad.status.should eq(422)
     bad.json["error"]["message"].as_s.should contain("wait_ms")
   end
-
-  it "answers 402 pro_required on the update route with no Pro licence" do
-    ProLicense.without do
-      server = AccessSpec.server
-      reply = ApiSpec.post("/api/v1/sdk/workflows/x/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: server)
-      reply.status.should eq(402)
-      reply.json["error"]["code"].as_s.should eq("pro_required")
-    end
-  ensure
-    ProLicense.install
-  end
 end

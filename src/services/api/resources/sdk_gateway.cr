@@ -415,7 +415,7 @@ module JoobQUI::Api::Resources
 
     # The engine's activity lists (`wf_activities`, `wf_activities:<q>`, `wf_activities~<set>`, and the same behind a
     # named namespace's `<ns>.`) are not SDK queues: a job written there would be read as an engine step, and polling
-    # one would take Crystal workers' steps. The name is judged by joobq-pro's own predicate.
+    # one would take Crystal workers' steps. The name is judged by JoobQ Pro's own predicate.
     def self.refuse_engine_queue!(queue : String) : Nil
       return unless JoobQPro::Workflows::Namespace.engine_queue?(queue)
       raise Invalid.new("Queue #{Api.clean(queue, 80).inspect} is reserved for the workflow engine")

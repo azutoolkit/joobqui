@@ -161,7 +161,7 @@ module JoobQUI::Licensing
     end
 
     # The paid key the web process stored for this deployment, or nil. Raises when Redis cannot be read, so a refresh
-    # keeps the key it has rather than switching Pro off for a moment's outage.
+    # keeps the key it has rather than dropping it for a moment's outage.
     def self.delivered(settings : Settings?, joined : Bool = joined?) : String?
       return nil if joined # its key comes in the bundle
       return nil unless settings && settings.verified?

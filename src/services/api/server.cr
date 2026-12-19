@@ -33,7 +33,7 @@ module JoobQUI::Api
     getter requests : Metrics::Requests
     @retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
-    # The engine conducting workflows here, SDK ones included (a conductor-only joobq-pro Worker: it decides runs, runs
+    # The engine conducting workflows here, SDK ones included (a conductor-only JoobQ Pro Worker: it decides runs, runs
     # no step).
     @conductor : JoobQPro::Workflows::Worker
     @alerts : JoobQPro::Alerting::AlertManager

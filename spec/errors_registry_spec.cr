@@ -1,7 +1,7 @@
 require "spec"
 require "json"
 require "joobq"
-require "joobq_pro/src/error_codes"
+require "joobq/src/pro/error_codes"
 
 # errors/codes.json is the one registry of JQ-xxx error codes (JoobQ, JoobQ Pro, the API, the console, the SDKs), and
 # errors/issued.txt the append-only list of every code it ever gave (see script/errors_export.cr for the policy).
@@ -174,11 +174,14 @@ describe "errors/codes.json" do
         end
       end
 
-      it "holds no code the library does not ship" do
+      it "holds no live code the library does not ship, and marks no shipped code retired" do
         shipped = ErrorsRegistrySpec.shipped(layer).map(&.code)
-        registry = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == layer }.map(&.["code"].as_s)
-        registry.should_not be_empty, regenerate
-        (registry - shipped).should be_empty
+        entries = ErrorsRegistrySpec.codes.select { |entry| entry["layer"].as_s == layer }
+        entries.should_not be_empty, regenerate
+        live, retired = entries.partition { |entry| !entry.as_h.has_key?("retired") }
+        gone = live.map(&.["code"].as_s) - shipped
+        gone.should be_empty, "no longer shipped by the #{layer} library: #{gone.join(", ")}. A code is never removed: mark it \"retired\": \"<version>\"."
+        (retired.map(&.["code"].as_s) & shipped).should be_empty
       end
     end
   end

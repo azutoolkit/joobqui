@@ -1,10 +1,10 @@
 module JoobQUI::Api::Resources
-  # Workflow schedules: recurring starts of a workflow, kept by the joobq-pro engine. They are NOT the JoobQ cron and
+  # Workflow schedules: recurring starts of a workflow, kept by the JoobQ Pro engine. They are NOT the JoobQ cron and
   # interval jobs of `Schedules` (`/schedules`); these routes are `/workflow-schedules`.
   #
   # Creating, changing and deleting a schedule is admin: it keeps starting runs with nobody present. Pausing, resuming,
   # triggering and backfilling are operator, like starting a workflow. A schedule fires only in a process that runs the
-  # engine's scheduler (a joobq-pro `Worker`, or this server with `JOOBQUI_WORKFLOW_SCHEDULER=true`); `GET
+  # engine's scheduler (a JoobQ Pro `Worker`, or this server with `JOOBQUI_WORKFLOW_SCHEDULER=true`); `GET
   # /workflow-scheduler` says whether any is alive. The schedule's input travels in Redis and in answers like any
   # workflow input: masked by key. Audit rows hold the id, the workflow and the names of changed fields, never the input.
   class WorkflowSchedules

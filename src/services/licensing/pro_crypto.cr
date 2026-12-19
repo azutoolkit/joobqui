@@ -2,9 +2,8 @@ require "openssl"
 require "base64"
 
 # The OpenSSL EVP calls Ed25519 signing and verification need. This module is the ONLY place joobqui signs or
-# verifies Pro license tokens, so the control plane can mint them and self-hosted can verify them without depending
-# on the joobq-pro shard (which, before 0.3.0, carries no reusable signer). This mirrors joobq-pro's
-# `src/license/ed25519.cr` verifier and adds the signing half the portal needs.
+# verifies Pro license tokens: the control plane mints them and self-hosted verifies them. The format is the one
+# joobq-pro 0.8 verifies (its `src/license/ed25519.cr`): workers built before JoobQ 0.9.0 still check the key themselves.
 #
 # These extend `LibCrypto` with uniquely-named aliases for the raw-key and one-shot sign funs the stdlib/openssl_ext
 # bindings lack. `EVP_PKEY_free`, `EVP_MD_CTX_new`/`_free` and the verify funs (`jose_verify_init`/`jose_verify`,

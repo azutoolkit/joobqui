@@ -124,7 +124,7 @@ module JoobQUI::Licensing
     # key (in `JOOBQ_PRO_LICENSE` or the file `JOOBQ_PRO_LICENSE_FILE` names; the setup page saves it under the same
     # name). The key must verify against the trusted Pro keys and be of type trial; a paid key never starts a server,
     # it belongs to a connected deployment. An EXPIRED trial key still gives settings: the server then starts with its
-    # console locked (`DeploymentVerifier#eligible?` is false) while the SDK gateway keeps serving plain jobs, as on a
+    # console locked (`DeploymentVerifier#eligible?` is false) while the SDK gateway keeps serving workers, as on a
     # server whose paid licence lapsed. Nil when there is no such key.
     #
     # The organization is the key's signed subject, so `ProKeyBinding` accepts the key for this process; there is no
@@ -453,11 +453,10 @@ module JoobQUI::Licensing
   # 4. Grants a 7-day grace window (GRACE_WINDOW) if the Control Plane is temporarily unreachable while `paid_until > Time.utc`
   class DeploymentVerifier
     REDIS_PREFIX = "joobqui:license:active_token:"
-    # Where the renewed Pro token is published for in-process joobq-pro and local Crystal workers to read.
+    # Where the renewed Pro token is kept for this deployment's `--worker` processes (those built before 0.9.0 use it).
     PRO_REDIS_PREFIX = "joobqui:license:pro_token:"
-    # Pro features keep working for 7 days after a deployment last reached the portal; after that Pro switches off
-    # while Core keeps running. (Governs the licence entitlement's offline grace; the in-process Pro token carries
-    # its own `exp`, re-checked offline by joobq-pro.)
+    # The licence entitlement's offline grace: 7 days after a deployment last reached the portal. (The Pro token
+    # carries its own `exp`, which joobq-pro 0.8 re-checks offline in a worker built before 0.9.0.)
     GRACE_WINDOW = 7.days
     # How far ahead of this host's clock a renewed licence may be dated and still count as a past check-in.
     CLOCK_SKEW = 5.minutes
@@ -466,7 +465,7 @@ module JoobQUI::Licensing
 
     class_property current : DeploymentVerifier?
     # Telemetry the next renewal reports to the portal (advisory; surfaced on the platform admin pages). Other
-    # subsystems (joobq-pro worker accounting) set these; they default to this process reporting itself.
+    # subsystems (JoobQ Pro worker accounting) set these; they default to this process reporting itself.
     class_property reported_worker_count : Int32 = 0
     class_property reported_pro_features : Array(String) = [] of String
 
@@ -532,11 +531,11 @@ module JoobQUI::Licensing
     end
 
     # Verifies a raw Pro token against the embedded Ed25519 keys and, when it is valid and issued to this licence
-    # (`ProKeyBinding.refusal`), stores it in Redis for this deployment's `--worker` processes and makes it this
-    # process's joobq-pro key. A token that does not verify or belongs to another organization or deployment is NOT
+    # (`ProKeyBinding.refusal`), stores it in Redis for this deployment's `--worker` processes and holds it
+    # for the join bundle (`ProKeyBinding.current`). A token that does not verify or belongs to another organization or deployment is NOT
     # trusted — and when a successful check-in returns no usable Pro token (withdrawn) the previously distributed
     # token is CLEARED, so a revocation takes effect at the next renewal. An EXPIRED token of this licence is kept
-    # (the one a restart finds in Redis): joobq-pro applies its grace and then refuses only new Pro work. Returns the
+    # (the one a restart finds in Redis): joobq-pro 0.8 applies its grace and then refuses only new Pro work. Returns the
     # verified claims, or nil.
     private def adopt_pro_token(raw : String?) : ProToken::Claims?
       claims = ProToken.verify?(raw, @pro_public_keys)
@@ -557,8 +556,8 @@ module JoobQUI::Licensing
     end
 
     # Forgets the distributed Pro token: removes it from Redis and clears the cached claims, and this process falls back
-    # to a hand-set key issued to this licence (a trial), if any, else to no key: Pro switches off once joobq-pro's
-    # re-check lapses. Core keeps working.
+    # to a hand-set key issued to this licence (a trial), if any, else to no key. Only a worker built before 0.9.0
+    # notices: its joobq-pro 0.8 refuses new Pro work once its own re-check lapses.
     private def clear_pro_token! : Nil
       begin
         JoobQ::RedisStore.instance.redis.del(pro_redis_key)

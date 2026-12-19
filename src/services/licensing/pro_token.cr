@@ -6,9 +6,10 @@ require "./trusted_keys"
 module JoobQUI::Licensing
   # The JoobQ Pro entitlement token: a second, independent token the control plane mints alongside the RS256
   # licence smart token. It is a compact JWT signed with EdDSA over Ed25519, verified OFFLINE by self-hosted and by
-  # the joobq-pro engine against embedded public keys. This module both mints it (portal) and verifies it
-  # (self-hosted, before trusting a renewed token) — the wire format is pinned to what joobq-pro's
-  # `LicenseValidator` accepts, so a single portal issues keys both verifiers trust.
+  # joobq-pro 0.8 (servers and workers built before JoobQ 0.9.0) against embedded public keys. From 0.9.0 JoobQ Pro
+  # has no licence check, and a server only stores the token and passes it on to such workers. This module both mints
+  # it (portal) and verifies it (self-hosted, before storing a renewed token) — the wire format is pinned to what
+  # joobq-pro 0.8's `LicenseValidator` accepts, so a single portal issues keys both verifiers trust.
   module ProToken
     ISSUER          = "app.joobq.io"
     ALGORITHM       = "EdDSA"
@@ -117,7 +118,7 @@ module JoobQUI::Licensing
 
     # Verifies a token's signature and claim shape against `keys` (raw ed25519 public keys by kid). Returns the
     # claims, or nil when the token is not a Pro token this portal signed. Does not look at the clock or the
-    # environment (callers apply expiry/grace); mirrors joobq-pro's `LicenseValidator.decode`.
+    # environment (callers apply expiry/grace); mirrors joobq-pro 0.8's `LicenseValidator.decode`.
     def self.verify?(raw : String?, keys : Hash(String, Bytes)) : Claims?
       return nil if raw.nil?
       token = raw.strip
@@ -195,8 +196,8 @@ module JoobQUI::Licensing
     end
   end
 
-  # The embedded Ed25519 public keys Pro tokens are verified against, by `kid`. Must match joobq-pro's
-  # `Licensing::PUBLIC_KEYS`, so a token the portal signs verifies in both. The environment override
+  # The embedded Ed25519 public keys Pro tokens are verified against, by `kid`. Must match joobq-pro 0.8's
+  # `Licensing::PUBLIC_KEYS`, so a token the portal signs verifies in a worker built before 0.9.0 too. The environment override
   # (`JOOBQ_PRO_PUBLIC_KEYS`, JSON `{kid => base64url}`) is read only where `TrustedKeys::OVERRIDE_ALLOWED` (not by a
   # release build).
   #

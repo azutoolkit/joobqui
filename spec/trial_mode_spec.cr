@@ -128,7 +128,7 @@ describe "Trial mode: a server on its trial key alone" do
     verifier.status.should eq("expired")
   end
 
-  it "hands joobq-pro the trial key, valid or expired, and no other organization's" do
+  it "holds the trial key, valid or expired, and no other organization's" do
     key = TM.key
     settings = TM.settings(key).not_nil!
     TM::L::ProKeyBinding.choose(settings, nil, {"JOOBQ_PRO_LICENSE" => key}, keys: TM::RING, bundled: nil).should eq(key)

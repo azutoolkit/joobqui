@@ -2,8 +2,8 @@ require "spec"
 require "../src/services/api"
 
 # Self-hosted Pro token distribution and grace: the DeploymentVerifier adopts a verified Pro token issued to its own
-# licence from a heartbeat, writes it to Redis and makes it joobq-pro's key; never adopts an unverifiable one or one
-# issued to another organization or deployment; keeps the 7-day grace window; and keeps Core working when Pro is absent.
+# licence from a heartbeat, writes it to Redis and holds it for workers built before 0.9.0 (`ProKeyBinding.current`);
+# never adopts an unverifiable one or one issued to another organization or deployment; keeps the 7-day grace window.
 module ProDistributionSpec
   alias L = JoobQUI::Licensing
 
@@ -93,13 +93,9 @@ end
 
 alias PD = ProDistributionSpec
 
-# Adoption hands joobq-pro its key; give the rest of the suite back its own licence afterwards.
+# Adoption puts the key in the process's binding; clear it for the rest of the suite.
 private def restore_pro_key : Nil
-  {% if @top_level.has_constant?("ProLicense") %}
-    ProLicense.install
-  {% else %}
-    JoobQPro::Licensing.key = nil
-  {% end %}
+  JoobQUI::Licensing::ProKeyBinding.install(nil)
 end
 
 describe "Self-hosted Pro token distribution" do
@@ -107,7 +103,7 @@ describe "Self-hosted Pro token distribution" do
     JoobQUI::Licensing::DeploymentVerifier::GRACE_WINDOW.should eq(7.days)
   end
 
-  it "adopts a verified Pro token on heartbeat: writes it to Redis and makes it joobq-pro's key" do
+  it "adopts a verified Pro token on heartbeat: writes it to Redis and holds it for the join bundle" do
     fx = PD::Fixture.new
     pro = fx.pro_token
     http = PD::HeartbeatHTTP.new(fx.licence_token, pro)
@@ -117,7 +113,7 @@ describe "Self-hosted Pro token distribution" do
     claims.type.paid?.should be_true
     claims.deployment.should eq(fx.dep.to_s)
     JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(pro)
-    JoobQPro::Licensing.key.should eq(pro)
+    JoobQUI::Licensing::ProKeyBinding.current.should eq(pro)
   ensure
     restore_pro_key
   end
@@ -210,7 +206,7 @@ describe "Self-hosted Pro token distribution" do
     verifier.heartbeat!(active_users: 0, version: "spec")
     verifier.active_pro_token.should be_nil
     JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
-    JoobQPro::Licensing.key.should eq("") # an explicit empty key: joobq-pro reads it as no key
+    JoobQUI::Licensing::ProKeyBinding.current.should be_nil
   ensure
     restore_pro_key
   end
@@ -231,24 +227,23 @@ describe "Self-hosted Pro token distribution" do
     restore_pro_key
   end
 
-  it "checks in once at start when it has no Pro key, so a first start has Pro before the server builds its Pro objects" do
+  it "checks in once at start when it has no Pro key, so the key is there for the first worker that joins" do
     fx = PD::Fixture.new
     pro = fx.pro_token
     http = PD::HeartbeatHTTP.new(fx.licence_token, pro)
     verifier = fx.verifier(http)
     JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
     verifier.active_pro_token.should be_nil
-    ProLicense.without do
-      verifier.first_check_in!.should be_true
-      verifier.active_pro_token.not_nil!.deployment.should eq(fx.dep.to_s)
-      JoobQPro::Licensing.key.should eq(pro)
-      # With a key already stored there is nothing to wait for.
-      fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, pro)).first_check_in!.should be_false
-    end
-    # A process that already runs Pro (a hand-set key of its licence) does not wait either.
-    JoobQPro::Licensing.licensed?.should be_true
+    restore_pro_key
+    verifier.first_check_in!.should be_true
+    verifier.active_pro_token.not_nil!.deployment.should eq(fx.dep.to_s)
+    JoobQUI::Licensing::ProKeyBinding.current.should eq(pro)
+    # With a key already stored there is nothing to wait for.
+    fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, pro)).first_check_in!.should be_false
+    # A process that already holds a key (a hand-set key of its licence) does not wait either.
     fresh = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, pro))
     JoobQ::RedisStore.instance.redis.del(fresh.pro_redis_key)
+    JoobQUI::Licensing::ProKeyBinding.install(pro)
     fresh.first_check_in!.should be_false
   ensure
     restore_pro_key
@@ -260,17 +255,16 @@ describe "Self-hosted Pro token distribution" do
     http = PD::SlowHTTP.new(fx.licence_token, pro)
     verifier = fx.verifier(http)
     JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
-    ProLicense.without do
-      started = Time.instant
-      verifier.first_check_in!(wait: 200.milliseconds).should be_true
-      waited = Time.instant - started
-      waited.should be >= 150.milliseconds
-      waited.should be < 2.seconds
-      verifier.active_pro_token.should be_nil # still in flight
-      http.release.send(nil)
-      10.times { break if verifier.active_pro_token; sleep 50.milliseconds }
-      verifier.active_pro_token.not_nil!.deployment.should eq(fx.dep.to_s)
-    end
+    restore_pro_key
+    started = Time.instant
+    verifier.first_check_in!(wait: 200.milliseconds).should be_true
+    waited = Time.instant - started
+    waited.should be >= 150.milliseconds
+    waited.should be < 2.seconds
+    verifier.active_pro_token.should be_nil # still in flight
+    http.release.send(nil)
+    10.times { break if verifier.active_pro_token; sleep 50.milliseconds }
+    verifier.active_pro_token.not_nil!.deployment.should eq(fx.dep.to_s)
   ensure
     restore_pro_key
   end

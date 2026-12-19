@@ -44,7 +44,7 @@ module JoobQUI::Api::Resources
       raise Invalid.new(text_of(ex))
     end
 
-    # The exception's text without joobq-pro's code suffix (`Api.engine_message`), masked, cleaned and cut.
+    # The exception's text without JoobQ Pro's code suffix (`Api.engine_message`), masked, cleaned and cut.
     def self.text_of(ex : Exception) : String
       Api.clean(JobPayload.redact_text(Api.engine_message(ex)), 300)
     end

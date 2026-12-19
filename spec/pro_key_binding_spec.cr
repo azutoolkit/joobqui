@@ -1,8 +1,8 @@
 require "spec"
 require "../src/services/api"
 
-# A self-hosted process runs only on a JoobQ Pro key issued to its own verified licence: its organization, and for a
-# paid key its deployment. Before the binding, any valid key reached joobq-pro.
+# A self-hosted process holds only a JoobQ Pro key issued to its own verified licence: its organization, and for a
+# paid key its deployment. From JoobQ 0.9.0 the key is not used here; it is passed on to workers built before 0.9.0.
 module ProKeyBindingSpec
   alias L = JoobQUI::Licensing
 
@@ -42,26 +42,6 @@ private def choose(fx, delivered = nil, env = {} of String => String)
 end
 
 describe JoobQUI::Licensing::ProKeyBinding do
-  it "hands joobq-pro the development verification keys, never in a release build or without the variable" do
-    fx = PKB::Fixture.new
-    env = {"JOOBQ_PRO_PUBLIC_KEYS" => {"bind" => Base64.urlsafe_encode(fx.ring["bind"], padding: false)}.to_json}
-    handed = [] of Hash(String, Bytes)
-    install = ->(keys : Hash(String, Bytes)) { handed << keys; nil }
-
-    PKB::L::ProKeyBinding.trust_override!(env, true, install).should be_true
-    handed.size.should eq(1)
-    # A key the local portal signs is one joobq-pro would now verify.
-    PKB::L::ProToken.verify?(fx.pro, handed.first).should_not be_nil
-
-    PKB::L::ProKeyBinding.trust_override!(env, false, install).should be_false
-    PKB::L::ProKeyBinding.trust_override!({} of String => String, true, install).should be_false
-    PKB::L::ProKeyBinding.trust_override!({"JOOBQ_PRO_PUBLIC_KEYS" => "not json"}, true, install).should be_false
-    # joobq-pro refuses the replacement in production: the start goes on with the embedded keys.
-    refuse = ->(_keys : Hash(String, Bytes)) { raise JoobQPro::LicenseError.new("trusted license keys cannot be replaced in production") }
-    PKB::L::ProKeyBinding.trust_override!(env, true, refuse).should be_false
-    handed.size.should eq(1)
-  end
-
   it "accepts the deployment's own paid key and the organization's trial key" do
     fx = PKB::Fixture.new
     paid = fx.pro
@@ -97,8 +77,8 @@ describe JoobQUI::Licensing::ProKeyBinding do
     end
   end
 
-  # joobq-pro reads the expiry itself: 7 days of grace for a paid key, then only new Pro work is refused. Dropping
-  # the key here would turn a lapse (or a restart during one) into "no key", which fails the work in flight.
+  # joobq-pro 0.8 (a worker built before 0.9.0) reads the expiry itself: 7 days of grace for a paid key, then only new
+  # Pro work is refused. Dropping the key here would turn a lapse (or a restart during one) into "no key" for it.
   it "keeps this licence's own expired key when no valid key replaces it" do
     fx = PKB::Fixture.new
     expired = fx.pro(exp: Time.utc - 1.minute)
@@ -134,11 +114,10 @@ describe JoobQUI::Licensing::ProKeyBinding do
     PKB::L::ProKeyBinding.choose(unverified, paid, keys: fx.ring).should be_nil
   end
 
-  it "when enforced, installs the key the check-in delivered through Redis, and none for a foreign one" do
+  it "when enforced, holds the key the check-in delivered through Redis, and none for a foreign one" do
     fx = PKB::Fixture.new
     settings = fx.settings
     key = "#{PKB::L::DeploymentVerifier::PRO_REDIS_PREFIX}#{settings.client_id}"
-    previous = JoobQPro::Licensing.key
     redis = JoobQ::RedisStore.instance.redis
     begin
       PKB::L::ProKeyBinding.enforced = true
@@ -147,16 +126,16 @@ describe JoobQUI::Licensing::ProKeyBinding do
       PKB::L::ProKeyBinding.delivered(settings).should eq(own)
       # apply! verifies against the process's trusted keys; the spec's ring stands in through choose.
       PKB::L::ProKeyBinding.install(PKB::L::ProKeyBinding.choose(settings, PKB::L::ProKeyBinding.delivered(settings), keys: fx.ring))
-      JoobQPro::Licensing.key.should eq(own)
+      PKB::L::ProKeyBinding.current.should eq(own)
       redis.set(key, fx.pro(dep: UUID.random.to_s))
       PKB::L::ProKeyBinding.install(PKB::L::ProKeyBinding.choose(settings, PKB::L::ProKeyBinding.delivered(settings), keys: fx.ring))
-      JoobQPro::Licensing.key.should eq("")
-      PKB::L::ProKeyBinding.apply!(nil) # no licence: no Pro
-      JoobQPro::Licensing.key.should eq("")
+      PKB::L::ProKeyBinding.current.should be_nil
+      PKB::L::ProKeyBinding.install(own)
+      PKB::L::ProKeyBinding.apply!(nil) # no licence: no key
+      PKB::L::ProKeyBinding.current.should be_nil
     ensure
-      PKB::L::ProKeyBinding.enforced = false
+      PKB::L::ProKeyBinding.leave
       redis.del(key)
-      JoobQPro::Licensing.key = previous
     end
   end
 
@@ -165,7 +144,7 @@ describe JoobQUI::Licensing::ProKeyBinding do
     PKB::L::ProKeyBinding.refresh_interval(true).should eq(15.minutes)
   end
 
-  it "gives no Pro to a process without a licence, whatever key it is handed" do
+  it "holds no key in a process without a licence, whatever key it is handed" do
     fx = PKB::Fixture.new
     paid = fx.pro
     PKB::L::ProKeyBinding.choose(nil, paid, {"JOOBQ_PRO_LICENSE" => paid}, keys: fx.ring).should be_nil
@@ -187,30 +166,46 @@ describe JoobQUI::Licensing::ProKeyBinding do
     end
   end
 
-  it "installs the chosen key as joobq-pro's explicit key, and an empty key when none is acceptable" do
+  it "holds the chosen key for the join bundle, and none when no key is acceptable" do
     fx = PKB::Fixture.new
-    previous = JoobQPro::Licensing.key
     begin
       PKB::L::ProKeyBinding.install(nil)
-      JoobQPro::Licensing.key.should eq("")
-      # An empty explicit key wins over JOOBQ_PRO_LICENSE: a hand-set key never reaches joobq-pro by itself.
-      ENV["JOOBQ_PRO_LICENSE"] = fx.pro(org: UUID.random.to_s)
-      JoobQPro::Licensing.licensed?.should be_false
+      PKB::L::ProKeyBinding.current.should be_nil
+      PKB::L::ProKeyBinding.install("  ")
+      PKB::L::ProKeyBinding.current.should be_nil
       own = fx.pro
-      PKB::L::ProKeyBinding.install(own)
-      JoobQPro::Licensing.key.should eq(own)
+      PKB::L::ProKeyBinding.install("#{own}\n")
+      PKB::L::ProKeyBinding.current.should eq(own)
     ensure
-      ENV.delete("JOOBQ_PRO_LICENSE")
-      JoobQPro::Licensing.key = previous
+      PKB::L::ProKeyBinding.leave
     end
   end
 
   it "does nothing outside the self-hosted binary (apply! is a no-op unless enforced)" do
-    previous = JoobQPro::Licensing.key
-    PKB::L::ProKeyBinding.enforced?.should be_false
-    PKB::L::ProKeyBinding.apply!(nil)
-    JoobQPro::Licensing.key.should eq(previous)
+    fx = PKB::Fixture.new
+    own = fx.pro
+    begin
+      PKB::L::ProKeyBinding.enforced?.should be_false
+      PKB::L::ProKeyBinding.install(own)
+      PKB::L::ProKeyBinding.apply!(nil)
+      PKB::L::ProKeyBinding.current.should eq(own)
+    ensure
+      PKB::L::ProKeyBinding.leave
+    end
   end
+
+  it "keeps the key it holds when a worker joins: the next refresh replaces it" do
+    fx = PKB::Fixture.new
+    own = fx.pro
+    begin
+      PKB::L::ProKeyBinding.install(own)
+      PKB::L::ProKeyBinding.join(fx.settings.smart_token.not_nil!.jwt_token, fx.pro, fx.public_keys)
+      PKB::L::ProKeyBinding.current.should eq(own)
+    ensure
+      PKB::L::ProKeyBinding.leave
+    end
+  end
+
   describe "for a worker that joined by token" do
     after_each { PKB::L::ProKeyBinding.leave }
 
@@ -252,7 +247,7 @@ describe JoobQUI::Licensing::ProKeyBinding do
       settings.organization_id.should eq(fx.org)
       PKB::L::ProKeyBinding.delivered(settings).should be_nil
       PKB::L::ProKeyBinding.choose(settings, nil, {} of String => String, keys: fx.ring).should eq(PKB::L::ProKeyBinding.bundled)
-      # A licence that cannot be verified: no licence, so no Pro key passes.
+      # A licence that cannot be verified: no licence, so no Pro key is held.
       PKB::L::ProKeyBinding.join("not.a.jwt", fx.pro, {"test" => fx.rsa.public_key.to_pem})
       PKB::L::ProKeyBinding.current_settings.should be_nil
       PKB::L::ProKeyBinding.choose(nil, nil, {} of String => String, keys: fx.ring).should be_nil
@@ -302,7 +297,7 @@ describe JoobQUI::Licensing::ProKeyBinding do
       joined = PKB::L::Settings.from_claims(lapsed.smart_token.not_nil!.jwt_token, fx.public_keys)
       PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: fx.pro).should eq(fx.pro)
       PKB::L::ProKeyBinding.choose(lapsed, nil, {} of String => String, keys: fx.ring, bundled: fx.pro).should eq(fx.pro)
-      # Once the server stops renewing the key, it expires. The worker keeps it: joobq-pro applies the grace, then
+      # Once the server stops renewing the key, it expires. The worker keeps it: joobq-pro 0.8 applies the grace, then
       # refuses only new Pro work.
       expired = fx.pro(exp: Time.utc - 1.second)
       PKB::L::ProKeyBinding.choose(joined, nil, {} of String => String, keys: fx.ring, bundled: expired).should eq(expired)

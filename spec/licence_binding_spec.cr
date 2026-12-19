@@ -90,11 +90,7 @@ end
 alias LB = LicenceBindingSpec
 
 private def restore_pro_key_after_binding_spec : Nil
-  {% if @top_level.has_constant?("ProLicense") %}
-    ProLicense.install
-  {% else %}
-    JoobQPro::Licensing.key = nil
-  {% end %}
+  JoobQUI::Licensing::ProKeyBinding.install(nil)
 end
 
 describe "Self-hosted licence binding" do
@@ -181,8 +177,8 @@ describe "Self-hosted licence binding" do
     end
   end
 
-  # Unpaid is not a revocation: the key the server holds runs out by itself (its expiry, joobq-pro's 7-day grace, then
-  # only new Pro work is refused), so a late payment does not fail the work in flight.
+  # Unpaid is not a revocation: the key the server holds runs out by itself (its expiry, joobq-pro 0.8's 7-day grace,
+  # then only new Pro work is refused on a worker built before 0.9.0), so a late payment does not fail work in flight.
   it "keeps the delivered Pro key when the portal answers unpaid (402), and locks the console" do
     fx = LB::Fixture.new
     fx.forget
@@ -195,7 +191,7 @@ describe "Self-hosted licence binding" do
       expect_raises(LB::L::Failure) { verifier.heartbeat!(active_users: 0, version: "spec") }
       verifier.active_pro_token.should_not be_nil
       JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(fx.pro_token_last)
-      JoobQPro::Licensing.key.should eq(fx.pro_token_last)
+      LB::L::ProKeyBinding.current.should eq(fx.pro_token_last)
       verifier.eligible?.should be_false
     ensure
       fx.forget
@@ -211,7 +207,7 @@ describe "Self-hosted licence binding" do
     begin
       JoobQ::RedisStore.instance.redis.set(verifier.pro_redis_key, expired)
       verifier.load_pro_from_redis!.should_not be_nil
-      JoobQPro::Licensing.key.should eq(expired)
+      LB::L::ProKeyBinding.current.should eq(expired)
       JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(expired)
     ensure
       fx.forget

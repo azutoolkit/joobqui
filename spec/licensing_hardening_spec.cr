@@ -248,7 +248,7 @@ describe "Self-hosted licence hardening" do
     LH::L::ProTrustedKeys::BAKED.has_key?(portal_id).should be_true
     LH::L::ProSigningKey::DEFAULT_KID.should eq(portal_id)
     LH::L::ProTrustedKeys::BAKED.has_key?("joobq-pro-2026-11").should be_false
-    # joobq-pro verifies the same keys itself: the two lists must agree, or a key the portal signs is refused there.
-    JoobQPro::Licensing::PUBLIC_KEYS.should eq(LH::L::ProTrustedKeys::BAKED)
+    # joobq-pro 0.8 (a worker built before 0.9.0) verifies against the same single key, compiled into it.
+    LH::L::ProTrustedKeys::BAKED.keys.should eq([portal_id])
   end
 end
