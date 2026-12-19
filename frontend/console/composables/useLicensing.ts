@@ -67,7 +67,8 @@ export interface LicenseStatus {
 export const CHECKOUT_POLL_MS = 2000
 export const CHECKOUT_POLL_LIMIT_MS = 60_000
 /** The trial that was just started. `token` is null: a trial is not a key to copy, the server connects to the organization
- *  and gets its Pro key at each licence check-in (a portal from before that still answers with a key). */
+ *  and is licensed by its check-ins; the Pro key each check-in carries is read only by servers and workers built before
+ *  0.9.0 (a portal from before that still answers with a key). */
 export interface ProKey {
   token: string | null
   type: string
@@ -126,7 +127,7 @@ export function useLicensing() {
       const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
       try {
         const result = await scope.api<ProKey>('/v1/licensing/pro-token', { method: 'POST', body: JSON.stringify({ type: 'trial' }) })
-        if (generation === scope.generation()) { proKey.value = result; notice.value = result.token ? 'A 14-day trial Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on this organization\'s deployments: it works only there.' : 'Your 14-day trial has started. Connect one self-hosted server below: it runs JoobQ Pro until the trial ends.' }
+        if (generation === scope.generation()) { proKey.value = result; notice.value = result.token ? 'A 14-day trial Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on this organization\'s deployments: it works only there.' : 'Your 14-day trial has started. Connect one self-hosted server below: the trial licenses it until it ends.' }
       } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
       finally { if (generation === scope.generation()) pending.value = false }
       // The organization is licensed now: read the status again so the page shows the trial and how to connect a server.

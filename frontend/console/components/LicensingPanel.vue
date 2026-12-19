@@ -134,14 +134,14 @@ const proKeyTtl = computed(() => {
         <h2 class="text-sm font-semibold">Pro entitlement key</h2>
         <span class="badge badge-sm" :class="proActive ? 'badge-success' : 'badge-ghost'">{{ proActive ? 'Active' : 'Off' }}</span>
       </div>
-      <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; the server's workers get it from their server: those that joined with a join token (Settings → Workers on the server) in what they fetch, those that share its data volume through Redis.</p>
+      <p class="console-muted text-xs">Only servers and workers built before 0.9.0 use this key: from 0.9.0 JoobQ Pro is built into the server and needs no Pro key. Each connected deployment is still issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; the server's workers get it from their server: those that joined with a join token (Settings → Workers on the server) in what they fetch, those that share its data volume through Redis.</p>
       <dl class="grid gap-3 text-xs sm:grid-cols-3">
         <div><dt class="console-muted">Type</dt><dd class="font-mono">{{ proKeyType }}</dd></div>
         <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'none' }}</dd></div>
         <div><dt class="console-muted">Next-renewal expiry</dt><dd class="font-mono">{{ data.pro_key_expires_at ? new Date(data.pro_key_expires_at).toLocaleString() : '—' }}</dd></div>
       </dl>
       <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Each connected server receives a fresh Pro key with its licence check-in.</p>
-      <p v-if="data.trial_until" class="text-xs" data-testid="trial-running">Trial: one server runs JoobQ Pro until {{ new Date(data.trial_until).toLocaleString() }}. Buy a plan above before then to keep it running.</p>
+      <p v-if="data.trial_until" class="text-xs" data-testid="trial-running">Trial: one server is licensed until {{ new Date(data.trial_until).toLocaleString() }}. Buy a plan above before then to keep its console open.</p>
       <div v-if="canAdmin && !data.trial_used && !data.eligible" class="flex flex-wrap gap-2 pt-1">
         <button class="btn btn-outline btn-xs" type="button" :disabled="pending" @click="emit('mintProKey')">Start 14-day trial</button>
       </div>

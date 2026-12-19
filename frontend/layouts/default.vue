@@ -168,20 +168,9 @@ const toggleTheme = () => {
         </template>
         <template v-else>
           <span class="font-medium">The trial has ended.</span>
-          The console is locked and new JoobQ Pro work is refused; workers keep running plain jobs. Connect a paid licence in
+          The console is locked; workers keep running. Connect a paid licence in
         </template>
         <NuxtLink to="/settings?tab=licence" class="underline">Settings</NuxtLink>.
-      </div>
-
-      <div
-        v-if="!trial && ui.capabilities?.features.pro_lapsed === true"
-        class="border-b border-border bg-card/80 px-4 py-1.5 text-xs text-foreground md:px-7"
-        role="status"
-        data-testid="pro-lapsed-banner"
-      >
-        <span class="font-medium">The JoobQ Pro key has expired.</span>
-        Runs already in flight will finish and can still be signalled or cancelled. Starting workflows, workflow schedules and batches are refused until the licence is renewed at
-        <a class="underline" href="https://app.joobq.io" target="_blank" rel="noopener">app.joobq.io</a>.
       </div>
 
       <div

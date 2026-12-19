@@ -140,7 +140,7 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
     v-if="!supports('workflow_schedules')"
     :icon="CalendarClock"
     title="Workflow schedules are not available on this server"
-    description="The connected backend does not report workflow_schedules. It needs the joobq-pro workflow engine with schedules; upgrade joobqui and joobq-pro, or switch the console to mock mode."
+    description="The connected backend does not report workflow_schedules. It needs the JoobQ Pro workflow engine with schedules; upgrade JoobQUI, or switch the console to mock mode."
   />
   <template v-else>
     <div
