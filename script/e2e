@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End to end against Redis, Postgres and the test-only licensed harness (serving the built console under
-# /ui/), a workflow worker, and Playwright driving a browser. See frontend/docs/e2e.md.
+# End to end against Redis, Postgres, the real joobqui-selfhosted server (serving the built console under /ui/), a
+# workflow worker, and Playwright driving a browser. See frontend/docs/e2e.md.
 #
 #   script/e2e                      # all of frontend/e2e/live-stack.spec.ts
 #   script/e2e -g "terminate"       # extra arguments go to `playwright test`
@@ -17,13 +17,20 @@ die() { echo "error: $*" >&2; exit 1; }
 cleanup() {
   status=$?
   for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done
-  if [ "$status" -ne 0 ]; then for f in "$logs"/*.log; do echo "--- $f"; tail -n 15 "$f"; done; fi
+  if [ "$status" -ne 0 ]; then for f in "$logs"/*.log; do [ -f "$f" ] || continue; echo "--- $f"; tail -n 15 "$f"; done; fi
   exit "$status"
 }
 trap cleanup EXIT
 
-for tool in crystal shards pnpm psql redis-cli; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
+for tool in crystal shards pnpm psql redis-cli curl; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
 command -v redis-server >/dev/null || redis-cli -p "$E2E_REDIS_PORT" ping >/dev/null 2>&1 || die "no Redis on port $E2E_REDIS_PORT and redis-server is not installed"
+if command -v sha256sum >/dev/null; then
+  sha256() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+elif command -v shasum >/dev/null; then
+  sha256() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
+else
+  die "sha256sum (or shasum) is not installed"
+fi
 
 wait_for() { # <description> <command...>
   local what=$1; shift
@@ -52,26 +59,39 @@ if ! psql "$DATABASE_URL" -c 'select 1' >/dev/null 2>&1; then
   psql "${DATABASE_URL%/*}/postgres" -c "create database \"${DATABASE_URL##*/}\"" >/dev/null || die "cannot reach or create the database"
 fi
 
-log "Building joobqui, the demo worker and the console"
+log "Building joobqui-selfhosted and the console"
 shards install --frozen >/dev/null
-shards build
-# The demo workflow worker is the self-hosted binary run with --demo-worker, as a -Ddev_bypass build (local and CI
-# only, never shipped).
-crystal build -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted
-crystal build spec/support/licensed_stack_app.cr -De2e_fixture -o bin/joobqui-e2e
-(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
+shards build joobqui-selfhosted # the server; run with --demo-worker it is the demo workflow worker
+(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
 
 export DATABASE_URL JOOBQ_ENV=test PORT="$E2E_PORT" CRYSTAL_ENV=development
 export SESSION_SECRET="${SESSION_SECRET:-$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
 export REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="$E2E_REDIS_PORT"
-export E2E_USER E2E_PASSWORD E2E_TOKEN
 export JOOBQUI_UI_DIR="$PWD/frontend/.output/public"
+export JOOBQUI_DATA_DIR="$logs/data" # empty: no bootstrap file from elsewhere (/data) is read
 export JOOBQUI_STREAM_PING_SECONDS=2 # so a signed-out page is noticed in seconds
+export JOOBQUI_SIGNUP=closed         # what the tests expect, whatever an earlier run saved in the console
+# The tests call the API with E2E_TOKEN as a bearer token; the server holds only its SHA-256 hash.
+JOOBQUI_API_TOKENS="$(sha256 "$E2E_TOKEN"):admin"
+export JOOBQUI_API_TOKENS
+# No role has to enrol in two-factor authentication (the default), so the admin the browser signs in as gets a full
+# session at once.
+unset JOOBQUI_MFA_REQUIRED_ROLES
+
+log "The local admin account $E2E_USER (this applies the migrations too)"
+if ! created=$(JOOBQUI_ACCOUNT_PASSWORD="$E2E_PASSWORD" ./bin/joobqui-selfhosted accounts:create "$E2E_USER" e2e_admin --role admin 2>&1); then
+  case $created in
+    *"already registered"*) echo "$E2E_USER exists from an earlier run: the tests sign in with E2E_PASSWORD, so that must still be its password" ;;
+    *) printf '%s\n' "$created" | tail -n 15 >&2; die "the account could not be created" ;;
+  esac
+else
+  printf '%s\n' "$created" | grep '^Created ' || true
+fi
 
 log "Starting joobqui on :$E2E_PORT and a workflow worker"
-./bin/joobqui-e2e >"$logs/joobqui.log" 2>&1 &
+./bin/joobqui-selfhosted >"$logs/joobqui.log" 2>&1 &
 pids+=($!)
-./bin/joobqui-selfhosted --demo-worker >"$logs/worker.log" 2>&1 & # the demo workflow worker (no joobqui-demo-worker target any more)
+./bin/joobqui-selfhosted --demo-worker >"$logs/worker.log" 2>&1 &
 pids+=($!)
 wait_for joobqui curl -sf "http://localhost:$E2E_PORT/api/v1/capabilities"
 
