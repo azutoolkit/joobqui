@@ -1,16 +1,8 @@
 version: 2.0
 shards:
-  authly:
-    git: https://github.com/azutoolkit/authly.git
-    version: 1.3.7
-
   azu:
     git: https://github.com/azutoolkit/azu.git
     version: 1.0.7
-
-  bindata:
-    git: https://github.com/spider-gazelle/bindata.git
-    version: 3.2.1
 
   cql:
     git: https://github.com/azutoolkit/cql.git
@@ -28,17 +20,9 @@ shards:
     git: https://github.com/crystal-lang/crystal-db.git
     version: 0.15.0
 
-  ed25519:
-    git: https://github.com/spider-gazelle/ed25519.git
-    version: 1.1.0
-
   joobq:
     git: https://github.com/azutoolkit/joobq.git
     version: 0.9.0+git.commit.3c6dc7e571f698161b16bafc043b58d88cd5107e
-
-  jwt:
-    git: https://github.com/crystal-community/jwt.git
-    version: 1.7.2
 
   openssl_ext:
     git: https://github.com/spider-gazelle/openssl_ext.git

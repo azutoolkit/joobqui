@@ -27,18 +27,18 @@ module JoobQUI::Bootstrap
     end
   end
 
-  # A server whose licence is saved but whose secrets were never generated: it connected on the setup page and was
-  # restarted before "Save and start", with its connections in the environment, so the page is not shown again and the
-  # start would stop on the missing SESSION_SECRET. Generates what the page would have, saves it beside what was saved
-  # before and fills *env*. Does nothing once SESSION_SECRET exists: a server that has run has one, and must get no new
-  # key that would stop opening what it sealed. Under the data directory's lock, reading the file again, so replicas
-  # starting together end with the same secrets. Returns the names it filled; raises `Invalid` when it cannot save.
+  # A bootstrap file without the secrets the setup page generates, on a server whose connections come from the
+  # environment (so the page is not shown and the start would stop on the missing SESSION_SECRET). Generates what the
+  # page would have, saves it beside what was saved before and fills *env*. Does nothing once SESSION_SECRET exists: a
+  # server that has run has one, and must get no new key that would stop opening what it sealed. Under the data
+  # directory's lock, reading the file again, so replicas starting together end with the same secrets. Returns the
+  # names it filled; raises `Invalid` when it cannot save.
   def self.complete_secrets(store : Store, env : Hash(String, String) | ENV.class = ENV) : Array(String)
     return [] of String if set?(env, "SESSION_SECRET")
     document = store.locked do
       current = store.load || return [] of String
       next current if current.values.has_key?("SESSION_SECRET") # another instance made them a moment ago
-      store.save(current.values.merge(secrets_to_generate(env)), current.license)
+      store.save(current.values.merge(secrets_to_generate(env)))
     end
     apply(document, env).select { |name| GENERATED.includes?(name) }
   end
@@ -65,8 +65,7 @@ module JoobQUI::Bootstrap
   # settings fill anything in: the console shows those as locked ("set by the environment").
   def self.remember_environment(env : Hash(String, String) | ENV.class = ENV) : Nil
     @@operator = env.to_h.compact_map { |name, value| value.strip.empty? ? nil : name }.to_set
-    # Without the enrollment token: it is used once and removed from the environment on purpose.
-    @@original = env.to_h.reject { |name, _| name.starts_with?("JOOBQUI_ENROLLMENT_TOKEN") }
+    @@original = env.to_h
   end
 
   @@original = {} of String => String
@@ -86,12 +85,6 @@ module JoobQUI::Bootstrap
   # shows them as locked.
   def self.from_environment : Set(String)
     @@from_environment
-  end
-
-  # The licence this process started with (nil when it has none).
-  def self.started_license : String?
-    document = @@document
-    document ? document.license : nil
   end
 
   # The document this process started with (nil without a bootstrap file).
@@ -116,19 +109,11 @@ module JoobQUI::Bootstrap
   end
 
   # Whether this process must run the setup wizard instead of the server: the web process of the self-hosted binary,
-  # unless `JOOBQUI_SETUP=off`, when nothing configures it (no saved settings, no PostgreSQL or Redis address in the
-  # environment) or, where a licence is required, when it has none yet (never connected, or disconnected): the wizard
-  # then asks only for what is missing. A `--worker`, a command-line task and a development build never do the latter.
-  #
-  # *trial*: the process holds its organization's trial Pro key (`Licensing::Settings.trial`), which runs the server
-  # without a licence; the wizard then opens only for missing connections.
-  def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV,
-                           license_required : Bool = true, trial : Bool = false) : Bool
+  # unless `JOOBQUI_SETUP=off`, when nothing says where PostgreSQL or Redis is (not the environment, not what the
+  # wizard saved). A `--worker` and a command-line task never do.
+  def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
     return false unless argv.empty?
     return false if wizard_disabled?(env)
-    return true if license_required && !trial && (document.nil? || document.license.nil?)
-    # Nothing says where PostgreSQL or Redis is: not the environment, not what the wizard saved (a licence can be
-    # saved before the connections are).
     CONFIGURED_BY.none? { |name| set?(env, name) || document.try(&.values.has_key?(name)) }
   end
 end

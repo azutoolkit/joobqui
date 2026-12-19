@@ -1,7 +1,5 @@
-# Writes, or with --check compares, the canonical OpenAPI 3.1 documents: the control plane's and the console's
-# (spec/golden/openapi.json). JoobQ Pro is always part of the server, so the console's document lists the workflow and
-# alert routes in every process.
-require "../src/cli/control_plane_cli"
+# Writes, or with --check compares, the console's canonical OpenAPI 3.1 document (spec/golden/openapi.json). JoobQ Pro
+# is always part of the server, so the document lists the workflow and alert routes in every process.
 require "../src/services/api"
 
 private def canonical_json(node : JSON::Any, builder : JSON::Builder) : Nil
@@ -25,31 +23,17 @@ end
 
 check_only = ARGV.includes?("--check")
 
-control_plane_path = File.expand_path("../src/services/control_plane/openapi.json", __DIR__)
-control_plane_expected = JoobQUI::ControlPlane.openapi_document.to_json(pretty: true) + "\n"
-
-console_path = File.expand_path("../spec/golden/openapi.json", __DIR__)
-console_doc = JoobQUI::Api::Server.openapi_document("spec")
-console_expected = render_canonical(JSON.parse(console_doc.to_json))
-
-targets = [
-  {"src/services/control_plane/openapi.json", control_plane_path, control_plane_expected},
-  {"spec/golden/openapi.json", console_path, console_expected},
-]
+label = "spec/golden/openapi.json"
+path = File.expand_path("../#{label}", __DIR__)
+expected = render_canonical(JSON.parse(JoobQUI::Api::Server.openapi_document("spec").to_json))
 
 if check_only
-  stale = false
-  targets.each do |(label, path, expected)|
-    unless File.exists?(path) && File.read(path) == expected
-      STDERR.puts "#{label} is out of date. Run: crystal run scripts/openapi.cr"
-      stale = true
-    end
+  unless File.exists?(path) && File.read(path) == expected
+    STDERR.puts "#{label} is out of date. Run: crystal run scripts/openapi.cr"
+    exit 1
   end
-  exit 1 if stale
-  puts "Canonical OpenAPI 3.1 documents are up to date (#{targets.map(&.[0]).join(", ")})"
+  puts "Canonical OpenAPI 3.1 document is up to date (#{label})"
 else
-  targets.each do |(_, path, expected)|
-    File.write(path, expected)
-    puts "Wrote canonical OpenAPI 3.1 document to #{path}"
-  end
+  File.write(path, expected)
+  puts "Wrote canonical OpenAPI 3.1 document to #{path}"
 end

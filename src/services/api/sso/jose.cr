@@ -1,4 +1,4 @@
-# Reuse the OpenSSL bindings supplied by Authly; these additional calls verify
+# On top of the OpenSSL bindings of the `openssl_ext` shard (`LibCrypto::EvpPKey`), these additional calls verify
 # external-provider RS256 and ES256 signatures without changing their trust policy.
 lib LibCrypto
   fun jose_d2i_pubkey = d2i_PUBKEY(a : EvpPKey**, pp : UInt8**, length : Long) : EvpPKey*

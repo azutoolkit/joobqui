@@ -37,7 +37,7 @@ module JoobQUI::Api::Resources
       false
     end
 
-    # *bundle* builds what a worker is sent (the self-hosted server's settings and licence); *tls* says this process
+    # *bundle* builds what a worker is sent (the self-hosted server's settings); *tls* says this process
     # serves HTTPS itself; *public_url* is the address the console puts in the worker's command.
     def initialize(@store : Api::WorkerJoin::Store, @bundle : -> Api::WorkerJoin::Bundle, @audit : AuditLog = NoAuditLog.new,
                    @tls : Bool = false, @throttle : LoginThrottle = WorkerJoin.throttle,

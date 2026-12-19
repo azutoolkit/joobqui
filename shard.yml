@@ -5,28 +5,20 @@ authors:
   - eliasjpr <eliasjpr@gmail.com>
 
 targets:
-  joobqui-control-plane:
-    main: src/control.cr
   joobqui-selfhosted:
     main: src/self_hosted.cr
 
 crystal: ">= 1.22.2"
 
-license: Proprietary
+license: MIT
 
 dependencies:
-  authly:
-    github: azutoolkit/authly
-    version: "= 1.3.7"
   azu:
     github: azutoolkit/azu
     version: "= 1.0.7"
   cql:
     github: azutoolkit/cql
     version: "= 1.2.1"
-  schema:
-    github: azutoolkit/schema
-    version: "= 0.2.7"
   session:
     github: azutoolkit/session
     version: "= 1.1.0"
@@ -36,8 +28,8 @@ dependencies:
     # `JoobQPro::*` names, `joobq_pro:` Redis keys and JQ-7xx codes are unchanged; `JoobQPro::Licensing` is gone.
     # TEMPORARY: the branch that becomes 0.9.0. Replace with `version: "= 0.9.0"` once that release is tagged.
     branch: claude/merge-joobq-pro
-  # Used directly (Ed25519 and RSA keys: src/services/licensing/pro_crypto.cr, src/services/identity/settings.cr,
-  # src/services/api/sso/jose.cr). It used to arrive only through joobq_pro and authly's jwt.
+  # Used directly: single sign-on verifies the identity provider's RS256 and ES256 signatures with its key bindings
+  # (src/services/api/sso/jose.cr).
   openssl_ext:
     github: spider-gazelle/openssl_ext
     version: "~> 2.8"

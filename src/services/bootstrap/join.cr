@@ -10,10 +10,10 @@ require "../settings/catalog"
 module JoobQUI::Bootstrap
   # A `--worker` started anywhere with only `JOOBQUI_URL` and a join token (`JOOBQUI_JOIN_TOKEN`, or `_FILE`): before
   # anything reads its configuration it fetches the bundle the web process serves (`GET /api/v1/worker-join/config`:
-  # the Redis connection, the job payload keys, the settings a worker reads, the licence's signed part and the Pro key),
-  # fills every name its own environment leaves unset (the operator's environment always wins), and then follows it:
-  # every `REFRESH` it asks again with `If-None-Match`. A new Pro key or licence is applied in place; any other change
-  # restarts the worker (drained first) with its original environment; a refused token stops it (exit 1).
+  # the Redis connection, the job payload keys, the settings a worker reads), fills every name its own environment
+  # leaves unset (the operator's environment always wins), and then follows it: every `REFRESH` it asks again with
+  # `If-None-Match`. A change restarts the worker (drained first) with its original environment; a refused token stops
+  # it (exit 1).
   #
   # It acts only on what the server says `CONFIRMATIONS` times in a row (the same changed bundle, or a refusal): behind
   # a load balancer during a rollout some replicas still answer the old bundle, and a proxy can answer 401 for a moment,
@@ -68,11 +68,9 @@ module JoobQUI::Bootstrap
     # What the worker was sent. `values` holds only names a bundle may carry (`Settings::Catalog.worker_names`).
     struct Bundle
       getter values : Hash(String, String)
-      getter licence : String?
-      getter pro : String?
       getter etag : String?
 
-      def initialize(@values : Hash(String, String), @licence : String?, @pro : String?, @etag : String?)
+      def initialize(@values : Hash(String, String), @etag : String?)
       end
 
       def inspect(io : IO) : Nil
@@ -85,7 +83,7 @@ module JoobQUI::Bootstrap
 
       # The same content (the ETag aside).
       def same?(other : Bundle) : Bool
-        values == other.values && licence == other.licence && pro == other.pro
+        values == other.values
       end
     end
 
@@ -93,10 +91,9 @@ module JoobQUI::Bootstrap
     # how many in a row said it.
     record Pending, bundle : Bundle?, count : Int32
 
-    # What a refresh found: nothing new, a new licence or Pro key (applied in place), or a change that needs a restart.
+    # What a refresh found: nothing new for this worker, or a change that needs a restart.
     enum Change
       None
-      Pro
       Restart
     end
 
@@ -209,7 +206,8 @@ module JoobQUI::Bootstrap
       end
     end
 
-    # A bundle as sent: version 1, only names a bundle may carry (others are ignored, and counted in the log).
+    # A bundle as sent: version 1, only names a bundle may carry (others are ignored, and counted in the log). Any
+    # other field of the document is ignored (a server before 0.9.0 also sends `licence` and `pro`).
     def self.parse(body : String, etag : String?) : Bundle
       json = JSON.parse(body)
       raise Unavailable.new("the server sent a bundle of another version") unless json["v"]?.try(&.as_i?) == 1
@@ -225,7 +223,7 @@ module JoobQUI::Bootstrap
         end
       end
       Log.warn { "Ignored #{ignored} value(s) of the bundle a worker does not take." } if ignored > 0
-      Bundle.new(values, json["licence"]?.try(&.as_s?).try(&.presence), json["pro"]?.try(&.as_s?).try(&.presence), etag)
+      Bundle.new(values, etag)
     rescue ex : JSON::ParseException | TypeCastError | KeyError
       raise Unavailable.new("the server sent a bundle that cannot be read")
     end
@@ -272,20 +270,19 @@ module JoobQUI::Bootstrap
       end
     end
 
-    # What moving from *old* to *fresh* means for this worker: a value it took from the bundle (the operator's
-    # environment does not set it) changed, appeared or went: restart; else a new licence or Pro key: in place.
+    # What moving from *old* to *fresh* means for this worker: restart when a value it took from the bundle (the
+    # operator's environment does not set it) changed, appeared or went.
     def decide(old : Bundle, fresh : Bundle) : Change
       names = (old.values.keys + fresh.values.keys).uniq.reject { |name| @operator.includes?(name) }
-      return Change::Restart if names.any? { |name| old.values[name]? != fresh.values[name]? }
-      return Change::Pro if old.licence != fresh.licence || old.pro != fresh.pro
-      Change::None
+      names.any? { |name| old.values[name]? != fresh.values[name]? } ? Change::Restart : Change::None
     end
 
-    # One refresh: asks with the ETag held, and once `CONFIRMATIONS` answers in a row agree calls *on_pro* (with the
-    # new bundle), *on_restart* (not before `RESTART_SETTLE` after the start) or *on_revoked*. Returns the change acted
-    # on, `None` when the server's bundle is the one held, and nil when nothing was done (an answer being confirmed, a
-    # restart waiting for the settle time, a server that cannot be reached or refuses for another reason: said in the log).
-    def refresh(on_pro : Proc(Bundle, Nil), on_restart : Proc(Nil), on_revoked : Proc(Nil)) : Change?
+    # One refresh: asks with the ETag held, and once `CONFIRMATIONS` answers in a row agree calls *on_restart* (not
+    # before `RESTART_SETTLE` after the start) or *on_revoked*. Returns the change acted on, `None` when the server's
+    # bundle is the one held or changes nothing for this worker, and nil when nothing was done (an answer being
+    # confirmed, a restart waiting for the settle time, a server that cannot be reached or refuses for another reason:
+    # said in the log).
+    def refresh(on_restart : Proc(Nil), on_revoked : Proc(Nil)) : Change?
       old = @bundle || return nil
       fresh = begin
         fetch(old.etag)
@@ -303,19 +300,12 @@ module JoobQUI::Bootstrap
         return Change::None
       end
       return nil unless confirmed?(fresh)
-      return nil if change.restart? && settling?
+      return nil if settling?
       @pending = nil
       @bundle = fresh
-      case change
-      in .restart?
-        Log.warn { "The server's settings for workers changed; restarting this worker to apply them." }
-        @finished = true
-        on_restart.call
-      in .pro?
-        Log.info { "The server sent a new licence or JoobQ Pro key; applying it." }
-        on_pro.call(fresh)
-      in .none?
-      end
+      Log.warn { "The server's settings for workers changed; restarting this worker to apply them." }
+      @finished = true
+      on_restart.call
       change
     rescue ex : Throttled
       # Not an answer about the bundle: the count of agreeing answers stands, and the next ask waits as told.
@@ -378,12 +368,12 @@ module JoobQUI::Bootstrap
     end
 
     # Refreshes every *every* in the background (a `--worker`, before `JoobQ.forge`).
-    def follow(on_pro : Proc(Bundle, Nil), on_restart : Proc(Nil), on_revoked : Proc(Nil), every : Time::Span = REFRESH) : Nil
+    def follow(on_restart : Proc(Nil), on_revoked : Proc(Nil), every : Time::Span = REFRESH) : Nil
       spawn(name: "joobqui-worker-join") do
         until @finished
           sleep next_wait(every)
           begin
-            refresh(on_pro, on_restart, on_revoked)
+            refresh(on_restart, on_revoked)
           rescue ex
             Log.warn { "The join bundle refresh failed (#{ex.class.name}); trying again." }
           end

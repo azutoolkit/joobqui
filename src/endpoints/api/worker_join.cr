@@ -30,7 +30,7 @@ module JoobQUI::Api::Endpoints::WorkerJoin
     post "/worker-join-tokens"
     require_role :admin
     summary "Create a join token for workers; the token is shown once, in this answer"
-    description "A worker started with JOOBQUI_URL and this token fetches the Redis connection, the job payload keys and the licence from this server. At most 50 tokens are active at once (409)."
+    description "A worker started with JOOBQUI_URL and this token fetches the Redis connection, the job payload keys and the settings a worker reads from this server. At most 50 tokens are active at once (409)."
     success_status 201
 
     def initialize(@join : Resources::WorkerJoin)
@@ -101,7 +101,7 @@ module JoobQUI::Api::Endpoints::WorkerJoin
 
     get "/worker-join/config"
     public!
-    summary "What a worker that joined by token needs: the Redis connection, the job payload keys, the licence and the Pro key"
+    summary "What a worker that joined by token needs: the Redis connection, the job payload keys and the settings a worker reads"
     description "Authenticated by the join token itself (Authorization: Bearer jq_join_…); any token that does not work is 401 invalid_join_token, and failures are throttled per client. Refused over plain HTTP unless the caller is on this host. Answers 304 to an If-None-Match that matches its ETag."
 
     def initialize(@join : Resources::WorkerJoin)

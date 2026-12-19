@@ -1,8 +1,0 @@
-require "../db/identity_schema"
-require "../db/control_plane_schema"
-require "../../db/migrations/*"
-require "../../db/migrations/control_plane/*"
-require "../initializers/database"
-require "../models/persistence/*"
-require "./control_plane/*"
-require "./identity/authly_records"

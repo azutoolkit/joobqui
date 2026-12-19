@@ -1,8 +1,6 @@
 module JoobQUI
-  # JoobQ Pro in this process. From JoobQ 0.9.0 Pro is part of the `joobq` shard (`require "joobq/pro"`) and needs no
-  # licence key: the workflow engine, batches, rate limits, uniqueness, metrics and alerting are always available, so
-  # nothing here asks whether Pro is "on". (Until 0.8 every Pro entry point raised `JoobQPro::LicenseError` without a
-  # key, the startup code built Pro objects conditionally and the Pro-backed routes answered `402 pro_required`.)
+  # JoobQ Pro in this process. It is part of the `joobq` shard (`require "joobq/pro"`): the workflow engine, batches,
+  # rate limits, uniqueness, metrics and alerting are always available, so nothing here asks whether Pro is "on".
   module Pro
     # Starts the JoobQ Pro metrics singleton (its collector, percentile snapshots and alert evaluator) and returns it.
     # Idempotent.

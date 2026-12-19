@@ -12,8 +12,8 @@ module JoobQUI::Api
     "workflow_replay" => {{ JoobQPro::Workflows.has_constant?("Replay") }},
     "workflow_build_ids" => {{ JoobQPro::Workflows.has_constant?("BuildIds") }},
     "workflow_scopes" => {{ JoobQPro::Workflows.has_constant?("Scopes") }},
-    # Streaming the audit log to a SIEM: an Enterprise licence, read on each `GET /capabilities` (`Server#enterprise`).
-    "siem_streaming" => false,
+    # Streaming the audit log to a SIEM (`Siem::Runner`): every server has it.
+    "siem_streaming" => true,
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -69,12 +69,12 @@ module JoobQUI::Api
                    egress : Notifications::Egress = Notifications::Egress.new,
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
                    @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false,
-                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil, identity_info : Sso::Info? = nil,
+                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil,
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
                    workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil,
                    settings : ::JoobQUI::Settings::Admin? = nil, worker_join : WorkerJoin::Setup? = nil,
-                   @enterprise : -> Bool = -> { false }, siem_egress : Notifications::Egress? = nil)
+                   siem_egress : Notifications::Egress? = nil)
       @store = store
       @siem_egress = siem_egress || Notifications::Egress.new
       redis = store.redis
@@ -113,7 +113,7 @@ module JoobQUI::Api
       features = -> do
         Server.features(archive, retention_settings, settings: has_settings, worker_join: has_worker_join)
       end
-      Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off, enterprise).routes(router)
+      Resources::Capabilities.new(features, versions, sign_up, sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
       mfa.try { |service| Resources::TwoFactor.new(service, credentials).routes(router) }
@@ -155,8 +155,8 @@ module JoobQUI::Api
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
-      # The Settings page and the Licence card: the self-hosted server only.
-      settings.try { |admin| Resources::ServerSettings.new(admin, @audit, enterprise).routes(router) }
+      # The Settings page: the self-hosted server only.
+      settings.try { |admin| Resources::ServerSettings.new(admin).routes(router) }
       # Join tokens and the bundle of workers that joined by token: the self-hosted server only.
       worker_join.try { |setup| Resources::WorkerJoin.new(setup.store, setup.bundle, @audit, setup.tls).routes(router) }
       @retention = retention.try do |settings|
@@ -203,7 +203,7 @@ module JoobQUI::Api
     def self.features(archive : WorkflowArchive?, retention_settings : Retention::Settings, settings : Bool = false,
                       worker_join : Bool = false) : Hash(String, Bool)
       FEATURES.dup.tap do |map|
-        # The Settings page and the Licence card (`/settings`): the self-hosted server only.
+        # The Settings page (`/settings`): the self-hosted server only.
         map["server_settings"] = settings
         # Settings → Workers (join tokens, `/worker-join-tokens`): the self-hosted server only.
         map["worker_join"] = worker_join
@@ -225,7 +225,7 @@ module JoobQUI::Api
         tokens: MemoryTokenStore.new,
         directory: MemoryDirectory.new,
         settings: Server.described_settings,
-        worker_join: WorkerJoin::Setup.new(WorkerJoin::MemoryStore.new, -> { WorkerJoin::Bundle.build({} of String => String, nil, nil) })
+        worker_join: WorkerJoin::Setup.new(WorkerJoin::MemoryStore.new, -> { WorkerJoin::Bundle.build({} of String => String) })
       )
       Resources::ApiDescription.document(server.app, version)
     end
@@ -235,7 +235,7 @@ module JoobQUI::Api
       untested = ::JoobQUI::Bootstrap::ConnectionCheck::Result.new(false, "Not tested.")
       ::JoobQUI::Settings::Admin.new(::JoobQUI::Bootstrap::Store.new(File.tempname("joobqui-openapi"), {} of String => String),
         ::JoobQUI::Settings::MemoryStore.new, ::JoobQUI::Settings::NoSealer.new, env: {} of String => String,
-        operator: Set(String).new, started: {} of String => String?, started_license: nil,
+        operator: Set(String).new, started: {} of String => String?,
         redis_check: ->(_values : Hash(String, String)) { untested }, postgres_check: ->(_url : String) { untested },
         smtp_check: ->(_values : Hash(String, String), _to : String) { untested })
     end
@@ -275,7 +275,7 @@ module JoobQUI::Api
       config = -> { {url: Server.live("JOOBQUI_SIEM_URL"), token: Server.live("JOOBQUI_SIEM_TOKEN")} }
       backlog = -> { (::JoobQUI::Settings::Live.value("JOOBQUI_SIEM_MAX_BACKLOG").try(&.strip.to_i?) || 100_000).clamp(1000, 10_000_000) }
       streamer = Siem::Streamer.new(@audit, @store.redis, @siem_egress, config, -> { Time.utc }, leader.owner, backlog)
-      Siem::Runner.new(streamer, Siem::Backoff.new(-> { Random.rand(-1.0..1.0) }), -> { leader.leader? }, @enterprise,
+      Siem::Runner.new(streamer, Siem::Backoff.new(-> { Random.rand(-1.0..1.0) }), -> { leader.leader? },
         -> { !Server.live("JOOBQUI_SIEM_URL").nil? && !Server.live("JOOBQUI_SIEM_TOKEN").nil? }, ->siem_pause(Time::Span), stop_wait: 3.seconds).start
     end
 
