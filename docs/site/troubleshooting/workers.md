@@ -26,7 +26,7 @@ The same symptom has different causes for the two kinds of work a worker does
 
 | You see | Queue worker (jobs) | Workflow worker (steps) |
 |---|---|---|
-| Work is not picked up | No worker serves the job's queue, or the queue is paused, capped or throttled | No worker serves the blueprint's task queue, or the server has no Pro key |
+| Work is not picked up | No worker serves the job's queue, or the queue is paused, capped or throttled | No worker serves the blueprint's task queue |
 | Work failed | Look at the **Dead letters** page | Look at the run on the **Workflows** page: the failed step and its error are in its history |
 | Work ran twice | At-least-once delivery after a lost lease | The same, for one step. Finished steps are not repeated |
 | Work did not run again after a crash | The job had no retries left | The step declares no retries |
@@ -80,10 +80,9 @@ Look at the error class and frames on the dead-letter page: a non-retryable erro
 
 ## 402 pro_required
 
-The call needs a JoobQ Pro key and the server has none: workflows, rate limiting, Pro batches (`create_batch`,
-`get_batch`), the `until_executing` and `until_executed` unique modes, and workflow schedules. A batch call also answers
-it when the key's licence does not cover batches (the message says so). See
-[Setup and licence](./licence.md#_402-pro-required).
+Only a server before 0.9.0 answers this: the call needs a JoobQ Pro key there and the server has none (workflows, rate
+limiting, Pro batches, the `until_executing` and `until_executed` unique modes, workflow schedules). A server at 0.9.0
+or later needs no such key. See [Setup and licence](./licence.md#_402-pro-required).
 
 ## 422 batch_member_unique
 

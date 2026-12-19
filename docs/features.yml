@@ -2,7 +2,8 @@
 #
 #   id           stable key
 #   name         what the reader calls it
-#   tier         core | pro          (pro: the server answers 402 pro_required, or the library raises LicenseError, without a key)
+#   tier         core | pro          (pro: a JoobQ Pro feature. JoobQ Pro is part of the joobq shard from JoobQ 0.9.0 and
+#                                     needs no key, so the label says where a feature comes from, not what it costs)
 #   page         the site page (under docs/site/) that documents it; the check fails when it does not exist
 #   status       shipped | coming     (coming: not on master yet; the page must say so)
 #   languages    where it is available: a list of crystal python typescript ruby go rust java php dotnet elixir,
@@ -154,7 +155,7 @@
   status: shipped
   languages: [crystal]
   conformance: []
-  source: 'joobq-pro v0.4.1 src/batches/batch.cr, src/durable/batches.cr'
+  source: 'joobq v0.9.0 src/pro/batches/batch.cr, src/pro/durable/batches.cr'
 
 - id: pro-batches-sdk
   name: 'Batches with completion callbacks from the SDKs (create_batch, get_batch)'
@@ -235,7 +236,7 @@
   status: shipped
   languages: console
   conformance: []
-  source: 'src/services/api/server.cr (alert_rules only with a licence), joobq-pro v0.4.1 docs/licensing.md (alerting)'
+  source: 'src/services/api/server.cr (alert_rules), joobq v0.9.0 src/pro/metrics/alerting'
 
 - id: workflows
   name: 'Durable workflows conducted by the engine (steps, blueprints)'
@@ -518,10 +519,10 @@
   source: 'src/cli/self_hosted_cli.cr (USAGE), src/app.cr, src/self_hosted.cr'
 
 - id: licence-gate
-  name: 'Deployment licence (402 paid_license_required) and the Pro key'
+  name: 'Deployment licence (402 paid_license_required)'
   tier: core
   page: evaluate/licensing.md
   status: shipped
   languages: server
   conformance: []
-  source: 'src/handlers/licensed_gate.cr, src/services/licensing/client.cr (adopt_pro_token), src/services/api/pro.cr'
+  source: 'src/handlers/licensed_gate.cr, src/services/licensing/client.cr'

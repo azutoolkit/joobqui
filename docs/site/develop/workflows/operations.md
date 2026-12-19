@@ -3,7 +3,7 @@
 <ProNote feature="Workflow operations" />
 
 These are console and API operations (`/api/v1`, roles in [Roles and permissions](/reference/roles)); the SDK gateway has
-none of them. The server registers these routes only when it starts with a Pro key.
+none of them.
 
 <Screenshot name="workflows" alt="The console's Workflows page: the registered workflows, each with a Start button, and a Runs tab." caption="The Workflows page: registered workflows and their runs (mock data)." />
 
@@ -46,7 +46,7 @@ Typed attributes (`keyword`, `int`, `float`, `bool`, `time`) that runs carry and
 
 ## Worker build ids (Crystal workers)
 
-A joobq-pro worker started with `JOOBQ_PRO_BUILD_ID` names the code it carries and joins a compatibility set. A run is
+A JoobQ Pro worker started with `JOOBQ_PRO_BUILD_ID` names the code it carries and joins a compatibility set. A run is
 pinned to a set when it starts (the workflow's promoted default, or the `build` of the start), and only workers of that set
 run its activities. **A pinned run whose set has no live worker waits.** Promote, retire and re-pin
 (`/api/v1/workflow-builds/:build/*`, `POST /api/v1/workflows/:id/repin`) are **admin**: a re-pin states that the target

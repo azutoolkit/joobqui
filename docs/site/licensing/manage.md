@@ -3,7 +3,7 @@
 Everything here is on the portal's **Deployments & licensing** page. Every member can read it; buying, connecting,
 enrollment tokens and disabling need an organization **admin**.
 
-<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the Pro entitlement key with a Start 14-day trial button; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers with status, active users, version and last heartbeat." caption="Deployments & licensing on the portal: the licence, the Pro key, enrollment tokens and the connected servers (local test data)." />
+<Screenshot name="portal-licensing" alt="The portal's Deployments and licensing page: the licence with its tier, seats, server slots and valid-until date; the JoobQ Pro key panel (the key only servers before 0.9.0 use) with a Start 14-day trial button; Connect a self-hosted server; the Enrollment tokens form; and the list of connected servers with status, active users, version and last heartbeat." caption="Deployments & licensing on the portal: the licence, the JoobQ Pro key that servers before 0.9.0 use, enrollment tokens and the connected servers (local test data)." />
 
 ## Buy a licence
 
@@ -33,21 +33,19 @@ cancelled licence runs to the end of the period already paid.
 | A renewal fails | The licence stays active for 7 days from the start of the unpaid period, then lapses |
 | A refund or a dispute | The licence ends at once |
 | A change to a plan with fewer server slots | The oldest servers keep the slots. The newer ones stop being renewed: their consoles answer `402` after the next check-in, until you disable a server or move to a larger plan |
-| The licence lapses | Each server's console answers `402 paid_license_required` after its next check-in. Workers keep running. The Pro key is no longer renewed: Pro features follow [When a key expires](/licensing/pro-keys#when-a-key-expires) |
+| The licence lapses | Each server's console answers `402 paid_license_required` after its next check-in. Workers keep running |
 | It is paid again | Servers recover at their next check-in, within 15 minutes, or at once with `./joobqui license:refresh` |
 
 A failed renewal, step by step:
 
 | When | What happens |
 |---|---|
-| Day 0 | The renewal fails. Nothing changes: the licence stays active and the Pro key keeps being renewed |
-| Day 7 | The licence lapses. At its next check-in each server's console answers `402 paid_license_required`. Workers keep running. The server keeps its last Pro key, which is no longer renewed |
-| The key's expiry | Nothing changes yet: a paid key is honoured for 7 more days, with a warning in the log at each start |
-| 7 days after the key's expiry | The key has lapsed: work already accepted finishes, new Pro work answers `402 pro_required` |
+| Day 0 | The renewal fails. Nothing changes: the licence stays active |
+| Day 7 | The licence lapses. At its next check-in each server's console answers `402 paid_license_required`. Workers keep running |
 | Any time | You pay: servers recover at their next check-in |
 
-A server that cannot reach the portal follows the same last three rows
-([When a key expires](/licensing/pro-keys#when-a-key-expires)).
+On a server before 0.9.0 the JoobQ Pro key is no longer renewed once the licence lapses, and its Pro features then
+follow [When a key expires](/licensing/pro-keys#when-a-key-expires).
 
 ## Invoices and tax IDs
 
@@ -106,7 +104,7 @@ To move a server to new hardware, or to cut off a copy of its data volume:
 
 **Disable** on the server's row:
 
-- the portal stops renewing its licence, and its Pro key;
+- the portal stops renewing its licence;
 - after its next check-in, the server's console and API answer `402 paid_license_required`;
 - its slot is free again;
 - its workers keep running.
@@ -143,4 +141,4 @@ Every action on this page is in the organization's **Audit** page, and every con
 | A server collects its licence | `license.deployment.connect`, or `license.deployment.reconnect` |
 | A token is created | `license.enrollment_token.create` |
 | A server is disabled | `license.deployment.disable` |
-| A trial Pro key is issued | `pro.key.trial` |
+| A trial JoobQ Pro key is issued (only servers before 0.9.0 use it) | `pro.key.trial` |

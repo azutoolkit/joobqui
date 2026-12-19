@@ -68,11 +68,10 @@ docker compose exec app joobqui doctor
 curl --fail http://127.0.0.1:4000/health/ready
 ```
 
-Private shard source builds need `JOOBQUI_BUILD_TOKEN_FILE` pointing at a file
-containing a GitHub token with read access to joobq-pro. In managed networks,
-`JOOBQUI_BUILD_CA_FILE` may point at the provided CA bundle. These enter the build
-as secrets, never build arguments or image layers. Published release images do
-not need either build secret: set `JOOBQUI_IMAGE` and use `up --no-build`.
+Source builds need no GitHub token: every shard is public. In managed networks,
+`JOOBQUI_BUILD_CA_FILE` may point at the provided CA bundle. It enters the build
+as a secret, never a build argument or image layer. Published release images do
+not need it: set `JOOBQUI_IMAGE` and use `up --no-build`.
 Release-image publication is configured in CI; this change does not publish one.
 
 Compose starts PostgreSQL, runs a one-shot migration, then starts the app. There

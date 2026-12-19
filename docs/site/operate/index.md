@@ -34,7 +34,7 @@ Workers are separate processes of your own: see [Workers](/workers/).
 | PostgreSQL | Accounts, API tokens, the audit log, notification channels and the console's settings. The database must exist; the server creates its tables. |
 | Redis 6.2 or newer | Queues, workflow histories, the live stream, session revocations, throttles, leases, schedule state. One host or a unix socket: no Sentinel or Cluster. See [Capacity](./scale/capacity.md#redis). |
 | HTTPS in front | The server speaks plain HTTP on port 4000. Put a TLS proxy or load balancer in front: see [TLS and proxies](./deploy/proxy.md). |
-| Outbound HTTPS to app.joobq.io | The server fetches and renews its licence there every 15 minutes. See [Licence and Pro key](./licence.md). |
+| Outbound HTTPS to app.joobq.io | The server fetches and renews its licence there every 15 minutes. See [Licence](./licence.md). |
 
 Everything else is a setting with a default. Settings are changed on the console's **Settings** page or given as
 environment variables, which always win: see [Settings in the console](./configuration.md) and the
@@ -43,4 +43,4 @@ environment variables, which always win: see [Settings in the console](./configu
 ## Health
 
 `GET /readyz` (and `HEAD`) is public and is what a load balancer should check (`/healthz` says only that the process
-answers); `GET /joobq/health/check` still works, and every other path under `/joobq` answers `404`. `GET /api/v1/capabilities` (public) says what this server can do, including `features.pro`.
+answers); `GET /joobq/health/check` still works, and every other path under `/joobq` answers `404`. `GET /api/v1/capabilities` (public) says what this server can do.

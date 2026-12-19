@@ -256,7 +256,7 @@ check-ins in a row it is flagged on the organization's licensing page and the or
 and platform admins are mailed, at most once a day per deployment; more than one
 network (IPv4 /24, IPv6 /48) is shown but not mailed. A copy of the whole volume
 reports the same instance id, so it shows only as more than one network. The Pro key
-is withheld from instances above the limit (the licence still renews) unless
+(used only by servers built before 0.9.0) is withheld from instances above the limit (the licence still renews) unless
 `JOOBQUI_INSTANCE_LIMIT_ENFORCE=false`. Revoke by disabling the
 deployment, or have the customer reconnect it (new credentials and a new
 installation key: every copy then gets 401 and stops being licensed).
@@ -356,7 +356,6 @@ For a reviewed self-hosted image build:
 
 ```sh
 docker build -f Dockerfile.selfhosted \
-  --secret id=github_token,env=GITHUB_TOKEN \
   -t joobqui-selfhosted:YOUR_RELEASE .
 ```
 

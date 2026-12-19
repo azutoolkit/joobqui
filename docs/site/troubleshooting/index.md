@@ -13,8 +13,9 @@ code up in the [list of error codes](https://www.joobq.io/errors).
 | `ERROR:` or `WARNING:` lines at start | [The server will not start](./server-start.md#an-error-line-about-a-setting) |
 | The setup page instead of the console; a lost setup code | [Setup and licence](./licence.md) |
 | Connecting to JoobQ does not finish; reconnect; disconnect | [Setup and licence](./licence.md#connecting-the-server-does-not-finish) |
-| `402 paid_license_required`, `402 pro_required` | [Setup and licence](./licence.md#_402-paid-license-required-licence-expired) |
-| `402 pro_required` saying the key expired; a console banner about Pro; workflow schedules that did not fire | [Setup and licence](./licence.md#_402-pro-required-with-a-message-that-the-key-expired) |
+| `402 paid_license_required` | [Setup and licence](./licence.md#_402-paid-license-required-licence-expired) |
+| `402 pro_required` (a server before 0.9.0 only) | [Setup and licence](./licence.md#_402-pro-required) |
+| `402 pro_required` saying the key expired; a console banner about Pro (a server before 0.9.0 only) | [Setup and licence](./licence.md#_402-pro-required-with-a-message-that-the-key-expired) |
 | Nobody can sign in; locked out; a lost second factor | [Sign-in and access](./access.md) |
 | `403` on a call that should work; `429 rate_limited` | [Sign-in and access](./access.md#_403-forbidden-csrf-from-a-script) |
 | Single sign-on fails; reset mail never arrives | [Sign-in and access](./access.md#single-sign-on-fails-or-the-provider-is-down) |

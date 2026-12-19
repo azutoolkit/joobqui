@@ -3,7 +3,7 @@
 <ProNote feature="Workflows" />
 
 A workflow is code: a **blueprint** of nodes (steps, parallel groups, sequences, signal waits, timers) and the queries it
-answers. With a Pro key **the joobq-pro engine conducts every run**, as it does a Crystal workflow's: it decides each step
+answers. **The JoobQ Pro engine conducts every run**, as it does a Crystal workflow's: it decides each step
 (dependencies, retries with backoff, compensation, waits, the workflow timeout) and keeps the run's history in Redis, so a
 run survives any worker crash.
 
@@ -35,7 +35,7 @@ sequenceDiagram
   participant W as SDK worker (task_queue)
   participant P as Producer (SDK client)
   participant G as SDK gateway
-  participant E as joobq-pro engine (in the server)
+  participant E as JoobQ Pro engine (in the server)
   participant R as Redis
   W->>G: POST /sdk/blueprints (versioned by SHA-256)
   P->>G: POST /sdk/workflows {name, input}
@@ -76,11 +76,6 @@ restarting it: the finished step is not run again and the interrupted one comple
 
 ## Versions that must match
 
-Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run **joobq-pro 0.4.1 or
-later**. The engine's queue names (`wf_activities` and
+Every process that conducts JoobQ Pro workflows on the same Redis (Crystal workers included) must run **JoobQ Pro 0.4.1
+or later** (the `joobq_pro` shard until 0.8, part of the `joobq` shard from 0.9.0). The engine's queue names (`wf_activities` and
 `<namespace>.wf_activities`, each with any `~<set>` or `:<task queue>` suffix) are refused for jobs, schedules and polls.
-
-## Without a Pro key
-
-`POST /sdk/blueprints`, `POST /sdk/workflows`, the signal and the client reads answer `402 pro_required`; the console's
-workflow pages and routes are not served. Jobs keep running.

@@ -36,8 +36,9 @@ resolved, even when nothing changed. Always say what keeps working: customers fe
 What is true during a portal outage (from the code, `OPERATIONS.md`, "What a portal outage does to customers"):
 - Their workers keep running and jobs are processed: the SDK gateway does not ask the portal, Crystal workers do not
   check in, JoobQ Core needs no key.
-- A console server that checked in before the outage keeps its console for up to 7 days, and Pro features for the life
-  of its current Pro key (8 days by default from its last renewal).
+- A console server that checked in before the outage keeps its console for up to 7 days. Pro features need no key on
+  0.9.0 or later; a server built before 0.9.0 keeps them for the life of its current Pro key (8 days by default from
+  its last renewal).
 - **A console server restarted during the outage locks its console until the portal is back** (its workers still run).
   Ask them not to restart console servers.
 - Signing in with JoobQ, connecting a new server and buying need the portal.

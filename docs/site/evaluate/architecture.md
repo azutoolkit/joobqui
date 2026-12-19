@@ -26,13 +26,13 @@ flowchart LR
 ```
 
 <p class="diagram-caption">The processes of a self-hosted deployment and what each one talks to. Only the server reaches
-the portal, and only to renew its licence and Pro key.</p>
+the portal, and only to renew its licence.</p>
 
 ## Processes
 
 | Process | Command | What it does |
 |---|---|---|
-| Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications (with a Pro key), the licence heartbeat. Applies the database migrations at start. With a Pro key it also conducts the SDK workflows. |
+| Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications, the licence heartbeat. Applies the database migrations at start. It also conducts the SDK workflows. |
 | Your workers | your own process | Register job and workflow handlers and long-poll the gateway with `JOOBQUI_SDK_TOKEN`. |
 
 The command-line tasks (`accounts:create`, `license:status`, `doctor`, ...) run instead of the server: see
@@ -61,8 +61,8 @@ sessions are needed. Per instance: the telemetry history, the request counters o
 ## Why the SDKs talk to a gateway
 
 Direct Redis access for the SDKs was considered and declined: the rules for retries,
-dead letters, leases and delayed jobs have one implementation, the workflow rules another (the joobq-pro engine's); joobq-pro's storage format
-stays private; workers never hold the Redis credentials or the sealing keys; enqueues and starts are audited and queue
+dead letters, leases and delayed jobs have one implementation, the workflow rules another (the JoobQ Pro engine's); the engine's storage format
+stays internal; workers never hold the Redis credentials or the sealing keys; enqueues and starts are audited and queue
 pauses and concurrency limits apply. More throughput comes from more server instances, not a separate gateway image.
 
 ## Deployment model

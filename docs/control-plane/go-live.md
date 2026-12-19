@@ -7,7 +7,7 @@ are code changes I make once you hand over what the step produces.
 |---|---|---|---|
 | 1 | GitHub Actions billing | Every test and the image build | 10 min |
 | 2 | Licence signing key (public half) | Any customer server being licensed | 15 min |
-| 3 | JoobQ Pro signing key | Pro for every customer | 20 min |
+| 3 | JoobQ Pro signing key | The portal starting on a live Stripe key; Pro on servers built before 0.9.0 | 20 min |
 | 4 | Render settings | The portal taking sign-ups and money | 1 to 2 h |
 | 5 | Publish the image | Customers pulling the server | 30 min |
 | 6 | Legal pages and contact | A public launch | Yours to judge |
@@ -24,10 +24,10 @@ CI since.
 1. Open GitHub > your profile picture > **Organizations** > `azutoolkit` > **Settings** > **Billing and licensing**.
 2. Look for a failed payment or a spending limit of $0 on Actions. Fix the payment method, or raise the Actions
    budget (the repository is private, so its runs use paid minutes).
-3. Check the two repository secrets CI needs: `azutoolkit/joobqui` > **Settings** > **Secrets and variables** >
-   **Actions**:
-   - `JOOBQ_PRO_TOKEN`: a fine-grained token that can read `azutoolkit/joobq-pro` (Contents: read-only).
-   - `JOOBQ_PRO_LICENSE` is no longer needed: CI makes a Pro key of its own for each run.
+3. Delete the two repository secrets CI no longer uses: `azutoolkit/joobqui` > **Settings** > **Secrets and
+   variables** > **Actions**:
+   - `JOOBQ_PRO_TOKEN`: every shard is public, so the build reads no private repository.
+   - `JOOBQ_PRO_LICENSE`: JoobQ Pro needs no key.
 4. Open **Actions**, pick the latest **CI** run on `master` and choose **Re-run all jobs**.
 
 **Check:** the run lasts minutes, not seconds, and its jobs show logs. A red job with logs is progress: send me the
@@ -51,22 +51,26 @@ must be connected again. Back up `secrets/authly-v2/signing_key.pem` outside Ren
 
 ---
 
-## 3. JoobQ Pro signing key: merged, three follow-ups
+## 3. JoobQ Pro signing key: merged, two follow-ups
+
+From 0.9.0 JoobQ Pro is part of the `joobq` shard and checks no key. The portal still signs a Pro key at each licence
+check-in, for servers and workers built before 0.9.0, and with a live Stripe key it refuses to start without a usable
+signing key, so this step stays.
 
 The public half of the new key (`joobq-pro-prod-1`) is compiled in here (`src/services/licensing/pro_token.cr`) and in
-`azutoolkit/joobq-pro`; the development key (`joobq-pro-2026-11`) is gone from both. `render.yaml` points the portal
+`azutoolkit/joobq-pro` (the shard of builds before 0.9.0); the development key (`joobq-pro-2026-11`) is gone from both. `render.yaml` points the portal
 at `/etc/secrets/pro_signing_key.pem` under that id. This is merged to `master` (`0f60dc3`) and issue 58 is closed;
 what is left:
 
 1. Upload `secrets/pro_signing_key.pem` to Render as a Secret File named `pro_signing_key.pem` (step 4.1), if not
    done yet, and confirm after a deploy that the portal's log does not say that Pro tokens will not be issued
    (`doctor` does not check this file).
-2. Release joobq-pro: merge its branch `claude/eager-keller-lj1jnz` to `master` (its CI tags 0.4.3). Until then this
-   repository pins joobq-pro by commit in `shard.yml`; afterwards that line goes back to `version: "~> 0.4.3"`.
-3. The repository secret `JOOBQ_PRO_LICENSE` is no longer used: CI makes a key of its own for each run. Delete it.
+2. Delete the repository secrets `JOOBQ_PRO_LICENSE` and `JOOBQ_PRO_TOKEN` (step 1.3). `joobq-pro` is no longer a
+   dependency of this repository, so there is nothing to release there.
 
 **Check:** after step 4, the portal's **Deployments & licensing** page shows the Pro entitlement as **Active** for a
-licensed organization, and a connected server answers `"pro": true` under `features` at `/api/v1/capabilities`.
+licensed organization. (A 0.9.0 server answers `"pro": true` under `features` at `/api/v1/capabilities` with or
+without a key, so that answer checks nothing.)
 
 ---
 
@@ -85,7 +89,6 @@ background is in `OPERATIONS.md`, "Deploying to Render".
 | `JOOBQUI_AUTH_KEY_ID` | Environment | `identity-v2`, only if you set it by hand: `render.yaml` sets it on merge |
 | `JOOBQUI_SECRETS_KEY` | Environment | `openssl rand -hex 32` |
 | `JOOBQUI_ENCRYPTION_KEYS` | Environment | `echo "primary:$(openssl rand -base64 32)"` |
-| `GITHUB_TOKEN` | Environment | A token that can read `azutoolkit/joobq-pro` (for the build) |
 
 Back up `JOOBQUI_SECRETS_KEY` and `JOOBQUI_ENCRYPTION_KEYS` with the two PEM files. Losing either makes stored
 secrets unreadable.

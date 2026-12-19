@@ -10,4 +10,4 @@ The reference pages are generated from the code before each build, so they canno
 | [Error codes](./errors.md) | every error code of `/api/v1` and of the licence gate |
 | [Roles and permissions](./roles.md) | the least role of every operation |
 | [Feature matrix](./feature-matrix.md) | every feature, its edition and the languages it is tested in |
-| [Pro features index](./pro-index.md) | the gateway routes that answer `402` and the routes registered only with a key |
+| [Pro features index](./pro-index.md) | the SDK gateway routes and the console routes of JoobQ Pro features |

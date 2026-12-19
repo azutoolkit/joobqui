@@ -8,7 +8,7 @@ Two kinds, with different routes and engines:
 | Starts | a job on a queue | a run of a workflow |
 | Declared | from SDK code (`register_schedule`), or YAML (`schedulers:`, `sdk_schedules:`) | in the console or `POST /api/v1/workflow-schedules` (admin) |
 | Managed | `/api/v1/schedules` (pause, resume, run now) | `/api/v1/workflow-schedules` (create, change, delete, pause, resume, trigger, backfill) |
-| Fired by | the schedule runner, in the web process and in any `--worker` process | the engine's scheduler: a joobq-pro workflow `Worker`, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true` |
+| Fired by | the schedule runner, in the web process and in any `--worker` process | the engine's scheduler: a JoobQ Pro workflow `Worker`, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true` |
 
 ## Job schedules from code (Core)
 
@@ -56,10 +56,10 @@ of processes. Exactly one of `cron` (five fields, evaluated in `timezone`) and `
 `cancel_previous`); `catchup_window_ms` (default 60000) runs fire times missed during downtime that are younger;
 `max_runs`, `start_at` and `end_at` bound it.
 
-**A schedule fires only while some process runs the engine's scheduler**: a joobq-pro workflow `Worker` with its scheduler
+**A schedule fires only while some process runs the engine's scheduler**: a JoobQ Pro workflow `Worker` with its scheduler
 on, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`. Creating schedules without one is allowed, and they wait;
 `GET /api/v1/workflow-scheduler` says whether one is alive.
 
 **From SDK code.** The SDK clients register job schedules only (their `register_schedule` sends `kind: "job"`). The gateway
 route itself accepts `kind: "workflow"` with `workflow` and `input`, and creates an engine workflow schedule whose runs
-reach the SDK workers (the engine sends their steps to the blueprint's task queue); without a Pro key that call answers `402 pro_required`.
+reach the SDK workers (the engine sends their steps to the blueprint's task queue).

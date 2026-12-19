@@ -32,6 +32,5 @@ On a self-hosted server `/metrics` answers `402 paid_license_required` while the
 
 ## In the console
 
-The console's overview shows throughput and latency percentiles (`GET /api/v1/telemetry/summary`); the latency
-percentiles need a Pro key (the capability flags `latency_percentiles` and `latency_by_queue` are off without one).
+The console's overview shows throughput and latency percentiles (`GET /api/v1/telemetry/summary`).
 [Alert rules](/develop/alerts) turn these signals into notifications.

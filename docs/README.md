@@ -9,7 +9,7 @@ icon: hand-wave
 
 **JoobQUI** is the self-hosted operations console and SDK gateway for **JoobQ** background queues and **JoobQ Pro** durable workflows. Write typed jobs and workflows in Crystal, or in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir through the SDK gateway, enqueue them into your Redis instance, and use JoobQUI to observe, signal, redrive, schedule, and govern every execution in real time. Its licence comes from the JoobQ portal at app.joobq.io.
 
-Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, schedule recurring jobs, and redrive dead letters. Add **JoobQ Pro** when your business processes need multi-step workflow orchestration, external approval signals, durable timers, automatic Saga compensations, and zero-downtime worker build rollouts.
+Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, schedule recurring jobs, and redrive dead letters. Add **JoobQ Pro** (part of the same open-source `joobq` shard, loaded with `require "joobq/pro"`; no licence key) when your business processes need multi-step workflow orchestration, external approval signals, durable timers, automatic Saga compensations, and zero-downtime worker build rollouts.
 
 {% hint style="success" %}
 **Your Infrastructure. Your Data. Your Control.** Your queues, job payloads, and workflow histories stay in **your own Redis and worker infrastructure**. Crystal workers seal sensitive fields themselves (`encrypted_property`) and JoobQUI holds no key to open them; for SDK jobs the gateway seals the fields a job lists with `JOOBQUI_PAYLOAD_KEYS` before they reach Redis.
@@ -79,7 +79,7 @@ Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, sc
 
 ## How the pieces fit
 
-Your application enqueues jobs and starts workflows in your Redis instance. Crystal workers run them with the JoobQ and JoobQ Pro shards, against Redis directly. Workers in the other nine languages never connect to Redis: they long-poll the SDK gateway of your self-hosted JoobQUI server over HTTPS, and the server reads and writes your Redis for them (with a JoobQ Pro key, its workflow engine conducts their workflows step by step). The server checks in with the licence portal every 15 minutes:
+Your application enqueues jobs and starts workflows in your Redis instance. Crystal workers run them with the `joobq` shard (JoobQ Pro is part of it), against Redis directly. Workers in the other nine languages never connect to Redis: they long-poll the SDK gateway of your self-hosted JoobQUI server over HTTPS, and the server reads and writes your Redis for them (its workflow engine conducts their workflows step by step). The server checks in with the licence portal every 15 minutes:
 
 ```mermaid
 flowchart LR

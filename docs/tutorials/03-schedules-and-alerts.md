@@ -12,7 +12,7 @@ icon: clock
 You will give JoobQUI two recurring schedules, run one on demand and pause the other, then create an alert rule that fires when a job dead-letters and acknowledge it. You need a self-hosted JoobQUI that you can restart, running its web process and a `joobqui-selfhosted --worker` process, and an operator account.
 
 {% hint style="info" %}
-**Alert rules need JoobQ Pro.** The schedules are Core. Alert rules are evaluated by JoobQ Pro's alert manager: without a Pro key on the server (`GET /api/v1/capabilities` reports `features.pro: false`) the server builds no alert manager and the **Alerts** page has nothing to show. A deployment licensed through the portal gets its Pro key with its licence heartbeat; restart the server once after the first one arrives.
+**Alert rules are a JoobQ Pro feature.** The schedules are Core. Alert rules are evaluated by JoobQ Pro's alert manager, which every server runs from 0.9.0: no Pro key is needed.
 {% endhint %}
 
 {% stepper %}

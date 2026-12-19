@@ -1,6 +1,6 @@
 # SDKs: install and connect
 
-Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other nine languages use a
+Crystal applications use the `joobq` shard directly (`require "joobq/pro"` adds JoobQ Pro). The other nine languages use a
 thin SDK, MIT, with its source in the public repository [azutoolkit/joobq-sdks](https://github.com/azutoolkit/joobq-sdks) (one folder per
 language; report SDK issues there). Python, TypeScript, Ruby, Go, Rust and PHP install from
 their package registries; Java and .NET are **not on Maven Central or NuGet yet**: copy the SDK from that repository
@@ -9,7 +9,7 @@ server's release tag.
 
 | Language | Needs | Install | Use |
 |---|---|---|---|
-| [Crystal](#crystal) | Crystal 1.22 or newer | `shard.yml` dependencies `joobq` (MIT) and, for Pro, `joobq_pro` (private repository) | `require "joobq"` / `require "joobq_pro"` |
+| [Crystal](#crystal) | Crystal 1.22 or newer | `shard.yml` dependency `joobq` (MIT, public) | `require "joobq"`, and `require "joobq/pro"` for Pro |
 | [Python](#python) | Python 3.9 or newer | `pip install joobq` (PyPI) | `from joobq import JoobQClient, JoobQWorker, Job` |
 | [TypeScript](#typescript) | Node.js 22 or newer | `npm install joobq` (npm) | `import { JoobQClient, JoobQWorker } from 'joobq'` |
 | [Ruby](#ruby) | Ruby 3.0 or newer | `gem install joobq`, or `gem "joobq"` in a Gemfile (RubyGems) | `require "joobq"` |
@@ -27,18 +27,26 @@ connects to Redis or to your database.
 
 ### Crystal
 
-Crystal 1.22 or newer. Add the shards to `shard.yml` and run `shards install`. `joobq` is MIT and public; `joobq_pro` is
-a private repository your licence gives access to, and only Pro features need it.
+Crystal 1.22 or newer. Add the shard to `shard.yml` and run `shards install`. `joobq` is MIT and public, and from
+JoobQ 0.9.0 it includes JoobQ Pro: there is no second shard, no private repository and no licence key.
 
 ```yaml
 dependencies:
   joobq:
     github: azutoolkit/joobq
-  joobq_pro:
-    github: azutoolkit/joobq-pro
 ```
 
-A Crystal worker runs on the shards, straight on Redis: it takes neither the gateway's address nor the SDK token.
+```crystal
+require "joobq"
+require "joobq/pro" # only for JoobQ Pro: workflows, batches, unique jobs, rate limits, metrics and alert rules
+```
+
+A Crystal worker runs on the shard, straight on Redis: it takes neither the gateway's address nor the SDK token.
+
+An application still on the `joobq_pro` shard (0.8 or earlier) moves over by removing that dependency and replacing
+`require "joobq_pro"` with `require "joobq/pro"`. The `JoobQPro::*` class names, the `joobq_pro:` Redis keys and the
+JQ-7xx error codes are unchanged; `JOOBQ_PRO_LICENSE`, `JOOBQ_PRO_LICENSE_FILE` and `JoobQPro::LicenseError` are gone,
+and the licensing error codes JQ-601 to JQ-605 are retired.
 
 ### Python
 
@@ -143,7 +151,7 @@ later: install the SDK that matches your server, or an older one.
 
 How the repository's own example workers reference the SDK. They run against the checkout, so their manifests use paths
 (a Go `replace`, a Cargo `path`); with a registry install you skip that line and keep the rest (the Crystal worker uses the
-`joobq` and `joobq_pro` shards):
+`joobq` shard):
 
 <!--@include: ../snippets/sdk-install.md-->
 
@@ -155,7 +163,7 @@ An SDK needs the server's origin and the SDK token (`JOOBQUI_SDK_TOKEN` on the s
 <!--@include: ../snippets/worker.md-->
 
 The samples are the workers of the SDK test suite, so they carry its names: choose a worker id and queues of your own, and
-leave out the line marked `test suite only`. The Crystal tab is a worker on the JoobQ shards, which takes neither variable.
+leave out the line marked `test suite only`. The Crystal tab is a worker on the `joobq` shard, which takes neither variable.
 
 Register each job and workflow before starting: `register_job` adds a job (its queue joins the worker's queues),
 `register_workflow` a workflow blueprint (its task queue joins them, and its steps' handlers are registered), and

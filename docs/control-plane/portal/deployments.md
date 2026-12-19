@@ -44,7 +44,7 @@ server connects itself when it starts. The list shows each token's first charact
 stops it. A token connects servers to this organization only; it signs nobody in.
 
 The server then checks in every 15 minutes. Each check-in renews its licence and, for a licensed deployment, hands it a
-JoobQ Pro key. The deployment's row shows when it last checked in, its reported number of accounts, its version,
+JoobQ Pro key, which only a server or worker built before 0.9.0 uses ([Pro keys](./pro-keys.md)). The deployment's row shows when it last checked in, its reported number of accounts, its version,
 **Signed** when its check-ins are signed with its own key, and **Flagged** when more instances than the licence expects
 (or more than one network) checked in within the last hour; a banner above says which.
 

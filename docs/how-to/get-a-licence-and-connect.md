@@ -36,7 +36,7 @@ The server appears under **Connected self-hosted servers** on the portal's **Dep
 ./joobqui-selfhosted license:status   # in the container image, ./joobqui is the same binary
 ```
 
-It prints the active tier, the seat usage and the expiry. The server then checks in with the portal every 15 minutes (renewals, revocation, the Pro key); if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
+It prints the active tier, the seat usage and the expiry. The server then checks in with the portal every 15 minutes (renewals, revocation, and the Pro key that only workers built before 0.9.0 use); if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
 
 {% hint style="warning" %}
 Back up `/data` with the database. It holds the licence and the secrets the server generated (two-factor secrets, notification-channel secrets, payload sealing keys). If it is lost, connect the server again to get a new licence; the generated secrets cannot be recovered.

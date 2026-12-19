@@ -17,7 +17,7 @@ answers `deduplicated`), in one pipeline, with **one** audit row (`sdk.job.enque
 
 - The answer is `201 {jobs: [{jid, queue, status}]}`, one per job, in order.
 - **All or nothing on validation**: one invalid job refuses the whole batch with `422` naming it (`jobs[3]: ...`), and no
-  job is stored. So does one job that needs Pro (a unique release mode) on a deployment without a key (`402`).
+  job is stored.
 
 ## Batches with completion callbacks (Pro) {#pro-batches}
 
@@ -65,8 +65,8 @@ failed: 1`), when `get_batch` already answers `complete`.
 - A callback may not set `encrypt_fields` (it waits in the batch record, unsealed, until it fires), a `unique_key` or a
   `unique_mode`, a `delay_ms` or a `run_at_ms` (it runs when the batch gets there). Its `expires_ms` counts from when it
   is enqueued.
-- Without a Pro key, or with one that does not cover batches, both routes answer `402 pro_required`. A batch created
-  under a licence still counts its members and fires its callbacks if the licence lapses before it finishes.
+- A batch still counts its members and fires its callbacks if the JoobQUI licence lapses before it finishes: the SDK
+  gateway keeps serving.
 - In Go, `MaxRetries: 0` is not sent (the field is `omitempty`), so the server's default of 3 applies; for a member that
   must not be retried, return `joobq.NewNonRetryableError` from its handler.
 
@@ -85,6 +85,5 @@ failed: 1`), when `get_batch` already answers `complete`.
 JoobQ Pro's `JoobQPro::Batch` groups Crystal jobs and runs callback jobs when the group is done: `on_complete`,
 `on_success` and `on_failure` take a `BatchCallback` class. Members are added with `add_job` inside `jobs { ... }`, which
 seals the batch when the block ends; `status` answers `Pending` (not sealed yet), `Running`, then `Success` (no member
-failed) or `Complete`. It needs a `Durable::Batches` service, whose construction checks the Pro licence
-(`JoobQPro::LicenseError` without one). See the JoobQ Pro documentation for the full API. The SDK batches above are the
-gateway's own: a Crystal batch and an SDK batch do not see each other.
+failed) or `Complete`. It needs a `Durable::Batches` service. See the JoobQ Pro documentation for the full API. The SDK
+batches above are the gateway's own: a Crystal batch and an SDK batch do not see each other.

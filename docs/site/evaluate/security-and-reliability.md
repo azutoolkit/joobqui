@@ -40,15 +40,15 @@ See [what the portal knows](/licensing/).
 
 Your workers never depend on the portal. The SDK gateway checks its own token, not the licence.
 
-| If | The console | Workers and jobs | Pro features |
-|---|---|---|---|
-| The portal cannot be reached | Works for up to 7 days after the last successful check-in | Keep running | On while the last Pro key lasts, then as below |
-| The licence is unpaid or expired | Answers `402 paid_license_required` until renewed | Keep running | On while the last Pro key lasts, then as below |
-| The server is disabled in the portal | Answers `402 paid_license_required` | Keep running | Off |
+| If | The console | Workers and jobs |
+|---|---|---|
+| The portal cannot be reached | Works for up to 7 days after the last successful check-in | Keep running |
+| The licence is unpaid or expired | Answers `402 paid_license_required` until renewed | Keep running |
+| The server is disabled in the portal | Answers `402 paid_license_required` | Keep running |
 
-A Pro key lasts up to 8 days from its last renewal. A paid key is then honoured for 7 more days. After that, work
-already accepted finishes and only new Pro work is refused: workflow runs in flight complete, rate limits and unique
-jobs keep working. See [When a key expires](/licensing/pro-keys#when-a-key-expires).
+Workflows, batches and rate limits are served by the SDK gateway like jobs, and need no key: they keep running in all
+three cases. A server before 0.9.0 needs a JoobQ Pro key for them, which runs out when it is no longer renewed: see
+[When a key expires](/licensing/pro-keys#when-a-key-expires).
 
 Two limits to know:
 
@@ -117,14 +117,16 @@ See [Jobs](/develop/jobs), [Dead letters](/develop/dead-letters) and [Best pract
 
 ## 6. Licence integrity
 
-- **Verified in your server, with keys built into it.** The licence is a signed token (RS256) and the Pro key another
-  (Ed25519). A release build checks both against public keys compiled into the binary and accepts no other.
-- **What they bind to.** The licence names your organization and the one server it was issued to. A paid Pro key works
-  only for that organization and that server.
+- **Verified in your server, with keys built into it.** The licence is a signed token (RS256). A release build checks
+  it against public keys compiled into the binary and accepts no other. The JoobQ Pro key the portal still sends for
+  workers built before 0.9.0 is another signed token (Ed25519), checked the same way before the server stores it or
+  passes it on.
+- **What they bind to.** The licence names your organization and the one server it was issued to. A JoobQ Pro key is
+  kept only if it was issued to that organization and, for a paid key, that server.
 - **Check-ins are authenticated** with the server's own secret, and signed with a key pair the server makes when it
   connects; the private half stays in the server's encrypted settings file. A copy of the whole volume can still check in: the key identifies an installation, it does
   not prevent cloning.
-- **The Pro key is checked offline.** No call to us is made when a job or a workflow runs.
+- **Nothing is checked online.** No call to us is made when a job or a workflow runs, and JoobQ Pro needs no key.
 
 ## 7. Reporting a vulnerability
 

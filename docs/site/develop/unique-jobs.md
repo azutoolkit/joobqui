@@ -30,11 +30,10 @@ completed, the same key is accepted again.
 
 <!--@include: ../snippets/job-unique-mode.md-->
 
-## Without a Pro key
+## Other values
 
-An enqueue with a `unique_key` and `unique_mode` `until_executing` or `until_executed` answers `402 pro_required` and
-stores nothing; in a batch (`POST /sdk/jobs/batch`) one such job refuses the whole batch. Any other `unique_mode` value is
-`422 invalid_request`. A `unique_mode` without a `unique_key` does nothing and is not gated.
+A `unique_mode` that is none of the three answers `422 invalid_request`. A `unique_mode` without a `unique_key` does
+nothing.
 
 ## Gotchas
 

@@ -44,10 +44,11 @@ shards build joobqui-control-plane joobqui-selfhosted
 - **Self-Hosted Queue Worker** (`bin/joobqui-selfhosted --worker`)
 - **Self-Hosted Demo Workflow Worker** (`bin/joobqui-selfhosted --demo-worker`)
 
-**Workflows run locally.** The stack makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`);
-the local portal signs this deployment's Pro key with it, and the self-hosted processes verify against its public half
-(`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine and unlocks nothing
-elsewhere. A stack built before this needs one `./script/dev --build`.
+**Workflows run locally** with no key: JoobQ Pro is part of the `joobq` shard and has no licence check. The stack still
+makes a JoobQ Pro signing key of its own (`secrets/local-development/pro_signing.pem`), so the local portal issues Pro
+keys as the hosted one does (only servers built before 0.9.0 use them), and the self-hosted processes verify them
+against its public half (`JOOBQ_PRO_PUBLIC_KEYS`, read by development builds only). The key never leaves the machine
+and unlocks nothing elsewhere. A stack built before this needs one `./script/dev --build`.
 
 ### Step 2.1 — Launch the Stack
 
@@ -184,8 +185,7 @@ The workers do not have to trust the stack's certificate authority (`secrets/loc
 `script/polyglot-demo` starts a loopback TLS relay (`script/fixtures/tls_relay.py`, `http://127.0.0.1:8080`, port
 `POLYGLOT_RELAY_PORT`) and gives it to them as `JOOBQ_GATEWAY_URL`, with `JOOBQUI_SDK_TOKEN` (default
 `demo-polyglot-sdk-token`, the value `script/dev-console` gives its server: set both scripts' tokens together, or
-neither). Without a Pro key on the stack the workers still run their jobs, and the script says that the workflows are
-refused (`402 pro_required`).
+neither).
 
 ---
 

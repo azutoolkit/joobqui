@@ -19,7 +19,7 @@ Create `src/approval.cr`:
 
 {% code title="src/approval.cr" %}
 ```crystal
-require "joobq_pro"
+require "joobq/pro"
 include JoobQPro::Workflows::DSL
 
 struct ReviewInput
@@ -81,7 +81,7 @@ Create `src/checkout.cr`:
 
 {% code title="src/checkout.cr" %}
 ```crystal
-require "joobq_pro"
+require "joobq/pro"
 include JoobQPro::Workflows::DSL
 
 # A visible test effect, not a durable inventory database.
