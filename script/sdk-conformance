@@ -1434,7 +1434,6 @@ def main() -> int:
         env.update({
             "HOST": "127.0.0.1", "PORT": str(port), "GATEWAY_URL": f"http://127.0.0.1:{port}",
             "JOOBQUI_API_TOKEN": env["CONFORMANCE_ADMIN_TOKEN"], "JOOBQUI_API_TOKEN_ROLE": "admin",
-            "JOOBQUI_LICENSE_DEV_BYPASS": env.get("JOOBQUI_LICENSE_DEV_BYPASS", "true"),
         })
         env.setdefault("SESSION_SECRET", secrets.token_hex(32))
         env.setdefault("JOOBQUI_PAYLOAD_KEYS", "conf1:" + secrets.token_hex(32))

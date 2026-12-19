@@ -26,23 +26,19 @@ shard.override.yml
 /secrets/
 __pycache__/
 *.py[cod]
-!/docs/control-plane/
-!/docs/control-plane/**
-!/docs/control-plane-operations.md
+!/docs/maintainers/
+!/docs/maintainers/**
 
 !/docs/previews/
 !/docs/previews/**
 !/docs/release-readiness.md
 /frontend/test-results/
 /frontend/playwright-report/
-/.smoke-tls/
 
 !/docs/enterprise-ui-review.md
 
 /tmp/
-!/docs/tenant-operations.md
 
-!/docs/paid-self-hosted.md
 !/docs/README.md
 !/docs/SUMMARY.md
 !/docs/tutorials/

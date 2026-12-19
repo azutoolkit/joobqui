@@ -20,9 +20,8 @@ Usage:
                            [--rate 100] [--seconds 10] [--repeats 3] [--json tmp/sdk-gateway-bench.json] [--skip-build]
 
 Needs DATABASE_URL (an empty database), Redis (REDIS_HOST, REDIS_PORT; a throwaway one) and the server binary
-($JOOBQUI_BIN, default bin/joobqui-selfhosted; build it with --release for numbers worth comparing). This bench
-boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, so build that binary with -Ddev_bypass
-(crystal build --release -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted); the shipped image omits the flag.
+($JOOBQUI_BIN, default bin/joobqui-selfhosted; build it with --release for numbers worth comparing:
+crystal build --release src/self_hosted.cr -o bin/joobqui-selfhosted).
 """
 
 from __future__ import annotations
@@ -384,7 +383,7 @@ def main() -> int:
     env.setdefault("CONFORMANCE_ADMIN_TOKEN", "bench-admin-" + secrets.token_hex(16))
     env.setdefault("SESSION_SECRET", secrets.token_hex(32))
     env.update({"HOST": "127.0.0.1", "JOOBQUI_API_TOKEN": env["CONFORMANCE_ADMIN_TOKEN"], "JOOBQUI_API_TOKEN_ROLE": "admin",
-                "JOOBQUI_LICENSE_DEV_BYPASS": "true", "LOG_LEVEL": env.get("LOG_LEVEL", "WARN")})
+                "LOG_LEVEL": env.get("LOG_LEVEL", "WARN")})
     redis = Redis(env.get("REDIS_HOST", "localhost"), int(env.get("REDIS_PORT", "6379")))
 
     rows: List[Dict[str, Any]] = []

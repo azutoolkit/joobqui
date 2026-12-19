@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# Renders the control plane's verification and password reset emails to tmp/mail-preview/{verify,reset}.{html,txt}
-# (or the directory given), with a sample link. Open the .html files in a browser; no SMTP needed.
-set -euo pipefail
-cd "$(dirname "$0")/.."
-exec crystal run script/fixtures/render_recovery_mail.cr -- "${1:-tmp/mail-preview}"

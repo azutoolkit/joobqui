@@ -1,7 +1,7 @@
 # The image joobqui's CI jobs run in: the Crystal compiler plus every system package the jobs used to install with
 # apt at the start of a run, and the system libraries Playwright's Chromium needs. A run then downloads no system
 # packages, so an outage of Ubuntu's mirrors (11 Nov 2026: GitHub's runners could not resolve them for hours) no
-# longer fails the specs, the control-plane checks, the console's browser tests and the real-stack run.
+# longer fails the specs, the OpenAPI check, the console's browser tests and the real-stack run.
 #
 # Built and pushed by .github/workflows/ci-image.yml as ghcr.io/azutoolkit/joobqui-ci:<TAG>. After changing this file
 # (or moving to a Playwright version that needs other libraries), raise the number in TAG and the tag in ci.yml.

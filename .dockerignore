@@ -25,7 +25,6 @@ tools/lib
 tools/bin
 tools/.shards
 
-.smoke-tls
 frontend/playwright-report
 
 tmp

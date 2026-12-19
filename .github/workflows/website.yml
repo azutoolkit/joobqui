@@ -35,7 +35,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: website/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # The pricing catalog (catalog/pricing.json): its validator, generated copies and price markers, and the site's specs.
+      # The price catalog (catalog/pricing.json): its validator, its generated copy, no price typed by hand, and the
+      # site's specs.
       - run: node script/catalog.mjs check
         working-directory: .
       - run: node --test script/*.test.mjs

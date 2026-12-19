@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# One SaaS console, its private operations service, Redis, and workers.
+# The local stack: self-hosted JoobQUI, its workers and a Redis (script/dev-console).
 set -euo pipefail
 exec "$(dirname "$0")/dev-console" "$@"
