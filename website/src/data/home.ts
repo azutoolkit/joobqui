@@ -1,14 +1,13 @@
 // The home page's own copy: the headings of its sections and what each one picks from the data files of the other
-// pages. Nothing here states a fact of its own: every claim is a row of comparison.ts, an answer of faq.ts, a term of
+// pages. Nothing here states a fact of its own: every claim is a row of comparison.ts, an answer of faq.ts, a card of
 // pricing.ts or a figure of benchmarks.ts, so the home page cannot disagree with the page it links to. The problem
-// section and the closing band are words around those facts (the saga's compensations, the 14-day trial on one
-// server) and name no other product.
+// section and the closing band are words around those facts (the saga's compensations, the quickstart's
+// server and first worker) and name no other product.
 import { comparison, comparisonColumns, type ComparisonRow } from './comparison';
 import { faq } from './faq';
 import { languageCount } from './languages';
-import { licenceTerms, pricing, type PricingTier } from './pricing';
+import { pricing, support, type PricingCard } from './pricing';
 import { retry } from './retry';
-import { trialUrl } from './site.config';
 
 export const switcher = {
   /** The right end of the code frame's title bar: what every tab shows. */
@@ -47,11 +46,10 @@ export const architecture = {
       body: 'Every state change of a run is an event appended to its history in Redis, and the state is a fold of that history. When a step fails for good, the completed steps are undone newest first, one at a time.',
     },
     {
-      // docs/site/operate/licence.md, licensing/client.cr: device-code connect, 15-minute check-in, 7 days of grace,
-      // the gateway is not behind the licence gate. docs/site/evaluate/security-and-reliability.md: the licence is a
-      // signed token (RS256) checked against public keys compiled into the server. JoobQ Pro has no key to check.
-      title: 'A signed licence, checked on your server',
-      body: 'A server connects once by device code and checks in every 15 minutes. Its licence is a signed token (RS256) the server verifies itself, against public keys built into it. If the portal cannot be reached the last licence holds for 7 days, and the SDK gateway keeps serving.',
+      // The server has no licence client (faq.ts "Does the server need to reach JoobQ?"): what it calls is your Redis,
+      // your PostgreSQL and what an admin configures (docs/site/operate/access.md, operate/audit-streaming.md).
+      title: 'No licence key and no call to JoobQ',
+      body: 'The server starts with no key and makes no call to JoobQ. It talks to your Redis and your PostgreSQL, and to what you configure: your identity provider, your alert channels and your SIEM.',
     },
   ],
 };
@@ -78,16 +76,16 @@ const rowNamed = (feature: string): ComparisonRow => {
 
 export const editions = {
   eyebrow: 'Editions',
-  title: 'Free where it counts. Licensed where it saves you time.',
-  intro: 'The Crystal queue and its durable workflows (JoobQ Pro) are MIT and run with no key and no limits we enforce. A licence adds JoobQUI, the self-hosted server that runs the console and the SDK gateway your other languages connect through. Everything runs on your servers either way.',
+  title: 'Three parts, all MIT licensed.',
+  intro: 'The Crystal queue and its durable workflows (JoobQ Pro) run in your own process, with no key and no limits we enforce. JoobQUI is the self-hosted server that runs the console and the SDK gateway your other languages connect through. All three are free and run on your servers.',
   columns: comparisonColumns,
   rows: EDITION_ROWS.map(rowNamed),
   more: { label: 'Full feature matrix', href: '/comparison' },
 };
 
-const tier = (id: string): PricingTier => {
+const card = (id: string): PricingCard => {
   const found = pricing.find((t) => t.id === id);
-  if (!found) throw new Error(`home: pricing.ts has no tier "${id}"`);
+  if (!found) throw new Error(`home: pricing.ts has no card "${id}"`);
   return found;
 };
 const answer = (question: string): string => {
@@ -95,33 +93,30 @@ const answer = (question: string): string => {
   if (!found?.short) throw new Error(`home: faq.ts has no short answer to "${question}"`);
   return found.short;
 };
-const term = (start: string): string => {
-  const found = licenceTerms.find((line) => line.startsWith(start));
-  if (!found) throw new Error(`home: pricing.ts has no licence term starting "${start}"`);
-  return found;
-};
 
 export const homePricing = {
   eyebrow: 'Pricing',
-  title: 'One price per deployment. Unlimited seats and workers.',
-  intro: 'Start free with the open-source queue and its workflows in Crystal. Add Pro when you need the console and workers in other languages, for a flat fee that does not count jobs, users or workers.',
-  tiers: [tier('free'), tier('pro')],
-  /** How many of a tier's features the home card lists; the pricing page lists all. */
+  title: 'Free to run. No plans and no licence key.',
+  intro: 'The open-source queue with its workflows, and the JoobQUI server with the console and the SDK gateway, are MIT licensed and cost nothing. Jobs, users and workers are not counted.',
+  tiers: [card('queue'), card('joobqui')],
+  /** How many of a card's features the home page lists; the pricing page lists all. */
   featureCount: 6,
-  enterprise: { tier: tier('enterprise'), link: { label: 'See all plans', href: '/pricing' } },
+  /** The one thing that is paid, in a line: the support card of the pricing page. */
+  support: { name: support.name, body: support.short, link: { label: 'See pricing', href: '/pricing' } },
   questions: [
-    { question: 'Does the server need to reach you?', answer: answer('What happens if the console cannot reach the license service?') },
-    { question: 'What happens when I cancel?', answer: `${term('Cancel any time')} ${term('Pro monthly or yearly')}` },
+    { question: 'Does the server need to reach you?', answer: answer('Does the server need to reach JoobQ?') },
+    { question: 'Is anything limited or paid?', answer: answer('Is anything limited or paid?') },
     { question: 'Where does our data live?', answer: answer('Where does my data live with the self-hosted console?') },
-    { question: 'What does one licence cover?', answer: answer('What does one licence cover?') },
+    { question: 'Can we pay for support?', answer: answer('Can we pay for support?') },
   ],
   more: { label: 'All questions', href: '/pricing#faq' },
 };
 
-/** The band that closes the home page: the trial, and the Quickstart for anyone who wants to read first. */
+/** The band that closes the home page: the Quickstart, and the SDK install guide for anyone who starts from code. */
 export const closing = {
   title: 'Run your first saga this afternoon.',
-  body: 'Fourteen days of JoobQUI on one server. No card, and your data stays where it is.',
-  primary: { label: 'Start free trial', href: trialUrl },
-  secondary: { label: 'Read the quickstart', href: '/docs/quickstart.html' },
+  // docs/site/quickstart.md: the server on your host, its setup page, a first worker.
+  body: 'A JoobQ server on your own host, then a worker in your language. No sign-up and no licence key.',
+  primary: { label: 'Start the quickstart', href: '/docs/quickstart.html' },
+  secondary: { label: 'Install an SDK', href: '/docs/develop/' },
 };

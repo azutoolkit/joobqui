@@ -35,30 +35,29 @@ export const comparisonHeading = {
 export const comparisonColumns: ComparisonColumn[] = [
   { key: 'oss', name: 'JoobQ', sub: 'Open source (MIT)' },
   { key: 'pro', name: 'JoobQ Pro', sub: 'Open source (MIT), joobq/pro' },
-  { key: 'console', name: 'JoobQUI', sub: 'Self-hosted, licensed' },
+  { key: 'console', name: 'JoobQUI', sub: 'Self-hosted (MIT)' },
 ];
 
 /** The column the table highlights: everything, self-hosted. */
 export const highlightedColumn: ComparisonColumn['key'] = 'console';
 
 export const comparisonNotes = [
-  // src/services/licensing/contracts.cr: SSO in the Enterprise tier.
-  'Single sign-on is in the Enterprise tier.',
-  // docs/site/operate/licence.md, licensing client heartbeat.
-  'The server checks in with the licence portal every 15 minutes (version, active users, worker count, the Pro features in use, an instance id). Jobs, payloads and accounts stay in your Redis and PostgreSQL.',
+  // The server has no licence client (faq.ts "Does the server need to reach JoobQ?").
+  'The server makes no call to JoobQ. Jobs, payloads and accounts stay in your Redis and PostgreSQL.',
 ];
 
 export const comparison: ComparisonGroup[] = [
   {
     group: 'At a glance',
     rows: [
-      { feature: 'Self-hosting', oss: 'In your process, on your Redis', pro: 'In your process, on your Redis', console: { text: 'Your servers, Docker Compose', note: 2 } },
+      { feature: 'Self-hosting', oss: 'In your process, on your Redis', pro: 'In your process, on your Redis', console: { text: 'Your servers, Docker Compose', note: 1 } },
       // joobqui sdks/ + src/endpoints/api/sdk_endpoints.cr (the gateway the SDKs call).
       { feature: 'Polyglot workers', oss: 'Crystal', pro: 'Crystal', console: `+ ${languageCount.sdks} SDK languages via /api/v1/sdk` },
       { feature: 'Native sagas and signals', oss: false, pro: true, console: 'Inspect, signal, cancel, re-drive' },
       { feature: 'Encrypted payloads (AES-256-GCM)', oss: '`encrypted_property`', pro: true, console: 'SDK `encrypted_fields`; shown as [encrypted]' },
-      { feature: 'RBAC, SSO and audit log', oss: false, pro: false, console: { text: '3 roles · OIDC · TOTP · audit', note: 1 } },
-      { feature: 'Licensing', oss: 'MIT, free', pro: 'MIT, free', console: 'Monthly or annual tiers, cancel any time' },
+      { feature: 'RBAC, SSO and audit log', oss: false, pro: false, console: '3 roles · OIDC · TOTP · audit' },
+      // The LICENSE of each repository. JoobQUI needs no key and counts nothing (pricing.ts).
+      { feature: 'Licensing', oss: 'MIT, free', pro: 'MIT, free', console: 'MIT, free, no licence key' },
     ],
   },
   {
@@ -119,9 +118,9 @@ export const comparison: ComparisonGroup[] = [
       { feature: 'Email, Slack, PagerDuty and signed webhook channels', oss: false, pro: false, console: 'They deliver Pro alerts' },
       { feature: 'Prometheus metrics endpoint', oss: false, pro: false, console: '/metrics' },
       { feature: 'Roles, API tokens and audit log', oss: false, pro: false, console: 'viewer · operator · admin' },
-      // docs/site/operate/audit-streaming.md: Enterprise only (403 enterprise_required otherwise).
-      { feature: 'Audit log streaming to a SIEM', oss: false, pro: false, console: 'Enterprise tier, NDJSON over HTTPS' },
-      { feature: 'TOTP two-factor and OIDC single sign-on', oss: false, pro: false, console: { text: 'TOTP; SSO', note: 1 } },
+      // docs/site/operate/audit-streaming.md and operate/access.md: part of every server.
+      { feature: 'Audit log streaming to a SIEM', oss: false, pro: false, console: 'NDJSON over HTTPS' },
+      { feature: 'TOTP two-factor and OIDC single sign-on', oss: false, pro: false, console: 'TOTP; OIDC with PKCE' },
       { feature: 'Secret-looking payload keys masked', oss: false, pro: 'History archive redaction', console: 'Every view and export' },
     ],
   },

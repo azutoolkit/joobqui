@@ -1,11 +1,6 @@
 // The measured figures the home page prints. Each is a cell of the published benchmarks page
 // (docs/site/operate/scale/benchmarks.md, the "One server instance" table), and tests/benchmarks.test.mjs fails when
 // one of them is no longer what that page says. Add a figure only with its row there and a check in that test.
-import catalog from './catalog.generated.mjs';
-import { pricingFacts } from '../lib/pricing-facts.mjs';
-
-const { pro } = pricingFacts(catalog);
-
 export interface Figure {
   id: string;
   label: string;
@@ -21,13 +16,13 @@ export const figures: Figure[] = [
   { id: 'gateway-p99', label: 'End-to-end p99', value: '8–15', unit: 'ms', conditions: 'From the enqueue call to job.completed, through the gateway.' },
 ];
 
-/** The fourth cell: what a licence is counted in (catalog/pricing.json through pricing-facts.mjs). */
+/** The fourth cell is not a measurement: how the software is licensed (the LICENSE of each repository; pricing.ts). */
 export const licenceFigure: Figure = {
   id: 'licence',
   label: 'Licence',
-  value: pro.yearly,
-  unit: '/ year',
-  conditions: 'Per deployment. Workers, accounts and jobs are not counted.',
+  value: 'MIT',
+  unit: 'free to run',
+  conditions: 'The queue, the SDKs and the JoobQUI server. No key; workers, accounts and jobs are not counted.',
 };
 
 /** Under the strip: the conditions every figure shares, and where the rest of the table is. */

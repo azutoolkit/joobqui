@@ -1,39 +1,26 @@
-import { pricingFacts } from '../lib/pricing-facts.mjs';
-import catalog from './catalog.generated.mjs';
-import { licenceTerms, sovereignty } from './pricing';
-import { site, trialUrl } from './site.config';
+import { sovereignty } from './pricing';
+import { site } from './site.config';
 
-// The brief an engineer sends to whoever signs off (/enterprise-ready). Amounts come from catalog/pricing.json through
-// pricingFacts; the data and licence statements are the ones the pricing page already makes (`sovereignty`,
-// `licenceTerms`, each backed by docs/site), so this page cannot say more than the product does.
-const facts = pricingFacts(catalog);
-
+// The brief an engineer sends to whoever signs off (/enterprise-ready). It states nothing the pricing page does not:
+// what is free and what is included (pricing.ts, faq.ts "Is anything limited or paid?"), and the data statements of
+// `sovereignty`, each backed by docs/site.
 export const enterpriseReady = {
   title: 'Enterprise ready: the brief for whoever signs off',
   description:
-    'One page for a CTO or engineering leader: what JoobQ costs, where your data stays, what happens if the licence service is unreachable, what is open source, and how to try it.',
+    'One page for a CTO or engineering leader: what JoobQ costs, where your data stays, what the server depends on, how it is licensed, and how to get help.',
   eyebrow: 'For engineering leaders',
   heading: 'The one-page brief for whoever signs off',
   intro:
-    'An engineer on your team wants to run JoobQ. This page answers the questions a CTO asks first: cost, data, vendor risk, and terms. Print it or forward it.',
+    'An engineer on your team wants to run JoobQ. This page answers the questions a CTO asks first: cost, data, vendor risk and licence. Print it or forward it.',
   cost: {
-    title: 'A flat price per deployment',
-    body: 'The licence counts deployments and server instances. It never counts jobs, retries, queues, workers or console accounts.',
-    rows: [
-      { plan: 'Pro', price: `${facts.pro.monthly} / month or ${facts.pro.yearly} / year`, scope: `${facts.pro.deploymentsLabel}, unlimited accounts and workers` },
-      { plan: 'Each additional Pro deployment', price: `${facts.pro.extraMonthly} / month or ${facts.pro.extraYearly} / year`, scope: 'Staging counts as a deployment' },
-      { plan: 'Enterprise', price: 'Contact us for a quote', scope: `${facts.enterprise.deploymentsLabel}, single sign-on, audit streaming` },
-    ],
-    note: 'You also run the infrastructure it needs: the server, Redis and PostgreSQL, in your own network.',
+    title: 'Free to run',
+    body: 'JoobQ, JoobQ Pro, the worker SDKs and the JoobQUI server cost nothing. Jobs, queues, workers, console accounts, deployments and server instances are not counted. Single sign-on and audit log streaming are part of every server.',
+    note: 'You run the infrastructure it needs: the server, Redis and PostgreSQL, in your own network.',
   },
   data: { title: 'Self-hosted: your network, your data', items: sovereignty.items },
-  licence: {
-    title: 'Licence terms without surprises',
-    items: licenceTerms,
-  },
   openSource: {
-    title: 'An open-source core',
-    body: 'The JoobQ queue, JoobQ Pro (the workflow engine) and every worker SDK are MIT licensed. The paid plan licenses the self-hosted JoobQUI server.',
+    title: 'MIT licensed, no key',
+    body: 'The JoobQ queue, JoobQ Pro (the workflow engine), every worker SDK and the JoobQUI server are MIT licensed. The server needs no licence key and makes no call to JoobQ, so it does not depend on us to keep running.',
     link: { label: 'JoobQ on GitHub', href: 'https://github.com/azutoolkit/joobq' },
   },
   documents: {
@@ -46,10 +33,10 @@ export const enterpriseReady = {
       { label: 'Privacy Policy', href: '/privacy' },
     ],
   },
-  trial: {
+  next: {
     title: 'Try it in staging first',
-    body: 'A 14-day trial of JoobQUI, once per organization, with no card. No sales call: an admin starts it in the portal and connects one server, the same way a paid one connects.',
-    primary: { label: 'Start the trial', href: trialUrl },
-    secondary: { label: 'Talk to us', href: site.contactUrl },
+    body: 'The quickstart puts a server on your own host and runs a first worker in your language. If your team wants paid support or help with a rollout, write to us.',
+    primary: { label: 'Start the quickstart', href: '/docs/quickstart.html' },
+    secondary: { label: 'Contact us', href: site.contactUrl },
   },
 };

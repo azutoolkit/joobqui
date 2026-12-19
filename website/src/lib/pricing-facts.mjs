@@ -1,5 +1,7 @@
-// The amounts and limits the pricing cards print, formatted from catalog/pricing.json (via the generated copy): copy never
-// retypes them. A catalog value that cannot be printed exactly throws, so the build fails instead of showing a wrong price.
+// The amounts and limits of the frozen catalog (catalog/pricing.json, via the generated copy), formatted for the one
+// reader left: the legal texts, through src/legal/legal-config.mjs. Nothing is sold and no page of the site prints them
+// (see the head of script/catalog.mjs). A catalog value that cannot be printed exactly throws, so the build fails
+// instead of showing a wrong amount.
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** 1200 -> "$12", 123400 -> "$1,234", 1205 -> "$12.05". */

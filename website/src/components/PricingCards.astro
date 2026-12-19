@@ -1,5 +1,5 @@
 ---
-import { pricing, pricingHeading, licenceTerms, sovereignty } from '../data/pricing';
+import { pricing, pricingHeading, support, sovereignty } from '../data/pricing';
 import { site } from '../data/site.config';
 import { pricingGrid } from '../lib/pricing-grid.mjs';
 import { url } from '../lib/url';
@@ -36,41 +36,17 @@ const Heading = page ? 'h1' : 'h2';
             <h3 class="text-lg font-semibold tracking-tight">{tier.name}</h3>
             <p class="label mt-1.5">{tier.product}</p>
             <p class="num mt-5 flex items-baseline gap-1.5">
-              <span class:list={['display leading-none', tier.price.startsWith('$') ? 'text-[2.125rem]' : 'text-[1.5rem]']}>{tier.price}</span>
-              {tier.period && <span class="text-sm text-muted">{tier.period}</span>}
+              <span class="display text-[2.125rem] leading-none">{tier.price}</span>
             </p>
             <p class="mt-3 text-sm text-muted">{tier.blurb}</p>
-            {tier.scope ? (
-              <dl class="scope mt-5 grid grid-cols-3 font-mono text-[0.68rem]">
+            <dl class="scope mt-5 grid grid-cols-3 font-mono text-[0.68rem]">
+              {tier.facts.map((fact) => (
                 <div>
-                  <dt>Seats</dt>
-                  <dd>{tier.scope.seats}</dd>
+                  <dt>{fact.label}</dt>
+                  <dd>{fact.value}</dd>
                 </div>
-                <div>
-                  <dt>Deployments</dt>
-                  <dd>{tier.scope.deployments}</dd>
-                </div>
-                <div>
-                  <dt>SSO</dt>
-                  <dd class:list={[!tier.scope.sso && 'text-muted']}>{tier.scope.sso ? 'OIDC' : 'No'}</dd>
-                </div>
-              </dl>
-            ) : (
-              <dl class="scope mt-5 grid grid-cols-3 font-mono text-[0.68rem]">
-                <div>
-                  <dt>Licence</dt>
-                  <dd>MIT</dd>
-                </div>
-                <div>
-                  <dt>Key</dt>
-                  <dd>None</dd>
-                </div>
-                <div>
-                  <dt>Limits</dt>
-                  <dd>None</dd>
-                </div>
-              </dl>
-            )}
+              ))}
+            </dl>
             {tier.languages && (
               <div class="langs mt-5 space-y-3" data-languages>
                 {[tier.languages.native, tier.languages.sdk].map((group) => (
@@ -109,24 +85,14 @@ const Heading = page ? 'h1' : 'h2';
       }
     </ul>
 
-    <div class="terms panel mt-6 grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-      <div class="min-w-0">
-        <p class="label">Licence terms</p>
-        <ul class="mt-3 grid gap-x-8 gap-y-2 text-[0.8125rem] text-muted sm:grid-cols-2">
-          {
-            licenceTerms.map((t) => (
-              <li class="flex gap-2.5">
-                <span class="marker mt-[0.45rem] text-line-strong" aria-hidden="true" />
-                {t}
-              </li>
-            ))
-          }
-        </ul>
+    {/* The one card that is not free: no amount, one link, the contact address. scripts/check-pricing-layout.mjs finds it by `data-support`. */}
+    <div class="support panel mt-6 grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" data-support>
+      <div class="min-w-0 max-w-3xl">
+        <p class="label">{support.eyebrow}</p>
+        <h3 class="mt-2 text-lg font-semibold tracking-tight">{support.name}</h3>
+        <p class="mt-2 text-sm leading-relaxed text-muted [overflow-wrap:anywhere]">{support.body}</p>
       </div>
-      <div class="flex flex-wrap gap-2 lg:flex-col">
-        <a href={url(site.navCta.href)} class="btn btn-primary justify-center">{site.navCta.label}</a>
-        <a href={site.controlPlaneUrl} class="btn btn-ghost justify-center">{site.controlPlaneLogin}</a>
-      </div>
+      <a href={ctaHref(support.cta.href)} class="btn btn-secondary justify-center">{support.cta.label}</a>
     </div>
 
     <div class="sovereign mt-14">

@@ -78,13 +78,13 @@ export const pages: SitePage[] = [
   {
     slug: 'pricing',
     label: 'Pricing',
-    title: 'Pricing: free to start, one price per deployment',
-    description: 'JoobQ and JoobQ Pro are free and MIT licensed. Pro and Enterprise license the self-hosted JoobQUI server per deployment, with unlimited seats and workers.',
+    title: 'Pricing: free and MIT licensed, with paid support by contact',
+    description: 'JoobQ, JoobQ Pro, the worker SDKs and the self-hosted JoobQUI server are free and MIT licensed: no plans, no licence key, nothing counted. Paid support is arranged by email.',
     anchor: 'pricing',
     teaser: {
-      title: 'One price per deployment',
-      body: 'The queue, JoobQ Pro and the SDKs are free. A paid plan licenses the JoobQUI server, with unlimited seats and workers.',
-      link: 'See the plans',
+      title: 'Free to run',
+      body: 'The queue, JoobQ Pro, the SDKs and the JoobQUI server are MIT licensed and cost nothing. Paid support is arranged by email.',
+      link: 'See what is free',
     },
   },
 ];

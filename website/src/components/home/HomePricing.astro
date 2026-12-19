@@ -1,18 +1,15 @@
 ---
 import { homePricing } from '../../data/home';
-import { site } from '../../data/site.config';
 import { inlineCode } from '../../lib/text';
 import { url } from '../../lib/url';
 
-// The two editions side by side, as the pricing page prices them (data/pricing.ts, amounts from catalog/pricing.json),
-// Enterprise in one line, and four short answers. No badge, no calculator.
+// The two free cards side by side, as the pricing page shows them (data/pricing.ts), paid support in one line, and
+// four short answers. No badge.
 interface Props {
   number: string;
 }
 const { number } = Astro.props;
-const { tiers, featureCount, enterprise, questions, more } = homePricing;
-// A CTA href of "contact" means the site's contact address (as on the pricing page).
-const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(href));
+const { tiers, featureCount, support, questions, more } = homePricing;
 ---
 
 <section id="pricing" class="section container-x" aria-labelledby="pricing-title">
@@ -28,19 +25,16 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
             <h3>{tier.name}</h3>
             <p class="label mt-1.5">{tier.product}</p>
           </div>
-          <p class="price num">
-            {tier.price}
-            {tier.period && <span>{tier.period}</span>}
-          </p>
+          <p class="price num">{tier.price}</p>
           <p class="blurb">{tier.blurb}</p>
           <ul class="features">
             {tier.features.slice(0, featureCount).map((feature) => (<li class="copy" set:html={inlineCode(feature)} />))}
           </ul>
           <div class="actions">
-            <a class:list={['btn', tier.highlighted ? 'btn-primary' : 'btn-secondary']} href={ctaHref(tier.cta.href)}>{tier.cta.label}</a>
+            <a class:list={['btn', tier.highlighted ? 'btn-primary' : 'btn-secondary']} href={url(tier.cta.href)}>{tier.cta.label}</a>
             {tier.secondaryCtas && (
               <span class="more">
-                {tier.secondaryCtas.map((link) => (<a class="link-mono" href={ctaHref(link.href)}>{link.label} →</a>))}
+                {tier.secondaryCtas.map((link) => (<a class="link-mono" href={url(link.href)}>{link.label} →</a>))}
               </span>
             )}
           </div>
@@ -49,9 +43,9 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
     }
   </ul>
   <p class="mt-4 text-sm text-muted">
-    <span class="text-ink">{enterprise.tier.name}.</span>{' '}
-    {enterprise.tier.blurb} {enterprise.tier.price}.
-    <a class="link-mono ml-1 whitespace-nowrap" href={url(enterprise.link.href)}>{enterprise.link.label} →</a>
+    <span class="text-ink">{support.name}.</span>{' '}
+    {support.body}
+    <a class="link-mono ml-1 whitespace-nowrap" href={url(support.link.href)}>{support.link.label} →</a>
   </p>
 
   <dl class="questions">
@@ -92,13 +86,6 @@ const ctaHref = (href: string) => (href === 'contact' ? site.contactUrl : url(hr
     font-weight: 600;
     letter-spacing: -0.03em;
     line-height: 1;
-  }
-  .price span {
-    margin-left: 0.375rem;
-    font-size: 0.875rem;
-    font-weight: 400;
-    letter-spacing: 0;
-    color: var(--muted);
   }
   .blurb {
     font-size: 0.875rem;
