@@ -10,12 +10,12 @@ Rule: a page states only what the code at the documented commit does. Code sampl
 
 ## 1. Why VitePress, next to the two existing doc systems
 
-The repository already had (a) the GitBook pages in `docs/*.md`, which `frontend/scripts/generate-documentation-catalog.mjs`
+The repository already had (a) the Markdown pages in `docs/*.md`, which `frontend/scripts/generate-documentation-catalog.mjs`
 turned into the console's in-app catalog (removed in `050cba8`: the console's Documentation link now opens
 https://www.joobq.io/docs/), and (b) the Astro marketing site in `website/`, which shows that catalog and the
 JoobQ book of the `azutoolkit/joobq` repository. Neither could take generated reference pages, nine-language tabs fed from
 the conformance workers, or the gates below without changing `website/` or `frontend/`, which this workstream does not
-touch. The VitePress site lives in `docs/site/` (its own `.gitignore` opts it back in), does not change the GitBook pages.
+touch. The VitePress site lives in `docs/site/` (its own `.gitignore` opts it back in), does not change the Markdown pages.
 
 **Decided: the VitePress site is served at /docs.** The website (`website/`, Render service `joobq-website`) builds it
 with `website/scripts/build-docs.mjs` (after `astro build`: `npm ci`, the generator, `vitepress build` with

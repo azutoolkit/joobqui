@@ -27,14 +27,14 @@ JoobQUI provides background queues, worker coordination, and durable event-sourc
 
 1. **Host/Admin CLI Commingling**: In `docs/reference/cli-and-worker-sdk.md`, host binary management (`joobqui`, `joobqui-selfhosted`, `joobqui-agent`) and administrative tasks (`accounts:create`, `bootstrap`, `sessions-revoke-all`) are commingled with worker SDK code.
 2. **Crystal Monoculture in Authoritative Guides**: The documentation in `docs/reference/` only provides Crystal code snippets. The remaining 8 supported languages appear solely as an unindexed 25-line snippet on the `/ui/workers` page, leaving polyglot developers without authoritative guides for job definitions, sealed payload properties, non-retryable error handling, or saga compensations.
-3. **Isolated, Unsynchronized Code Tabs**: While the console documentation portal (`/ui/documentation`) renders GitBook `{% tabs %}` via `DocBlockList.vue`, tab selection state was tracked locally by block index (`activeTabs[bIdx] = tabIdx`). Selecting "Python" in the first code example left all subsequent code examples on their default tab ("Crystal"), forcing developers to re-select their preferred language repeatedly as they read.
-4. **Search Indexing Black Hole**: `getAllDocumentation()` strips code blocks and GitBook tags during plain text extraction. If language names and core DSL identifiers (`NonRetryableError`, `perform`, `queue`, `retries`) only exist inside code blocks or tab headers, search queries return zero results.
+3. **Isolated, Unsynchronized Code Tabs**: While the console documentation portal (`/ui/documentation`) renders `{% tabs %}` blocks via `DocBlockList.vue`, tab selection state was tracked locally by block index (`activeTabs[bIdx] = tabIdx`). Selecting "Python" in the first code example left all subsequent code examples on their default tab ("Crystal"), forcing developers to re-select their preferred language repeatedly as they read.
+4. **Search Indexing Black Hole**: `getAllDocumentation()` strips code blocks and block tags during plain text extraction. If language names and core DSL identifiers (`NonRetryableError`, `perform`, `queue`, `retries`) only exist inside code blocks or tab headers, search queries return zero results.
 
 ### 1.2 Target Experience: Single-Guide Multi-Language Tabbed Architecture
 
 This implementation plan defines the complete architecture to deliver:
 - **A Single Authoritative Reference Guide (`docs/reference/worker-sdk.md`)**: Structured by concept using the Diátaxis Reference framework, presenting symmetrical, production-ready, compilable code examples across all 9 languages.
-- **GitBook-Native Tabbed Code Blocks (`{% tabs %}`)**: Formatted with standard GitBook markup, preserving clean heading hierarchies, scannable table-of-contents navigation, and rich prose introductory text outside code fences for search indexing.
+- **Tabbed Code Blocks (`{% tabs %}`)**: Formatted with the docs block markup, preserving clean heading hierarchies, scannable table-of-contents navigation, and rich prose introductory text outside code fences for search indexing.
 - **Global Reactive Tab Synchronization with Discrete Token Matching**: Powered by a centralized Pinia store (`frontend/stores/sdkLanguage.ts`) backed by `localStorage` persistence and URL query synchronization. A 3-tier discrete token matching engine resolves tab titles accurately without substring collision bugs (e.g. `'typescript'.includes('cr')` matching Crystal).
 - **Strict Cross-Language DSL Parity**: Ensuring identical naming conventions, execution guarantees, data reference resolution (`input`, `output`, `ref`), and LIFO saga compensation unwinding across all 9 languages.
 
@@ -73,7 +73,7 @@ flowchart TD
 
 ## 2. Unified Multi-Language Tabbed Architecture Design
 
-### 2.1 GitBook Markup Architecture (`{% tabs %}` & `{% tab %}`)
+### 2.1 Tab Markup Architecture (`{% tabs %}` & `{% tab %}`)
 
 To maximize readability and navigation scannability, the documentation is structured **Concept-First**, with symmetrical 9-language tabs embedded inside each concept section.
 
@@ -129,17 +129,17 @@ class FraudRiskAssessmentJob(Job):
 #### Architectural Rationale: Concept-First vs Language-First Tabs
 1. **Table of Contents Integrity**: If an outer tab group enclosed all languages, heading anchors (`#job-definition`, `#workflow-builder`) would be duplicated 9 times in the AST (`#job-definition-1`, `#job-definition-2`), breaking the right-hand "On this page" TOC sidebar in `DocumentationPortal.vue`. Concept-first tabs maintain unique, clean heading slugs (`#1-job-definition-and-sealed-fields`, `#2-non-retryable-error-handling`).
 2. **Cross-Language Comparison**: Engineers evaluating or transitioning between languages can immediately compare syntax in-place without having to scroll to the top of a long document.
-3. **GitBook Native Compatibility**: Standard GitBook parsers forbid nested `{% tab %}` inside `{% tab %}` blocks. Flat concept sections with single-level tabs comply 100% with the existing `parseMarkdownBlocks` parser in `frontend/utils/documentation.ts`.
+3. **Block Compatibility**: The docs block parsers forbid nested `{% tab %}` inside `{% tab %}` blocks. Flat concept sections with single-level tabs comply 100% with the existing `parseMarkdownBlocks` parser in `frontend/utils/documentation.ts`.
 
 ---
 
 ### 2.1.1 Search Indexing Engine Compatibility & Prose Text Requirements
 
-In `frontend/utils/documentation.ts` (lines 693–700), the `getAllDocumentation()` function extracts `plainText` for search indexing by stripping code blocks and GitBook tags:
+In `frontend/utils/documentation.ts` (lines 693–700), the `getAllDocumentation()` function extracts `plainText` for search indexing by stripping code blocks and block tags:
 ```ts
 const plainText = entry.markdown
   .replace(/```[\s\S]*?```/g, ' ')   // Strips ALL code blocks & code fences
-  .replace(/\{%[\s\S]*?%\}/g, ' ')   // Strips ALL GitBook tags ({% tab ... %}, {% code ... %})
+  .replace(/\{%[\s\S]*?%\}/g, ' ')   // Strips ALL block tags ({% tab ... %}, {% code ... %})
   .replace(/<[^>]+>/g, ' ')          // Strips HTML tags
   .replace(/[#*_`>|~-]/g, ' ')       // Strips Markdown syntax characters
   .replace(/\s+/g, ' ')              // Collapses whitespace
@@ -1580,7 +1580,7 @@ The implementation involves modifications strictly contained within the document
 | `docs/reference/worker-sdk.md` | **CREATE** | The single unified SDK reference guide containing symmetrical 9-language tabbed code blocks across all 6 core concepts, with rich introductory prose outside code blocks for plain-text search indexing. |
 | `docs/reference/cli-commands.md` | **CREATE** | Dedicated reference for JoobQUI CLI commands and host binaries extracted from the previous combined file. |
 | `docs/reference/cli-and-worker-sdk.md` | **MODIFY** | Replaced with a clear redirection notice linking to `reference/worker-sdk.md` and `reference/cli-commands.md`. |
-| `docs/SUMMARY.md` | **MODIFY** | GitBook table of contents updated under `## Reference` to link to `reference/worker-sdk.md` and `reference/cli-commands.md`. |
+| `docs/SUMMARY.md` | **MODIFY** | Table of contents updated under `## Reference` to link to `reference/worker-sdk.md` and `reference/cli-commands.md`. |
 | `docs/README.md` | **MODIFY** | Updated overview cards grid (`welcome`) to direct developers to the new Worker SDK reference. Satisfies card length constraints (`title > 3`, `body > 20`, `badge <= 36`, no `&amp;`). |
 | `docs/reference/README.md` | **MODIFY** | Updated reference cards grid (`reference/overview`) to include separate cards for Worker SDK and CLI Commands conforming to card length constraints. |
 | `frontend/stores/sdkLanguage.ts` | **CREATE** | Pinia store with `SdkLanguage` types, `SDK_LANGUAGES` metadata, `useLocalStorage` defensive persistence, and 3-tier discrete token matching engine for `resolveLanguage(title)`. |

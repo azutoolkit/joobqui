@@ -179,7 +179,7 @@ member position/revision even if a subsequent read no longer finds the member.
 Scope changes and disposal abort requests and reject late responses. An optimistic
 empty DLQ is labeled awaiting confirmation until the server acknowledges it.
 
-Expanded payloads use GitBook-inspired syntax colors, monospace text and a copy
+Expanded payloads use documentation-style syntax colors, monospace text and a copy
 control. JSON is rendered as escaped Vue text, with UTF-8 size limits and cyclic
 object handling. Clipboard failure leaves selectable text and an actionable error;
 copy feedback and expanded details clear on scope changes.
