@@ -27,7 +27,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://www.joobq.io/docs/develop/"
+Homepage = "https://azutoolkit.org/docs/joobqui/develop/"
 Repository = "https://github.com/azutoolkit/joobq-sdks"
 Issues = "https://github.com/azutoolkit/joobq-sdks/issues"
 

@@ -87,7 +87,7 @@ module ErrorCodesSpec
     expected = JoobQUI::Api::ErrorCodes.jq(code)
     expected.should_not be_nil, "the registry has no JQ code for the API code #{code.inspect}"
     jq_code.should eq expected
-    docs_url.should eq "https://joobq.io/errors/#{expected}"
+    docs_url.should eq "https://azutoolkit.org/docs/joobqui/reference/error-codes##{expected}"
   end
 end
 
@@ -107,8 +107,8 @@ describe JoobQUI::Api::ErrorCodes do
   end
 
   it "builds the documentation address from a JQ code" do
-    JoobQUI::Api::ErrorCodes.docs_url("JQ-801").should eq "https://joobq.io/errors/JQ-801"
-    JoobQUI::Api::ErrorCodes.docs_url("JQ-8000").should eq "https://joobq.io/errors/JQ-8000"
+    JoobQUI::Api::ErrorCodes.docs_url("JQ-801").should eq "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-801"
+    JoobQUI::Api::ErrorCodes.docs_url("JQ-8000").should eq "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-8000"
   end
 
   it "maps a code of the four-digit overflow like any other" do
@@ -132,7 +132,7 @@ describe "the error envelope's jq_code and docs_url" do
     reply["error"]["code"].as_s.should eq "unauthenticated"
     jq_code = JoobQUI::Api::ErrorCodes.jq("unauthenticated").not_nil!
     reply["error"]["jq_code"].as_s.should eq jq_code
-    reply["error"]["docs_url"].as_s.should eq "https://joobq.io/errors/" + jq_code
+    reply["error"]["docs_url"].as_s.should eq "https://azutoolkit.org/docs/joobqui/reference/error-codes#" + jq_code
     reply["error"].as_h.keys.first.should eq "code"
     reply["error"]["request_id"].as_s.should_not be_empty
   end

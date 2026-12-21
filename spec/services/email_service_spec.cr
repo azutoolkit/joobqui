@@ -13,15 +13,14 @@ ensure
   before ? (ENV["JOOBQUI_PUBLIC_URL"] = before) : ENV.delete("JOOBQUI_PUBLIC_URL")
 end
 
-private ALLOWED = ["https://www.joobq.io/terms", "https://www.joobq.io/privacy", "https://www.joobq.io/docs/quickstart.html",
-                   JoobQUI::EmailService::CONTACT]
+private ALLOWED = ["https://azutoolkit.org/docs/joobqui/quickstart", JoobQUI::EmailService::CONTACT]
 
 private def bodies : Array(String)
   [JoobQUI::EmailService.new.build_welcome_body("ada")]
 end
 
 describe JoobQUI::EmailService do
-  it "links only to pages that exist: the website, the contact address and this server's console" do
+  it "links only to pages that exist: the documentation, the contact address and this server's console" do
     with_public_url("https://queues.example.com/") do
       links = bodies.flat_map { |body| hrefs(body) }
       links.should_not be_empty
@@ -30,7 +29,7 @@ describe JoobQUI::EmailService do
       end
       ALLOWED.each { |link| links.should contain(link) }
       links.should contain("https://queues.example.com/ui/")
-      links.none?(&.starts_with?("https://joobq.io/")).should be_true
+      links.none?(&.includes?("joobq.io/")).should be_true
     end
   end
 

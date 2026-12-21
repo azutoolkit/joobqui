@@ -10,10 +10,10 @@ module JoobQUI
     BODY   = "font-family: #{P::FONT}; max-width: 600px; margin: 0 auto; padding: 20px; color: #{P::INK}; line-height: 1.6;"
     H3     = "margin: 24px 0 8px; font-size: 16px; font-weight: 600; color: #{P::INK};"
 
-    # Where the links in a message point: the public website, the address for questions, and this server's own
+    # Where the links in a message point: the documentation, the address for questions, and this server's own
     # console (only when its public address is known).
-    WEBSITE = "https://www.joobq.io"
-    CONTACT = "mailto:sales@joobq.io"
+    DOCS    = "https://azutoolkit.org/docs/joobqui"
+    CONTACT = "mailto:support@joobq.io"
 
     # This server's console, from its public address (`AccountRecovery.public_url`), when that is an http(s) URL.
     def self.console_url : String?
@@ -159,7 +159,6 @@ module JoobQUI
 
         <div style="border-top: 1px solid #{P::LINE}; padding-top: 20px; font-size: 12px; color: #{P::FAINT};">
           <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="#{WEBSITE}/terms" style="color: #{P::FAINT};">Terms</a> &middot; <a href="#{WEBSITE}/privacy" style="color: #{P::FAINT};">Privacy</a></p>
         </div>
       </body>
       </html>
@@ -194,10 +193,10 @@ module JoobQUI
           <h3 style="#{H3}">Helpful Links</h3>
           <ul style="line-height: 1.8;">
             #{console_item}
-            <li><a href="#{WEBSITE}/docs/quickstart.html" style="#{LINK}">Quickstart</a></li>
+            <li><a href="#{DOCS}/quickstart" style="#{LINK}">Quickstart</a></li>
           </ul>
 
-          <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="#{LINK}">sales@joobq.io</a>.</p>
+          <p>If you have any questions or feedback, don't hesitate to write to us at <a href="#{CONTACT}" style="#{LINK}">support@joobq.io</a>.</p>
 
           <p>Happy monitoring!<br>The JoobQ Team</p>
         HTML

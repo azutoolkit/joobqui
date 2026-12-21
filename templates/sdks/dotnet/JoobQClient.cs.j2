@@ -43,7 +43,7 @@ namespace JoobQ
     public class GatewayException : Exception
     {
         private protected const int MaxText = 300;
-        private const string Docs = "https://joobq.io/errors/";
+        private const string Docs = "https://azutoolkit.org/docs/joobqui/reference/error-codes#";
 
         public int Status { get; }
         /// <summary>The gateway's error code, e.g. <c>unauthenticated</c> (empty when the answer had none or could not be read).</summary>
@@ -1389,7 +1389,7 @@ namespace JoobQ
                 }
                 catch (GatewayException e) when (e.Status < 500 && e is not SdkTooOldException)
                 {
-                    Console.Error.WriteLine($"joobq: blueprint of {name} refused: {e.Message} [JQ-902] https://joobq.io/errors/JQ-902");
+                    Console.Error.WriteLine($"joobq: blueprint of {name} refused: {e.Message} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902");
                 }
                 lock (_blueprintsSent) { _blueprintsSent.Add(name); }
             }
@@ -1446,7 +1446,7 @@ namespace JoobQ
         {
             if (!_handlers.TryGetValue(task.Name, out var handler))
             {
-                await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name} [JQ-901] https://joobq.io/errors/JQ-901"), false));
+                await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901"), false));
                 return;
             }
             var ctx = new ExecutionContext(task, _workerId, _client, LeaseTtlMs, _transport);

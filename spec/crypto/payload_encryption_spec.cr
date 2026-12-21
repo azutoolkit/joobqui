@@ -323,6 +323,14 @@ describe "payload encryption" do
       suffixed = "Job payload could not be decrypted: x.y could not be opened: wrong key; password=hunter2 [JQ-401] https://joobq.io/errors/JQ-401"
       JoobQUI::Api::JobPayload.redact_text(suffixed).should_not contain("hunter2")
 
+      # the same suffix with the address of the code's entry on the documentation's error-code page
+      moved = "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-401"
+      [
+        %(Job payload could not be decrypted: ChargeJob.card_token: the sealed value is damaged [JQ-401] #{moved}),
+        %(Job payload could not be decrypted: ChargeJob.password was sealed with key "a1", which is not configured [JQ-401] #{moved}),
+      ].each { |message| JoobQUI::Api::JobPayload.redact_text(message).should eq(message) }
+      JoobQUI::Api::JobPayload.redact_text("Job payload could not be decrypted: x.y could not be opened: wrong key; password=hunter2 [JQ-401] #{moved}").should_not contain("hunter2")
+
       # only those exact shapes: a text that merely begins like one is masked as any other text
       trick = "Job payload could not be decrypted: x.y could not be opened: wrong key; password=hunter2"
       JoobQUI::Api::JobPayload.redact_text(trick).should_not contain("hunter2")

@@ -3,13 +3,12 @@ description: >-
   Maintainer runbook for publishing the generated SDKs to npm, PyPI, crates.io,
   RubyGems, Maven Central and NuGet, and to the public repositories Go and
   Packagist read.
-icon: box
 ---
 
 # Publishing the SDKs to package registries
 
-> **Audience:** maintainers. Customers read `docs/site/develop/` (which says the SDKs are not on a registry yet: change
-> it, and `website/src/data/sdks.ts`, only once a package is really published).
+> **Audience:** maintainers. Customers read `docs/develop/` (which says the SDKs are not on a registry yet: change
+> it only once a package is really published).
 
 The nine SDKs in `sdks/<language>` are generated from `templates/sdks/<language>` by
 `joobqui-selfhosted sdk:generate`, package metadata included. Every package carries one version, `JoobQUI::VERSION`
@@ -107,6 +106,5 @@ reaches a registry. It found the PHP package's autoload wrong (PSR-4 over a one-
 
 ## After the first publish
 
-Change the customer docs in the same change: the install table in `docs/site/develop/index.md`, the snippets in
-`docs/snippets.yml` and `website/src/data/sdks.ts` (which forbids registry commands until a package is really
-published), naming only the registries that have it.
+Change the customer docs in the same change: the install table in `docs/develop/README.md` and the snippets in
+`script/docs/snippets.yml`, naming only the registries that have it.

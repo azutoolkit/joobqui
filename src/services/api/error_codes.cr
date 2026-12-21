@@ -5,7 +5,7 @@ module JoobQUI::Api
   # name keeps the envelope as it was.
   module ErrorCodes
     REGISTRY = {{ read_file("#{__DIR__}/../../../errors/codes.json") }}
-    DOCS     = "https://joobq.io/errors/"
+    DOCS     = "https://azutoolkit.org/docs/joobqui/reference/error-codes#"
 
     # api_code => JQ code, for the entries that have an `api_code`. A constant: built once, on first use.
     BY_API_CODE = JSON.parse(REGISTRY)["codes"].as_a.each_with_object({} of String => String) do |entry, map|
@@ -31,7 +31,7 @@ module JoobQUI::Api
     def self.properties : Azu::OpenAPI::Map
       Azu::OpenAPI::Map{
         "jq_code"  => Azu::OpenAPI::Map{"type" => "string", "description" => "The code's JQ-8xx or JQ-8xxx entry in the error registry, when it has one"},
-        "docs_url" => Azu::OpenAPI::Map{"type" => "string", "description" => "Where the JQ code is documented: https://joobq.io/errors/<jq_code>"},
+        "docs_url" => Azu::OpenAPI::Map{"type" => "string", "description" => "Where the JQ code is documented: https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>"},
       }
     end
 

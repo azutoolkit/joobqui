@@ -47,7 +47,7 @@ class NonRetryableException extends \RuntimeException
 class GatewayException extends \RuntimeException
 {
     protected const MAX_TEXT = 300;
-    private const DOCS = 'https://joobq.io/errors/';
+    private const DOCS = 'https://azutoolkit.org/docs/joobqui/reference/error-codes#';
 
     /** The gateway's error code, e.g. `unauthenticated` ('' when the answer had none or could not be read). */
     public readonly string $errorCode;
@@ -1648,7 +1648,7 @@ final class JoobQWorker
         $name = (string)($task['name'] ?? '');
         $token = (string)($task['lease_token'] ?? '');
         if (!isset($this->handlers[$name])) {
-            $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name} [JQ-901] https://joobq.io/errors/JQ-901"), false);
+            $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901"), false);
             return [['status' => 'failed'], $item];
         }
         $ctx = new ExecutionContext($task, $this->workerId, $this->client, $this->leaseTtlMs);
@@ -1722,7 +1722,7 @@ final class JoobQWorker
                 if ($e->status >= 500 || $e instanceof SdkTooOldException) {
                     throw $e;
                 }
-                error_log("joobq: blueprint of {$name} refused: {$e->getMessage()} [JQ-902] https://joobq.io/errors/JQ-902");
+                error_log("joobq: blueprint of {$name} refused: {$e->getMessage()} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902");
             }
             $this->blueprintsSent[$name] = true;
         }

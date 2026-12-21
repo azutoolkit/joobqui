@@ -2,7 +2,6 @@
 description: >-
   Maintainer guide to how the JoobQUI repository builds the server and its
   console, and how to run the stack locally.
-icon: laptop-code
 ---
 
 # 🏗️ Repository Layout & Local Stack

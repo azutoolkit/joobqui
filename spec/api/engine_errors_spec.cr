@@ -34,6 +34,12 @@ describe JoobQUI::Api do
       JoobQUI::Api.engine_message(Exception.new(nil)).should eq("")
     end
 
+    it "drops the suffix that names the code's entry on the documentation's error-code page" do
+      moved = "bad cron [JQ-720] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-720"
+      JoobQUI::Api.engine_message(Exception.new(moved)).should eq("bad cron")
+      JoobQUI::Api.engine_message(Exception.new("schedule not saved: #{moved} [JQ-721] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-721")).should eq("schedule not saved: bad cron")
+    end
+
     it "drops a suffix inside a wrapped message too" do
       wrapped = "schedule not saved: #{suffixed("bad cron", "JQ-720")} [JQ-720] https://joobq.io/errors/JQ-720"
       JoobQUI::Api.engine_message(Exception.new(wrapped)).should eq("schedule not saved: bad cron")
@@ -88,6 +94,7 @@ describe JoobQUI::Api::Resources::EngineErrors do
       error.status_code.should eq(status)
       error.message.to_s.should_not contain("[JQ-"), "#{raised.class}: #{error.message}"
       error.message.to_s.should_not contain("joobq.io/errors"), "#{raised.class}: #{error.message}"
+      error.message.to_s.should_not contain("reference/error-codes"), "#{raised.class}: #{error.message}"
     end
   end
 end

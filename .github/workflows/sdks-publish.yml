@@ -345,8 +345,8 @@ jobs:
           git rm -r -q --ignore-unmatch . >/dev/null
           cp -R "$GITHUB_WORKSPACE/sdks/." .
           cp "$GITHUB_WORKSPACE/sdks/python/LICENSE" LICENSE
-          printf '%s\n' "# JoobQ SDKs" "" "The MIT worker and producer SDKs of [JoobQ](https://www.joobq.io), one folder per language." \
-            "Install and connect: https://www.joobq.io/docs/develop/" "" \
+          printf '%s\n' "# JoobQ SDKs" "" "The MIT worker and producer SDKs of [JoobQ](https://azutoolkit.org/docs/joobqui/), one folder per language." \
+            "Install and connect: https://azutoolkit.org/docs/joobqui/develop/" "" \
             "This repository is generated at each release: open issues here, and do not send pull requests against its files." > README.md
           git add -A
           git -c user.name="joobq-release" -c user.email="release@joobq.io" commit -q --allow-empty -m "JoobQ SDKs $VERSION"

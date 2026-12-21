@@ -5,7 +5,7 @@ defmodule JoobQ.ErrorTest do
   alias JoobQ.Error
 
   # The registry's docs address, spelled in two parts (the template guard allows only the SDK codes' URLs whole).
-  @docs "https://joobq.io/errors/"
+  @docs "https://azutoolkit.org/docs/joobqui/reference/error-codes#"
 
   test "a gateway code that is not text, or holds line breaks, never breaks a message or a log line" do
     assert %Error{code: "http_422"} = error = Error.from_response(422, envelope(%{"nested" => 1}))
@@ -125,7 +125,7 @@ defmodule JoobQ.ErrorTest do
         ] do
       error = Error.from_response(401, coded(bad))
       assert %Error{jq_code: nil, docs_url: nil} = error
-      refute Exception.message(error) =~ "joobq.io"
+      refute Exception.message(error) =~ "azutoolkit.org"
     end
 
     assert %Error{jq_code: nil} = Error.from_response(500, "not json")

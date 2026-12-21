@@ -1,13 +1,13 @@
 name: Docs
 
-# The documentation site (docs/site, VitePress) and its gates: script/docs-check runs the same steps by hand.
+# The documentation (docs/, plain Markdown published at https://azutoolkit.org/docs/joobqui/) and its gates: script/docs-check runs the same steps by hand.
 
 on:
   push:
     branches: [master]
     paths: ["docs/**", "examples/conformance/**", "examples/quickstart/**", "templates/sdks/**", "spec/golden/openapi.json", "deploy/selfhosted.env.example",
-      ".env.example", "README.md", "OPERATIONS.md", "deploy/**", "catalog/**", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance",
-      "script/docs-*", "script/catalog*", ".github/workflows/docs.yml"]
+      ".env.example", "README.md", "OPERATIONS.md", "deploy/**", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance",
+      "script/docs-*", "script/docs/**", "errors/codes.json", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,5 +27,5 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: docs/package-lock.json
+          cache-dependency-path: script/docs/package-lock.json
       - run: script/docs-check

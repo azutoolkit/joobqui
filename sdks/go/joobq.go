@@ -111,7 +111,7 @@ func (e *GatewayError) Error() string {
 	return fmt.Sprintf("joobq gateway %d: %s", e.Status, e.withCode(text))
 }
 
-// withCode ends text with the registry code and its page (` [JQ-801] https://joobq.io/errors/<jq_code>`), once; text is
+// withCode ends text with the registry code and its page (` [JQ-801] https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>`), once; text is
 // unchanged when the answer had no registry code.
 func (e *GatewayError) withCode(text string) string {
 	if e.JqCode == "" {
@@ -144,7 +144,7 @@ func gatewayError(status int, raw []byte) (*GatewayError, map[string]any) {
 	e.Message = stringField(envelope["message"], 300)
 	if jq, _ := envelope["jq_code"].(string); jqCodePattern.MatchString(jq) {
 		e.JqCode = jq
-		e.DocsURL = "https://joobq.io/errors/" + jq
+		e.DocsURL = "https://azutoolkit.org/docs/joobqui/reference/error-codes#" + jq
 	}
 	details, _ := envelope["details"].(map[string]any)
 	return e, details
@@ -2374,7 +2374,7 @@ func (w *Worker) register(ctx context.Context, concurrency int) error {
 			if !errors.As(err, &gw) || gw.Status >= 500 || errors.As(err, &tooOld) {
 				return err
 			}
-			fmt.Fprintf(os.Stderr, "joobq: blueprint of %s refused: %v [JQ-902] https://joobq.io/errors/JQ-902\n", name, err)
+			fmt.Fprintf(os.Stderr, "joobq: blueprint of %s refused: %v [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902\n", name, err)
 		}
 		w.sent[name] = true
 	}
@@ -2389,7 +2389,7 @@ func (w *Worker) reportRefusal(what string, err error) {
 		return
 	}
 	if w.refused.Swap(int64(gw.Status)) != int64(gw.Status) {
-		fmt.Fprintf(os.Stderr, "joobq: the gateway refuses this worker (%s): %v. Retrying; check the SDK token and the server's licence.\n", what, err)
+		fmt.Fprintf(os.Stderr, "joobq: the gateway refuses this worker (%s): %v. Retrying; check the SDK token.\n", what, err)
 	}
 }
 
@@ -2504,7 +2504,7 @@ func (w *Worker) HandleJob(jobType string, h TaskHandler) *Worker {
 func (w *Worker) ProcessTask(ctx context.Context, task LeasedTask) error {
 	h, ok := w.handlers[task.Name]
 	if !ok {
-		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s [JQ-901] https://joobq.io/errors/JQ-901", task.Name), false))
+		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901", task.Name), false))
 	}
 	// A panic anywhere in the task's own code (a middleware, the handler) fails the task. Outside this recover it would
 	// end the whole worker process and lose every outcome not yet sent.

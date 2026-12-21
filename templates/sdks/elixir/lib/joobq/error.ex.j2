@@ -11,7 +11,7 @@
 
   `jq_code` is the error's registry code (`"JQ-801"`) when an answer of 400 or more carries one (`JQ-` and 3 or 4
   digits; anything else is ignored), nil otherwise, and `docs_url` where it is documented, built by the SDK
-  (`https://joobq.io/errors/<jq_code>`), never taken from the answer. With a `jq_code`, `Exception.message/1` gives the
+  (`https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>`), never taken from the answer. With a `jq_code`, `Exception.message/1` gives the
   gateway's message cleaned to one line and ends with ` [<jq_code>] <docs_url>`.
 
   A 426 (the gateway refuses this SDK's version) is a `JoobQ.SdkTooOldError` instead, with the same fields and the
@@ -26,7 +26,7 @@
   defexception [:reason, :status, :code, :message, :details, :request_id, :jq_code, :docs_url]
 
   @max_message 300
-  @docs "https://joobq.io/errors/"
+  @docs "https://azutoolkit.org/docs/joobqui/reference/error-codes#"
 
   @type reason ::
           :pro_required

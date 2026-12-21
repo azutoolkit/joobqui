@@ -133,7 +133,7 @@ describe JoobQUI::Handlers::SdkGate do
         denied.headers["X-JoobQ-Server"]?.should be_nil
         error = JSON.parse(denied.body)["error"]
         {error["code"].as_s, error["jq_code"].as_s, error["docs_url"].as_s}.should eq(
-          {"sdk_token_required", JoobQUI::Api::ErrorCodes.jq("sdk_token_required"), "https://joobq.io/errors/#{JoobQUI::Api::ErrorCodes.jq("sdk_token_required")}"})
+          {"sdk_token_required", JoobQUI::Api::ErrorCodes.jq("sdk_token_required"), "https://azutoolkit.org/docs/joobqui/reference/error-codes##{JoobQUI::Api::ErrorCodes.jq("sdk_token_required")}"})
         denied.body.should_not contain(SG::TOKEN)
       end
       endpoint.calls.should eq(0)

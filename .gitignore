@@ -1,5 +1,3 @@
-/docs/*
-!/docs/local-development.md
 /lib/
 /bin/
 /joobqui
@@ -26,31 +24,11 @@ shard.override.yml
 /secrets/
 __pycache__/
 *.py[cod]
-!/docs/maintainers/
-!/docs/maintainers/**
-
-!/docs/previews/
-!/docs/previews/**
-!/docs/release-readiness.md
+/script/docs/node_modules/
 /frontend/test-results/
 /frontend/playwright-report/
 
-!/docs/enterprise-ui-review.md
-
 /tmp/
-
-!/docs/README.md
-!/docs/SUMMARY.md
-!/docs/tutorials/
-!/docs/tutorials/**
-!/docs/how-to/
-!/docs/how-to/**
-!/docs/reference/
-!/docs/reference/**
-!/docs/explanation/
-!/docs/explanation/**
-!/docs/plans/
-!/docs/plans/**
 
 # macOS
 .DS_Store
@@ -80,12 +58,6 @@ examples/polyglot-demo/rust/Cargo.lock
 
 # code-review-graph index (rebuilt on demand)
 .code-review-graph/
-
-# Marketing and docs website (website/, its own pnpm project)
-website/node_modules
-website/dist
-website/.astro
-website/src/generated
 
 # script/sdk-gateway-bench builds these
 /bench/sdk-gateway/go/bench-worker

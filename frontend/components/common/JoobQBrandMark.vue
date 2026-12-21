@@ -1,4 +1,4 @@
-<!-- The JoobQ mark (website/public/favicon.svg): a graphite square with three ink bars and an accent block. The same in
+<!-- The JoobQ mark: a graphite square with three ink bars and an accent block. The same in
      light and dark themes; decorative, since a wordmark or title always sits beside it. -->
 <template>
   <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">

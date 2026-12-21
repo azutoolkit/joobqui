@@ -23,7 +23,7 @@ module VersionFixture
     "openapi/joobq-sdk.openapi.json"                    => %({"info": {"version": "%V%"}}),
     "frontend/package.json"                             => %({"version": "%V%"}),
     "examples/quickstart/elixir/worker.exs"             => %(tag: "v%V%"),
-    "docs/site/develop/index.md"                        => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
+    "docs/develop/README.md"                            => %(tag: "v%V%" and {:joobq_ex, "~> %V%"}),
   }
 
   # A tree with every carrier at 1.2.3 (or what `drift` says), yielded as its root.

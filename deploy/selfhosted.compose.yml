@@ -1,4 +1,4 @@
-# Self-hosted JoobQUI with its own PostgreSQL and Redis: docs/site/quickstart.md walks through it.
+# Self-hosted JoobQUI with its own PostgreSQL and Redis: docs/quickstart.md walks through it.
 #
 #   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/.env       # the only value to choose
 #   echo "JOOBQUI_SELF_HOSTED_DOMAIN=jobs.example.com" >> deploy/.env    # with the https profile
@@ -29,7 +29,7 @@
 #   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm app ./joobqui keyspace:migrate --all-found
 # Run the last one after the dry run lists only your own queues (on a Redis shared with another application use --queue NAME
 # instead: --all-found renames foreign lists too; --leave-unnamed leaves them), then start the stack:
-# docs/site/operate/upgrading.md, "Moving to JoobQ 0.8".
+# docs/operate/upgrading.md, "Moving to JoobQ 0.8".
 name: joobqui-selfhosted
 x-hardened: &hardened
   read_only: true

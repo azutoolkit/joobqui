@@ -73,7 +73,7 @@
                       "type": "object"
                     },
                     "docs_url": {
-                      "description": "Where the JQ code is documented: https://joobq.io/errors/<jq_code>",
+                      "description": "Where the JQ code is documented: https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>",
                       "type": "string"
                     },
                     "jq_code": {
@@ -160,7 +160,7 @@
                 ]
               },
               "docs_url": {
-                "description": "Where the JQ code is documented: https://joobq.io/errors/<jq_code>",
+                "description": "Where the JQ code is documented: https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>",
                 "type": "string"
               },
               "jq_code": {

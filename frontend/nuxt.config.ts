@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
-// The JoobQ mark (website/public/favicon.svg, components/common/JoobQBrandMark.vue) as the tab icon.
+// The JoobQ mark (components/common/JoobQBrandMark.vue) as the tab icon.
 // Inline, so it needs no public file and works under any base URL.
 const favicon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0B0C0E"/><rect x="0.5" y="0.5" width="31" height="31" rx="5.5" fill="none" stroke="#2E3238"/><path d="M8 11h10M8 16h16M8 21h7" stroke="#F4F4F5" stroke-width="2.5"/><rect x="19.5" y="18.5" width="5" height="5" fill="#EA580C"/></svg>')}`
 

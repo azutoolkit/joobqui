@@ -2,7 +2,7 @@ name: CI
 
 # Pushes to master and manual runs (no pull requests).
 # Which jobs run follows the git diff of the push (see the `plan` job): documentation-only pushes do not start it
-# at all (docs.yml and website.yml check those), a console-only push runs the console and the stack, an SDK-only
+# at all (docs.yml checks those), a console-only push runs the console and the stack, an SDK-only
 # push runs none of these jobs (the SDK conformance suite is sdk-conformance.yml, run on request), and anything else
 # runs everything.
 on:
@@ -10,7 +10,6 @@ on:
     branches: [master]
     paths-ignore:
       - "docs/**"
-      - "website/**"
       - "frontend/docs/**"
       - ".claude/**"
       - ".github/ISSUE_TEMPLATE/**"
@@ -60,7 +59,7 @@ jobs:
               case "$f" in
                 .github/workflows/*) code=true; frontend=true; sdk=true ;;
                 sdks/*|templates/sdks/*|examples/*|script/sdk-*|openapi/*) sdk=true ;;
-                docs/*|website/*|frontend/docs/*|.claude/*|.github/ISSUE_TEMPLATE/*|.github/*.md|LICENSE) ;;
+                docs/*|script/docs/*|script/docs-*|frontend/docs/*|.claude/*|.github/ISSUE_TEMPLATE/*|.github/*.md|LICENSE) ;;
                 frontend/*) frontend=true ;;
                 */*) code=true ;;
                 *.md) ;;
@@ -170,7 +169,7 @@ jobs:
         run: scripts/azu version
 
   # One number for the server, the console, the SDKs and the hand-written install pins: shard.yml is the source and
-  # script/version-check fails when anything else disagrees. The publish jobs wait for it. docs.yml and website.yml run
+  # script/version-check fails when anything else disagrees. The publish jobs wait for it. docs.yml runs
   # it too, because a docs-only push skips this workflow.
   version:
     name: one version everywhere
@@ -214,8 +213,6 @@ jobs:
         run: pnpm typecheck
       - name: Unit tests
         run: pnpm test
-      - name: Prices (catalog, generated copy, no typed price)
-        run: node ../script/catalog.mjs check
       - name: Build
         run: pnpm build
       - name: Browsers (cached)

@@ -148,7 +148,7 @@
     text = error |> Exception.message() |> String.replace(~r/\s+/, " ")
 
     Logger.error(
-      "joobq: the gateway refused the blueprint of workflow #{name}: #{text} [JQ-902] https://joobq.io/errors/JQ-902"
+      "joobq: the gateway refused the blueprint of workflow #{name}: #{text} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902"
     )
 
     :refused

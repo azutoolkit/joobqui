@@ -78,7 +78,7 @@ with open(os.path.join(ROOT, "errors", "codes.json")) as _f:
 # The registry's JQ code of an API string code (api_code) and of an SDK code (sdk_code): the scenarios do not repeat the numbers.
 JQ_OF_API = {e["api_code"]: e["code"] for e in REGISTRY if "api_code" in e}
 JQ_OF_SDK = {e["sdk_code"]: e["code"] for e in REGISTRY if "sdk_code" in e}
-DOCS = "https://joobq.io/errors/"
+DOCS = "https://azutoolkit.org/docs/joobqui/reference/error-codes#"
 # What a gateway with JOOBQUI_SDK_MIN_VERSION set answers an older SDK (426 `sdk_too_old`, sdk_too_old).
 SDK_TOO_OLD_JQ = JQ_OF_API["sdk_too_old"]
 SDK_TOO_OLD_MESSAGE = "joobq sdk 0.0.1 is older than the oldest this server supports (99.0.0); upgrade to the server's version or later"

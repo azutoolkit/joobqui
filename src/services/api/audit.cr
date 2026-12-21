@@ -8,8 +8,9 @@ module JoobQUI::Api
     text.scrub.gsub(INVISIBLE, "")[0, max]
   end
 
-  # The ` [JQ-720] https://joobq.io/errors/JQ-720` JoobQ Pro ends its exceptions' messages with.
-  PRO_CODE_SUFFIX = / \[JQ-\d+\] https:\/\/joobq\.io\/errors\/JQ-\d+/
+  # The ` [JQ-720] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-720` JoobQ Pro ends its exceptions' messages with
+  # (` [JQ-720] https://joobq.io/errors/JQ-720` in the pinned joobq and earlier).
+  PRO_CODE_SUFFIX = / \[JQ-\d+\] https:\/\/(?:joobq\.io\/errors\/|azutoolkit\.org\/docs\/joobqui\/reference\/error-codes#)JQ-\d+/
 
   # The message of an engine or Pro exception as the API has always worded it: without the Pro code and address, which
   # name Pro's codes, not the API's (its answers carry their own `jq_code`). Use it wherever such a message reaches a

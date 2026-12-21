@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Builds the documentation site and runs its gates (docs/scripts/check.mjs): features.yml rows have pages, Pro pages carry
-# the badge, the Pro index lists the Pro gateway routes and nothing answers `pro_required`, snippets come from regions
-# that exist, configuration, CLI, error codes, SDK routes and methods are documented, links resolve, and the site builds.
+# Writes the generated parts of the documentation (docs/) and runs its gates (script/docs/check.mjs): the committed pages
+# are what the generator writes, features.yml rows have pages, Pro pages carry the note, the Pro index lists the Pro
+# gateway routes and nothing answers `pro_required`, snippets come from regions that exist, configuration, CLI, error
+# codes, SDK routes and methods are documented, pages are plain Markdown with relative links that resolve, and every
+# page is in docs/SUMMARY.md. The documentation portal (azutoolkit.org/docs/joobqui, built in the azu repository) reads
+# docs/ from master as it is committed.
 # Needs Node 20+; no server, Redis or Crystal.
-#   script/docs-check            install (npm ci), generate, check, build
-#   script/docs-check --no-build generate and check only
 set -euo pipefail
-node "$(dirname "$0")/catalog.mjs" check # prices: the catalog and its generated copy agree, and no file types one by hand
-cd "$(dirname "$0")/../docs"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root/script/docs"
 [ -d node_modules ] || npm ci --no-audit --no-fund
-node scripts/generate.mjs
-node scripts/check.mjs
-if [ "${1:-}" != "--no-build" ]; then
-  npx vitepress build site
+node generate.mjs
+if [ -n "$(git -C "$root" status --porcelain -- docs)" ] && [ "${DOCS_CHECK_ALLOW_DIRTY:-}" != "1" ]; then
+  git -C "$root" status --short -- docs >&2
+  echo "docs check: the generator changed docs/ (above). Commit what script/docs-generate writes." >&2
+  echo "            (DOCS_CHECK_ALLOW_DIRTY=1 skips this while you are editing pages.)" >&2
+  exit 1
 fi
+node check.mjs

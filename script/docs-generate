@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Generates the documentation site's reference pages and code-sample partials (docs/scripts/generate.mjs).
+# Writes the generated parts of the documentation: the code samples of every page and the reference pages
+# (script/docs/generate.mjs). Commit the result.
 set -euo pipefail
-cd "$(dirname "$0")/../docs"
+cd "$(dirname "$0")/docs"
 [ -d node_modules ] || npm ci --no-audit --no-fund
-node scripts/generate.mjs
+node generate.mjs

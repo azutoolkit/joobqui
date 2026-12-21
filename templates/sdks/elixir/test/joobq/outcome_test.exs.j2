@@ -193,7 +193,7 @@ defmodule JoobQ.Worker.OutcomeTest do
            } = Outcome.unknown("nope")
 
     assert unknown ==
-             ~s(no worker in :workers handles "nope" [JQ-901] https://joobq.io/errors/JQ-901)
+             ~s(no worker in :workers handles "nope" [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901)
 
     assert %{
              "error_class" => "JoobQ.UnknownActivity",
@@ -202,7 +202,7 @@ defmodule JoobQ.Worker.OutcomeTest do
            } = Outcome.unknown_activity("activity", "checkout/charge")
 
     assert message =~ "activity" and message =~ "checkout/charge"
-    assert String.ends_with?(message, " [JQ-901] https://joobq.io/errors/JQ-901")
+    assert String.ends_with?(message, " [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901")
 
     long = Outcome.returned({:error, RuntimeError.exception(String.duplicate("x", 5_000))})
     assert String.length(long["error_message"]) == 4_000
