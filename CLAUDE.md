@@ -60,7 +60,7 @@ crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto sp
 
 # CI runs the groups of script/ci-specs (api-a-l, api-m-z, golden, rest, boot-smoke), cut into programs, each compiled and run once with CRYSTAL_WORKERS=1
 # (CI_SPECS_WORKERS=4 for the run that finds races). Some programs need 9 to 11 GiB to compile: CI runs the groups
-# one at a time, each on the larger runner ubuntu-latest-m (16 GB; a matrix with max-parallel: 1), and the script frees the binary and the
+# one at a time, each on ubuntu-latest (16 GB while the repository is public; a matrix with max-parallel: 1), and the script frees the binary and the
 # compiler cache after each program. A new spec directory goes in the script's files_of, or
 # CI never runs it: script/ci-specs [GROUP...]
 # The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):

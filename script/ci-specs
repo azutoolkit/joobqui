@@ -12,8 +12,8 @@
 # Why programs: one binary for the whole suite needs more memory than any runner has. A group is cut into programs of
 # at most CI_SPECS_MAX_FILES spec files (default 15), in sorted order so the cut is stable. Measured: a program that
 # loads the API alone compiles in about 5 GiB whatever its size; one that also loads the whole application needs 9 to
-# 11 GiB, and cutting it smaller does not help. The standard CI runner has 7.7 GiB and killed the compiler on those,
-# with no test failing, so CI runs the groups one at a time, each on the larger runner ubuntu-latest-m, and this
+# 11 GiB, and cutting it smaller does not help. A runner with less than 8 GiB (a private repository's) killed the compiler
+# on those, with no test failing. CI runs the groups one at a time, each on a public repository's runner (16 GB), and this
 # script frees the binary, entry file and compiler cache after each program. Each compile prints its peak memory: a
 # program that grows towards the runner's limit shows in the log before it is killed.
 #
