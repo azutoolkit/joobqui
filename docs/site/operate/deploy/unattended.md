@@ -3,13 +3,16 @@
 A server started by a pipeline or an orchestrator has nobody to read a setup code. Give it its connections in its
 environment and it shows no setup page at all.
 
-The setup page is also what generates the server's secrets. A server that never shows it needs them from you:
+A server that never shows the setup page generates its secrets itself at its first start (`SESSION_SECRET`,
+`JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS` unless you set one) and keeps them encrypted in `/data`, as the page
+would. That is enough for one instance with a volume. Several instances that do not share `/data`, or a server without
+a writable `/data`, need them from you:
 
 | What | How |
 |---|---|
-| The connections | `DATABASE_URL` and `REDIS_URL` (or `REDIS_HOST`) |
+| The connections | `DATABASE_URL` (required) and `REDIS_URL` (or `REDIS_HOST`; the default is `localhost:6379`) |
 | The public address | `JOOBQUI_PUBLIC_URL` |
-| The session secret | `SESSION_SECRET`: 32 characters or more (`openssl rand -hex 32`). The server does not start without it. |
+| The session secret | `SESSION_SECRET`: 32 characters or more (`openssl rand -hex 32`). Without it, and without a writable `/data` to keep a generated one in, the server does not start. |
 | The key for stored secrets | `JOOBQUI_SECRETS_KEY`: its own random value (`openssl rand -hex 32`). Two-factor authentication cannot be turned on without it. |
 | The job payload key | `JOOBQUI_PAYLOAD_KEYS`, only if your jobs encrypt their arguments. See [Secrets](../secrets.md). |
 

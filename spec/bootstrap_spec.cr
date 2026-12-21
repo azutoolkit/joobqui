@@ -119,16 +119,19 @@ describe JoobQUI::Bootstrap do
     B.from_environment.includes?("DATABASE_URL").should be_true
   end
 
-  it "runs the wizard only for the web process with nothing saved and nothing configured" do
+  it "runs the wizard only for the web process with nothing saved and no PostgreSQL configured" do
     empty = {} of String => String
     none = [] of String
     B.setup_required?(nil, none, empty).should be_true
     B.setup_required?(nil, ["--worker"], empty).should be_false
     B.setup_required?(nil, ["accounts:create"], empty).should be_false
     B.setup_required?(nil, none, {"DATABASE_URL" => "postgres://x/y"}).should be_false
-    # A Redis-only deployment (no PostgreSQL) keeps starting from its environment.
-    B.setup_required?(nil, none, {"REDIS_HOST" => "redis"}).should be_false
-    B.setup_required?(nil, none, {"REDIS_URL" => "redis://redis"}).should be_false
+    # A Redis address alone is not enough: the accounts live in PostgreSQL, so the page asks for it (and shows the
+    # Redis address as set by the environment).
+    B.setup_required?(nil, none, {"REDIS_HOST" => "redis"}).should be_true
+    B.setup_required?(nil, none, {"REDIS_URL" => "redis://redis"}).should be_true
+    B.setup_required?(B::Document.new({"REDIS_URL" => "redis://redis"}), none, empty).should be_true
+    B.setup_required?(nil, none, {"REDIS_URL" => "redis://redis", "DATABASE_URL" => "postgres://x/y"}).should be_false
     B.setup_required?(nil, none, {"JOOBQUI_SETUP" => "off"}).should be_false
     B.setup_required?(B::Document.new({"DATABASE_URL" => "postgres://x/y"}), none, empty).should be_false
     # An empty variable (compose's ${NAME:-}) is not a setting.
@@ -204,10 +207,38 @@ describe JoobQUI::Bootstrap do
     end
   end
 
-  it "generates nothing for a server that has its SESSION_SECRET, or that saved nothing" do
+  # Connections in the environment only (DATABASE_URL, no setup page) and no SESSION_SECRET: the start used to stop on
+  # the missing secret. The file is made, with the generated secrets only.
+  it "generates the secrets of a server configured by its environment alone, making the file" do
     with_dir do |dir|
       store = B::Store.new(dir, {} of String => String)
-      B.complete_secrets(store, {} of String => String).should be_empty # nothing saved: the setup page's job
+      env = {"DATABASE_URL" => "postgres://from-env/q", "REDIS_URL" => "redis://redis"}
+      B.complete_secrets(store, env).sort.should eq(B::GENERATED.sort)
+      saved = store.load.not_nil!
+      saved.values.keys.sort.should eq(B::GENERATED.sort) # the environment's connections stay the environment's
+      saved.values["SESSION_SECRET"].should eq(env["SESSION_SECRET"])
+
+      # The next start reads them from the file and makes no new ones.
+      again = {"DATABASE_URL" => "postgres://from-env/q"}
+      B.apply(saved, again)
+      B.complete_secrets(store, again).should be_empty
+      again["SESSION_SECRET"].should eq(env["SESSION_SECRET"])
+    end
+  end
+
+  it "refuses to make the secrets in a directory it cannot write" do
+    with_dir do |dir|
+      Dir.mkdir_p(dir)
+      File.write(File.join(dir, "file"), "") # a data directory under a file can never be made
+      store = B::Store.new(File.join(dir, "file", "data"), {} of String => String)
+      expect_raises(B::Invalid, /not writable/) { B.complete_secrets(store, {"DATABASE_URL" => "postgres://x/y"}) }
+    end
+  end
+
+  it "generates nothing for a server that has its SESSION_SECRET" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      B.complete_secrets(store, {"SESSION_SECRET" => "the-operators-own"}).should be_empty
       store.exists?.should be_false
       store.save({"JOOBQUI_PUBLIC_URL" => "https://q.example"})
       env = {"SESSION_SECRET" => "the-operators-own"}

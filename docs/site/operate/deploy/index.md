@@ -47,10 +47,12 @@ The server saves everything encrypted in `/data/joobqui.conf` (its key is `joobq
 `JOOBQUI_BOOTSTRAP_KEY`), generates `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY` and `JOOBQUI_PAYLOAD_KEYS` itself, and
 restarts into the console.
 
-What the environment already sets is shown as set by the environment and is not asked for. A server whose environment
-names PostgreSQL or Redis (`DATABASE_URL`, `REDIS_URL` or `REDIS_HOST`) shows no setup page at all. When that server
-was never set up it has no generated secrets either, and needs `SESSION_SECRET` from you: see
-[Unattended install](./unattended.md). `JOOBQUI_SETUP=off` turns the page off in every case.
+What the environment already sets is shown as set by the environment and is not asked for: a Redis address
+(`REDIS_URL`, `REDIS_HOST`) set there is shown and kept, and the page asks only for the rest. A server whose
+environment names PostgreSQL (`DATABASE_URL`) shows no setup page at all; when it was never set up it generates its
+secrets at its first start and keeps them in `/data`, as the page would: see [Unattended install](./unattended.md).
+`JOOBQUI_SETUP=off` turns the page off in every case; without `DATABASE_URL` the server then stops and says so, since
+the accounts live in PostgreSQL.
 
 The server needs no licence key and no account with us, and it makes no outbound call to JoobQ.
 

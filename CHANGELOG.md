@@ -8,6 +8,15 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ## Unreleased
 
+### Fixed
+
+- A server configured by its environment (`DATABASE_URL` and Redis set, so no setup page) and started without `SESSION_SECRET` stopped with an unhandled `Missing ENV key: "SESSION_SECRET"`. It now generates the secrets the setup page would (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`, each only when unset), keeps them encrypted in `JOOBQUI_DATA_DIR` and says so in its log; without a writable data directory it stops with a line that says what to set. Several instances that do not share the directory must be given the same `SESSION_SECRET`.
+- A command-line task without a session secret stops with a line that says what to do, instead of a stack trace.
+
+### Changed
+
+- PostgreSQL is required by the web process: a server started with only a Redis address (`REDIS_URL`, `REDIS_HOST`) used to start without accounts, so nobody could sign in, and `/readyz` stayed `503`. It now shows the setup page, with the Redis address as set by the environment, and asks for PostgreSQL. With `JOOBQUI_SETUP=off` and no `DATABASE_URL`, the web process, `migrate` and the account tasks (`accounts:*`, `invites:create`) stop with `DATABASE_URL is not set: ...` instead of failing later. A `--worker`, `--demo-worker`, `doctor`, `keyspace:migrate` and the `sdk:*` tasks still need only Redis.
+
 ### Removed
 
 - The licence portal (`joobqui-control-plane`, app.joobq.io) is no longer part of JoobQUI: its code, console, image, deploy files, runbooks, specs and CI are gone from the repository. `shards build` makes one binary, `joobqui-selfhosted`.

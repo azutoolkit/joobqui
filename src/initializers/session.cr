@@ -17,7 +17,11 @@ Session.use_store(Session::CookieStore(JoobQUI::UserSession))
 
 Session.configure do |c|
   c.timeout = JoobQUI.session_timeout
-  c.secret = ENV["SESSION_SECRET"]
+  # The web process of the self-hosted binary generates one on its data volume when it has none (src/self_hosted.cr);
+  # a task started before it ever ran, or away from that volume, has none to read.
+  c.secret = ENV["SESSION_SECRET"]?.presence || abort("ERROR: SESSION_SECRET is not set. Start the server once with its " \
+                                                      "data volume (JOOBQUI_DATA_DIR) so it generates one there, or set " \
+                                                      "SESSION_SECRET (openssl rand -hex 32) to the server's own value.")
   c.session_key = "joobqui.session"
   c.store = Session::CookieStore(JoobQUI::UserSession).new
   # A session id is never logged whole (the first 8 characters tell two sessions apart), and the per-request lines

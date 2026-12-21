@@ -10,13 +10,17 @@ if ARGV == ["doctor"]
   exit JoobQUI::Cli.doctor(STDOUT, STDERR)
 end
 
+JoobQUI.database_missing(ARGV).try do |problem|
+  STDERR.puts "ERROR: #{problem}"
+  exit 1
+end
 JoobQUI.boot_checks!
 if JoobQUI.database_configured?
   JoobQUI::Boot.retry("applying the database migrations") { JoobQUI.migrate! }
 end
 
 if ARGV == ["migrate"]
-  puts(JoobQUI.database_configured? ? "Database migrations complete." : "DATABASE_URL not configured; using Redis-only storage.")
+  puts "Database migrations complete."
   exit 0
 end
 

@@ -9,6 +9,27 @@ module JoobQUI
     !env["DATABASE_URL"]?.try(&.strip.presence).nil?
   end
 
+  # The tasks that read or write accounts, which live in PostgreSQL.
+  ACCOUNT_TASKS = %w[accounts:create accounts:role accounts:erase accounts:mfa:reset invites:create]
+
+  # Why this process cannot run without PostgreSQL, or nil when it can. The web process keeps its accounts, API tokens
+  # and saved settings there (without it nobody could sign in), `migrate` has nothing to migrate and the account tasks
+  # have nothing to change. A `--worker`, `--demo-worker`, `doctor`, `keyspace:migrate` and the `sdk:*` tasks need only
+  # Redis.
+  def self.database_missing(argv : Array(String), env = ENV) : String?
+    return if database_configured?(env)
+    what = if argv.empty?
+             "the server keeps its accounts, API tokens and saved settings in PostgreSQL, so nobody could sign in without it"
+           elsif argv == ["migrate"]
+             "there is no database to migrate"
+           elsif ACCOUNT_TASKS.includes?(argv.first)
+             "#{argv.first} changes accounts, which live in PostgreSQL"
+           end
+    return unless what
+    "DATABASE_URL is not set: #{what}. Set it to a PostgreSQL database (postgres://user:password@host:5432/joobqui; " \
+    "an empty database is enough, the server creates its tables)."
+  end
+
   def self.database_url(env = ENV) : String
     url = env["DATABASE_URL"]?.try(&.strip.presence) || "postgres://localhost:5432/joobqui_unconfigured"
     uri = URI.parse(url)
