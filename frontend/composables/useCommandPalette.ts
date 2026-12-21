@@ -35,7 +35,7 @@ export function useCommandPalette() {
     { id: 'go-dlq', label: 'Dead letter queue', icon: AlertTriangle, group: 'Navigate', run: go('/dlq') },
     { id: 'go-workers', label: 'Workers', icon: Cpu, group: 'Navigate', run: go('/workers') },
     { id: 'go-settings', label: 'Settings', icon: Settings, group: 'Navigate', run: go('/settings') },
-    { id: 'go-documentation', label: 'Documentation', icon: BookOpen, group: 'Navigate', hint: 'opens joobq.io/docs in a new tab', run: () => void window.open(DOCS_URL, '_blank', 'noopener') },
+    { id: 'go-documentation', label: 'Documentation', icon: BookOpen, group: 'Navigate', hint: 'opens azutoolkit.org/docs/joobq in a new tab', run: () => void window.open(DOCS_URL, '_blank', 'noopener') },
     ...(['running', 'failed', 'completed'] as const).map((status) => ({
       id: `filter-${status}`, label: `Show ${status} workflows`, icon: GitBranch, group: 'Workflows' as const, run: go(`/workflows?status=${status}`),
     })),

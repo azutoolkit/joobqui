@@ -241,6 +241,8 @@ module JoobQUI::Settings
         JOOBQUI_SECRETS_KEY JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY],
       # Development and CI only, never offered in the console.
       "development" => %w[JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS JOOBQUI_POLL_PEEK],
+      # What a deployment is, chosen when it is deployed.
+      "deployment" => %w[JOOBQUI_SAMPLES],
       # Read by a command-line task, the runtime, a library, or only meaningful in the environment.
       "environment" => %w[JOOBQUI_ACCOUNT_PASSWORD USER LOGNAME FLY_APP_NAME JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH
         JOOBQ_PRO_BUILD_ID REDIS_POOL_TIMEOUT JOOBQUI_DB_CHECKOUT_TIMEOUT

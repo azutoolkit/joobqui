@@ -1,4 +1,5 @@
 require "../services/bootstrap/join"
+require "../utils/samples"
 
 # Register job types with QueueFactory before loading YAML config
 JoobQ::QueueFactory.register_job_type(EmailJob)
@@ -19,6 +20,8 @@ JoobQUI::Schedules::JobTypes.register(SealedEmailJob)
 # config/joobq.<JOOBQ_ENV or CRYSTAL_ENV>.yml (config/joobq.production.yml in production), else its defaults.
 JoobQ.reset_config
 JoobQ.initialize_config
+# A console that watches another application lists only that application's queues (JOOBQUI_SAMPLES=off).
+JoobQUI::Samples.drop_queues unless JoobQUI::Samples.enabled?
 # TLS, an ACL user, a database or a unix socket (REDIS_URL, REDIS_TLS, REDIS_USER ...): JoobQ's own store knows none of
 # them, so install one that does. Without them JoobQ keeps its store, and its YAML file. A bad value stops the start here.
 JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
