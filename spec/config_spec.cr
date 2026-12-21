@@ -131,6 +131,28 @@ describe "database pool settings" do
   end
 end
 
+describe "a process without PostgreSQL" do
+  it "stops the server, migrate and the account tasks, and says what to set" do
+    none = {} of String => String
+    [[] of String, ["migrate"], ["accounts:create", "a@example.com", "a"], ["accounts:role", "a@example.com", "admin"],
+     ["accounts:erase", "a@example.com", "--yes"], ["accounts:mfa:reset", "a@example.com"], ["invites:create"]].each do |argv|
+      problem = JoobQUI.database_missing(argv, none).not_nil!
+      problem.should start_with("DATABASE_URL is not set: ")
+      problem.should contain("postgres://")
+    end
+    JoobQUI.database_missing([] of String, none).not_nil!.should contain("nobody could sign in")
+    JoobQUI.database_missing([] of String, {"DATABASE_URL" => " "}).should_not be_nil # compose's ${NAME:-}
+  end
+
+  it "lets the processes that need only Redis start" do
+    none = {} of String => String
+    [["--worker"], ["--demo-worker"], ["doctor"], ["keyspace:migrate", "--dry-run"], ["sdk:openapi"]].each do |argv|
+      JoobQUI.database_missing(argv, none).should be_nil
+    end
+    JoobQUI.database_missing([] of String, {"DATABASE_URL" => "postgres://x/y"}).should be_nil
+  end
+end
+
 describe JoobQUI::Boot do
   it "tries again after a failure that is about reaching a server, and returns what the block finally gives" do
     attempts = 0

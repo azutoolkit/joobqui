@@ -70,14 +70,18 @@ if JoobQUI::Bootstrap.setup_required?(bootstrap_document, ARGV)
   JoobQUI::Bootstrap::SetupServer.new(bootstrap_store).run
   exit 0
 end
-# A bootstrap file without the secrets the setup page generates, on a server whose connections are in the environment
-# (so the page is not shown): generate them now, as the page would.
-if ARGV.empty? && !joined && bootstrap_document
+# A server whose connections are in the environment (so the page is not shown) and that has no SESSION_SECRET, in the
+# environment or in its bootstrap file: generate the secrets now, as the page would, and keep them on the data volume.
+if ARGV.empty? && !joined
   begin
     made = JoobQUI::Bootstrap.complete_secrets(bootstrap_store)
-    STDOUT.puts "Generated #{made.join(", ")}; saved in #{bootstrap_store.path}." unless made.empty?
+    unless made.empty?
+      STDOUT.puts "Generated #{made.join(", ")}; saved in #{bootstrap_store.path}. Keep that volume (and back it up with " \
+                  "the database): every instance must use the same secrets, so give other instances the same volume or " \
+                  "set SESSION_SECRET for all of them."
+    end
   rescue ex : JoobQUI::Bootstrap::Invalid
-    abort "ERROR: SESSION_SECRET is not set and could not be generated: #{ex.message}"
+    abort "ERROR: SESSION_SECRET is not set and could not be generated: #{ex.message}. Or set SESSION_SECRET yourself (openssl rand -hex 32)."
   end
 end
 # The file's key is read; nothing this process starts needs it in its environment. The Settings page writes the file

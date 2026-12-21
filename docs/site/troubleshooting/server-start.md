@@ -35,16 +35,32 @@ In production the session secret must be at least 32 characters and not one repe
 - A server set up with the setup page generated one and keeps it in `/data`: this message then means the volume is not
   mounted, or a `SESSION_SECRET` in the environment overrides it with a weak value. Mount the volume, or set a proper
   value (`openssl rand -hex 32`).
-- A server that got its connections from the environment and never showed the setup page has generated nothing: set
+- A server that got its connections from the environment and never showed the setup page generates one at its first
+  start and keeps it in `/data` too. When `/data` cannot be written it stops with `SESSION_SECRET is not set and could
+  not be generated: ... is not writable`: mount a writable volume there (or set `JOOBQUI_DATA_DIR`), or set
   `SESSION_SECRET` yourself. See [Unattended install](/operate/deploy/unattended).
+- A command-line task (`accounts:create`, `invites:create` ...) run before the server ever started, or without its
+  `/data` volume, has no secret to read and says so: start the server once, or run the task with the volume mounted.
+
+## "DATABASE_URL is not set: ..."
+
+**What you see.** `ERROR: DATABASE_URL is not set: the server keeps its accounts, API tokens and saved settings in
+PostgreSQL, so nobody could sign in without it.` (or the same line for `migrate` and the account tasks).
+
+**Why.** The server was started with `JOOBQUI_SETUP=off` and no PostgreSQL. JoobQUI keeps its accounts in PostgreSQL;
+Redis (the one your JoobQ workers use) is not enough on its own. A `--worker` needs only Redis and is not stopped.
+
+**What to do.** Set `DATABASE_URL` to a PostgreSQL database (an empty one is enough: the server creates its tables),
+or remove `JOOBQUI_SETUP=off` so the setup page asks for it.
 
 ## It serves the setup page instead of the console
 
 **What you see.** The log says "JoobQ is not set up yet" and the server serves only the setup page. `/readyz` answers
 `503 {"status":"setup_required"}`.
 
-**Why.** The server does not know where PostgreSQL and Redis are: nothing in its environment names them
-(`DATABASE_URL`, `REDIS_URL` or `REDIS_HOST`) and nothing is saved in `/data`. It was never set up, or its `/data`
+**Why.** The server does not know where PostgreSQL is: its environment has no `DATABASE_URL` and nothing is saved in
+`/data`. A Redis address in the environment (`REDIS_URL`, `REDIS_HOST`) is not enough on its own: the page then shows
+it as set and asks only for PostgreSQL. It was never set up, or its `/data`
 volume is new or was lost. The usual cause after a redeploy is a `/data` that is not a volume, so it went with the old
 container.
 

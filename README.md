@@ -6,6 +6,10 @@ JoobQUI is a self-hosted operator console for monitoring and operating [JoobQ](h
 
 One binary, `bin/joobqui-selfhosted` (`src/self_hosted.cr`, image `Dockerfile.selfhosted`), does everything: it serves the operator console (`/ui/`), the REST and WebSocket API (`/api/v1`) and Prometheus metrics (`/metrics`), runs the queue and workflow workers (`--worker`, `--demo-worker`), and runs the command-line tasks (`accounts:*`, `invites:*`, `keyspace:migrate`, `sdk:*`, `doctor`, `migrate`).
 
+It needs two services and nothing else: the Redis your JoobQ workers already use (JoobQUI reads and operates the queues
+there, so an existing JoobQ application needs no change), and a PostgreSQL database for its own accounts, API tokens,
+audit log and settings (an empty one is enough: the server creates its tables). No licence key, no account with us.
+
 JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of JoobQ Pro (part of the `joobq` shard), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
 
 ---
@@ -513,7 +517,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_DATA_DIR` | `/data` | Where the setup wizard saves its encrypted settings (`joobqui.conf`: the connections, the public address and the generated secrets) and, without `JOOBQUI_BOOTSTRAP_KEY`, their key (`joobqui.key`). The server starts the setup wizard when nothing is saved and nothing configures it |
 | `JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL` | none | Addresses the setup page prefills in its Redis and PostgreSQL fields (`deploy/selfhosted.compose.yml` names its own services). Sent to the page only after the setup code, without the URL's password, query or fragment, and not for a connection the environment sets; never saved unless the admin saves the form. The user part is shown as it is, so put no secret in them |
 | `JOOBQUI_BOOTSTRAP_KEY` | generated | Key of the saved settings (base64, 32 bytes); keeps it off the data volume |
-| `JOOBQUI_SETUP` | on | The setup page opens when nothing is saved and neither `DATABASE_URL`, `REDIS_URL` nor `REDIS_HOST` is set; `off` skips it |
+| `JOOBQUI_SETUP` | on | The setup page opens when nothing is saved and `DATABASE_URL` is not set (a Redis address set in the environment is shown there as set); `off` skips it, and without `DATABASE_URL` the server then stops and says so |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`) that every SDK worker and producer sends; unset, the gateway answers `503 sdk_token_not_configured` (also `JOOBQUI_SDK_TOKEN_FILE`) |
 | `JOOBQUI_SDK_MIN_VERSION` | none | The oldest SDK the gateway serves, `X.Y.Z`: a call whose `X-JoobQ-SDK: <lang>/<version>` names an older version gets `426 sdk_too_old`. Unset: no refusal (older SDKs are only logged); a call without the header is always served. Upgrade or drain the workers before raising it (a refused worker cannot complete or heartbeat its tasks, so they run again); raise it only on a minor release. Live (Settings → Security) |

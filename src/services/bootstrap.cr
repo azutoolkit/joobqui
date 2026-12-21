@@ -27,18 +27,19 @@ module JoobQUI::Bootstrap
     end
   end
 
-  # A bootstrap file without the secrets the setup page generates, on a server whose connections come from the
-  # environment (so the page is not shown and the start would stop on the missing SESSION_SECRET). Generates what the
-  # page would have, saves it beside what was saved before and fills *env*. Does nothing once SESSION_SECRET exists: a
-  # server that has run has one, and must get no new key that would stop opening what it sealed. Under the data
-  # directory's lock, reading the file again, so replicas starting together end with the same secrets. Returns the
-  # names it filled; raises `Invalid` when it cannot save.
+  # A server whose connections come from the environment (so the setup page is not shown), with no SESSION_SECRET in
+  # the environment or in its bootstrap file, whether it has a file or not: without this the start would stop on the
+  # missing SESSION_SECRET. Generates what the page would have, saves it in the bootstrap file (made when there is none,
+  # else beside what was saved before) and fills *env*. Does nothing once SESSION_SECRET exists: a server that has run
+  # has one, and must get no new key that would stop opening what it sealed. Under the data directory's lock, reading
+  # the file again, so replicas sharing the volume and starting together end with the same secrets. Returns the names it
+  # filled; raises `Invalid` when it cannot save.
   def self.complete_secrets(store : Store, env : Hash(String, String) | ENV.class = ENV) : Array(String)
     return [] of String if set?(env, "SESSION_SECRET")
     document = store.locked do
-      current = store.load || return [] of String
-      next current if current.values.has_key?("SESSION_SECRET") # another instance made them a moment ago
-      store.save(current.values.merge(secrets_to_generate(env)))
+      current = store.load
+      next current if current && current.values.has_key?("SESSION_SECRET") # another instance made them a moment ago
+      store.save((current.try(&.values) || {} of String => String).merge(secrets_to_generate(env)))
     end
     apply(document, env).select { |name| GENERATED.includes?(name) }
   end
@@ -48,14 +49,17 @@ module JoobQUI::Bootstrap
     !env[name]?.try(&.strip.presence).nil?
   end
 
-  # Opting out of the wizard: `JOOBQUI_SETUP=off` starts the server from the environment alone (a Redis-only
-  # deployment with default settings sets nothing else).
+  # Opting out of the wizard: `JOOBQUI_SETUP=off` starts the server from the environment alone. It still needs
+  # PostgreSQL: without DATABASE_URL the web process stops and says so (`JoobQUI.database_missing`).
   def self.wizard_disabled?(env : Hash(String, String) | ENV.class) : Bool
     %w[off false 0 no].includes?(env["JOOBQUI_SETUP"]?.try(&.strip.downcase))
   end
 
-  # Settings that show the environment configures the server already, so the wizard is not needed.
-  CONFIGURED_BY = %w[DATABASE_URL REDIS_URL REDIS_HOST]
+  # The setting that shows the environment configures the server already, so the wizard is not needed: PostgreSQL
+  # holds the accounts, so a server without it cannot be signed in to. Redis may be the default (localhost:6379) and
+  # need no setting; a Redis address alone (REDIS_URL, REDIS_HOST) is shown on the page as set, and the page asks for
+  # PostgreSQL.
+  CONFIGURED_BY = %w[DATABASE_URL]
 
   @@from_environment = Set(String).new
   @@document : Document?
@@ -109,8 +113,8 @@ module JoobQUI::Bootstrap
   end
 
   # Whether this process must run the setup wizard instead of the server: the web process of the self-hosted binary,
-  # unless `JOOBQUI_SETUP=off`, when nothing says where PostgreSQL or Redis is (not the environment, not what the
-  # wizard saved). A `--worker` and a command-line task never do.
+  # unless `JOOBQUI_SETUP=off`, when nothing says where PostgreSQL is (not the environment, not what the wizard saved).
+  # A `--worker` and a command-line task never do.
   def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
     return false unless argv.empty?
     return false if wizard_disabled?(env)

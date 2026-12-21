@@ -47,7 +47,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 
 | Variable | Default | Bounds / Format | Description |
 | :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | **Required** | `postgresql://...` | PostgreSQL connection URL for accounts, tokens, audit log, notification channels, and migrations. |
+| `DATABASE_URL` | **Required** | `postgresql://...` | PostgreSQL connection URL for accounts, tokens, audit log, notification channels, and migrations. Required by the web process, `migrate` and the account tasks (they stop with `DATABASE_URL is not set: ...`); a `--worker` needs only Redis. |
 | `JOOBQUI_DB_POOL_SIZE` | `20` | `2..500` | Max PostgreSQL connections per instance (`max_pool_size`). |
 | `JOOBQUI_DB_IDLE_POOL_SIZE` | `min(pool size, 10)` | `1..500` | Max idle PostgreSQL connections (`max_idle_pool_size`). |
 | `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `5.0` | Seconds | Timeout waiting for a pooled PostgreSQL connection. |
@@ -66,7 +66,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 
 | Variable | Default | Bounds / Format | Description |
 | :--- | :--- | :--- | :--- |
-| `SESSION_SECRET` | **Required** | 32+ chars in prod | Signs and encrypts session cookies (cannot be a single repeated character in production). |
+| `SESSION_SECRET` | generated | 32+ chars in prod | Signs and encrypts session cookies (cannot be a single repeated character in production). Unset, the web process generates it (with `JOOBQUI_SECRETS_KEY` and `JOOBQUI_PAYLOAD_KEYS`) and keeps it encrypted in `JOOBQUI_DATA_DIR`; instances that do not share that directory must all be given the same value. |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | random string | Seals notification channel URLs/keys and TOTP 2FA secrets (AES-256-GCM). **Required in production before enabling 2FA.** |
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | `5..1440` | Session cookie lifetime from sign-in (minutes; no idle timeout). |
 | `JOOBQUI_STREAM_PING_SECONDS` | `25` | `1..3600` | How often WebSocket streams re-verify session validity. |
@@ -134,7 +134,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | :--- | :--- | :--- |
 | `JOOBQUI_DATA_DIR` | `/data` | Where the setup page saves its settings, encrypted (`joobqui.conf`): the connections, the public address, and the secrets the server generates (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`). Mount a volume there and back it up with the database. A variable set in the environment always wins over a saved value. |
 | `JOOBQUI_BOOTSTRAP_KEY` | a generated `joobqui.key` beside the file | The key of the saved settings file (32 bytes, base64). |
-| `JOOBQUI_SETUP` | on | `off` (or `false`, `0`, `no`) skips the setup page and starts the server from the environment alone. The page opens on a web process when nothing is saved and none of `DATABASE_URL`, `REDIS_URL` and `REDIS_HOST` is set. |
+| `JOOBQUI_SETUP` | on | `off` (or `false`, `0`, `no`) skips the setup page and starts the server from the environment alone. The page opens on a web process when nothing is saved and `DATABASE_URL` is not set (a Redis address set in the environment is shown there as set). With `off` and no `DATABASE_URL` the web process stops and says so: the accounts live in PostgreSQL. |
 
 There is no licence variable: JoobQUI needs no licence and makes no call to JoobQ. A server that still has one of the variables an earlier version read for its licence (`JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQUI_LICENSE_PUBLIC_KEYS`, `JOOBQ_PRO_PUBLIC_KEYS`, `JOOBQ_PRO_LICENSE` and their `_FILE` forms) prints one warning for each that is set, at start, and carries on. Remove them.
 
