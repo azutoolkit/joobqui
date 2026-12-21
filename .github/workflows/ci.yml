@@ -1,21 +1,14 @@
 name: CI
 
 # Pushes to master and manual runs (no pull requests).
-# Which jobs run follows the git diff of the push (see the `plan` job): documentation-only pushes do not start it
-# at all (docs.yml checks those), a console-only push runs the console and the stack, an SDK-only
-# push runs none of these jobs (the SDK conformance suite is sdk-conformance.yml, run on request), and anything else
+# Which jobs run follows the git diff of the push (see the `plan` job): documentation-only pushes run only
+# the version check (docs.yml checks the documentation), a console-only push runs the console
+# and the stack, an SDK-only push runs none of these jobs (the SDK conformance suite is sdk-conformance.yml, run on request), and anything else
 # runs everything.
 on:
   push:
-    branches: [master]
-    paths-ignore:
-      - "docs/**"
-      - "frontend/docs/**"
-      - ".claude/**"
-      - ".github/ISSUE_TEMPLATE/**"
-      - ".github/*.md"
-      - "*.md"
-      - "LICENSE"
+    # vintage/landing/**: the commit Vintage would land, pushed there to be tested first. Nothing is released from it.
+    branches: [master, "vintage/landing/**"]
   workflow_dispatch:
 
 permissions:
@@ -47,11 +40,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
         run: |
           code=false; frontend=false; sdk=false; files=""
+          # A landing branch is new, so it has no `before`: what it changes is its difference from master.
+          case "$REF" in refs/heads/vintage/landing/*) BEFORE=master ;; esac
           if [ "$EVENT" = push ] && [ -n "${BEFORE//0/}" ]; then
             files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || files=""
           fi
+          # GitHub lists at most 300 files of a comparison: a longer list is incomplete, so everything runs.
+          [ "$(grep -c . <<< "$files")" -ge 300 ] && files=""
           if [ -z "$files" ]; then
             code=true; frontend=true; sdk=true
           else
@@ -77,9 +75,8 @@ jobs:
   # The spec groups (the groups of script/ci-specs) run one at a time (max-parallel: 1), each on a runner of its own
   # that GitHub discards when the job ends, with its Redis and PostgreSQL; script/ci-specs deletes the binary and the
   # compiler cache after each program and prints the memory and disk left. A program that loads the whole application
-  # needs 9 to 11 GiB to compile and the standard runner has 7.7 GiB, so these jobs run on the organization's larger
-  # runner ubuntu-latest-m (4 cores, 16 GB; runner group Default, which must allow this repository). It is requested
-  # by its label alone: naming a runner group it is not in leaves the job queued for ever.
+  # needs 9 to 11 GiB to compile: the standard runner of a public repository has 4 cores and 16 GB. A private
+  # repository's has less than 8 GB, which is not enough: these jobs would need a larger runner again.
   specs:
     name: specs (${{ matrix.group }})
     strategy:
@@ -89,7 +86,7 @@ jobs:
         group: [api-a-l, api-m-z, golden, rest, boot-smoke]
     needs: plan
     if: needs.plan.outputs.code == 'true'
-    runs-on: ubuntu-latest-m
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1
@@ -139,12 +136,12 @@ jobs:
 
   # The console's OpenAPI 3.1 document: spec/golden/openapi.json is what the server generates (scripts/openapi.cr
   # --check) and a valid OpenAPI 3.1 document (scripts/validate-openapi.py). The migrations spec (spec/db) runs in
-  # the rest group of the specs job. Compiling the API needs about 5 GiB, so this job runs on the larger runner too.
+  # the rest group of the specs job. Compiling the API needs about 5 GiB.
   openapi:
     name: OpenAPI document and tooling
     needs: plan
     if: needs.plan.outputs.code == 'true'
-    runs-on: ubuntu-latest-m
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
       image: ghcr.io/azutoolkit/joobqui-ci:1
@@ -310,6 +307,21 @@ jobs:
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q healthz
 
+  # The one check Vintage waits for before it lands a change ("Checks that must pass" in the repository's settings).
+  # It ends last, so a change cannot land after the quick jobs have passed and before the slow ones have reported.
+  # A job the diff skipped does not hold it back.
+  ci-passed:
+    name: ci-passed
+    needs: [plan, version, specs, openapi, console, stack, image]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
+
   # Every green master build publishes the self-hosted image that deploy/selfhosted.compose.yml defaults to. Only
   # after every other job passed (a job the diff skipped does not hold it back), and one publish at a time so two
   # master pushes land in order. Versioned tags (:vX.Y.Z) come from release-image.yml.
@@ -394,6 +406,7 @@ jobs:
     if: >-
       always() &&
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      (needs.plan.outputs.code == 'true' || needs.plan.outputs.frontend == 'true' || needs.plan.outputs.sdk == 'true') &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
       contents: read
