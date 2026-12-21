@@ -10,7 +10,7 @@ module SdkErrorCodesSpec
   LANGUAGES = %w(python typescript ruby go rust java php dotnet elixir)
   SDK_RANGE = 900..999
   CODE      = /JQ-9\d\d/
-  URL       = %r{https://joobq\.io/errors/(JQ-\d+)}
+  URL       = %r{https://azutoolkit\.org/docs/joobqui/reference/error-codes#(JQ-\d+)}
 
   def self.entries : Array(JSON::Any)
     JSON.parse(File.read(REGISTRY))["codes"].as_a.select { |entry| entry["layer"]?.try(&.as_s?) == "sdk" }
@@ -82,7 +82,7 @@ describe "SDK templates and the registry" do
     end
   end
 
-  it "spells a docs URL only as https://joobq.io/errors/<an sdk code>" do
+  it "spells a docs URL only as https://azutoolkit.org/docs/joobqui/reference/error-codes#<an sdk code>" do
     known = SdkErrorCodesSpec.codes
     known.should_not be_empty, "the registry has no sdk codes, so no docs URL under templates/sdks is allowed"
     urls = 0
@@ -92,6 +92,6 @@ describe "SDK templates and the registry" do
         known.should contain(match[1]), "#{path} spells #{match[0]}, which is not the docs URL of an sdk code"
       end
     end
-    urls.should be > 0, "no template spells a https://joobq.io/errors/JQ-9nn URL"
+    urls.should be > 0, "no template spells a https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-9nn URL"
   end
 end

@@ -154,7 +154,7 @@
     do:
       fail(
         "JoobQ.UnknownJob",
-        "no worker in :workers handles #{describe(job_type)} [JQ-901] https://joobq.io/errors/JQ-901",
+        "no worker in :workers handles #{describe(job_type)} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901",
         false
       )
 
@@ -168,7 +168,7 @@
       fail(
         "JoobQ.UnknownActivity",
         "no workflow in :workflows has the #{describe(kind)} task #{describe(name)}" <>
-          " [JQ-901] https://joobq.io/errors/JQ-901",
+          " [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901",
         false
       )
 

@@ -5,7 +5,7 @@ outage using only the written instructions. Every step is run against a staging 
 
 **Who:** an operator of the staging server. **Time:** about half a day.
 **Related:** `OPERATIONS.md` ("Backup and restore", "Rotating secrets", "Incident checklist", "Migrations"),
-`docs/site/operate/upgrading.md`.
+`docs/operate/upgrading.md`.
 
 **Preconditions (check before every section):** `APP` and `DATABASE_URL` name staging hosts by hostname (read them
 out loud: no production host, no production database); Redis is a throwaway instance used by nothing else; a fresh dump
@@ -158,7 +158,7 @@ a dump from section 1 taken just before.
 - [ ] **Record** the running tag and `SELECT count(*) FROM cql_schema_migrations` on the database.
 - [ ] **Deploy the new build. WARNING: migrations change the staging schema.** They run at start. Check
   `./joobqui-selfhosted doctor` and the console's Workers page.
-- [ ] **Roll back:** start the previous image tag again. Per `docs/site/operate/upgrading.md` the server never undoes a
+- [ ] **Roll back:** start the previous image tag again. Per `docs/operate/upgrading.md` the server never undoes a
   migration: if the older version cannot run on the newer schema, restore the dump (section 1).
   [GAP: OPERATIONS.md has no rollback section: it does not say which migrations are backward compatible or how to tell
   whether the previous image runs on the new schema. Its "Migrations" section only warns that `down` drops

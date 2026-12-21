@@ -1,12 +1,25 @@
 # Changelog
 
-Releases of JoobQUI (the self-hosted server and the nine SDKs, which share one version). Newest first. The docs site shows this file at [Changelog](https://www.joobq.io/docs/operate/changelog).
+Releases of JoobQUI (the self-hosted server and the nine SDKs, which share one version). Newest first. The documentation links to this file from [Changelog](https://azutoolkit.org/docs/joobqui/operate/changelog).
 Before 0.7.2 there were no tagged releases: see the Git history.
 
 Only the latest release is supported, and fixes (security fixes too) ship in new releases only: see
-[Supported versions](https://www.joobq.io/docs/operate/upgrading#supported-versions).
+[Supported versions](https://azutoolkit.org/docs/joobqui/operate/upgrading#supported-versions).
 
 ## Unreleased
+
+### Changed
+
+- The documentation moved to https://azutoolkit.org/docs/joobqui/ (the azu documentation portal). Its source is plain Markdown in `docs/`, listed in `docs/SUMMARY.md`; the console's Documentation link, `GET /documentation`, the welcome mail and the SDK READMEs point there.
+- Error links moved: `docs_url` in an API error, the address a coded SDK message ends with, and the `url` of the API and SDK entries of `errors/codes.json` are now `https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx`, one page that lists every code (`docs/reference/error-codes.md`, generated from the registry). JoobQ's and JoobQ Pro's own messages follow with the next `joobq` release; the server strips and recognises both forms.
+- The welcome mail has no Terms or Privacy links, and questions go to support@joobq.io.
+
+### Removed
+
+- The joobq.io website (`website/`, its Render Blueprint `render.yaml`, its workflows) and its legal pages; `SECURITY.md` no longer refers to them or to a `security.txt`.
+- The price catalog (`catalog/`, `script/catalog.mjs`) and the break-even simulator (`tools/breakeven-simulator/`), left from the paid plans.
+- The GitBook copy of the documentation (`.gitbook.yaml`, `docs/tutorials`, `docs/how-to`, `docs/reference`, `docs/explanation`) and the VitePress site `docs/site`: its pages are now the plain Markdown of `docs/`, and its generator and gates are in `script/docs/`.
+- Planning notes of the portal era (`docs/PLAN.md`, `docs/plans/`, `docs/previews/`, `docs/enterprise-ui-review.md`, `docs/release-readiness.md`).
 
 ### Fixed
 

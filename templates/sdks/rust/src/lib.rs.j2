@@ -44,7 +44,7 @@ pub struct Error {
     /// The string code of the gateway's error answer (`unauthenticated`, `sdk_too_old`, ...), when it had one.
     pub code: Option<String>,
     /// The JoobQ registry code of the gateway's error answer (`JQ-801`), when it had a valid one (JQ- and 3 or 4
-    /// digits; anything else is ignored). The message then ends with ` [JQ-801] https://joobq.io/errors/<jq_code>`.
+    /// digits; anything else is ignored). The message then ends with ` [JQ-801] https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>`.
     /// Like `sdk_too_old`, `code` and `jq_code` are new fields: a struct literal must set them (`None`).
     pub jq_code: Option<String>,
     pub backtrace: String,
@@ -95,9 +95,9 @@ impl Error {
         }
     }
 
-    /// The page of `jq_code` in the error registry (`https://joobq.io/errors/<jq_code>`), built by the SDK.
+    /// The page of `jq_code` in the error registry (`https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>`), built by the SDK.
     pub fn docs_url(&self) -> Option<String> {
-        self.jq_code.as_ref().map(|jq| format!("https://joobq.io/errors/{}", jq))
+        self.jq_code.as_ref().map(|jq| format!("https://azutoolkit.org/docs/joobqui/reference/error-codes#{}", jq))
     }
 
     /// Ends `text` with ` [<jq_code>] <docs_url>`, once; `text` is unchanged without a registry code.
@@ -2017,7 +2017,7 @@ impl Worker {
     pub fn process_task(&self, task: LeasedTask) {
         let token = task.lease_token.clone();
         let Some(handler) = self.handlers.get(&task.name).cloned() else {
-            let err = Error::non_retryable(format!("No handler registered for {} [JQ-901] https://joobq.io/errors/JQ-901", task.name));
+            let err = Error::non_retryable(format!("No handler registered for {} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901", task.name));
             self.settle(&token, fail_item(&err));
             return;
         };
@@ -2057,7 +2057,7 @@ impl Worker {
                 if e.status.map(|s| s >= 500).unwrap_or(true) || e.is_sdk_too_old() {
                     return Err(e);
                 }
-                eprintln!("joobq: blueprint of {} refused: {} [JQ-902] https://joobq.io/errors/JQ-902", name, e);
+                eprintln!("joobq: blueprint of {} refused: {} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902", name, e);
             }
             sent.lock().unwrap().insert(name.clone());
         }

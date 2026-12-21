@@ -96,12 +96,16 @@ describe "errors/codes.json" do
     end
   end
 
-  it "writes codes as JQ-nnn (JQ-nnnn in the API's overflow) and the url as https://joobq.io/errors/<code>" do
+  # Where a code is documented: its entry on the error-code page of the documentation. The live `joobq` and `pro` entries
+  # are the shard's own (checked below), which wrote `https://joobq.io/errors/<code>` before it moved to this address.
+  it "writes codes as JQ-nnn (JQ-nnnn in the API's overflow) and the url as the code's entry on the error-code page" do
     ErrorsRegistrySpec.codes.should_not be_empty
     ErrorsRegistrySpec.codes.each do |entry|
       code = entry["code"].as_s
       ErrorsRegistrySpec.valid?(entry["layer"].as_s, code).should be_true, "#{code} is not a #{entry["layer"]} code"
-      entry["url"].as_s.should eq "https://joobq.io/errors/#{code}"
+      allowed = ["https://azutoolkit.org/docs/joobqui/reference/error-codes##{code}"]
+      allowed << "https://joobq.io/errors/#{code}" if %w(joobq pro).includes?(entry["layer"].as_s) && !entry["retired"]?
+      allowed.should contain(entry["url"].as_s), "#{code} has the url #{entry["url"]}"
     end
   end
 

@@ -4,7 +4,7 @@
     "type": "library",
     "license": "MIT",
     "keywords": ["joobq", "jobs", "queue", "workflows"],
-    "homepage": "https://www.joobq.io/docs/develop/",
+    "homepage": "https://azutoolkit.org/docs/joobqui/develop/",
     "support": {
         "issues": "https://github.com/azutoolkit/joobq-sdks/issues",
         "source": "https://github.com/azutoolkit/joobq-sdks/tree/main/php"

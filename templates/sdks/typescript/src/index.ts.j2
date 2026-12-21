@@ -32,7 +32,7 @@ function cleanGatewayText(text: string, max: number): string {
 }
 
 const JQ_CODE = /^JQ-[0-9]{3,4}$/
-const DOCS_BASE = 'https://joobq.io/errors/'
+const DOCS_BASE = 'https://azutoolkit.org/docs/joobqui/reference/error-codes#'
 
 /** The `error` object of a gateway error body, or `{}` when the body is not JSON, too deep or not that shape. */
 function gatewayEnvelope(body: string): Record<string, unknown> {
@@ -1654,7 +1654,7 @@ export class JoobQWorker {
     if (!(err instanceof GatewayError) || err.status < 400 || err.status >= 500 || err.status === 408 || err.status === 429) return
     if (this.refused === err.status) return
     this.refused = err.status
-    console.error(`joobq: the gateway refuses this worker (${what}): ${err.message}. Retrying; check the SDK token and the server's licence.`)
+    console.error(`joobq: the gateway refuses this worker (${what}): ${err.message}. Retrying; check the SDK token.`)
   }
 
   private get concurrency(): number {
@@ -1705,7 +1705,7 @@ export class JoobQWorker {
     const workerId = this.options.workerId
     const handler = this.handlers.get(task.name)
     if (!handler) {
-      await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(new NonRetryableError(`No handler registered for ${task.name} [JQ-901] https://joobq.io/errors/JQ-901`), false) })
+      await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(new NonRetryableError(`No handler registered for ${task.name} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901`), false) })
       return { status: 'failed' }
     }
     // Everything that can throw for this task is inside the try: a task with no outcome keeps its lease renewed for
@@ -1780,7 +1780,7 @@ export class JoobQWorker {
         await this.client.registerBlueprint(wf, this.options.workerId)
       } catch (err) {
         if (!(err instanceof GatewayError) || err.status >= 500 || err instanceof SdkTooOldError) throw err
-        console.error(`joobq: blueprint of ${name} refused: ${err.message} [JQ-902] https://joobq.io/errors/JQ-902`)
+        console.error(`joobq: blueprint of ${name} refused: ${err.message} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902`)
       }
       this.blueprintsSent.add(name)
     }

@@ -106,8 +106,8 @@ defmodule JoobQ.Worker.RegistrarTest do
 
     assert log =~
              "joobq: the gateway refused the blueprint of workflow a: JoobQ gateway error (422 invalid): bad node" <>
-               " [JQ-822] https://joobq.io/errors/" <>
-               "JQ-822 [JQ-902] https://joobq.io/errors/JQ-902"
+               " [JQ-822] https://azutoolkit.org/docs/joobqui/reference/error-codes#" <>
+               "JQ-822 [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902"
 
     assert log |> String.split("JQ-902") |> length() == 3
     assert Registrar.sent("a", {:error, Error.from_response(503, answer)}) == :retry

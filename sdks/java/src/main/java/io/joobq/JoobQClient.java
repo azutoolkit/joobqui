@@ -74,7 +74,7 @@ public final class JoobQClient {
      * without one), {@code jqCode} its JoobQ registry code when it has a valid one (JQ- and 3 or 4 digits; anything
      * else is ignored, null) and {@code docsUrl} that code's page, built by the SDK (never taken from the answer).
      * With a registry code the message is the server's, cleaned like {@link SdkTooOldException}'s texts, and ends with
-     * {@code  [JQ-801] https://joobq.io/errors/<jq_code>}.
+     * {@code  [JQ-801] https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>}.
      */
     public static class GatewayException extends IOException {
         private static final java.util.regex.Pattern JQ_CODE = java.util.regex.Pattern.compile("JQ-[0-9]{3,4}");
@@ -105,7 +105,7 @@ public final class JoobQClient {
             this.status = status;
             this.code = code == null ? "" : code;
             this.jqCode = jqCode != null && JQ_CODE.matcher(jqCode).matches() ? jqCode : null;
-            this.docsUrl = this.jqCode == null ? null : "https://joobq.io/errors/" + this.jqCode;
+            this.docsUrl = this.jqCode == null ? null : "https://azutoolkit.org/docs/joobqui/reference/error-codes#" + this.jqCode;
         }
 
         // ": text", or nothing for an empty text (no dangling colon and space before the suffix).
@@ -115,7 +115,7 @@ public final class JoobQClient {
 
         private static String withCode(String message, String jqCode) {
             if (jqCode == null) return message;
-            String suffix = " [" + jqCode + "] https://joobq.io/errors/" + jqCode;
+            String suffix = " [" + jqCode + "] https://azutoolkit.org/docs/joobqui/reference/error-codes#" + jqCode;
             return message.endsWith(suffix) ? message : (message + suffix).strip();
         }
 
@@ -1880,7 +1880,7 @@ public final class JoobQClient {
                     client.registerBlueprint(e.getValue(), workerId);
                 } catch (GatewayException g) {
                     if (g.status >= 500 || g instanceof SdkTooOldException) throw g;
-                    System.err.println("joobq: blueprint of " + e.getKey() + " refused: " + g.getMessage() + " [JQ-902] https://joobq.io/errors/JQ-902");
+                    System.err.println("joobq: blueprint of " + e.getKey() + " refused: " + g.getMessage() + " [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902");
                 }
                 blueprintsSent.add(e.getKey());
             }
@@ -1931,7 +1931,7 @@ public final class JoobQClient {
             Handler handler = handlers.get(task.name());
             String token = task.leaseToken();
             if (handler == null) {
-                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name() + " [JQ-901] https://joobq.io/errors/JQ-901"), false));
+                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name() + " [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901"), false));
                 return;
             }
             ExecutionContext ctx = new ExecutionContext(task, workerId, client, leaseTtlMs, transport);

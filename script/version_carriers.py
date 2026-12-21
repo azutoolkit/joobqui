@@ -25,10 +25,8 @@ CARRIERS = [
     ("openapi/joobq-sdk.openapi.json", ["info", "version"]),
     ("frontend/package.json", ["version"]),
     ("examples/quickstart/elixir/worker.exs", TAG_PIN),
-    ("docs/site/develop/index.md", TAG_PIN),
-    ("docs/site/develop/index.md", HEX_PIN),
-    # website/**: no carrier. The site reads shard.yml and shard.lock at build time (website/src/lib/versions.mjs) and its
-    # own test fails when a version literal is typed under website/src.
+    ("docs/develop/README.md", TAG_PIN),
+    ("docs/develop/README.md", HEX_PIN),
 ]
 
 

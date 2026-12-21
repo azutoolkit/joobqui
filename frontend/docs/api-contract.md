@@ -103,7 +103,7 @@ An account made by sign-up is a `viewer`; an invite carries the role it was made
 from the command line (`accounts:create --role`) or by single sign-on (the role comes from the provider's groups), and changed with `PUT /users/:id`.
 
 **Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response (a caller's own id is kept only if it is 1 to 64 of `A-Za-z0-9_.-`).
-A code with an entry in `errors/codes.json` also carries, right after `code`, `jq_code` (its `JQ-8xx` number, or `JQ-8xxx` for codes added after JQ-899) and `docs_url` (`https://joobq.io/errors/<jq_code>`); both are optional, and a code without an entry has neither.
+A code with an entry in `errors/codes.json` also carries, right after `code`, `jq_code` (its `JQ-8xx` number, or `JQ-8xxx` for codes added after JQ-899) and `docs_url` (`https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>`); both are optional, and a code without an entry has neither.
 Only answers from the API stack and the SDK gate are tagged: the setup page (`/api/v1/setup*`, its own JSON), the probes (`/healthz`, `/readyz`), the static console, `JoobQGuard`'s `404` under `/joobq` and an answer rendered by the outermost Rescuer carry neither.
 `400 bad_request` (a parameter that does not apply, e.g. `queue` for `delayed` jobs) ·
 `401 unauthenticated` · `401 mfa_required` (right password, second factor needed; `details.challenge`) · `401 mfa_challenge_invalid` · `401 mfa_code_invalid` ·

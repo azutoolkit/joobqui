@@ -23,13 +23,12 @@ declined:
   workflow rules one, the JoobQ Pro engine's, checked by one conformance suite;
 - the JoobQ Pro engine's storage format stays an internal detail;
 - SDK workers never hold the Redis credentials or the sealing keys (`JOOBQUI_PAYLOAD_KEYS`);
-- licence and audit control stay possible (enqueues and starts are audited; queue pauses and concurrency limits apply).
+- audit and control stay possible (enqueues and starts are audited; queue pauses and concurrency limits apply).
 
 More throughput comes from more `joobqui-selfhosted` instances behind a load balancer (every instance runs the
 sweeper; each change is claimed atomically), not from a separate gateway image. One shared `JOOBQUI_SDK_TOKEN`
-(operator role, `/api/v1/sdk/*` only) serves every worker; there are no per-worker tokens. The gateway is checked
-before the licence, so SDK workers keep running when a licence lapses. Customer-facing explanation:
-`docs/explanation/how-workers-run-your-code.md`; measured throughput: `bench/BASELINE.md`.
+(operator role, `/api/v1/sdk/*` only) serves every worker; there are no per-worker tokens.
+Customer-facing explanation: `docs/workers/README.md`; measured throughput: `bench/BASELINE.md`.
 
 ## Running workers
 
@@ -410,16 +409,16 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
 ## Error codes
 
 - Every error the gateway answers on `/api/v1` carries the registry's code when it has one: `{"error":{"code":"unauthenticated",
-  "jq_code":"JQ-8nn","docs_url":"https://joobq.io/errors/<jq_code>",...}}` (`errors/codes.json` is the one list; JoobQ, JoobQ Pro,
+  "jq_code":"JQ-8nn","docs_url":"https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>",...}}` (`errors/codes.json` is the one list; JoobQ, JoobQ Pro,
   the console and the SDKs share it). The SDKs keep `code` (the string code) and `jq_code` on their gateway error and build
-  `docs_url` themselves as `https://joobq.io/errors/<jq_code>`: a `jq_code` that is not `JQ-` and three or four digits is ignored,
+  `docs_url` themselves as `https://azutoolkit.org/docs/joobqui/reference/error-codes#<jq_code>`: a `jq_code` that is not `JQ-` and three or four digits is ignored,
   and a `docs_url` in the body is never used. Parsing never throws: a body that is not that shape leaves the fields empty and the
-  error behaves as before. When a `jq_code` is present the error's message ends with ` [JQ-xxx] https://joobq.io/errors/JQ-xxx`
+  error behaves as before. When a `jq_code` is present the error's message ends with ` [JQ-xxx] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx`
   exactly once (the convention JoobQ's own coded errors use), after the server's text has been cleaned as above; the typed 426
   error is one of these, so the worker's single stop line carries the code too.
 - Two codes belong to the SDKs themselves: `JQ-901` (a worker leased a task whose job type has no registered handler: the failure
-  it reports ends with ` [JQ-901] https://joobq.io/errors/JQ-901`) and `JQ-902` (the gateway refused a workflow blueprint with a 4xx:
-  the line the worker logs ends with ` [JQ-902] https://joobq.io/errors/JQ-902`; the worker goes on, only a 426 stops it). A new
+  it reports ends with ` [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901`) and `JQ-902` (the gateway refused a workflow blueprint with a 4xx:
+  the line the worker logs ends with ` [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902`; the worker goes on, only a 426 stops it). A new
   SDK code is added to the registry first, then to every SDK (`spec/sdk_error_codes_spec.cr` fails until all nine name it).
 - Names per language: Python and Ruby (`jq_code`, `docs_url`), Go (`JqCode`, `DocsURL`), Java (`jqCode`, `docsUrl`), PHP (`jqCode`, `docsUrl`), .NET
   (`JqCode`, `DocsUrl`), TypeScript (`jqCode`, `docsUrl`), Rust (`jq_code`, `docs_url()`), Elixir (`jq_code`, `docs_url` on

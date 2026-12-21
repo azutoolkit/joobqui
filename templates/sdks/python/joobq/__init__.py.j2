@@ -816,7 +816,7 @@ def _clean_text(text: str, limit: int) -> str:
 
 
 _JQ_CODE = re.compile(r"JQ-[0-9]{3,4}")
-_DOCS_BASE = "https://joobq.io/errors/"
+_DOCS_BASE = "https://azutoolkit.org/docs/joobqui/reference/error-codes#"
 
 
 def _envelope(body: str) -> Dict[str, Any]:
@@ -1623,7 +1623,7 @@ class JoobQWorker:
     def process_task(self, task: LeasedTask) -> Dict[str, Any]:
         handler = self._handlers.get(task.name)
         if not handler:
-            self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r} [JQ-901] https://joobq.io/errors/JQ-901"), False)})
+            self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901"), False)})
             return {"status": "failed"}
         # Everything that can raise for this task is inside the try: a task with no outcome keeps its lease renewed for
         # ever. BaseException, so that a handler calling sys.exit() (or raising anything else that is not an Exception)
@@ -1656,7 +1656,7 @@ class JoobQWorker:
             return
         if getattr(self, "_refused", None) != status:
             self._refused = status
-            print(f"joobq: the gateway refuses this worker ({what}): {exc}. Retrying; check the SDK token and the server's licence.", file=sys.stderr)
+            print(f"joobq: the gateway refuses this worker ({what}): {exc}. Retrying; check the SDK token.", file=sys.stderr)
 
     def _fatal_stop(self, exc: SdkTooOldError) -> None:
         """Stops the worker for good: the gateway refuses this SDK's version, so no call can succeed. Logs one line."""
@@ -1717,7 +1717,7 @@ class JoobQWorker:
                 if err.status >= 500 or isinstance(err, SdkTooOldError):
                     raise
                 self._blueprints_sent.add(name)
-                print(f"joobq: blueprint of {name!r} refused: {err} [JQ-902] https://joobq.io/errors/JQ-902", file=sys.stderr)
+                print(f"joobq: blueprint of {name!r} refused: {err} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902", file=sys.stderr)
 
     def start(self, poll_interval_sec: float = 0.25, install_signal_handlers: bool = True) -> None:
         """Runs the worker until SIGTERM/SIGINT or `stop()`, then drains the running tasks, sends their outcomes and

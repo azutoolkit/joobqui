@@ -1,0 +1,49 @@
+# Troubleshooting
+
+Find what you see in the left column. Every entry on the pages behind it says what you see, why, and what to do.
+
+An error that carries a code such as `JQ-101` has a page of its own: follow the address printed with it, or look the
+code up in the [list of error codes](../reference/error-codes.md).
+
+## The server
+
+| You see | Go to |
+|---|---|
+| The server exits at start, restarts in a loop, or is unhealthy | [The server will not start](./server-start.md) |
+| `ERROR:` or `WARNING:` lines at start | [The server will not start](./server-start.md#an-error-line-about-a-setting) |
+| The setup page instead of the console | [The server will not start](./server-start.md#it-serves-the-setup-page-instead-of-the-console) |
+| A lost setup code; the setup page asks for the code again | [The server will not start](./server-start.md#the-setup-code-is-lost-or-the-setup-page-asks-for-it-again) |
+| **Save and start** does not finish | [The server will not start](./server-start.md#the-setup-page-does-not-save) |
+| Nobody can sign in; locked out; a lost second factor | [Sign-in and access](./access.md) |
+| `403` on a call that should work; `429 rate_limited` | [Sign-in and access](./access.md#403-forbidden-csrf-from-a-script) |
+| Single sign-on fails; reset mail never arrives | [Sign-in and access](./access.md#single-sign-on-fails-or-the-provider-is-down) |
+| Slow answers, `5xx` under load, backlogs | [Slow, or out of capacity](./capacity.md) |
+| `503 unavailable`; Redis is full; too many database connections | [Slow, or out of capacity](./capacity.md#503-unavailable) |
+| Audit events do not reach the SIEM, arrive twice, or stopped | [Slow, or out of capacity](./capacity.md#audit-streaming-does-not-deliver) |
+| Redis, PostgreSQL or the `/data` volume was lost | [Recovery](./recovery.md) |
+| "cannot be opened with this key", "its key is missing" | [Recovery](./recovery.md#the-data-volume-or-its-key-is-lost) |
+
+## Workers
+
+| You see | Go to |
+|---|---|
+| A worker does not show on the Workers page | [Worker troubleshooting](./workers.md#the-worker-does-not-show-on-the-workers-page) |
+| `503 sdk_token_not_configured`, `401 sdk_token_required` | [Worker troubleshooting](./workers.md#503-sdk_token_not_configured-401-sdk_token_required) |
+| Jobs are not picked up | [Worker troubleshooting](./workers.md#jobs-are-not-picked-up) |
+| `LeaseExpired`; a step or a run timed out | [Worker troubleshooting](./workers.md#a-job-or-step-failed-with-leaseexpired) |
+| `422` on a blueprint | [Worker troubleshooting](./workers.md#422-on-a-blueprint-the-worker-logs-a-refused-blueprint) |
+| The dead letter queue keeps growing | [Worker troubleshooting](./workers.md#the-dead-letter-queue-keeps-growing) |
+| `422 batch_member_unique` | [Worker troubleshooting](./workers.md#422-batch_member_unique) |
+| A Pro batch stays `pending`; a callback did not fire | [Worker troubleshooting](./workers.md#a-batch-stays-pending) |
+| `402 pro_required` (a server before 0.9.0 only) | [Worker troubleshooting](./workers.md#402-pro_required) |
+| Schedules do not fire; throughput is low | [Worker troubleshooting](./workers.md#schedules-do-not-fire) |
+
+## Before you ask for help
+
+```sh
+./joobqui doctor            # database, Redis, session secret
+curl -sS https://jobs.example.com/api/v1/capabilities   # what this server has on, without sign-in
+```
+
+Every error answer of the API carries a `request_id`; the same id is in the server's log. Every code is in
+[Error codes](../reference/errors.md).

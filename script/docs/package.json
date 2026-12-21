@@ -1,0 +1,16 @@
+{
+  "name": "joobqui-docs-tooling",
+  "private": true,
+  "type": "module",
+  "description": "The generator and the gates of the JoobQUI documentation (docs/), which azutoolkit.org/docs/joobqui publishes.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "node generate.mjs",
+    "check": "node generate.mjs && node check.mjs"
+  },
+  "devDependencies": {
+    "yaml": "2.9.1"
+  }
+}

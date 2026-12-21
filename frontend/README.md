@@ -9,7 +9,7 @@ for two-factor authentication. Nuxt 4, Pinia, Tailwind v4, reka-ui primitives (s
 pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend needed
 ```
 
-![Overview](../docs/site/public/screenshots/overview-dark.webp)
+![Overview](../docs/screenshots/overview-light.webp)
 
 ## Modes
 
@@ -62,7 +62,7 @@ The server's Docker image is built the same way, with `.output/public` copied to
 | Audit | `/audit` | admin | Filters, CSV/JSON export |
 | Security | `/security` | any signed-in account | Two-factor authentication: QR code (drawn in the browser), recovery codes. An account whose role must have it is kept here until it has (`middleware/mfa-enrol.global.ts`) |
 | Settings | `/settings` | any; admin for the server's settings | One category at a time, chosen in the tab list on the left (`?tab=<id>`): the server's setting groups, Workers, Appearance. Without `?tab` an admin lands on the first group, Connections; anyone else on the first tab they have. Only settings the console manages are listed |
-| Documentation | outside link | any | Opens `https://azutoolkit.org/docs/joobq/` (`utils/links.ts`) in a new tab; the console has no documentation pages |
+| Documentation | outside link | any | Opens `https://azutoolkit.org/docs/joobqui/` (`utils/links.ts`) in a new tab; the console has no documentation pages |
 | Sign in, Create account, Forgot password, Reset password, Confirm email | `/login`, `/signup`, `/forgot`, `/reset`, `/verify` | public (`utils/publicPaths.ts`) | Sign-in shows "Sign in with …" when `GET /capabilities` has `sso.enabled`, and a second step for an account with two-factor authentication. Reset and confirmation links carry the token in the URL fragment |
 
 Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whether it is offered comes from `sign_up` in `GET /capabilities` (`open`, `invite` or `closed`, set on the server by `JOOBQUI_SIGNUP`): the sign-in page shows its sign-up link for `open` and `invite`, and the sign-up page shows its form (with an invite-code field under `invite`) or, when closed, a message that an administrator makes accounts. In mock mode `sign_up` is `open`, and sign-up, like sign-in, accepts anything. The server limits sign-up attempts to 10 per client per 10 minutes; behind a reverse proxy it needs `JOOBQUI_CLIENT_IP_HEADER` (for example `Fly-Client-IP`) to tell clients apart. A 401 from the API sends the user to `/login`.
@@ -81,13 +81,11 @@ Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whethe
 
 ## Look and feel
 
-The console, the website and the docs share one system ("Matte Graphite"): solid
+The console has one design system ("Matte Graphite"): solid
 surfaces, 1px borders, a surface step for depth, 6px controls and 8px panels, Inter and JetBrains Mono. Dark is graphite,
 light is paper; both themes and the toggle stay.
 
-- The tokens are `assets/css/main.css` (shadcn variables, both themes). The website holds the dark values in
-  `../website/src/styles/global.css` and a hand-made copy for its console replica in
-  `../website/src/styles/console-replica.css`: change a value in all of them.
+- The tokens are `assets/css/main.css` (shadcn variables, both themes).
 - No gradients, glows, blur or drop shadows (focus rings stay). Radii above `rounded-lg` are capped at the panel radius.
 - Nothing moves but what reports loading: spinners and skeleton placeholders. Colours change in 150 ms, and dialogs,
   sheets, menus and toasts fade in and out in at most 150 ms without zooming or sliding; charts, counters, timeline
@@ -114,10 +112,8 @@ light is paper; both themes and the toggle stay.
 - `tests/design-guardrails.test.ts` fails, with file and line, on what a search can find in the console's sources: a
   raw Tailwind palette colour, a gradient, blur, a shadow, a radius above the panel's, a decorative animation, an
   overlay that zooms or slides, and the colours of the previous brand.
-- `components/common/JoobQBrandMark.vue` is the mark; the favicon in `nuxt.config.ts`, the website and the docs draw
-  the same one.
-- After a visible change, regenerate the docs' console screenshots (`../docs/scripts/screenshots.mjs`, mock mode); the
-  website's frames show the same files.
+- `components/common/JoobQBrandMark.vue` is the mark; the favicon in `nuxt.config.ts` draws the same one.
+- After a visible change, regenerate the docs' console screenshots (`../script/docs/screenshots.mjs`, mock mode).
 
 ## Scripts
 

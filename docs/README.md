@@ -1,117 +1,147 @@
 ---
 description: >-
-  Real-time operations, durable workflow orchestration, and background queue
-  management for JoobQ & JoobQ Pro applications.
-icon: hand-wave
+  JoobQUI is the self-hosted server and console for JoobQ: background jobs and durable workflows in ten languages, on
+  your own Redis and PostgreSQL.
 ---
 
-# Introduction
+# JoobQUI
 
-**JoobQUI** is the self-hosted operations console and SDK gateway for **JoobQ** background queues and **JoobQ Pro** durable workflows. Write typed jobs and workflows in Crystal, or in Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir through the SDK gateway, enqueue them into your Redis instance, and use JoobQUI to observe, signal, redrive, schedule, and govern every execution in real time. It is free and MIT licensed, and needs no licence key.
+Background jobs and durable workflows, in ten languages. JoobQ Core queues and jobs, JoobQ Pro workflows, and the
+JoobQUI server and console that run them on your own Redis and PostgreSQL. All of it is free and MIT licensed: there
+is no licence key and the server makes no call to JoobQ.
 
-Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, schedule recurring jobs, and redrive dead letters. Add **JoobQ Pro** (part of the same open-source `joobq` shard, loaded with `require "joobq/pro"`; no licence key) when your business processes need multi-step workflow orchestration, external approval signals, durable timers, automatic Saga compensations, and zero-downtime worker build rollouts.
+| Part | What it gives you |
+|---|---|
+| [**Jobs (Core)**](./develop/jobs.md) | Enqueue now, later or at a time; retries with backoff, a dead letter queue, sealed fields, unique keys, schedules and worker middleware. |
+| [**Workflows (Pro)**](./develop/workflows/README.md) | Steps the JoobQ Pro engine conducts, with retries, timeouts, heartbeats, sagas, signals, timers, queries and client reads. |
+| [**Ten languages**](./reference/feature-matrix.md) | Crystal runs on the JoobQ libraries; Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET and Elixir use thin SDKs over the gateway. The examples in this documentation are the workers of the SDK test suite, run against a real server in every language. |
+| [**The console**](./operate/README.md) | Queues, jobs, dead letters, workers, schedules, workflows, roles, single sign-on, two-factor authentication and an audit log. |
 
-{% hint style="success" %}
-**Your Infrastructure. Your Data. Your Control.** Your queues, job payloads, and workflow histories stay in **your own Redis and worker infrastructure**. Crystal workers seal sensitive fields themselves (`encrypted_property`) and JoobQUI holds no key to open them; for SDK jobs the gateway seals the fields a job lists with `JOOBQUI_PAYLOAD_KEYS` before they reach Redis.
-{% endhint %}
+Start with the [Quickstart](./quickstart.md): from an empty host to a job your own code has run.
 
----
+## Pick your track
 
-## Start here
+### Developers
 
-<table data-view="cards">
-  <thead>
-    <tr>
-      <th>Guide</th>
-      <th>What you'll do</th>
-      <th>Link</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>🚀 Quick Start</strong></td>
-      <td>Connect your Crystal app, enqueue your first background job, and recover a dead letter in 10 minutes.</td>
-      <td><a href="tutorials/01-first-10-minutes.md">tutorials/01-first-10-minutes.md</a></td>
-    </tr>
-    <tr>
-      <td><strong>🔄 First Workflow</strong></td>
-      <td>Build an event-sourced order workflow with signals, timers, and automatic Saga compensation.</td>
-      <td><a href="tutorials/02-your-first-durable-workflow.md">tutorials/02-your-first-durable-workflow.md</a></td>
-    </tr>
-    <tr>
-      <td><strong>💡 Core Concepts</strong></td>
-      <td>Understand how the SDK gateway runs your code, and how JoobQUI audits and redacts what it shows.</td>
-      <td><a href="explanation/README.md">explanation/README.md</a></td>
-    </tr>
-    <tr>
-      <td><strong>🔌 Connect SDK Workers</strong></td>
-      <td>Run a Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET or Elixir worker against your server's SDK gateway.</td>
-      <td><a href="how-to/connect-your-environment.md">how-to/connect-your-environment.md</a></td>
-    </tr>
-    <tr>
-      <td><strong>⚙️ Configuration</strong></td>
-      <td>Configure Redis pools, payload encryption keys, OIDC SSO, and worker YAML settings.</td>
-      <td><a href="reference/configuration-and-env-vars.md">reference/configuration-and-env-vars.md</a></td>
-    </tr>
-    <tr>
-      <td><strong>💎 Worker SDKs & CLI</strong></td>
-      <td>Explore the unified Job and Workflow DSL with side-by-side tabbed examples across all 9 languages.</td>
-      <td><a href="reference/worker-sdk.md">reference/worker-sdk.md</a></td>
-    </tr>
-  </tbody>
-</table>
+Write jobs and workflows in the language you already use. [Read the guide](./start/developers.md).
 
----
+- [Quickstart](./quickstart.md)
+- [Install an SDK and connect](./develop/README.md)
+- [Jobs, retries and schedules](./develop/jobs.md)
+- [Durable workflows](./develop/workflows/README.md)
 
-## Build, operate, deploy
+### Infra and platform teams
 
-| Your next step | Start here |
-| :--- | :--- |
-| **Automate cron jobs and catch queue anomalies early** | [Schedules & Alerts](tutorials/03-schedules-and-alerts.md) |
-| **Send signals, updates, cancel scopes, or replay archived runs** | [Operate Workflows](how-to/operate-workflows-in-production.md) |
-| **Roll out new worker code without breaking in-flight workflows** | [Worker Builds](how-to/zero-downtime-worker-builds.md) |
-| **Seal PII and secrets with AES-256-GCM before they reach Redis** | [Payload Encryption](how-to/seal-sensitive-job-payloads.md) |
-| **Pause a failing queue and bulk-redrive dead letters** | [Dead Letters (DLQ)](how-to/triage-and-redrive-dead-letters.md) |
-| **Set up Okta / Auth0 OIDC SSO, 2FA, and scoped API tokens** | [SSO, 2FA & RBAC](how-to/configure-rbac-sso-and-mfa.md) |
-| **Run JoobQUI on your own servers with Docker Compose** | [Self-Hosted Setup](how-to/deploy-self-hosted.md) |
+Run it on your own PostgreSQL and Redis, and keep it healthy. [Read the guide](./start/platform.md).
 
----
+- [Self-hosted server](./operate/README.md)
+- [Configuration](./reference/configuration.md)
+- [Scale the server](./operate/scale/README.md)
+- [Workers](./workers/README.md)
+- [Monitoring and upgrades](./operate/monitoring.md)
 
-## How the pieces fit
+### Tech directors and managers
 
-Your application enqueues jobs and starts workflows in your Redis instance. Crystal workers run them with the `joobq` shard (JoobQ Pro is part of it), against Redis directly. Workers in the other nine languages never connect to Redis: they long-poll the SDK gateway of your self-hosted JoobQUI server over HTTPS, and the server reads and writes your Redis for them (its workflow engine conducts their workflows step by step). Nothing leaves your network: the server makes no call to JoobQ.
+What JoobQ is, what it costs to run, and who controls what. [Read the guide](./start/leaders.md).
 
-```mermaid
-flowchart LR
-    subgraph CustomerApp["1. Your Application & Workers"]
-        App["Your App / APIs · Enqueues Jobs & Workflows"]
-        Crystal["Crystal Workers · JoobQ & JoobQ Pro"]
-        Sdk["SDK Workers · 9 languages"]
-    end
+- [Understanding JoobQ](./evaluate/README.md)
+- [Architecture at a glance](./evaluate/architecture.md)
+- [Core and Pro](./evaluate/README.md#core-and-pro)
+- [Security model](./evaluate/security.md)
 
-    subgraph Server["2. Your Self-Hosted JoobQUI"]
-        Gateway["SDK Gateway · /api/v1/sdk"]
-        UI["Web Console (/ui/) · REST API, Stream & Alerts"]
-    end
+## The same job in every language
 
-    Redis[("Your Redis · Queues & Event History")]
+A job is a named handler on a queue, defined once with its retries; a returned value completes it, an exception fails it.
+Pick a language.
 
-    App --> Redis
-    Crystal --> Redis
-    Sdk -->|"HTTPS long poll"| Gateway
-    Gateway --> Redis
-    UI --> Redis
+<!-- snippet:job-define -->
+::: code-group
+
+```crystal [Crystal]
+struct ConfJob
+  include JoobQ::Job
+
+  @queue = QUEUE
+  @retries = 3
+  @max_retries = 3
+  @expires = 1.day.from_now.to_unix_ms
 ```
 
----
+```python [Python]
+@job("conf.context", queue=QUEUE)
+def context_job(payload, ctx):
+    report(ctx, "context", payload, tenant=ctx.context.get("tenant_id"), x=payload.get("x"))
+```
 
-## Core, Pro, and Platform together
+```ts [TypeScript]
+defineJob({ name: 'conf.context', queue: QUEUE, perform: async (p, ctx) =>
+  report(ctx, 'context', p, { tenant: ctx.context.tenant_id, x: p.x }) }),
+```
 
-| Need | Where to start |
-| :--- | :--- |
-| **Typed jobs, queues, concurrency controls, and dead-letter redrive** | [Quick Start](tutorials/01-first-10-minutes.md) · works with JoobQ Core |
-| **Multi-step workflows, signals, timers, child workflows, and Sagas** | [First Workflow](tutorials/02-your-first-durable-workflow.md) & [Workflows and sagas](https://www.joobq.io/docs/develop/workflows/) · JoobQ Pro |
-| **Zero-downtime build promotion (`build_id`) and archive replay** | [Worker Builds](how-to/zero-downtime-worker-builds.md) & [Operate Workflows](how-to/operate-workflows-in-production.md) |
-| **REST API (`/api/v1`), live WebSockets (`/api/v1/stream`), and `/metrics`** | [REST API & Webhooks](reference/api-and-webhooks.md) |
-| **Role permissions (`viewer`, `operator`, `admin`) across every screen** | [Roles & Permissions](reference/console-and-rbac-matrix.md) |
-| **Working on JoobQUI itself** | [Monorepo & Local Dev](local-development.md) |
+```ruby [Ruby]
+class ContextJob
+  include JoobQ::Job
+  job_name "conf.context"
+  queue QUEUE
+  def self.perform(p, ctx) = report(ctx, "context", p, tenant: ctx.context["tenant_id"], x: p["x"])
+end
+```
+
+```go [Go]
+joobq.DefineJob("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
+	return report(ec, "context", p, map[string]any{"tenant": ec.Meta["tenant_id"], "x": p["x"]})
+}),
+```
+
+```rust [Rust]
+JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
+    report(ctx, "context", &p, json!({"tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
+}),
+```
+
+```java [Java]
+JobDefinition.of("conf.context", QUEUE, 3, (p, ctx) ->
+    report(ctx, "context", p, map("tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
+```
+
+```php [PHP]
+final class ContextJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.context'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        return report($ctx, 'context', $p, ['tenant' => $ctx->context['tenant_id'] ?? null, 'x' => $p['x'] ?? null]);
+    }
+}
+```
+
+```csharp [.NET]
+JobDefinition.Define("conf.context", Queue, 3, (p, ctx) =>
+    Report(ctx, "context", p, new() { ["tenant"] = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>(), ["x"] = Num(p?["x"]) })),
+```
+
+```elixir [Elixir]
+defmodule Conformance.ContextJob do
+  use JoobQ.Worker, queue: "conf", job_type: "conf.context"
+
+  @impl JoobQ.Worker
+  def perform(job) do
+    Conformance.report("context", job.payload, %{tenant: job.context["tenant_id"], x: job.payload["x"]})
+  end
+end
+```
+
+:::
+
+*Tested against a real server in every language shown.*
+<!-- /snippet -->
+
+Then a worker connects to the server's SDK gateway with the origin and the SDK token and long-polls for tasks:
+[SDKs: install and connect](./develop/README.md) has the install steps for every language.
+
+## Operate it from one place
+
+![The JoobQUI console's Overview page: active workflows, jobs per second, failed jobs, worker nodes and p99 latency, with throughput and latency charts and the queues below.](./screenshots/overview-light.webp)
+
+*The console's Overview page (mock data). Queues, jobs, dead letters, workers, schedules, workflows, access and audit each have a page of their own.*
+

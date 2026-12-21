@@ -13,7 +13,7 @@ if ARGV == ["version"]
 end
 
 # `joobqui-selfhosted settings:catalog --json`: the settings the console offers, as the configuration reference reads them
-# (docs/reference-data/settings.json is this output). Nothing is loaded or connected.
+# (script/docs/settings.json is this output). Nothing is loaded or connected.
 require "./services/settings/catalog"
 if ARGV == ["settings:catalog", "--json"]
   print JoobQUI::Settings::Catalog.document

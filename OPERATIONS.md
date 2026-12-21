@@ -1,10 +1,10 @@
 # Operations runbook
 
 > **For people who run a self-hosted server**: the published documentation is the place to look, at
-> https://www.joobq.io/docs/ (source in `docs/site/`). It has two sections with the same four chapters:
-> **Self-hosted server** (`docs/site/operate/`: deploy, scale, manage) and **Workers** (`docs/site/workers/`), with
-> troubleshooting for both in `docs/site/troubleshooting/`. This file is the maintainers' runbook: it keeps the detail
-> behind those pages, and the deploy of the public website (Render).
+> https://azutoolkit.org/docs/joobqui/ (source in `docs/`, plain Markdown; the azu docs portal publishes it). It has two
+> sections with the same four chapters: **Self-hosted server** (`docs/operate/`: deploy, scale, manage) and **Workers**
+> (`docs/workers/`), with troubleshooting for both in `docs/troubleshooting/`. This file is the maintainers' runbook: it
+> keeps the detail behind those pages.
 
 
 What to back up, what to do when something is lost, which secrets can be rotated and with what effect, how long data is kept, how to run several instances and scrape metrics, and what to do about a leaked API token, a lost phone or an identity provider that is down. Every statement below was checked against the code at the time of writing; where it was not (it needs a running system), it says so. `/joobq/*` (JoobQ's own REST API) is not served: every path under it answers `404`, except `GET` and `HEAD /joobq/health/check`, which is public. Everything an operator or a script needs is under `/api/v1`, with the same audit, roles and redaction.
@@ -18,7 +18,7 @@ What to back up, what to do when something is lost, which secrets can be rotated
 | Workflow worker | `./bin/joobqui-selfhosted --demo-worker` (or your own) | Runs JoobQ Pro workflows and, unless built with `scheduler: false`, fires workflow schedules. |
 | CLI | `./bin/joobqui-selfhosted accounts:create …` / `invites:create` / `doctor` / `migrate` | Runs one-off account, invite, migration or diagnostic tasks. |
 
-Deploying a server from scratch (Compose with the bundled PostgreSQL and Redis, the setup page, first admin, first SDK worker) is [docs/how-to/deploy-self-hosted.md](docs/how-to/deploy-self-hosted.md); `deploy/selfhosted.compose.yml` (its only input is `POSTGRES_PASSWORD` in `deploy/.env`) and `deploy/selfhosted.env.example` (optional overrides only) are its files. The server needs no licence and makes no outbound call to JoobQ. Run `--worker` processes with the same `/data` volume and environment: they read the saved settings. A worker on another host needs neither: make a join token in Settings → Workers and start it with only `JOOBQUI_URL` and `JOOBQUI_JOIN_TOKEN` (or `_FILE`); it fetches the Redis connection and the payload keys from the server over HTTPS and follows them, and stops (drained, exit 1) within about a minute and a half of the token being revoked, longer if many workers share one address (see **Join workers** below). The token gives Redis and payload-key access: after revoking a leaked one, change the Redis password and the payload keys. SDK workers reach the server through `/api/v1/sdk` with `JOOBQUI_SDK_TOKEN`.
+Deploying a server from scratch (Compose with the bundled PostgreSQL and Redis, the setup page, first admin, first SDK worker) is [docs/operate/deploy/compose.md](docs/operate/deploy/compose.md); `deploy/selfhosted.compose.yml` (its only input is `POSTGRES_PASSWORD` in `deploy/.env`) and `deploy/selfhosted.env.example` (optional overrides only) are its files. The server needs no licence and makes no outbound call to JoobQ. Run `--worker` processes with the same `/data` volume and environment: they read the saved settings. A worker on another host needs neither: make a join token in Settings → Workers and start it with only `JOOBQUI_URL` and `JOOBQUI_JOIN_TOKEN` (or `_FILE`); it fetches the Redis connection and the payload keys from the server over HTTPS and follows them, and stops (drained, exit 1) within about a minute and a half of the token being revoked, longer if many workers share one address (see **Join workers** below). The token gives Redis and payload-key access: after revoking a leaked one, change the Redis password and the payload keys. SDK workers reach the server through `/api/v1/sdk` with `JOOBQUI_SDK_TOKEN`.
 
 
 **Client address (every rate limit).** Behind a proxy, name the header that carries one address and that the proxy overwrites on every request: `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP` on Fly, `CF-Connecting-IP` behind Cloudflare or Render, `X-Real-IP` behind nginx or Caddy that set it. A header that holds a list is believed only for `X-Forwarded-For`, and then the caller is the entry `JOOBQUI_TRUSTED_PROXIES` places from the right (default 1: the proxy appends the address it saw), never the first, which the caller writes. A server that can be reached without the proxy must leave the header unset, or callers choose their own address; a production start warns when it is unset or when the proxy count is not 1 to 10.
@@ -380,7 +380,7 @@ process; so is the web process (its conductor).
    a dedupe key.
 5. Start the new processes, server first.
 
-What else changes: coded JoobQ errors end with ` [JQ-n] <url>` (`[JQ-401] https://joobq.io/errors/JQ-401`), in logs and
+What else changes: coded JoobQ errors end with ` [JQ-n] <url>` (`[JQ-401] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-401`), in logs and
 in the error text the console shows; job lists are first in, first out, and the console lists waiting and processing
 jobs from the head (next to run first); Redis 6.2 or newer is required (`BLMOVE`, `LMOVE`).
 
@@ -492,28 +492,6 @@ startupProbe:            # the migrations run before the server listens: allow u
 - **Published images.** CI's `publish-selfhosted-image` job (`.github/workflows/ci.yml`) pushes `Dockerfile.selfhosted` to `ghcr.io/azutoolkit/joobqui-selfhosted` as `:latest`, `:master` and `:sha-<first 12 characters of the commit>` after every green push to master (all other CI jobs passed). It logs in with the job's own `GITHUB_TOKEN` (`packages: write`); the image's `org.opencontainers.image.source` label links the package to this repository. Before pushing it checks `version`, user 10001 and the HEALTHCHECK, and boots the image on an empty `/data` until `/joobq/health/check` answers `setup_required`. A tag `vX.Y.Z` publishes `:vX.Y.Z` from `.github/workflows/release-image.yml`. `:latest` follows master, so production deployments pin a `:vX.Y.Z` or `:sha-…` tag (`JOOBQUI_SELF_HOSTED_IMAGE`). A new package starts private: make it public once in its GitHub package settings.
 - **fly.toml.** App `joobqui`, region `ewr`, a `web` and a `worker` process, port 8080, `CRYSTAL_ENV=production`, `CRYSTAL_WORKERS=1`, `REDIS_HOST` an Upstash host, `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`, `force_https`, an HTTP check on `/healthz`, 1 GB shared CPU, `min_machines_running = 1`. Secrets (`SESSION_SECRET`, `DATABASE_URL`, `REDIS_PASS`, and whichever of `JOOBQUI_SECRETS_KEY`, `SMTP_*`, `JOOBQUI_OIDC_*` you use) go in `fly secrets set`; `JOOBQUI_PUBLIC_URL` is not secret and goes in `[env]`, not the file. It sets no `JOOBQUI_PUBLIC_URL` (commented) or `SMTP_HOST`, so the production start-up warns that reset mails cannot be sent. The worker runs the YAML schedules and queue jobs (see "Processes"); workflow schedules need `JOOBQUI_WORKFLOW_SCHEDULER=true` on web or your own workflow worker. `fly.toml` sets no `REDIS_TLS`. The Upstash host in it does not resolve from outside Fly's network (checked 2026-10-23: the name was unknown), so whether that endpoint needs TLS is unverified: open the database in the Upstash console and, if its connection string starts with `rediss://`, set `REDIS_TLS=true` (and the port shown there) in `[env]`; if the host name no longer exists, create the database again and update `REDIS_HOST`, `REDIS_PORT` and the `REDIS_PASS` secret.
 - **Start-up checks** (`JoobQUI.boot_checks!`, production only): the server refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on without mail being ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL`, and (earlier, from `src/initializers/secret_check.cr`) when `SESSION_SECRET` is missing, shorter than 32 characters or one character repeated. In any environment it stops when `JOOBQUI_MFA_REQUIRED_ROLES` names something that is not a role, when `JOOBQUI_OIDC_ISSUER` is set without the client id, secret and `JOOBQUI_PUBLIC_URL` (or with a role map it cannot read), and when the Redis settings cannot work (an unreadable CA file, TLS asked for on a unix socket, a bad number). It warns, in production, when `JOOBQUI_CLIENT_IP_HEADER` is unset and when mail cannot be sent. With `CRYSTAL_ENV` unset it prints a warning if `FLY_APP_NAME` is set or `DATABASE_URL` is not local.
-
-## Deploying the website to Render
-
-Render runs one thing from `render.yaml` (a Blueprint): the public website (`joobq-website`, a static site built
-from `website/`, with the documentation site of `docs/site` at `/docs`; see `website/MAINTAINING.md`). JoobQUI itself
-is not hosted there: operators run the server, their workers, Redis and PostgreSQL themselves
-(`Dockerfile.selfhosted`, `deploy/selfhosted.compose.yml`).
-
-1. **Apply the Blueprint.** Render dashboard > New > Blueprint > `azutoolkit/joobqui`, branch `master`. Render asks
-   for the value marked `sync: false`: `SITE_URL`, the site's public address, `https://www.joobq.io` (www is
-   canonical; the apex redirects to it).
-2. **Custom domains.** `render.yaml` declares `joobq.io` and `www.joobq.io`, and Render shows the DNS records each
-   needs under the service's Settings > Custom Domains.
-3. **Deploys.** `autoDeploy` rebuilds the site after a push that changes a path of the service's `buildFilter` in
-   `render.yaml`: the website, the documentation and the files its generator reads (`src/**`, `errors/**`,
-   `spec/golden/openapi.json`, `deploy/selfhosted.env.example`, `.env.example` and the others listed there).
-
-**Watching the website.** `.github/workflows/website-uptime.yml` asks `https://joobq.io` for a `200` every 15 minutes
-(three tries, 30 seconds apart) and checks once a day that the certificates of `joobq.io` and `www.joobq.io` have more
-than 14 days left. A failed run is the alert: GitHub notifies whoever last changed the schedule. It checks from one
-place and GitHub can start a run late, so it is a stopgap until an outside uptime monitor watches the site.
-
 
 ## Commands
 

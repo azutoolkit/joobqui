@@ -41,7 +41,7 @@ defmodule JoobQ.MixProject do
       licenses: ["MIT"],
       maintainers: ["azutoolkit"],
       links: %{
-        "Documentation" => "https://www.joobq.io/docs/develop/",
+        "Documentation" => "https://azutoolkit.org/docs/joobqui/develop/",
         "Source" => @source_url,
         "Issues" => "https://github.com/azutoolkit/joobq-sdks/issues"
       },

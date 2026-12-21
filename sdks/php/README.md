@@ -6,7 +6,7 @@ JoobQUI console of your self-hosted server.
 
 [![Packagist](https://img.shields.io/packagist/v/azutoolkit/joobq)](https://packagist.org/packages/azutoolkit/joobq) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Quickstart](https://www.joobq.io/docs/quickstart.html) · [Documentation](https://www.joobq.io/docs/develop/) · [The console](https://www.joobq.io/console) · [joobq.io](https://www.joobq.io)
+[Quickstart](https://azutoolkit.org/docs/joobqui/quickstart) · [Documentation](https://azutoolkit.org/docs/joobqui/develop/)
 
 ## 30-second example
 
@@ -54,7 +54,7 @@ $client->enqueue(WelcomeEmail::class, ['to' => 'ada@example.com']);
 ```
 
 Both read the server's origin and its SDK token from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`. No server yet? The
-[Quickstart](https://www.joobq.io/docs/quickstart.html) starts one with Docker Compose.
+[Quickstart](https://azutoolkit.org/docs/joobqui/quickstart) starts one with Docker Compose.
 
 ## What the SDK does
 
@@ -76,7 +76,7 @@ JoobQUI version 0.8.0; an SDK talks to a server of its own version or later.
   that doubles from 0.25 s to 5 s, and after 5 such processes in a row `run()` throws. Without `pcntl` or `posix` the
   worker runs one task at a time in its own process and does not call `onProcessStart`.
 - Connect: the server's origin and its SDK token, read by the examples from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`.
-- Documentation: https://www.joobq.io/docs/develop/ (workers, jobs, workflows, the gateway contract).
+- Documentation: https://azutoolkit.org/docs/joobqui/develop/ (workers, jobs, workflows, the gateway contract).
 
 ## One queue, nine languages
 

@@ -3,7 +3,7 @@ require "./version_fixture"
 
 private BUMP    = File.expand_path("../../script/bump", __DIR__)
 private CHECK   = File.expand_path("../../script/version-check", __DIR__)
-private WRITTEN = %w[shard.yml frontend/package.json examples/quickstart/elixir/worker.exs docs/site/develop/index.md]
+private WRITTEN = %w[shard.yml frontend/package.json examples/quickstart/elixir/worker.exs docs/develop/README.md]
 
 private def run(script : String, root : String, args = [] of String, env : Process::Env = nil) : {Int32, String, String}
   output, error = IO::Memory.new, IO::Memory.new
@@ -52,7 +52,7 @@ describe "script/bump" do
       out.should contain "sdk:generate"
       WRITTEN.each { |file| after[file].should contain "1.3.0" }
       after["frontend/package.json"].should eq %({\n  "name": "console",\n  "version": "1.3.0",\n  "private": true\n}\n)
-      after["docs/site/develop/index.md"].should eq %(tag: "v1.3.0" and {:joobq_ex, "~> 1.3.0"}\n)
+      after["docs/develop/README.md"].should eq %(tag: "v1.3.0" and {:joobq_ex, "~> 1.3.0"}\n)
       (after.keys - WRITTEN).each { |file| after[file].should eq before[file] }
     end
   end
@@ -99,11 +99,11 @@ describe "script/bump" do
 
   it "writes nothing when a hand-written carrier has no version to replace" do
     VersionFixture.tree do |root|
-      File.delete(File.join(root, "docs/site/develop/index.md"))
+      File.delete(File.join(root, "docs/develop/README.md"))
       before = snapshot(root)
       code, _, error = bump(root, "1.3.0")
       code.should eq 1
-      error.should contain "docs/site/develop/index.md"
+      error.should contain "docs/develop/README.md"
       snapshot(root).should eq before
     end
   end
@@ -161,22 +161,22 @@ describe "script/bump" do
 
   it "refuses a carrier that is a symlink and writes nothing" do
     VersionFixture.tree do |root|
-      path = File.join(root, "docs/site/develop/index.md")
+      path = File.join(root, "docs/develop/README.md")
       File.rename(path, File.join(root, "elsewhere.md"))
       File.symlink(File.join(root, "elsewhere.md"), path)
       before = snapshot(root)
       code, _, error = bump(root, "1.3.0")
       code.should eq 1
-      error.should contain "docs/site/develop/index.md"
+      error.should contain "docs/develop/README.md"
       snapshot(root).should eq before
     end
   end
 
   it "rewrites every occurrence of a pin, and a second bump to the same version changes nothing" do
     VersionFixture.tree do |root|
-      File.write(File.join(root, "docs/site/develop/index.md"), %(tag: "v1.2.3" and {:joobq_ex, "~> 1.2.3"}\nagain tag: "v1.2.3"\n))
+      File.write(File.join(root, "docs/develop/README.md"), %(tag: "v1.2.3" and {:joobq_ex, "~> 1.2.3"}\nagain tag: "v1.2.3"\n))
       bump(root, "1.3.0")
-      File.read(File.join(root, "docs/site/develop/index.md")).should eq %(tag: "v1.3.0" and {:joobq_ex, "~> 1.3.0"}\nagain tag: "v1.3.0"\n)
+      File.read(File.join(root, "docs/develop/README.md")).should eq %(tag: "v1.3.0" and {:joobq_ex, "~> 1.3.0"}\nagain tag: "v1.3.0"\n)
       before = snapshot(root)
       bump(root, "1.3.0", "--force")
       snapshot(root).should eq before

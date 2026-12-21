@@ -21,7 +21,7 @@ module JoobQ
   # the answer. With a `jq_code` the message is the server's, cleaned, followed by " [<jq_code>] <docs_url>".
   class GatewayError < StandardError
     JQ_CODE = /\AJQ-[0-9]{3,4}\z/
-    DOCS_BASE = "https://joobq.io/errors/"
+    DOCS_BASE = "https://azutoolkit.org/docs/joobqui/reference/error-codes#"
 
     attr_reader :status, :body, :code, :jq_code, :docs_url
 
@@ -1449,14 +1449,14 @@ module JoobQ
       return if @refused == status
 
       @refused = status
-      warn "joobq: the gateway refuses this worker (#{what}): #{error.message}. Retrying; check the SDK token and the server's licence."
+      warn "joobq: the gateway refuses this worker (#{what}): #{error.message}. Retrying; check the SDK token."
     end
 
     def process_task(task)
       token = task["lease_token"]
       handler = @handlers[task["name"]]
       unless handler
-        settle(token, { outcome: "fail" }.merge(JoobQ.failure(NonRetryableError.new("No handler registered for #{task['name']} [JQ-901] https://joobq.io/errors/JQ-901"), retryable: false)))
+        settle(token, { outcome: "fail" }.merge(JoobQ.failure(NonRetryableError.new("No handler registered for #{task['name']} [JQ-901] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-901"), retryable: false)))
         return { "status" => "failed" }
       end
 
@@ -1632,7 +1632,7 @@ module JoobQ
         rescue GatewayError => e
           raise if e.status >= 500 || e.is_a?(SdkTooOldError)
 
-          warn "joobq: blueprint of #{name} refused: #{e.message} [JQ-902] https://joobq.io/errors/JQ-902"
+          warn "joobq: blueprint of #{name} refused: #{e.message} [JQ-902] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-902"
         end
         @blueprints_sent[name] = true
       end

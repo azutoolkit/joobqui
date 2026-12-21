@@ -279,7 +279,7 @@ module JoobQUI::Settings
       (ENTRIES.select(&.worker).map(&.name) + WORKER_EXTRA) - NEVER_TO_WORKERS
     end
 
-    DOCUMENT_PATH = "docs/reference-data/settings.json"
+    DOCUMENT_PATH = "script/docs/settings.json"
 
     # The catalogue as the documentation's configuration reference reads it: `joobqui-selfhosted settings:catalog --json`
     # prints it, and it is committed as `DOCUMENT_PATH` (`spec/settings/catalog_spec.cr` fails when that copy is stale).

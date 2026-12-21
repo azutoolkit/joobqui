@@ -14,16 +14,19 @@ JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com
 
 ---
 
-## 📚 Customer Documentation (Diátaxis)
+## 📚 Documentation
 
-Explore the [**JoobQUI Documentation Hub (`docs/README.md`)**](docs/README.md), organized around the four quadrants of the [Diátaxis framework](https://diataxis.fr/):
+The documentation is published at **https://azutoolkit.org/docs/joobqui/**. Its source is plain Markdown in
+[`docs/`](docs/README.md), listed in [`docs/SUMMARY.md`](docs/SUMMARY.md):
 
-| Quadrant | Focus | Key Guides |
-| :--- | :--- | :--- |
-| **🎓 [Tutorials](docs/tutorials/README.md)** | *Learn by doing* | [Your First 10 Minutes](docs/tutorials/01-first-10-minutes.md) · [Your First Durable Workflow](docs/tutorials/02-your-first-durable-workflow.md) · [Schedules & Alerts](docs/tutorials/03-schedules-and-alerts.md) |
-| **🛠️ [How-To Guides](docs/how-to/README.md)** | *Solve a task* | [Connect Your Environment](docs/how-to/connect-your-environment.md) · [Triage & Redrive Dead Letters](docs/how-to/triage-and-redrive-dead-letters.md) · [Operate Workflows in Production](docs/how-to/operate-workflows-in-production.md) · [Zero-Downtime Worker Builds](docs/how-to/zero-downtime-worker-builds.md) · [Seal Sensitive Payloads](docs/how-to/seal-sensitive-job-payloads.md) · [Configure RBAC, SSO & MFA](docs/how-to/configure-rbac-sso-and-mfa.md) · [Deploy Self-Hosted](docs/how-to/deploy-self-hosted.md) |
-| **📖 [Reference](docs/reference/README.md)** | *Exact facts* | [Console & RBAC Matrix](docs/reference/console-and-rbac-matrix.md) · [Configuration & Env Vars](docs/reference/configuration-and-env-vars.md) · [CLI Commands](docs/reference/cli-commands.md) · [Worker SDK](docs/reference/worker-sdk.md) · [API, Webhooks & Metrics](docs/reference/api-and-webhooks.md) |
-| **💡 [Explanation](docs/explanation/README.md)** | *How & why* | [Security model](docs/explanation/security-audit-and-redaction.md) · [Polyglot SDKs and the gateway](docs/explanation/how-workers-run-your-code.md) |
+| Section | What it covers |
+| :--- | :--- |
+| [Quickstart](docs/quickstart.md) | A server, its console and a first worker in a few minutes |
+| [Self-hosted server](docs/operate/README.md) | Deploy, scale and manage the server |
+| [Workers](docs/workers/README.md) | Deploy, scale and manage SDK workers |
+| [Develop](docs/develop/README.md) | Jobs, batches, schedules and workflows in every SDK language |
+| [Troubleshooting](docs/troubleshooting/README.md) | Symptoms and what to do about them |
+| [Reference](docs/reference/README.md) | Configuration, REST API, command line, roles and [error codes](docs/reference/error-codes.md) |
 
 ---
 
@@ -91,8 +94,8 @@ the producer's request context from `ctx.context` (`ec.Meta` in Go).
   callbacks (`create_batch`, `get_batch`)
 
 The contract every SDK implements is `templates/sdks/CONTRACT.md`; the SDKs are generated from `templates/sdks/` and
-published by `.github/workflows/sdks-publish.yml`. Guides: https://www.joobq.io/docs/workers/ and
-https://www.joobq.io/docs/develop/batches.
+published by `.github/workflows/sdks-publish.yml`. Guides: https://azutoolkit.org/docs/joobqui/workers/ and
+https://azutoolkit.org/docs/joobqui/develop/batches.
 
 ### 🔔 Alerts and notification channels
 
@@ -111,7 +114,7 @@ The Alerts page shows firing alerts, rules and their history. Operators create, 
 - **Account recovery**: "Forgot password" mails a 30-minute single-use link; optional email confirmation of new accounts (`JOOBQUI_REQUIRE_EMAIL_VERIFICATION`; the link asks for the password chosen at sign-up, so someone who signed up with another person's address cannot be activated by that person following it). Both need SMTP and `JOOBQUI_PUBLIC_URL`
 - **Data governance**: Erase an account (`accounts:erase`, or `POST /api/v1/users/:id/erase`) or export what is held about it (`GET /api/v1/users/:id/export`); dead letters and finished workflows can expire (`JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`); job classes can seal chosen fields at rest with `JOOBQUI_PAYLOAD_KEY` (see "What this is not" below)
 
-The full list of API calls, roles and error codes is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). How to deploy, scale, manage and troubleshoot a self-hosted server and its workers is in the documentation at https://www.joobq.io/docs/ (source: `docs/site/operate/`, `docs/site/workers/`, `docs/site/troubleshooting/`); [`OPERATIONS.md`](OPERATIONS.md) is the maintainers' runbook behind it.
+The full list of API calls, roles and error codes is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). How to deploy, scale, manage and troubleshoot a self-hosted server and its workers is in the documentation at https://azutoolkit.org/docs/joobqui/ (source: `docs/operate/`, `docs/workers/`, `docs/troubleshooting/`); [`OPERATIONS.md`](OPERATIONS.md) is the maintainers' runbook behind it.
 
 ### What each role can do
 
@@ -199,7 +202,7 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app 
 (`JOOBQUI_SETUP_SUGGEST_REDIS_URL`, `JOOBQUI_SETUP_SUGGEST_DATABASE_URL`, without a password); profiles add Caddy for
 HTTPS (`https`), an example SDK worker (`worker`) and a Crystal `--worker` that joined by token (`join-worker`).
 `deploy/selfhosted.env.example` lists every optional override. The walkthrough is
-[docs/how-to/deploy-self-hosted.md](docs/how-to/deploy-self-hosted.md); backups and secret rotation are
+[docs/operate/deploy/compose.md](docs/operate/deploy/compose.md); backups and secret rotation are
 in [OPERATIONS.md](OPERATIONS.md).
 
 Sign-up is closed by default, and the first account made from the command line is an admin:
@@ -589,7 +592,7 @@ JoobQUI itself can be monitored through:
 
 - **Issues**: [GitHub Issues](https://github.com/azutoolkit/joobqui/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/azutoolkit/joobqui/discussions)
-- **Documentation**: [Full Documentation](https://www.joobq.io/docs/)
+- **Documentation**: [Full Documentation](https://azutoolkit.org/docs/joobqui/)
 - **JoobQ Documentation**: [JoobQ Docs](https://github.com/azutoolkit/joobq)
 
 ---
