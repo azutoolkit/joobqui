@@ -13,7 +13,7 @@ module JoobQUI
   # answers, so a saved link lands there.
   class Main::Documentation
     include Azu::Endpoint(Request, Response)
-    URL = "https://www.joobq.io/docs/"
+    URL = "https://azutoolkit.org/docs/joobq/"
 
     get "/documentation"
 

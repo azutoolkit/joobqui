@@ -260,7 +260,11 @@ module JoobQUI
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
       workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env, settings: settings,
       worker_join: worker_join)
-      .register(Workflows.smoke_test)
-      .register(Workflows.frontend_e2e)
+      .tap { |server| Samples.enabled? ? register_samples(server) : Samples.forget_workflows(server.client.store) }
+  end
+
+  # The workflows shipped for trying the console (`JOOBQUI_SAMPLES=off` leaves them out).
+  def self.register_samples(server : Api::Server) : Api::Server
+    server.register(Workflows.smoke_test).register(Workflows.frontend_e2e)
   end
 end
