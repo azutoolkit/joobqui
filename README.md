@@ -132,7 +132,7 @@ A route that names no role needs `viewer` for a `GET` and `operator` for anythin
 
 ### Prerequisites
 
-- Crystal 1.22.2.
+- Crystal 1.22.3.
 - PostgreSQL on localhost:5432 and Redis tools.
 - Node 20.19+ or 22.12+, pnpm, Python 3 and OpenSSL.
 

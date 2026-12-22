@@ -11,7 +11,7 @@ RUN ln -s /console/node_modules /frontend/node_modules
 COPY frontend/ ./
 RUN NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate
 
-FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
+FROM crystallang/crystal:1.22.3-alpine@sha256:450f111328d83be86117c96a795e3ebb1694f6249c45041f94e1a571ccf935ec AS builder
 WORKDIR /app
 # Every shard is public: the build needs no credentials.
 COPY shard.yml shard.lock ./

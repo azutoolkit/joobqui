@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
-      image: ghcr.io/azutoolkit/joobqui-ci:1
+      image: ghcr.io/azutoolkit/joobqui-ci:2
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -144,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: ghcr.io/azutoolkit/joobqui-ci:1
+      image: ghcr.io/azutoolkit/joobqui-ci:2
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -187,7 +187,7 @@ jobs:
     timeout-minutes: 45
     # The CI image holds the system libraries Chromium needs, so the browser step downloads the browser only.
     container:
-      image: ghcr.io/azutoolkit/joobqui-ci:1
+      image: ghcr.io/azutoolkit/joobqui-ci:2
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -241,7 +241,7 @@ jobs:
     # with apt here. Redis is the one script/e2e starts itself (it does when its port is empty); PostgreSQL is the
     # service, reached by its name because the job runs in a container.
     container:
-      image: ghcr.io/azutoolkit/joobqui-ci:1
+      image: ghcr.io/azutoolkit/joobqui-ci:2
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

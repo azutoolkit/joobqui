@@ -5,9 +5,9 @@
 #
 # Built and pushed by .github/workflows/ci-image.yml as ghcr.io/azutoolkit/joobqui-ci:<TAG>. After changing this file
 # (or moving to a Playwright version that needs other libraries), raise the number in TAG and the tag in ci.yml.
-FROM crystallang/crystal:1.22.2
+FROM crystallang/crystal:1.22.3
 LABEL org.opencontainers.image.source=https://github.com/azutoolkit/joobqui
-LABEL org.opencontainers.image.description="joobqui CI: Crystal 1.22.2, system libraries, Node 22, Chromium's libraries"
+LABEL org.opencontainers.image.description="joobqui CI: Crystal 1.22.3, system libraries, Node 22, Chromium's libraries"
 ARG NODE_VERSION=22.22.0
 ARG PLAYWRIGHT_VERSION=1.64.1
 RUN apt-get update \
