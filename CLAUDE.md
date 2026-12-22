@@ -27,7 +27,7 @@ bench/allocations.cr` measures bytes and microseconds per request (`bench/BASELI
 
 | Component | Technology |
 |-----------|------------|
-| Language | Crystal >= 1.22.2 (`shard.yml`; `.tool-versions` and the Dockerfiles use 1.22.2) |
+| Language | Crystal >= 1.22.2 (`shard.yml`; `.tool-versions` and the Dockerfiles use 1.22.3) |
 | Framework | Azu (NOT Kemal or Lucky) |
 | ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `db/migrations/` (repository root) |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |

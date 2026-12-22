@@ -42,7 +42,7 @@ jobs:
         run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools
       - uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
         with:
-          crystal: 1.22.2
+          crystal: 1.22.3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"

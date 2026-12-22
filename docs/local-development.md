@@ -37,7 +37,7 @@ flowchart TB
 `script/dev` (`script/dev-console`) starts the server on `https://localhost:4444/ui/`, a Redis of its own, a queue worker (`--worker`) and a demo workflow worker (`--demo-worker`). It sets the connections in the environment, so the setup page does not open. `script/polyglot-demo` then adds SDK workers in nine languages and continuous job and workflow traffic (`examples/polyglot-demo/README.md`).
 
 ### Prerequisites
-- Crystal `1.22.2`, installed shards (`shards install`)
+- Crystal `1.22.3`, installed shards (`shards install`)
 - PostgreSQL on `localhost:5432` with permission to create databases (`psql`, `createdb`)
 - Redis tools (`redis-server`, `redis-cli`), OpenSSL, Python 3
 - Node and frontend dependencies (`cd frontend && pnpm install --frozen-lockfile`)
