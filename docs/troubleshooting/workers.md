@@ -14,6 +14,8 @@ A worker that does not show up, work that is not picked up, and calls the server
 | `503 sdk_token_not_configured` | The server has no SDK token | Save one in **Settings → Security** |
 | `401 sdk_token_required` | The worker sends no token, or another one | Give it the same value, without a trailing newline |
 | A certificate error | The worker does not trust the server's certificate | Use a certificate from a public CA, or add yours to the worker's trust store |
+| `403 https_required`, or `refused to serve the join bundle` | A `--worker` with a join token calls a server behind a proxy that ends TLS, and the server does not know the proxy | Set [the client address header](../operate/deploy/proxy.md#the-client-address) on the server |
+| Nothing: a Crystal worker runs jobs and is not listed | `JoobQ.forge` up to 0.9.0 does not register the process | Call `JoobQ::WorkerRegistry.new.start` before `JoobQ.forge`. Joining with a token does not register it |
 | Nothing, and the worker exited | It failed at start | Read the worker's own log |
 
 A worker retries quietly while the server cannot be reached (250 ms, doubling up to 5 seconds), so a wrong address

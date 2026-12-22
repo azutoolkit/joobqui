@@ -133,7 +133,7 @@ describe JoobQUI::Bootstrap::Join do
     expect_raises(JW::Join::Revoked) { JW.join(server).start({} of String => String, pause: JW.no_pause) }
     (server.asked.size - asked).should eq(1)
     server.status = 403
-    expect_raises(JW::Join::Invalid, /HTTPS/) { JW.join(server).start({} of String => String, pause: JW.no_pause) }
+    expect_raises(JW::Join::Invalid, /HTTPS.*JOOBQUI_CLIENT_IP_HEADER/) { JW.join(server).start({} of String => String, pause: JW.no_pause) }
   end
 
   it "does nothing on 304, and restarts once a changed bundle is confirmed" do

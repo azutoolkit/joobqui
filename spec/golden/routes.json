@@ -12294,7 +12294,7 @@
       "error": {
         "code": "https_required",
         "details": null,
-        "message": "Join tokens are only accepted over HTTPS (or from this host)."
+        "message": "Join tokens are only accepted over HTTPS (or from this host). Behind a proxy that ends TLS, set JOOBQUI_CLIENT_IP_HEADER on the server."
       }
     },
     "cache-control": "no-store",
@@ -25842,7 +25842,7 @@
       "error": {
         "code": "https_required",
         "details": null,
-        "message": "Join tokens are only accepted over HTTPS (or from this host)."
+        "message": "Join tokens are only accepted over HTTPS (or from this host). Behind a proxy that ends TLS, set JOOBQUI_CLIENT_IP_HEADER on the server."
       }
     },
     "cache-control": "no-store",
@@ -39380,7 +39380,7 @@
       "error": {
         "code": "https_required",
         "details": null,
-        "message": "Join tokens are only accepted over HTTPS (or from this host)."
+        "message": "Join tokens are only accepted over HTTPS (or from this host). Behind a proxy that ends TLS, set JOOBQUI_CLIENT_IP_HEADER on the server."
       }
     },
     "cache-control": "no-store",

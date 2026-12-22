@@ -44,5 +44,8 @@ if ARGV.includes?("--worker")
   JoobQUI::Schedules::Runner.default.start             # fires the configured schedules, skipping paused ones
   # Joined by token: follow the server's bundle (a change restarts the worker; a revoked token stops it).
   JoobQUI::Bootstrap::Join.current.try { |join| JoobQUI::Shutdown.follow_join(join) }
+  # Lists this worker on the console's Workers page and follows the concurrency set there. JoobQ 0.9.0's `forge` does not.
+  JoobQUI::Shutdown.worker_registry = JoobQ::WorkerRegistry.new.tap(&.start)
+  at_exit { JoobQUI::Shutdown.worker_registry.try(&.stop) rescue nil } # without Redis the entry lapses by itself
   JoobQ.forge
 end

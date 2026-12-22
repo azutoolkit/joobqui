@@ -8,6 +8,11 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ## Unreleased
 
+### Fixed
+
+- A `joobqui-selfhosted --worker` process shows on the console's Workers page, and follows the concurrency set for a queue there. It never registered itself, so the page said "No workers connected" while it ran jobs. An application's own Crystal worker does the same by calling `JoobQ::WorkerRegistry.new.start` before `JoobQ.forge` (the release of `joobq` after 0.9.0 does it in `forge`).
+- The refusal of a join token behind a proxy that ends TLS (`403 https_required`) names the setting that is missing, `JOOBQUI_CLIENT_IP_HEADER`, on the server and in the worker's log.
+
 ### Changed
 
 - The documentation moved to https://azutoolkit.org/docs/joobqui/ (the azu documentation portal). Its source is plain Markdown in `docs/`, listed in `docs/SUMMARY.md`; the console's Documentation link, `GET /documentation`, the welcome mail and the SDK READMEs point there.
