@@ -59,7 +59,7 @@ crystal spec --no-debug --threads 2 spec/*_spec.cr spec/bootstrap spec/crypto sp
 
 # CI runs the groups of script/ci-specs (api-a-l, api-m-z, golden, rest, boot-smoke), cut into programs, each compiled and run once with CRYSTAL_WORKERS=1
 # (CI_SPECS_WORKERS=4 for the run that finds races). Some programs need 9 to 11 GiB to compile: CI runs the groups
-# one at a time, each on the larger runner ubuntu-latest-m (16 GB; a matrix with max-parallel: 1), and the script frees the binary and the
+# one at a time, each on ubuntu-latest (16 GB while the repository is public; a matrix with max-parallel: 1), and the script frees the binary and the
 # compiler cache after each program. A new spec directory goes in the script's files_of, or
 # CI never runs it: script/ci-specs [GROUP...]
 # The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):
@@ -502,3 +502,15 @@ Cloud containers are ephemeral: `.claude/hooks/cloud-bootstrap.sh` (the `Session
 - `crystal spec <one file>` and `... 2>&1 | tail -n 40` for long runs; `wc -l` before opening a file of unknown size
 
 Check what is active with `rtk --version`, `rtk gain` (savings) and `/mcp`. The bootstrap logs to `~/.cache/claude-cloud-bootstrap.log`.
+
+## Reviews go through Vintage
+
+Changes to this repository are reviewed and landed in Vintage (https://vintage-90pk.onrender.com/azutoolkit).
+
+- Push the branch, then open the review with the Vintage MCP tool `vintage_submit_changeset` (repository, head,
+  title, intent, why, claims). For a new commit on an open review, push and call it again with `review`.
+- Do not open a pull request with `gh` or the GitHub API unless the user asks for one. Vintage adopts a
+  hand-opened pull request with the owner of the GitHub account as the review's author, and the author of a review
+  cannot approve it: with one maintainer, nobody can. A review opened by the agent is approved by its supervisor.
+- Follow the review with `vintage_wait_for_work`, and ask to land with `vintage_request_land` once its policy is met.
+- A session without the Vintage tools pushes the branch and says so.
