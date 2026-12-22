@@ -94,7 +94,7 @@ module JoobQUI::Api::Resources
     # --- the worker's route -------------------------------------------------------------------------------------------
 
     def config(req : Request) : Endpoints::WorkerJoin::BundleAnswer
-      raise Api.error(403, "https_required", "Join tokens are only accepted over HTTPS (or from this host).") unless secure?(req)
+      raise Api.error(403, "https_required", "Join tokens are only accepted over HTTPS (or from this host). Behind a proxy that ends TLS, set JOOBQUI_CLIENT_IP_HEADER on the server.") unless secure?(req)
       client = Api.client_network(req.client)
       token = authenticate(req, client)
       first = token.last_used_at.nil?

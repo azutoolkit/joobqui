@@ -294,6 +294,7 @@ describe "worker join tokens" do
     remote = JoinSpec.fetch(server, secret, remote: "203.0.113.9")
     remote.status.should eq(403)
     remote["error"]["code"].as_s.should eq("https_required")
+    remote["error"]["message"].as_s.should contain("JOOBQUI_CLIENT_IP_HEADER")
     JoinSpec.fetch(server, secret, remote: nil).status.should eq(403)
     # A proxy's word is taken only once a trusted proxy is declared.
     JoinSpec.fetch(server, secret, remote: "203.0.113.9", headers: {"X-Forwarded-Proto" => "https"}).status.should eq(403)

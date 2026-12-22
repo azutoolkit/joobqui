@@ -759,7 +759,7 @@ A worker sent a join token that is unknown, revoked or expired.
 
 A worker sent its join token over plain HTTP from another host.
 
-- **What to do:** Point JOOBQUI_URL at the server's HTTPS address.
+- **What to do:** Point JOOBQUI_URL at the server's HTTPS address. If a proxy ends TLS in front of the server, set JOOBQUI_CLIENT_IP_HEADER on the server (Settings, Access, Client address header).
 - **API code:** `https_required`
 - **Since:** 0.7.2
 

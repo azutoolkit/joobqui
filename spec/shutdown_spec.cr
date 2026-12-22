@@ -79,6 +79,23 @@ describe JoobQUI::Shutdown do
     order.should eq(%w[schedules workflows queues leases])
   end
 
+  it "lists a worker while it runs, and takes it off the list in the first step of its drain" do
+    id = "shutdown-spec:#{Random::Secure.hex(4)}"
+    listed = -> { JoobQ::WorkerRegistry.all.map(&.id).includes?(id) }
+    registry = JoobQUI::Shutdown.worker_registry = JoobQ::WorkerRegistry.new(id: id)
+    registry.start
+    deadline = Time.instant + 5.seconds
+    until listed.call || Time.instant > deadline
+      sleep 20.milliseconds
+    end
+    listed.call.should be_true
+    JoobQUI::Shutdown.worker_steps.first[:run].call.should be_true
+    listed.call.should be_false
+  ensure
+    registry.try(&.stop)
+    JoobQUI::Shutdown.worker_registry = nil
+  end
+
   it "drains a worker that joined by token, then exits 1 once its token is refused three times in a row" do
     order = [] of String
     server = ShutdownSpec::Server.new

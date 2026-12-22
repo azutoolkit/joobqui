@@ -197,7 +197,7 @@ module JoobQUI::Bootstrap
       when 200 then Join.parse(answer.body, answer.etag)
       when 304 then nil
       when 401 then raise Revoked.new("#{@origin} refused the join token: it was revoked, has expired or is not known there")
-      when 403 then raise Invalid.new("#{@origin} refused to serve the join bundle over this connection (it needs HTTPS)")
+      when 403 then raise Invalid.new("#{@origin} refused to serve the join bundle over this connection (it needs HTTPS; if a proxy ends TLS in front of it, set JOOBQUI_CLIENT_IP_HEADER there: Settings → Access → Client address header)")
       when 404 then raise Invalid.new("#{@origin} does not serve worker join tokens (is it a JoobQUI self-hosted server of this version or later?)")
       when 429
         wait = (answer.retry_after || CONFIRM_EVERY.total_seconds.to_i).clamp(1, REFRESH.total_seconds.to_i * 5).seconds

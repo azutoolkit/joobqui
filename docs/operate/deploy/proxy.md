@@ -39,6 +39,7 @@ the proxy's address, so the server must be told which header carries the real on
 ```sh
 JOOBQUI_CLIENT_IP_HEADER=X-Real-IP        # Caddy and nginx, when configured to set it
 JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP    # Fly
+JOOBQUI_CLIENT_IP_HEADER=CF-Connecting-IP # Cloudflare, and Render, which sits behind it
 ```
 
 It is also a setting on the console's **Settings** page, and it applies within seconds.
@@ -53,7 +54,9 @@ passes on a header the caller sent, the caller chooses the address its rate limi
 in, and make it replace the header on every request.
 :::
 
-Without it a production server warns at start and counts every visitor as one client.
+Without it a production server warns at start and counts every visitor as one client. It does not believe the proxy's
+`X-Forwarded-Proto` either, so every worker that joins with a token (**Settings → Workers**) is refused with
+`403 https_required`, also when it calls the `https://` address.
 
 With no proxy at all, leave it unset (in the Compose file: `JOOBQUI_CLIENT_IP_HEADER=` in `deploy/.env`).
 

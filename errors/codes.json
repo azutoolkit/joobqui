@@ -779,7 +779,7 @@
       "code": "JQ-855",
       "title": "HTTPS required for join tokens",
       "summary": "A worker sent its join token over plain HTTP from another host.",
-      "fix": "Point JOOBQUI_URL at the server's HTTPS address.",
+      "fix": "Point JOOBQUI_URL at the server's HTTPS address. If a proxy ends TLS in front of the server, set JOOBQUI_CLIENT_IP_HEADER on the server (Settings, Access, Client address header).",
       "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-855",
       "layer": "api",
       "since": "0.7.2",

@@ -11,6 +11,9 @@ module JoobQUI
     # in fly.toml is 25 s): each gets what is left of it, at least a second.
     BUDGET = 20.seconds
 
+    # The heartbeat of a `--worker` process (`src/initializers/joobq.cr`); nil in the web process.
+    class_property worker_registry : JoobQ::WorkerRegistry? = nil
+
     def self.steps(stop_api : -> Nil, budget : Time::Span = BUDGET, first : String = "api") : Array(Step)
       deadline = Time.instant + budget
       left = -> { {deadline - Time.instant, 1.second}.max }
@@ -24,10 +27,14 @@ module JoobQUI
       ] of Step
     end
 
-    # What stops a `--worker` process's work, in the documented order: the schedules, then `JoobQPro.shutdown`, then
-    # `JoobQ.shutdown`, then the leases, as a termination signal would.
+    # What stops a `--worker` process's work, in the documented order: the schedules and the heartbeat (a worker that
+    # drains is no longer listed), then `JoobQPro.shutdown`, then `JoobQ.shutdown`, then the leases.
     def self.worker_steps(budget : Time::Span = BUDGET) : Array(Step)
-      steps(-> { JoobQUI::Schedules::Runner.running.try(&.stop) }, budget, first: "schedules")
+      steps(-> {
+        JoobQUI::Schedules::Runner.running.try(&.stop)
+        worker_registry.try(&.stop)
+        nil
+      }, budget, first: "schedules")
     end
 
     # Runs *steps* (the worker's, by default). True when every step finished.
