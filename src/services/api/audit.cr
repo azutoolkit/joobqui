@@ -9,7 +9,7 @@ module JoobQUI::Api
   end
 
   # The ` [JQ-720] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-720` JoobQ Pro ends its exceptions' messages with
-  # (` [JQ-720] https://joobq.io/errors/JQ-720` in the pinned joobq and earlier).
+  # (` [JQ-720] https://joobq.io/errors/JQ-720` in joobq before 0.9.1: messages stored by older workers still carry it).
   PRO_CODE_SUFFIX = / \[JQ-\d+\] https:\/\/(?:joobq\.io\/errors\/|azutoolkit\.org\/docs\/joobqui\/reference\/error-codes#)JQ-\d+/
 
   # The message of an engine or Pro exception as the API has always worded it: without the Pro code and address, which

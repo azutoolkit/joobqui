@@ -11,7 +11,8 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 ### Changed
 
 - The documentation moved to https://azutoolkit.org/docs/joobqui/ (the azu documentation portal). Its source is plain Markdown in `docs/`, listed in `docs/SUMMARY.md`; the console's Documentation link, `GET /documentation`, the welcome mail and the SDK READMEs point there.
-- Error links moved: `docs_url` in an API error, the address a coded SDK message ends with, and the `url` of the API and SDK entries of `errors/codes.json` are now `https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx`, one page that lists every code (`docs/reference/error-codes.md`, generated from the registry). JoobQ's and JoobQ Pro's own messages follow with the next `joobq` release; the server strips and recognises both forms.
+- Error links moved: `docs_url` in an API error, the address a coded SDK message ends with, and the `url` of the API and SDK entries of `errors/codes.json` are now `https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx`, one page that lists every code (`docs/reference/error-codes.md`, generated from the registry). JoobQ's and JoobQ Pro's own messages follow with `joobq` 0.9.1 (next entry); the server strips and recognises both forms.
+- JoobQ is pinned to 0.9.1. The JoobQ and JoobQ Pro entries of `errors/codes.json`, and the address their coded messages end with, are now `https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx` too; a message stored by an older worker (a dead letter, a workflow's history) keeps the `https://joobq.io/errors/JQ-xxx` it was written with, and the API still strips either form.
 - The welcome mail has no Terms or Privacy links, and questions go to support@joobq.io.
 
 ### Removed

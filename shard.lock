@@ -22,7 +22,7 @@ shards:
 
   joobq:
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.9.0
+    version: 0.9.1
 
   openssl_ext:
     git: https://github.com/spider-gazelle/openssl_ext.git

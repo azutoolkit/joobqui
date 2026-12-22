@@ -36,7 +36,7 @@
       "title": "Configuration not initialized",
       "summary": "JoobQ.config was read while no configuration was set, for example right after JoobQ.reset_config.",
       "fix": "Set the configuration before using JoobQ: JoobQ.configure, JoobQ.set_config or one of the JoobQ.initialize_config loaders.",
-      "url": "https://joobq.io/errors/JQ-101",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-101",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -45,7 +45,7 @@
       "title": "Configuration file not found",
       "summary": "The YAML configuration file given to the loader does not exist or could not be read.",
       "fix": "Check the path (a relative one is expanded from the working directory); load_from_file reports a missing file as JQ-105 with this code inside its message.",
-      "url": "https://joobq.io/errors/JQ-102",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-102",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -54,7 +54,7 @@
       "title": "Invalid YAML syntax",
       "summary": "The configuration text is not valid YAML, so nothing in it was applied.",
       "fix": "Fix the YAML at the line and column the message gives (indentation, quotes, a missing colon).",
-      "url": "https://joobq.io/errors/JQ-103",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-103",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -63,7 +63,7 @@
       "title": "Invalid configuration value",
       "summary": "A setting is missing or out of range: a YAML key the schema requires, a value of the wrong type, or a Configure setting (retries, timeouts, batch sizes, TTLs) outside its allowed range.",
       "fix": "Correct the setting the message names to the range it states; a job class must also be registered with QueueFactory.register_job_type before a queue names it.",
-      "url": "https://joobq.io/errors/JQ-104",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-104",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -72,7 +72,7 @@
       "title": "Configuration could not be loaded",
       "summary": "Loading or mapping a configuration file or text failed; the message carries the underlying error.",
       "fix": "Read the cause in the message (it may carry its own JQ code) and fix the file, the path or the Redis settings it names.",
-      "url": "https://joobq.io/errors/JQ-105",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-105",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -81,7 +81,7 @@
       "title": "Redis is not durable enough for the durable runtime",
       "summary": "The durable delivery runtime refuses a Redis that could lose acknowledged writes or evict keys.",
       "fix": "Configure Redis with appendonly yes, appendfsync always and maxmemory-policy noeviction, or build the runtime with production: false outside production.",
-      "url": "https://joobq.io/errors/JQ-201",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-201",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -90,7 +90,7 @@
       "title": "Job class not registered",
       "summary": "A queue was requested for a job class that QueueFactory does not know, so the queue cannot be created.",
       "fix": "Call QueueFactory.register_job_type(YourJob) before the queue is created, and use the exact class name in the YAML job_class.",
-      "url": "https://joobq.io/errors/JQ-301",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-301",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -99,7 +99,7 @@
       "title": "Job failed and must not be retried",
       "summary": "The job raised NonRetryableError (or a subclass): running it again cannot succeed, so it goes to the dead letter queue whatever retries it has left.",
       "fix": "Fix the cause the message names (bad input, a missing record), then enqueue a new job or retry it from the dead letter queue.",
-      "url": "https://joobq.io/errors/JQ-302",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-302",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -108,7 +108,7 @@
       "title": "Sealed payload value cannot be opened",
       "summary": "A value of an encrypted job property is not sealed, was sealed with a key that is not configured, is damaged, or fails authentication.",
       "fix": "Configure every key the stored jobs were sealed with (old keys open, the first one seals); a job that still cannot be opened was altered or belongs to another class or property.",
-      "url": "https://joobq.io/errors/JQ-401",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-401",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -117,7 +117,7 @@
       "title": "Payload encryption keys missing or malformed",
       "summary": "No payload key is configured, or a key is not 32 bytes in 64 hex digits or base64, a key id is not 1 to 16 of a-z 0-9 _ -, or an id appears twice.",
       "fix": "Set payload_encryption in JoobQ.configure, or JOOBQ_PAYLOAD_KEYS / JOOBQ_PAYLOAD_KEY, to valid id:key entries; workers keep such jobs queued until the keys are fixed.",
-      "url": "https://joobq.io/errors/JQ-402",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-402",
       "layer": "joobq",
       "since": "0.7.0"
     },
@@ -176,7 +176,7 @@
       "title": "Workflow not found",
       "summary": "No workflow run has this id (for a replay, the archive has no copy either).",
       "fix": "Check the id; a run that was deleted by retention is gone unless it was archived.",
-      "url": "https://joobq.io/errors/JQ-701",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-701",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -185,7 +185,7 @@
       "title": "Workflow did not complete",
       "summary": "Waiting for a workflow's result ended with a status other than completed: failed, cancelled or terminated.",
       "fix": "Read the failure on the exception (outcome, failure) or the run's history, fix the cause and start a new run.",
-      "url": "https://joobq.io/errors/JQ-702",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-702",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -194,7 +194,7 @@
       "title": "Workflow event too large",
       "summary": "One history event is over the store's max_event_bytes, so nothing was written; an oversized step input or result fails its step with this type.",
       "fix": "Pass less data (store large payloads elsewhere and pass a reference), or raise max_event_bytes on every process.",
-      "url": "https://joobq.io/errors/JQ-710",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-710",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -203,7 +203,7 @@
       "title": "Workflow history too large",
       "summary": "The run's history is over the limit a replay or migration accepts, so it was not loaded.",
       "fix": "Split a long run with continue-as-new, or raise the limit the call takes if the memory is available.",
-      "url": "https://joobq.io/errors/JQ-711",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-711",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -212,7 +212,7 @@
       "title": "Workflow write conflict",
       "summary": "The run kept changing under a write, or a chain of runs kept continuing, and the call gave up after its retries.",
       "fix": "Try the call again; if it keeps happening, look for something that writes to the same run in a loop.",
-      "url": "https://joobq.io/errors/JQ-712",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-712",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -221,7 +221,7 @@
       "title": "Workflow migration conflict",
       "summary": "The run's history kept changing while it was being migrated to new code, so no migration was applied.",
       "fix": "Try again when the run is quieter, or after it has settled (waiting on a signal or timer).",
-      "url": "https://joobq.io/errors/JQ-713",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-713",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -230,7 +230,7 @@
       "title": "Workflow update timed out",
       "summary": "The update was accepted but its handler did not answer within the timeout; it keeps running.",
       "fix": "Ask again with the same update id to read its result, or give the call a longer timeout.",
-      "url": "https://joobq.io/errors/JQ-714",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-714",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -239,7 +239,7 @@
       "title": "Invalid workflow schedule",
       "summary": "A schedule is not valid: an id, cron expression, interval, time zone or other field is wrong, or it already exists.",
       "fix": "Fix the field the message names; a cron expression has five fields (minute hour day month weekday).",
-      "url": "https://joobq.io/errors/JQ-720",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-720",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -248,7 +248,7 @@
       "title": "Workflow schedule not found",
       "summary": "No workflow schedule has this id.",
       "fix": "Check the id with the schedules list; workflow schedules are not JoobQ cron schedules.",
-      "url": "https://joobq.io/errors/JQ-721",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-721",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -257,7 +257,7 @@
       "title": "Invalid search attribute",
       "summary": "A search attribute has a name, type or value that is not allowed, is not registered, or there are too many.",
       "fix": "Register the attribute with its type before using it, and give a value of that type.",
-      "url": "https://joobq.io/errors/JQ-722",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-722",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -266,7 +266,7 @@
       "title": "Worker build refused",
       "summary": "The request about a worker build id is not allowed in the build's current state.",
       "fix": "Read the reason in the message and check the build set with the builds list.",
-      "url": "https://joobq.io/errors/JQ-730",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-730",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -275,7 +275,7 @@
       "title": "Unknown worker build",
       "summary": "The build id was never registered; a worker registers its own when it starts.",
       "fix": "Check the id, or start a worker of that build first.",
-      "url": "https://joobq.io/errors/JQ-731",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-731",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -284,7 +284,7 @@
       "title": "Worker build retired",
       "summary": "The build id was retired, so it cannot be registered or promoted again.",
       "fix": "Use a new build id for the new code.",
-      "url": "https://joobq.io/errors/JQ-732",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-732",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -293,7 +293,7 @@
       "title": "Worker build in use",
       "summary": "Runs are still pinned to the build set, or it is the default of a workflow, so it cannot be retired.",
       "fix": "Wait for the pinned runs to finish or move them to another build, promote another default first, or retire it with force.",
-      "url": "https://joobq.io/errors/JQ-733",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-733",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -302,7 +302,7 @@
       "title": "Scope cannot be cancelled",
       "summary": "The scope is not in the workflow's definition, or it is declared non_cancellable.",
       "fix": "Cancel a scope the definition has, or cancel the whole run instead.",
-      "url": "https://joobq.io/errors/JQ-740",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-740",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -311,7 +311,7 @@
       "title": "Workflow archive failed",
       "summary": "A run could not be archived, so it was left in place.",
       "fix": "Check the archive's backend and its space, then run retention again.",
-      "url": "https://joobq.io/errors/JQ-750",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-750",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -320,7 +320,7 @@
       "title": "Workflow too large to archive",
       "summary": "The run is over the archive's max_events or max_bytes; trying again cannot help.",
       "fix": "Raise the archive's limits, or let retention delete this run without archiving it.",
-      "url": "https://joobq.io/errors/JQ-751",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-751",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -329,7 +329,7 @@
       "title": "Archived workflow was redacted",
       "summary": "The archived history was stored without its data (redaction is on), so it cannot be replayed.",
       "fix": "Turn redaction off before runs are archived if you need to replay them; this copy cannot be replayed.",
-      "url": "https://joobq.io/errors/JQ-752",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-752",
       "layer": "pro",
       "since": "0.7.4"
     },
@@ -338,7 +338,7 @@
       "title": "Invalid workflow definition",
       "summary": "A workflow definition does not pass validation, for example a step refers to one that does not exist.",
       "fix": "Fix the step the message names; validate! shows every problem before the workflow is registered.",
-      "url": "https://joobq.io/errors/JQ-760",
+      "url": "https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-760",
       "layer": "pro",
       "since": "0.7.4"
     },
