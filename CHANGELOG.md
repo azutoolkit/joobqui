@@ -16,6 +16,8 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Removed
 
+- The Fly.io deployment: `fly.toml` (its Redis host no longer existed) and the Fly sections of `README.md` and `OPERATIONS.md`. Docker Compose (`deploy/selfhosted.compose.yml`) is the documented deployment. `FLY_APP_NAME` is no longer read: the start-up warning for an unset `CRYSTAL_ENV` now looks only at whether `DATABASE_URL` names a remote host.
+- `LOCAL_DEVELOPMENT_GUIDE.md` (its troubleshooting notes are in `docs/local-development.md`) and the session notes in `.factory/`.
 - The joobq.io website (`website/`, its Render Blueprint `render.yaml`, its workflows) and its legal pages; `SECURITY.md` no longer refers to them or to a `security.txt`.
 - The price catalog (`catalog/`, `script/catalog.mjs`) and the break-even simulator (`tools/breakeven-simulator/`), left from the paid plans.
 - The GitBook copy of the documentation (`.gitbook.yaml`, `docs/tutorials`, `docs/how-to`, `docs/reference`, `docs/explanation`) and the VitePress site `docs/site`: its pages are now the plain Markdown of `docs/`, and its generator and gates are in `script/docs/`.

@@ -1,4 +1,3 @@
-# flyctl launch added from .gitignore
 docs
 lib
 bin
@@ -17,7 +16,6 @@ frontend/shots
 .shards
 logs
 **/*.dwarf
-fly.toml
 
 # Local deployment secrets and independently locked build tooling.
 secrets

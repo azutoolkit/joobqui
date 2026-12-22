@@ -6,7 +6,7 @@ This directory contains the YAML configuration for the JoobQ job queue system th
 
 - `joobq.production.yml` - The configuration the application loads
 
-JoobQ looks for `config/joobq.<env>.yml`, where `<env>` comes from `JOOBQ_ENV`, `RACK_ENV` or `CRYSTAL_ENV` (each defaults to `development`), or for the file named by `JOOBQ_CONFIG_FILE`. With `joobq.production.yml` as the only file, **it is used only when one of those is `production`** (`fly.toml` and the Dockerfile set `CRYSTAL_ENV=production`). In any other environment, `CRYSTAL_ENV=development` and `JOOBQ_ENV=test` included, JoobQ starts with its built-in defaults (not these queues, pool sizes or schedulers) and logs "No JoobQ configuration file found, using default configuration". `JOOBQ_ENV=test` is also what lets the specs run (they flush Redis, so the ones that touch Redis stay pending without it).
+JoobQ looks for `config/joobq.<env>.yml`, where `<env>` comes from `JOOBQ_ENV`, `RACK_ENV` or `CRYSTAL_ENV` (each defaults to `development`), or for the file named by `JOOBQ_CONFIG_FILE`. With `joobq.production.yml` as the only file, **it is used only when one of those is `production`** (the Dockerfile sets `CRYSTAL_ENV=production`). In any other environment, `CRYSTAL_ENV=development` and `JOOBQ_ENV=test` included, JoobQ starts with its built-in defaults (not these queues, pool sizes or schedulers) and logs "No JoobQ configuration file found, using default configuration". `JOOBQ_ENV=test` is also what lets the specs run (they flush Redis, so the ones that touch Redis stay pending without it).
 
 ## Redis
 

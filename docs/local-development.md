@@ -89,3 +89,20 @@ export JOOBQUI_DATA_DIR="tmp/console-dev/selfhosted-data"
 JOOBQUI_ACCOUNT_PASSWORD="OperatorPass123!" \
   ./tmp/console-dev/selfhosted accounts:create operator@example.test operator1 --role operator
 ```
+
+---
+
+## 🩹 Troubleshooting
+
+- **Port 4444 or 6392 is in use.** A previous stack is still running. Stop it, then start again:
+
+  ```sh
+  pkill -f "tmp/console-dev" || true
+  ```
+
+- **A change does not show in the console.** Run `script/dev --build`: it rebuilds the server and the console before it starts.
+- **The browser refuses `https://localhost:4444`.** Trust the local certificate authority. On macOS:
+
+  ```sh
+  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain secrets/local-development/ca.pem
+  ```

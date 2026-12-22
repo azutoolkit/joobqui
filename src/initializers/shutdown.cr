@@ -7,8 +7,8 @@ module JoobQUI
 
     alias Step = NamedTuple(name: String, run: -> Bool)
 
-    # One budget for the two library calls, so the whole sequence stays under the platform's stop timeout (`kill_timeout`
-    # in fly.toml is 25 s): each gets what is left of it, at least a second.
+    # One budget for the two library calls, so the whole sequence stays under the platform's stop timeout (keep
+    # that above 20 s): each gets what is left of it, at least a second.
     BUDGET = 20.seconds
 
     def self.steps(stop_api : -> Nil, budget : Time::Span = BUDGET, first : String = "api") : Array(Step)

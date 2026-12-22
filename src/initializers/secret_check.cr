@@ -32,7 +32,7 @@ JoobQUI.session_secret_problem(ENV["SESSION_SECRET"]?).try do |problem|
 end
 
 # The environment decides whether the production rules above apply. A deployment that forgot to set it (a hosted
-# database, a platform's app name) is probably production without the checks.
-if ENV["CRYSTAL_ENV"]?.try(&.strip.presence).nil? && (ENV["FLY_APP_NAME"]? || ENV["DATABASE_URL"]?.try { |url| !url.matches?(%r{@(localhost|127\.0\.0\.1|\[::1\])[:/]}) })
+# database) is probably production without the checks.
+if ENV["CRYSTAL_ENV"]?.try(&.strip.presence).nil? && ENV["DATABASE_URL"]?.try { |url| !url.matches?(%r{@(localhost|127\.0\.0\.1|\[::1\])[:/]}) }
   STDERR.puts "WARNING: CRYSTAL_ENV is not set, but this looks like a deployment. Set CRYSTAL_ENV=production to enforce the production checks (a strong SESSION_SECRET, ...)."
 end

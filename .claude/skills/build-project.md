@@ -96,20 +96,6 @@ docker run -p 8080:8080 \
 
 The image's last stage copies `bin/`, `public/` and `config/` into `/app` and runs as the user `joobqui`. The Dockerfile sets `CRYSTAL_ENV=production`, so JoobQ uses `config/joobq.production.yml` and the production start-up checks apply (pass `-e CRYSTAL_ENV=development` to opt out). In production set `SESSION_SECRET` to at least 32 random characters (the server refuses to start otherwise), `JOOBQUI_SECRETS_KEY` before anyone turns on two-factor authentication, and `JOOBQUI_CLIENT_IP_HEADER` behind a proxy. Jobs and schedules run in a separate worker process from the same image: `docker run ... joobqui ./joobqui --worker`.
 
-## Deploy
-
-### Fly.io
-
-```bash
-fly deploy
-```
-
-### View Logs
-
-```bash
-fly logs
-```
-
 ## Common Build Issues
 
 ### Missing Shards
