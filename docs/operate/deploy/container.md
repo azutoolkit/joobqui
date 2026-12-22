@@ -76,7 +76,7 @@ Both are public and show no error text, host or version. `/readyz` caches its an
 second and gives each check 500 ms. While the setup page is showing, `/healthz` is `200` and `/readyz` is
 `503 {"status":"setup_required"}`. A `--worker` process listens on no port, so it has no probe.
 
-The image's `HEALTHCHECK`, the Compose file and Fly use `/healthz`: it must pass during setup and must not mark the
+The image's `HEALTHCHECK` and the Compose file use `/healthz`: it must pass during setup and must not mark the
 container unhealthy when Redis or PostgreSQL is down, or a first-run server would never be routed to. Point a load
 balancer or a Kubernetes readiness probe at `/readyz`:
 

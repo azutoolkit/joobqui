@@ -25,7 +25,7 @@ WORKER_PATH = %w[initializers/joobq.cr initializers/redis/config.cr initializers
 
 NOT_SENT_TO_WORKERS = {
   # The process's own: the image or the operator decides them.
-  "own" => %w[CRYSTAL_ENV JOOBQ_ENV JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH FLY_APP_NAME],
+  "own" => %w[CRYSTAL_ENV JOOBQ_ENV JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH],
   # How the worker joins: its own environment.
   "join" => %w[JOOBQUI_URL JOOBQUI_JOIN_TOKEN],
   # A path on the web process's host: a worker that joined from elsewhere sets its own.

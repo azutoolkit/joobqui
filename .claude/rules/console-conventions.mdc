@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Console Conventions
 
-The Crinja page templates (`*.jinja`), the Page classes and the template filters were removed with the server-rendered app. The only user interface is the Nuxt console in `frontend/`, built into static files and served by joobqui under `/ui/`. The one server-side template left is `public/templates/error.html`, a self-contained page (no assets) that Azu renders for errors when the caller accepts HTML; `src/joobqui.cr` sets `c.templates.path = "public/templates"` for it. Do not add pages there. (The file name of this rule is a leftover.)
+The only user interface is the Nuxt console in `frontend/`, built into static files and served by joobqui under `/ui/`. The one server-side template is `public/templates/error.html`, a self-contained page (no assets) that Azu renders for errors when the caller accepts HTML; `src/joobqui.cr` sets `c.templates.path = "public/templates"` for it. Do not add pages there.
 
 ## Layout of `frontend/`
 
