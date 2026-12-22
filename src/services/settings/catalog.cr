@@ -244,7 +244,7 @@ module JoobQUI::Settings
       # What a deployment is, chosen when it is deployed.
       "deployment" => %w[JOOBQUI_SAMPLES],
       # Read by a command-line task, the runtime, a library, or only meaningful in the environment.
-      "environment" => %w[JOOBQUI_ACCOUNT_PASSWORD USER LOGNAME FLY_APP_NAME JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH
+      "environment" => %w[JOOBQUI_ACCOUNT_PASSWORD USER LOGNAME JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH
         JOOBQ_PRO_BUILD_ID REDIS_POOL_TIMEOUT JOOBQUI_DB_CHECKOUT_TIMEOUT
         JOOBQUI_API_TOKEN JOOBQUI_API_TOKEN_ROLE JOOBQUI_SESSION_IDLE SSL_CERT SSL_KEY CRYSTAL_WORKERS],
       # Decided by the process, the image or the disk it runs on, so not shown in the console: the listen address, the

@@ -17,12 +17,11 @@ everyone.
 | Self-hosted server | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The `/api/v1` stack (`src/endpoints/api/`, `src/handlers/api/`, `src/services/api/`); accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`). `src/handlers/sdk_gate.cr` holds the SDK gateway's token check (`JoobQUI::Handlers::SdkGate`) and the access log without query strings (`JoobQUI::Handlers::SafeRequestLog`) |
 
 `src/demo_worker.cr` is a workflow worker for trying the console, started with `joobqui-selfhosted --demo-worker`. The sections
-below describe the `/api/v1` stack, which the Azu refactor (see `bench/BASELINE.md`, `spec/golden/`) is replacing.
+below describe the `/api/v1` stack.
 
-
-**Safety net while refactoring:** `spec/golden/` pins the whole wire contract (the OpenAPI document and every route's answer for three callers);
+**Safety net when refactoring:** `spec/golden/` pins the whole wire contract (the OpenAPI document and every route's answer for three callers);
 `UPDATE_GOLDEN=1 crystal spec spec/golden/contract_spec.cr` regenerates it and the diff must be reviewed. `crystal run --release
-bench/allocations.cr` measures bytes and microseconds per request.
+bench/allocations.cr` measures bytes and microseconds per request (`bench/BASELINE.md` holds the reference numbers).
 
 ### Tech Stack
 
@@ -119,9 +118,6 @@ pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e
 docker build -f Dockerfile.selfhosted -t joobqui-selfhosted .
 # Self-hosted with its own PostgreSQL and Redis (only input: POSTGRES_PASSWORD in deploy/.env)
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env up -d
-
-# Deploy to Fly.io
-fly deploy
 ```
 
 ## Directory Structure
@@ -362,7 +358,7 @@ None: the setup page saves `DATABASE_URL` and the Redis connection and generates
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `HOST`, `PORT` | 0.0.0.0, 4000 | Address and port Azu binds to (`fly.toml` sets 8080) |
+| `HOST`, `PORT` | 0.0.0.0, 4000 | Address and port Azu binds to |
 | `CRYSTAL_ENV` | development | `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults), adds HSTS, turns on the production start-up checks and requires `JOOBQUI_SECRETS_KEY` before a second factor can be enrolled |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS` | localhost, 6379, none | JoobQ's Redis (override `config/joobq.production.yml`) |
 | `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, false, true, none | Redis URL, ACL user, TLS, certificate check (chain and host name: the host must match a DNS or IP SAN, no SNI is sent, TLS below 1.2 is refused, built by JoobQ's `RedisEndpoint`), CA file (added to the system's authorities). When a URL, a user, a database, TLS or a unix socket is given, `ConfiguredRedisStore` replaces JoobQ's store (and JoobQ's delayed-job scheduler is rebuilt on it). No Sentinel or Cluster |
@@ -412,7 +408,7 @@ None: the setup page saves `DATABASE_URL` and the Redis connection and generates
 | `JOOBQUI_WORKFLOW_ARCHIVE_REDACT` | true | Mask secrets in archived events and keep no payloads in the stored state (then the archive cannot be replayed); `false` keeps payloads |
 | `JOOBQ_PRO_BUILD_ID` | | Build id of a JoobQ Pro workflow worker (read by the worker): runs are pinned to its set when they start |
 
-Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (a start-up warning only).
+Also read: `USER`/`LOGNAME` (the actor of a command-line task).
 
 No longer read: `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`), `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQUI_LICENSE_PUBLIC_KEYS` (`_FILE`), `JOOBQ_PRO_PUBLIC_KEYS`, `JOOBQ_PRO_LICENSE` (`_FILE`), and the older `JOOBQUI_LICENSE` (`_FILE`, `_PATH`) and `JOOBQUI_SAAS_ISSUER`, `JOOBQUI_SAAS_ORGANIZATION_ID`, `JOOBQUI_SAAS_CLIENT_ID`, `JOOBQUI_SAAS_CLIENT_SECRET` (`_FILE`). `src/self_hosted.cr` prints one warning for each of them that the operator set, at start, and carries on. There is no `-Ddev_bypass` build flag.
 
@@ -472,7 +468,7 @@ The application uses this middleware order (defined in `src/handlers/stack.cr`, 
 7. `Api::Metrics::Handler` (`api.metrics`) - `GET /metrics`, Prometheus text, viewer or above
 8. `Api::Handler` (`api.handler`) - The `/api/v1` API (JSON, WebSocket stream). It runs one chain, built by `App#dispatcher`: Azu's app scope first (the clock and the response event the metrics count), then request id, `AuditRecorder` (records state-changing calls after the answer), the error envelope (`Api::Rescuer`), Azu's authentication stage (401 before routing, so a stranger learns nothing about unrouted paths), and last Azu's router (404/405, role, second-factor enrolment, CSRF header) and the endpoint
 9. `Handlers::JoobQGuard` - Answers `404` (`not_found`) to everything under `/joobq` except `GET` and `HEAD /joobq/health/check`: JoobQ's own REST endpoints bypassed the audit, the account-standing check and the redaction of `/api/v1`, and the console does not use them
-10. `Handlers::JoobQHealth` - Answers that health check (a Redis `PING`: `200` or `503`), which is public (Fly checks it); every other `/joobq/*` request stopped at 9
+10. `Handlers::JoobQHealth` - Answers that health check (a Redis `PING`: `200` or `503`), which is public; every other `/joobq/*` request stopped at 9
 
 Requests that none of these answer reach the Azu router, which has only the two redirects; an error there is rendered from `public/templates/error.html` for callers that accept HTML.
 

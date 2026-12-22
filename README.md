@@ -211,27 +211,6 @@ Sign-up is closed by default, and the first account made from the command line i
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create you@example.com yourname
 ```
 
-### Fly.io Deployment
-
-JoobQUI includes a `fly.toml` (app `joobqui`, region `ewr`, one `web` process on port 8080, `CRYSTAL_ENV=production`, an HTTP check on `GET /joobq/health/check`):
-
-```bash
-# Login to Fly.io
-fly auth login
-
-# Secrets are not in the file
-fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(openssl rand -hex 32) DATABASE_URL=... REDIS_PASS=...
-
-# Deploy
-fly deploy
-```
-
-`fly.toml` defines a `web` and a `worker` process (`./joobqui --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
-
-The first account has to be made from inside a running machine (`./joobqui accounts:create EMAIL USERNAME`, with the app's environment), unless you deploy with `JOOBQUI_SIGNUP` set to `open` or `invite`.
-
-Fly's proxy sits in front of the app, so for the sign-up and sign-in limits to count real clients, set `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`. `fly.toml` sets it.
-
 ---
 
 ## 🧭 Operator console and API
@@ -445,7 +424,7 @@ A pull request:
 
 JoobQUI exposes a JSON + WebSocket API under `/api/v1` (capabilities, session, accounts, password reset, two-factor, single sign-on, workflows, queues, jobs, dead letters, workers, schedules, alerts, notification channels, telemetry, exports, users, tokens, audit, live stream, OpenAPI). The calls, payloads, roles and error codes are in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Account management (creating or revoking tokens, changing, erasing or resetting users, alert channels) needs a signed-in console session: a stored API token, even an admin's, gets `403 session_required`. `GET /jobs/:jid` is limited to 60 lookups a minute per client. Argument names that look like secrets are masked everywhere jobs are shown, by substring (an argument named `author` is masked, because it contains `auth`).
 
-The JoobQ library's own REST endpoints under `/joobq/` are not served: they bypassed the audit trail, the check of the account's current standing and the redaction of payloads, and the console does not use them. Every path under `/joobq` answers `404` except `GET` and `HEAD /joobq/health/check`, which is public (Fly checks it). What the console and scripts need is under `/api/v1`.
+The JoobQ library's own REST endpoints under `/joobq/` are not served: they bypassed the audit trail, the check of the account's current standing and the redaction of payloads, and the console does not use them. Every path under `/joobq` answers `404` except `GET` and `HEAD /joobq/health/check`, which is public. What the console and scripts need is under `/api/v1`.
 
 ---
 
@@ -501,7 +480,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HOST` | `0.0.0.0` | Address the server binds to (use `127.0.0.1` for local only) |
-| `PORT` | `4000` | HTTP port (`fly.toml` sets 8080) |
+| `PORT` | `4000` | HTTP port |
 | `CRYSTAL_ENV` | `development` | `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults), adds HSTS, and turns on the `SESSION_SECRET` rules and the start-up checks |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis (override `config/joobq.production.yml`) |
 | `REDIS_PASS` | none | Redis password (not in the YAML file) |
@@ -560,7 +539,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: names another YAML file |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |
 
-`FLY_APP_NAME` is only looked at to warn when `CRYSTAL_ENV` is unset. `JOOBQUI_SESSION_IDLE` is read only to say it is not supported.
+`JOOBQUI_SESSION_IDLE` is read only to say it is not supported.
 
 The licence variables of earlier releases are ignored: `JOOBQUI_ENROLLMENT_TOKEN` (`_FILE`), `JOOBQUI_PORTAL_URL`, `JOOBQUI_DEPLOYMENT_NAME`, `JOOBQUI_LICENSE_DEV_BYPASS`, `JOOBQUI_LICENSE_PUBLIC_KEYS` (`_FILE`), `JOOBQ_PRO_PUBLIC_KEYS`, `JOOBQ_PRO_LICENSE` (`_FILE`), and the older `JOOBQUI_LICENSE` (`_FILE`, `_PATH`) and `JOOBQUI_SAAS_ISSUER`, `JOOBQUI_SAAS_ORGANIZATION_ID`, `JOOBQUI_SAAS_CLIENT_ID`, `JOOBQUI_SAAS_CLIENT_SECRET` (`_FILE`). At start the server prints one warning for each of them that is set, and carries on. Remove them from your environment.
 
