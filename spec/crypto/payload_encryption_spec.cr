@@ -427,7 +427,7 @@ describe "payload encryption" do
         dead.status.should eq(200)
         entry = dead["items"][0]
         # joobq 0.7 ends its own coded errors with ` [JQ-n] <url>`
-        entry["error"].as_s.should eq(%(Job payload could not be decrypted: SealedSpecJob.card_token was sealed with key "a1", which is not configured [JQ-401] https://joobq.io/errors/JQ-401))
+        entry["error"].as_s.should eq(%(Job payload could not be decrypted: SealedSpecJob.card_token was sealed with key "a1", which is not configured [JQ-401] https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-401))
         entry["job"]["card_token"].as_s.should eq("[encrypted]")
         entry["redrivable"].as_bool.should be_true
         dead.body.should_not contain("card-1111-secret")
