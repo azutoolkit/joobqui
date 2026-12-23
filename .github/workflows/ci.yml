@@ -379,7 +379,7 @@ jobs:
           docker logs "$SMOKE_CONTAINER" || true
           echo "::error::the image did not answer /joobq/health/check with setup_required within 120 seconds"
           exit 1
-      - name: Push :latest, :master and :sha-<12 characters>
+      - name: Push :latest, :master and :sha-<commit> (12 characters and whole)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}-selfhosted
@@ -387,9 +387,20 @@ jobs:
         run: |
           image_repository=$(printf '%s' "$IMAGE_REPOSITORY" | tr '[:upper:]' '[:lower:]')
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          for tag in latest master "sha-${COMMIT_SHA:0:12}"; do
+          # ghcr.io sometimes refuses a push and takes the next one. Three tries, then the job fails.
+          push() {
+            local pause
+            for pause in 10 30 0; do
+              if docker push "$1"; then return 0; fi
+              echo "::warning::pushing $1 failed"
+              sleep "$pause"
+            done
+            return 1
+          }
+          # Dockerfile.render needs the whole commit id: a Dockerfile cannot shorten the one Render gives it.
+          for tag in "sha-$COMMIT_SHA" "sha-${COMMIT_SHA:0:12}" master latest; do
             docker tag "$LOCAL_IMAGE" "$image_repository:$tag"
-            docker push "$image_repository:$tag"
+            push "$image_repository:$tag"
           done
       - name: Cleanup
         if: always()

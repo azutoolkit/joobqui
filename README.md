@@ -177,7 +177,7 @@ The Docker build also passes `--static`.
 
 The self-hosted product is the image built from `Dockerfile.selfhosted` (published as
 `ghcr.io/azutoolkit/joobqui-selfhosted`: CI's `publish-selfhosted-image` job pushes `:latest`, `:master` and
-`:sha-<12 characters>` after every green master build, and `release-image.yml` pushes `:vX.Y.Z` for a `v*` tag). It needs nothing but a volume at `/data`: started without configuration, it
+`:sha-<commit>` (the first 12 characters, and the whole id) after every green master build, and `release-image.yml` pushes `:vX.Y.Z` for a `v*` tag). It needs nothing but a volume at `/data`: started without configuration, it
 prints a one-time setup code in its log and serves a setup page that asks for the public address, Redis and
 PostgreSQL, generates its own secrets (`SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `JOOBQUI_PAYLOAD_KEYS`),
 keeps everything encrypted on the volume and restarts into the console. Everything else is set on the console's Settings

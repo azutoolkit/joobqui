@@ -1,0 +1,5 @@
+# The image CI built, tested and published for this commit, in place of compiling it again on Render. Set the service's
+# Dockerfile path to it: OPERATIONS.md, "Render without compiling". Render gives the commit. Without an image for it the
+# build fails and the running version stays.
+ARG RENDER_GIT_COMMIT
+FROM ghcr.io/azutoolkit/joobqui-selfhosted:sha-${RENDER_GIT_COMMIT}
