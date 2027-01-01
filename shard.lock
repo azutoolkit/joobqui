@@ -2,7 +2,7 @@ version: 2.0
 shards:
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 1.44.0
+    version: 1.45.0
 
   cql:
     git: https://github.com/azutoolkit/cql.git
