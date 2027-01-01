@@ -39,7 +39,7 @@ jobs:
       # Before install-crystal: that action installs these libraries with one unretried apt call, which fails the job
       # when a mirror cannot be reached. Installed here with retries, its own call finds nothing left to fetch.
       - name: System libraries
-        run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools
+        run: script/ci-apt libevent-dev libgmp-dev libssl-dev libxml2-dev libyaml-dev libpcre2-dev redis-tools lld
       - uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
         with:
           crystal: 1.22.3
@@ -84,6 +84,8 @@ jobs:
           key: conformance-${{ hashFiles('shard.lock', 'examples/conformance/rust/Cargo.lock', 'examples/quickstart/rust/Cargo.lock', 'sdks/rust/Cargo.toml') }}
       - run: shards install --frozen
       - run: mkdir -p bin && crystal build --no-debug src/self_hosted.cr -o bin/joobqui-selfhosted
+        env:
+          CC: cc -fuse-ld=lld # as in .github/ci-image/Dockerfile, which says why
       - name: The generated SDKs match their templates
         run: |
           REDIS_PORT=6379 bin/joobqui-selfhosted sdk:generate
