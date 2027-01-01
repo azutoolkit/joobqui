@@ -32,6 +32,7 @@
 * [Settings in the console](operate/configuration.md)
 * [Accounts, SSO, 2FA, roles](operate/access.md)
 * [Monitoring](operate/monitoring.md)
+* [Look at production](operate/look-at-production.md)
 * [Backups and retention](operate/retention.md)
 * [Secrets](operate/secrets.md)
 * [Auditing](operate/auditing.md)

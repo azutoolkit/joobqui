@@ -306,6 +306,9 @@ jobs:
           docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["joobqui"]==sys.argv[1] and value["mode"]=="self-hosted" and value["authentication"]=="local" and value["crystal"], value; print("Self-hosted image verified: joobqui", value["joobqui"], "built with Crystal", value["crystal"])' "$expected"
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q healthz
+          # a host's own SSH server would let the account in, and the image has none
+          docker run --rm joobqui:selfhosted-ci sh -c 'test "$(stat -c "%a %U" ~/.ssh)" = "700 joobqui" && ! command -v sshd'
+          docker run --rm -u root joobqui:selfhosted-ci sh -c 'test "$(grep ^joobqui: /etc/shadow | cut -d: -f2)" = "*" && grep -q "^joobqui:.*:/bin/sh$" /etc/passwd'
 
   # The one check Vintage waits for before it lands a change ("Checks that must pass" in the repository's settings).
   # It ends last, so a change cannot land after the quick jobs have passed and before the slow ones have reported.

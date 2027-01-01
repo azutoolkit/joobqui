@@ -8,6 +8,11 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ## Unreleased
 
+### Added
+
+- The development dashboard (requests, SQL, errors) of a running server, for people you list, through SSH: `REMOTE_DASHBOARD_PEOPLE` opens it on `127.0.0.1:7070` of the server, and `azu connect` shows it in the browser, read-only and for a time. Off by default. Each visit is in the audit log (`dashboard.open`, `dashboard.close`) before anything is shown. See [Look at production](https://azutoolkit.org/docs/joobqui/operate/look-at-production).
+- The image lets in a host's own SSH server, as Render has: its account has a shell, no password that works, and `/app/.ssh`. The image has no SSH server.
+
 ### Fixed
 
 - A `joobqui-selfhosted --worker` process shows on the console's Workers page, and follows the concurrency set for a queue there. It never registered itself, so the page said "No workers connected" while it ran jobs. An application's own Crystal worker does the same by calling `JoobQ::WorkerRegistry.new.start` before `JoobQ.forge` (the release of `joobq` after 0.9.0 does it in `forge`).
@@ -18,7 +23,7 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 - The documentation moved to https://azutoolkit.org/docs/joobqui/ (the azu documentation portal). Its source is plain Markdown in `docs/`, listed in `docs/SUMMARY.md`; the console's Documentation link, `GET /documentation`, the welcome mail and the SDK READMEs point there.
 - Error links moved: `docs_url` in an API error, the address a coded SDK message ends with, and the `url` of the API and SDK entries of `errors/codes.json` are now `https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx`, one page that lists every code (`docs/reference/error-codes.md`, generated from the registry). JoobQ's and JoobQ Pro's own messages follow with `joobq` 0.9.1 (next entry); the server strips and recognises both forms.
 - JoobQ is pinned to 0.9.1. The JoobQ and JoobQ Pro entries of `errors/codes.json`, and the address their coded messages end with, are now `https://azutoolkit.org/docs/joobqui/reference/error-codes#JQ-xxx` too; a message stored by an older worker (a dead letter, a workflow's history) keeps the `https://joobq.io/errors/JQ-xxx` it was written with, and the API still strips either form.
-- Azu is pinned to 1.45.0 and CQL to 1.4.2. A JSON body that is not valid UTF-8 is refused with `400` before anything reads it; a sign-in with such a name was recorded in the audit log as a failed one and no longer is. A NUL character (`\u0000`) in a job's arguments, a worker's output or a stack trace is accepted as before.
+- Azu is pinned to 1.46.0 and CQL to 1.4.2. A JSON body that is not valid UTF-8 is refused with `400` before anything reads it; a sign-in with such a name was recorded in the audit log as a failed one and no longer is. A NUL character (`\u0000`) in a job's arguments, a worker's output or a stack trace is accepted as before.
 - The welcome mail has no Terms or Privacy links, and questions go to support@joobq.io.
 
 ### Removed

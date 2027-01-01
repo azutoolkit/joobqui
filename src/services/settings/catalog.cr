@@ -243,6 +243,9 @@ module JoobQUI::Settings
       "development" => %w[JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS JOOBQUI_POLL_PEEK],
       # What a deployment is, chosen when it is deployed.
       "deployment" => %w[JOOBQUI_SAMPLES],
+      # Who may open the development dashboard of the server: for whoever controls its environment, never an admin of the console.
+      "dashboard" => %w[REMOTE_DASHBOARD_PEOPLE REMOTE_DASHBOARD_APPROVERS REMOTE_DASHBOARD_REQUIRE_TOUCH REMOTE_DASHBOARD_ENABLED
+        REMOTE_DASHBOARD_URL REMOTE_DASHBOARD_APP REMOTE_DASHBOARD_PORT RENDER_EXTERNAL_URL],
       # Read by a command-line task, the runtime, a library, or only meaningful in the environment.
       "environment" => %w[JOOBQUI_ACCOUNT_PASSWORD USER LOGNAME JOOBQ_CONFIG_FILE JOOBQ_CONFIG_PATH
         JOOBQ_PRO_BUILD_ID REDIS_POOL_TIMEOUT JOOBQUI_DB_CHECKOUT_TIMEOUT

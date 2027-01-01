@@ -36,7 +36,7 @@ module JoobQUI
           {:created_by_account_id => id, :revoked_at => nil} of Symbol => DB::Any,
           {:revoked_at => Time.utc} of Symbol => DB::Any).rows_affected.to_i
         TokenRecord.update_where(created_by: tombstone) do
-          CQL.raw("created_by_account_id = ? OR lower(created_by) = ? OR lower(created_by) = ?", id, email, username)
+          ::CQL.raw("created_by_account_id = ? OR lower(created_by) = ? OR lower(created_by) = ?", id, email, username)
         end
         # Provider identity and second factors must not outlive erasure. Mark the
         # address confirmed so an old verification link cannot reactivate it.
@@ -64,10 +64,10 @@ module JoobQUI
     # Match complete identities only; usernames count as targets only for account/sign-in events.
     private def rewrite_audit(tombstone : String, email : String, username : String) : Int32
       actors = AuditEventRecord.update_where(actor: tombstone) do
-        CQL.raw("lower(actor) IN (?, ?, ?, ?, ?)", email, username, "attempt:#{email}", "attempt:#{username}", "sso:#{email}")
+        ::CQL.raw("lower(actor) IN (?, ?, ?, ?, ?)", email, username, "attempt:#{email}", "attempt:#{username}", "sso:#{email}")
       end
       targets = AuditEventRecord.update_where(target: tombstone) do
-        CQL.raw("lower(target) = ? OR (lower(target) = ? AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))", email, username)
+        ::CQL.raw("lower(target) = ? OR (lower(target) = ? AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))", email, username)
       end
       (actors + targets).to_i
     end

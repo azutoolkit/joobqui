@@ -191,6 +191,17 @@ These are read from the environment only: the console does not offer them. The d
 | `JOOBQUI_WORKFLOW_ARCHIVE_DIR` | (empty) | Archive: a directory (a persistent volume; created 0700 if missing, the start stops if it cannot be written). With it, retention writes each finished run to a gzip file here BEFORE deleting it, and a run that cannot be archived stays in Redis. Unset: no archive. |
 | `JOOBQ_PRO_BUILD_ID` | (empty) | The build a JoobQ Pro workflow worker carries (read by the worker, not by the web process): runs are pinned to a build when they start. |
 
+### The development dashboard of a running server
+
+| Variable | In the example file | What it does |
+|---|---|---|
+| `REMOTE_DASHBOARD_PEOPLE` | `"ana ssh-ed25519 AAAA..."` | Who may open it, through SSH, with `azu connect`, which prints your entry: a name and the line of an SSH public key (ssh-ed25519), several separated by ";". Public keys, no secrets. Setting it opens a listener on 127.0.0.1 of the server; a `--worker` has none. Only read from the process environment, never a setting of the console. |
+| `REMOTE_DASHBOARD_APPROVERS` | `"sam ssh-ed25519 AAAA..."` | The same form: somebody of this list has to approve each visit, when it is set. Nobody approves their own. |
+| `REMOTE_DASHBOARD_REQUIRE_TOUCH` | `false` | true: take only hardware keys that were touched (the approver's, or without approvers the visitor's). |
+| `REMOTE_DASHBOARD_ENABLED` | `true` | false closes the dashboard whatever the lists say. |
+| `REMOTE_DASHBOARD_URL` | `https://jobs.example.com` | The name of the deployment that a visitor signs for, an https address. Default: JOOBQUI_PUBLIC_URL, else the address Render gave the service (RENDER_EXTERNAL_URL). |
+| `REMOTE_DASHBOARD_PORT` | `7070` | The port on 127.0.0.1. Never publish it. |
+
 ### Libraries
 
 | Variable | In the example file | What it does |
