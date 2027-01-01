@@ -70,15 +70,16 @@ describe "text that is recorded" do
     JoobQUI::Api.client_network("unknown").should eq("unknown")
   end
 
-  it "records a sign-in whose name is not valid UTF-8, under the throttle" do
+  it "refuses a sign-in whose name is not valid UTF-8 before it looks at the password, like a body that is not JSON" do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     AccessSpec.reset
     body = String.new(Bytes[123, 34, 117, 115, 101, 114, 34, 58, 34, 97, 0xff, 98, 34, 44, 34, 112, 97, 115, 115, 119, 111, 114, 100, 34, 58, 34, 120, 120, 120, 120, 34, 125]) # {"user":"a\xffb","password":"xxxx"}
 
-    reply = ApiSpec.call("POST", "/api/v1/session", body, headers: {} of String => String, on: AccessSpec.api)
-
-    reply.status.should be < 500
-    AccessSpec.audit.events.size.should eq(1) # not lost, and not a 500
-    AccessSpec.audit.events.first.actor.should_not contain("\xff")
+    {body => 400, %({"user":) => 422}.each do |unreadable, status|
+      reply = ApiSpec.call("POST", "/api/v1/session", unreadable, headers: {} of String => String, on: AccessSpec.api)
+      reply.status.should eq(status)
+      reply.headers["Set-Cookie"]?.should be_nil
+    end
+    AccessSpec.audit.events.should be_empty # no sign-in was tried: there is no name to record
   end
 end

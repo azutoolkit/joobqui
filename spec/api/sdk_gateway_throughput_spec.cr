@@ -156,6 +156,22 @@ describe "SDK gateway batched calls" do
     SdkThroughputSpec.post("/api/v1/sdk/tasks/ack", {worker_id: "w-tp", items: many}).status.should eq(422)
   end
 
+  it "takes a NUL character in arguments, outputs and stack traces, so one result does not lose its whole batch" do
+    written = SdkThroughputSpec.enqueue("tp-ack-nul", jid: "nul-done", payload: {text: "a\u0000b"})
+    dead = SdkThroughputSpec.enqueue("tp-ack-nul", jid: "nul-dead")
+    plain = SdkThroughputSpec.enqueue("tp-ack-nul", jid: "nul-plain")
+    tasks = SdkThroughputSpec.poll("tp-ack-nul").to_h { |task| {task["id"].as_s, task} }
+    tasks[written]["payload"]["text"].as_s.should eq("a\u0000b")
+
+    reply = SdkThroughputSpec.post("/api/v1/sdk/tasks/ack", {worker_id: "w-tp", items: [
+      {token: tasks[written]["lease_token"], outcome: "complete", output: "c\u0000d"},
+      {token: tasks[dead]["lease_token"], outcome: "fail", error_class: "E", error_message: "bad \u0000 byte", retryable: false, raw_stacktrace: "at \u0000"},
+      {token: tasks[plain]["lease_token"], outcome: "complete"},
+    ]})
+    reply.status.should eq(200)
+    reply.json["results"].as_a.map(&.["status"].as_s).should eq(["completed", "dead", "completed"])
+  end
+
   it "renews every lease of a worker in one heartbeat, and reports a lease that is gone" do
     SdkThroughputSpec.enqueue("tp-hb", jid: "hb-1")
     SdkThroughputSpec.enqueue("tp-hb", jid: "hb-2")
