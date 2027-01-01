@@ -15,10 +15,10 @@ license: MIT
 dependencies:
   azu:
     github: azutoolkit/azu
-    version: "= 1.0.7"
+    version: "= 1.45.0"
   cql:
     github: azutoolkit/cql
-    version: "= 1.2.1"
+    version: "= 1.4.2"
   session:
     github: azutoolkit/session
     version: "= 1.1.0"

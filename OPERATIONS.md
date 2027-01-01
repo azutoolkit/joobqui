@@ -537,4 +537,4 @@ Mappings use CQL's explicit binding APIs. `Record.on(db)` carries the database t
 
 Migrations select the `JoobQUI::Migrations` namespace through `MigratorConfig#migration_namespace`, with `auto_sync: false`. Readiness uses `CQL::Migrator.ready?`, which does not create the ledger or acquire a migration lock. Historical migration versions, names, and operation order are retained; already-applied migrations remain skipped. The native TEXT/TIMESTAMPTZ declarations replace application type overrides without an upgrade-time data conversion.
 
-JoobQUI pins [CQL 1.1.0](https://github.com/azutoolkit/cql/releases/tag/v1.1.0), released from [CQL PR 67](https://github.com/azutoolkit/cql/pull/67). Composite-key writes, advanced indexes, SQL default expressions, and application-specific atomic writes remain in JoobQUI.
+JoobQUI pins one release of [CQL](https://github.com/azutoolkit/cql) in `shard.yml`. Composite-key writes, advanced indexes, SQL default expressions, and application-specific atomic writes remain in JoobQUI.

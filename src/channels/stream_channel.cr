@@ -4,7 +4,10 @@ module JoobQUI::Api
   # `Stream::Session` on the call. Azu runs the channel on the upgraded socket.
   #
   # One fiber writes the socket (events, text pongs and pings go through the client's queue and this fiber), so frames
-  # never interleave. Every `ping_every` it asks whether the caller's session still holds and whether the peer is
+  # never interleave. It writes with `socket.send`, not with the channel's `send`: that one puts the frame in a queue of
+  # Azu's with a writer of its own, which would be a second writer beside this fiber, would end a slow peer with 1013
+  # instead of telling it what it missed (`stream.gap`), and would lose the close frame `shut` is about to cut off.
+  # Every `ping_every` it asks whether the caller's session still holds and whether the peer is
   # still there (nothing heard for three intervals drops it). Azu's own heartbeat and idle timeout are off for this
   # channel: their period is one setting for the process, and this one belongs to the upgrader that opened the socket.
   class StreamChannel < Azu::Channel
@@ -41,7 +44,7 @@ module JoobQUI::Api
       rescue ex
         Stream::Hub::Log.warn { "Stream replay failed: #{ex.message}" }
         session.hub.remove(@client)
-        close rescue nil
+        socket.close(HTTP::WebSocket::CloseCode::NormalClosure) rescue nil
         return
       end
       spawn(name: "api-stream-writer") { pump(session) }
@@ -71,8 +74,8 @@ module JoobQUI::Api
 
     private def catch_up(hub : Stream::Hub, since : String) : Nil
       entries, gap = hub.replay(since)
-      send(Stream::Wire.local(since, "stream.gap", {missed: 0}.to_json)) if gap
-      entries.each { |entry| send(entry.message) }
+      socket.send(Stream::Wire.local(since, "stream.gap", {missed: 0}.to_json)) if gap
+      entries.each { |entry| socket.send(entry.message) }
       @client.floor = entries.last?.try { |e| Stream::EntryId.parse?(e.id) } || Stream::EntryId.parse?(since)
     end
 
@@ -103,7 +106,7 @@ module JoobQUI::Api
         end
         socket.ping
       end
-      ended.try { |reason| close(HTTP::WebSocket::CloseCode::PolicyViolation, reason) }
+      ended.try { |reason| socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, reason) }
     rescue IO::Error
       # the browser went away, or stopped reading
     ensure
@@ -115,13 +118,13 @@ module JoobQUI::Api
       return if @client.stale?(entry)
 
       missed = @client.take_missed
-      send(Stream::Wire.local(entry.id, "stream.gap", {missed: missed}.to_json)) if missed > 0
-      send(entry.message)
+      socket.send(Stream::Wire.local(entry.id, "stream.gap", {missed: missed}.to_json)) if missed > 0
+      socket.send(entry.message)
     end
 
     # A connection we end is really closed, not left for the peer to close: the close frame, then the connection.
     private def shut : Nil
-      close rescue nil
+      socket.close(HTTP::WebSocket::CloseCode::NormalClosure) rescue nil
       @transport.try(&.close) rescue nil
     end
   end

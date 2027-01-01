@@ -2,11 +2,11 @@ version: 2.0
 shards:
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 1.0.7
+    version: 1.45.0
 
   cql:
     git: https://github.com/azutoolkit/cql.git
-    version: 1.2.1
+    version: 1.4.2
 
   crinja:
     git: https://github.com/straight-shoota/crinja.git
@@ -38,7 +38,7 @@ shards:
 
   schema:
     git: https://github.com/azutoolkit/schema.git
-    version: 0.2.7
+    version: 0.2.9
 
   session:
     git: https://github.com/azutoolkit/session.git
