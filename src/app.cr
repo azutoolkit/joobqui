@@ -46,6 +46,10 @@ stack = JoobQUI.handler_stack(api,
   before_console: JoobQUI::Handlers::SdkGate.new,
   probes: JoobQUI::Handlers::Probes.default)
 
+# Who looks through the remote dashboard is written down before it opens. `start` opens its listener: only the server has one.
+JoobQUI::DashboardSessions.install(Azu::CONFIG, JoobQUI.database_configured? ? JoobQUI::AuditStore.new : JoobQUI::RedisAuditStore.new)
+Azu::CQL.attach { JOOBQ_DB } if Azu::CONFIG.remote_dashboard.enabled?
+
 JoobQUI.start stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and
 # queues, then give the leases back so another instance takes over (see JoobQUI::Shutdown). Exit 3 when a step failed or

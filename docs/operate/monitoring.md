@@ -33,3 +33,5 @@ Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui
 
 The console's overview shows throughput and latency percentiles (`GET /api/v1/telemetry/summary`).
 [Alert rules](../develop/alerts.md) turn these signals into notifications.
+
+To see the server's own requests, SQL and errors while it runs, [look at production](./look-at-production.md).

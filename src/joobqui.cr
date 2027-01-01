@@ -12,7 +12,11 @@ require "uri"
 require "uuid"
 require "azu"
 require "azu/dev"
+# The development dashboard for listed people on other machines: a private listener, off unless REMOTE_DASHBOARD_PEOPLE names them.
+require "azu/dev/remote"
 require "cql"
+# The SQL in that dashboard: `src/app.cr` attaches it only where the dashboard is on.
+require "azu/cql"
 require "joobq"
 require "joobq/pro"
 require "session"

@@ -13,7 +13,7 @@ that run your jobs.
 
 - [**Deploy**](./deploy/README.md): What the server needs, the setup page, Docker Compose, a single container, unattended installs, TLS and proxies, first sign-in.
 - [**Scale**](./scale/README.md): More instances behind a load balancer, what runs once, connection pools, Redis and PostgreSQL capacity, limits.
-- [**Manage**](./lifecycle.md): Start, check and stop, settings, access, monitoring, backups, secrets, upgrades.
+- [**Manage**](./lifecycle.md): Start, check and stop, settings, access, monitoring, [the dashboard of a running server](./look-at-production.md), backups, secrets, upgrades.
 - [**Troubleshoot**](../troubleshooting/README.md): Find a symptom or an error code and what to do about it.
 
 ## What runs

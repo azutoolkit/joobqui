@@ -33,7 +33,11 @@ LABEL org.opencontainers.image.source="https://github.com/azutoolkit/joobqui" \
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 ENV CRYSTAL_ENV=production TZ=UTC
-RUN addgroup -S -g 10001 joobqui && adduser -S -u 10001 -G joobqui -h /app joobqui
+# For a host that brings an SSH server of its own to the container, as Render does; the image has none. Such a server lets in
+# only an account that has a shell, is not locked (`*` is "no password", which no password matches), and keeps its keys in a
+# directory that nobody else can read.
+RUN addgroup -S -g 10001 joobqui && adduser -S -u 10001 -G joobqui -h /app -s /bin/sh joobqui \
+ && echo 'joobqui:*' | chpasswd -e && install -d -o joobqui -g joobqui -m 0700 /app/.ssh
 # The setup wizard saves its encrypted settings here: mount a volume, or they go with the container.
 RUN mkdir -p /data && chown 10001:10001 /data && chmod 0700 /data
 ENV JOOBQUI_DATA_DIR=/data
