@@ -148,6 +148,8 @@ source changes. See [local development](docs/local-development.md) for data, TLS
 
 For deployment, follow [Docker Deployment](#docker-deployment). `shards build` makes the one binary of `shard.yml`,
 `bin/joobqui-selfhosted` (from `src/self_hosted.cr`); its queue workers run as `bin/joobqui-selfhosted --worker`.
+When it stops at once with `undefined symbol: environ`, the linker is the cause (Ubuntu 26.04, `crystallang/crystal`): install `lld` and
+build again with `CC="cc -fuse-ld=lld"`.
 
 ---
 

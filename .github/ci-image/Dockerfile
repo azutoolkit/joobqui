@@ -14,8 +14,11 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libxml2-dev libevent-dev libgmp-dev libssl-dev libyaml-dev libpcre2-dev libreadline-dev \
       postgresql-client redis-server redis-tools openssl python3 python3-venv \
-      curl ca-certificates git xz-utils \
+      curl ca-certificates git xz-utils lld \
  && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
       | tar -xJ -C /usr/local --strip-components=1 \
  && npx --yes "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
  && rm -rf /var/lib/apt/lists/* /root/.npm
+# Crystal links with $CC. Ubuntu 26.04's own ld (binutils 2.46) reads the `@` in Crystal's symbol names as symbol versions,
+# and a program that exports more than 32767 of them dies at start with "undefined symbol: environ". lld does not.
+ENV CC="cc -fuse-ld=lld"

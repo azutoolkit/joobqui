@@ -104,6 +104,8 @@ script/sdk-conformance [--languages python,go,...]   # --first-worker: only the 
 script/sdk-package-check [--languages typescript,php,...]
 # CI runs in its own image (ghcr.io/azutoolkit/joobqui-ci, .github/ci-image/Dockerfile, built by ci-image.yml): a job needs
 # a new system package => add it there, raise .github/ci-image/TAG and the tag in ci.yml. Never apt in a job step.
+# It links with lld (CC="cc -fuse-ld=lld"), and so must you on Ubuntu 26.04 or in crystallang/crystal: with GNU ld the programs
+# export too many symbols and die at start with "undefined symbol: environ".
 # The SDK conformance workflow (sdk-conformance.yml, run on request, not part of CI) runs on the runner and installs
 # with apt, with retries:
 script/ci-apt PACKAGE...
