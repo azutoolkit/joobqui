@@ -10,6 +10,7 @@ Only the latest release is supported, and fixes (security fixes too) ship in new
 
 ### Added
 
+- Edit mode in the development dashboard of a running server: with `REMOTE_DASHBOARD_EDIT=tasks`, `azu connect --edit` can run `retention:run` (the dead-letter retention, now). Each run is signed with an SSH key and is in the audit log before it starts. Off by default.
 - The development dashboard (requests, SQL, errors) of a running server, for people you list, through SSH: `REMOTE_DASHBOARD_PEOPLE` opens it on `127.0.0.1:7070` of the server, and `azu connect` shows it in the browser, read-only and for a time. Off by default. Each visit is in the audit log (`dashboard.open`, `dashboard.close`) before anything is shown. See [Look at production](https://azutoolkit.org/docs/joobqui/operate/look-at-production).
 - The image lets in a host's own SSH server, as Render has: its account has a shell, no password that works, and `/app/.ssh`. The image has no SSH server.
 

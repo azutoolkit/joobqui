@@ -48,6 +48,7 @@ stack = JoobQUI.handler_stack(api,
 
 # Who looks through the remote dashboard is written down before it opens. `start` opens its listener: only the server has one.
 JoobQUI::DashboardSessions.install(Azu::CONFIG, JoobQUI.database_configured? ? JoobQUI::AuditStore.new : JoobQUI::RedisAuditStore.new)
+api.retention.try { |retention| JoobQUI::DashboardTasks.define(Azu::App.default.tasks, retention) }
 Azu::CQL.attach { JOOBQ_DB } if Azu::CONFIG.remote_dashboard.enabled?
 
 JoobQUI.start stack

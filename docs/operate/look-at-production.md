@@ -1,8 +1,8 @@
 # Look at production
 
 The console shows your jobs. This shows the server itself: its requests, their SQL and its errors, in the development
-dashboard of Azu, the framework JoobQUI is built on. It is off until you list somebody, read-only, and answers only on the
-machine or in the container the server runs in.
+dashboard of Azu, the framework JoobQUI is built on. It is off until you list somebody, changes nothing unless you allow that
+too, and answers only on the machine or in the container the server runs in.
 
 You need SSH into that place, an Ed25519 SSH key, and the [Azu CLI](https://azutoolkit.org/docs/cli/), 0.14.0 or later.
 
@@ -65,15 +65,38 @@ details.
 - **Shapes, not contents.** Headers, cookies and bodies are never kept, so no job's arguments are either. SQL is shown without
   its values and a path without its query. Names in a path, such as a queue or a job id, are shown. An error's message is free
   text, which Azu cleans as well as it can: treat the page as internal.
-- **Nothing to change.** Every page is read-only.
+- **Nothing to change**, unless you [allow changes](#change-something).
 
 A restart ends the visit; run `azu connect` again.
+
+## Change something
+
+Looking changes nothing. To allow changes too, set this beside `REMOTE_DASHBOARD_PEOPLE` and restart:
+
+```sh
+REMOTE_DASHBOARD_EDIT=tasks
+```
+
+Then connect with `--edit`, which needs the azu CLI 0.15.0 or later:
+
+```sh
+azu connect joobqui --edit
+```
+
+The page has a red **EDIT MODE** bar. Press **Run** at a task: nothing has changed yet. Your terminal shows what would happen; answer `y`, and
+your SSH key signs exactly that. Where there are approvers, one of them signs each change instead, with `azu approve`.
+
+There is one task, `retention:run`: one pass that deletes dead letters older than `JOOBQUI_DLQ_RETENTION_DAYS`, as the server
+does by itself every so often. A pass has a limit; run it again when more are due. Without that variable it deletes nothing. Queues and jobs are changed in the console, with its roles.
 
 ## Who has looked
 
 The [audit log](./auditing.md) has a `dashboard.open` for each visit, with the name, the key, who approved it and why, written
 **before** anything is shown. When it cannot be written, nobody gets in. `dashboard.close` says how the visit ended; it is missing
 when the process was killed during one. Both have the visit's id as their request id.
+
+A change is a `dashboard.change` with the outcome `pending`, written **before** it is made, with who signed it. When it cannot be
+written, the change is not made. `dashboard.change_result` says how it went.
 
 ## Turn it off
 

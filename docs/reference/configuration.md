@@ -197,6 +197,7 @@ These are read from the environment only: the console does not offer them. The d
 |---|---|---|
 | `REMOTE_DASHBOARD_PEOPLE` | `"ana ssh-ed25519 AAAA..."` | Who may open it, through SSH, with `azu connect`, which prints your entry: a name and the line of an SSH public key (ssh-ed25519), several separated by ";". Public keys, no secrets. Setting it opens a listener on 127.0.0.1 of the server; a `--worker` has none. Only read from the process environment, never a setting of the console. |
 | `REMOTE_DASHBOARD_APPROVERS` | `"sam ssh-ed25519 AAAA..."` | The same form: somebody of this list has to approve each visit, when it is set. Nobody approves their own. |
+| `REMOTE_DASHBOARD_EDIT` | `tasks` | tasks: they may also run the one task for production, `retention:run`, with `azu connect --edit`; each run is signed. Unset: nothing can be changed there. |
 | `REMOTE_DASHBOARD_REQUIRE_TOUCH` | `false` | true: take only hardware keys that were touched (the approver's, or without approvers the visitor's). |
 | `REMOTE_DASHBOARD_ENABLED` | `true` | false closes the dashboard whatever the lists say. |
 | `REMOTE_DASHBOARD_URL` | `https://jobs.example.com` | The name of the deployment that a visitor signs for, an https address. Default: JOOBQUI_PUBLIC_URL, else the address Render gave the service (RENDER_EXTERNAL_URL). |

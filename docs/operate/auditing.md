@@ -7,7 +7,8 @@ id. Routes that know better record their own action (`token.create`, `user.role`
 `sdk.schedule.register` and `sdk.blueprint.register`; an SDK update is `workflow.update` and a search-attribute change
 `workflow.attributes`, as from the console. Command-line tasks record actor `cli:<user>` (`USER` or `LOGNAME`; `cli:unknown` when neither is set, as in a container).
 A visit to the [dashboard of the running server](./look-at-production.md) is `dashboard.open` and `dashboard.close` with the actor
-`dashboard:<name>`; without its first row nobody gets in.
+`dashboard:<name>`; without its first row nobody gets in. What somebody [changes there](./look-at-production.md#change-something) is
+`dashboard.change` and `dashboard.change_result`.
 
 ![The console's Audit page: filters for actor, action, outcome and dates, CSV and JSON export, and rows with time, actor, action, target, outcome and source address.](../screenshots/audit-light.webp)
 

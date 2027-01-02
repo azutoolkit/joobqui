@@ -7,6 +7,12 @@ private def event(action : String, ended : String? = nil, details = DETAILS) : A
     Azu::Instrumentation::AuditOutcome::Succeeded, ended, 2.seconds, "visit-1", ended ? nil : "127.0.0.1", details)
 end
 
+private def change(action : String, outcome = Azu::Instrumentation::AuditOutcome::Pending, code : String? = nil) : Azu::Instrumentation::AuditEvent
+  details = DETAILS.merge({"change" => "change-1", "kind" => "tasks", "what" => "retention:run", "signed_by" => "sam", "signed_key" => "SHA256:sam"})
+  Azu::Instrumentation::AuditEvent.new(action, "POST", nil, "/changes", Azu::Auth::Identity.new("ana", "ana"), 200, outcome, code, 2.seconds,
+    "visit-1", nil, details)
+end
+
 private def configuration(enabled : Bool, url : String = "") : Azu::Configuration
   Azu::Configuration.new.tap do |config|
     config.env = Azu::Environment::Test
@@ -44,6 +50,26 @@ describe JoobQUI::DashboardSessions do
     log = JoobQUI::Api::MemoryAuditLog.new
     JoobQUI::DashboardSessions.new(log).record(event("dashboard.session_start", details: DETAILS.merge({"approver" => "sam", "approver_key" => "SHA256:sam"})))
     events(log).first.target.should eq "SHA256:ana, approved by sam with SHA256:sam"
+  end
+
+  it "records a change before it is made, with who signed it, and then how it went" do
+    log = JoobQUI::Api::MemoryAuditLog.new
+    sessions = JoobQUI::DashboardSessions.new(log)
+    sessions.record(change("dashboard.change"))
+    sessions.record(change("dashboard.change_result", Azu::Instrumentation::AuditOutcome::Failed, "timeout"))
+
+    asked, went = events(log)
+    {asked.action, asked.actor, asked.target, asked.outcome, asked.request_id}.should eq({"dashboard.change", "dashboard:ana", "retention:run", "pending", "visit-1"})
+    asked.detail.should eq "tasks, signed by sam with SHA256:sam (change-1)"
+    {went.action, went.target, went.outcome, went.detail}.should eq({"dashboard.change_result", "retention:run", "failure", "change-1: timeout"})
+  end
+
+  it "raises when a change cannot be recorded, so that Azu does not make it" do
+    log = JoobQUI::Api::MemoryAuditLog.new
+    log.fail = true
+    sessions = JoobQUI::DashboardSessions.new(log)
+    expect_raises(Exception, "audit store down") { sessions.record(change("dashboard.change")) }
+    sessions.record(change("dashboard.change_result"))
   end
 
   it "ignores every other audit event of Azu" do

@@ -31,7 +31,7 @@ module JoobQUI::Api
     getter metrics : Metrics::Handler
     # The calls counted so far (a scrape reads them).
     getter requests : Metrics::Requests
-    @retention : Retention?
+    getter retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
     # The engine conducting workflows here, SDK ones included (a conductor-only JoobQ Pro Worker: it decides runs, runs
     # no step).

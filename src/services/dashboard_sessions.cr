@@ -1,6 +1,7 @@
 module JoobQUI
   # Writes down who looks at this server through Azu's remote dashboard (`azu/dev/remote`), which is off unless
-  # `REMOTE_DASHBOARD_PEOPLE` lists somebody. Azu calls this before it shows anything and lets nobody in when it raises.
+  # `REMOTE_DASHBOARD_PEOPLE` lists somebody, and what they change where `REMOTE_DASHBOARD_EDIT` allows it. Azu calls this before it
+  # shows or changes anything, and does neither when it raises.
   class DashboardSessions
     alias Event = Azu::Instrumentation::AuditEvent
 
@@ -28,6 +29,8 @@ module JoobQUI
       case event.action
       when "dashboard.session_start" then started(event)
       when "dashboard.session_end"   then ended(event)
+      when "dashboard.change"        then changing(event)
+      when "dashboard.change_result" then changed(event)
       end
     end
 
@@ -41,17 +44,33 @@ module JoobQUI
 
     # A visit that is over is over, whether or not that can be written.
     private def ended(event : Event) : Nil
-      write(event, "dashboard.close", "", event.error_code)
+      report(event, "dashboard.close", "", event.error_code)
+    end
+
+    # Before the change is made.
+    private def changing(event : Event) : Nil
+      said = event.details
+      write(event, "dashboard.change", said["what"], "#{said["kind"]}, signed by #{said["signed_by"]} with #{said["signed_key"]} (#{said["change"]})", "pending")
+    end
+
+    private def changed(event : Event) : Nil
+      report(event, "dashboard.change_result", event.details["what"], [event.details["change"], event.error_code].compact.join(": "),
+        event.outcome.succeeded? ? "success" : "failure")
+    end
+
+    # Of something that has happened: that it cannot be written undoes nothing.
+    private def report(event : Event, action : String, target : String, detail : String?, outcome : String = "success") : Nil
+      write(event, action, target, detail, outcome)
     rescue ex
-      Api::AuditLog::LOG.error(exception: ex) { "AUDIT EVENT LOST: could not write dashboard.close of #{event.request_id}" }
+      Api::AuditLog::LOG.error(exception: ex) { "AUDIT EVENT LOST: could not write #{action} of #{event.request_id}" }
     end
 
     # People are named in `REMOTE_DASHBOARD_PEOPLE`, which need not be somebody with an account here. The request id is that of
     # the visit, the same when it opens and when it ends.
-    private def write(event : Event, action : String, target : String, detail : String?) : Nil
+    private def write(event : Event, action : String, target : String, detail : String?, outcome : String = "success") : Nil
       actor = "dashboard:#{event.principal.try(&.id)}"
       @log.write(Api::AuditLog.sanitize(Api::AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, "", event.client_address || "local",
-        action, target, detail, "success", event.request_id.to_s)))
+        action, target, detail, outcome, event.request_id.to_s)))
     end
   end
 end
